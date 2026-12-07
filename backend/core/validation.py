@@ -1,0 +1,310 @@
+"""Walidacja powiązań w App Blueprint.
+
+Pydantic sprawdza kształt dokumentu. Ten moduł sprawdza, czy części
+do siebie pasują — czy relacja wskazuje na istniejącą encję, czy tabela
+w widoku używa pól, które naprawdę są w encji, czy rola nie odwołuje się
+do strony, której nie ma.
+
+Zasada: Builder zapisuje Blueprint tylko wtedy, gdy nie ma błędów (`error`).
+Ostrzeżenia (`warning`) są pokazywane, ale nie blokują — służą do spraw
+ryzykownych, nie niepoprawnych.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Literal
+
+from core.blueprint import (
+    RESERVED_FIELD_NAMES,
+    Blueprint,
+    Entity,
+    FieldType,
+    Page,
+    ViewNode,
+)
+from core.components import ComponentCatalog, load_catalog
+
+Severity = Literal["error", "warning"]
+
+# Agregaty, które wymagają pola liczbowego ("count" działa bez pola).
+NUMERIC_AGGREGATES = frozenset({"sum", "avg"})
+NUMERIC_FIELD_TYPES = frozenset({FieldType.INTEGER, FieldType.DECIMAL})
+
+
+@dataclass(frozen=True)
+class Problem:
+    """Jeden problem w Blueprincie. `where` to ścieżka do miejsca w dokumencie."""
+
+    severity: Severity
+    where: str
+    message: str
+
+
+class Validator:
+    def __init__(self, blueprint: Blueprint, catalog: ComponentCatalog | None = None) -> None:
+        self.bp = blueprint
+        self.catalog = catalog if catalog is not None else load_catalog()
+        self.problems: list[Problem] = []
+
+    # ------------------------------------------------------------- pomocnicze
+
+    def _error(self, where: str, message: str) -> None:
+        self.problems.append(Problem("error", where, message))
+
+    def _warn(self, where: str, message: str) -> None:
+        self.problems.append(Problem("warning", where, message))
+
+    # ------------------------------------------------------------- wejście
+
+    def validate(self) -> list[Problem]:
+        if not self.bp.is_supported():
+            self._error(
+                "format_version",
+                f"Nieobsługiwana wersja formatu: {self.bp.format_version}.",
+            )
+            return self.problems
+
+        self._check_entities()
+        self._check_pages()
+        self._check_roles()
+        return self.problems
+
+    # ------------------------------------------------------------- encje
+
+    def _check_entities(self) -> None:
+        seen: set[str] = set()
+        for index, entity in enumerate(self.bp.entities):
+            where = f"entities[{index}]:{entity.name}"
+            if entity.name in seen:
+                self._error(where, f"Encja {entity.name!r} jest zdefiniowana dwa razy.")
+            seen.add(entity.name)
+            self._check_entity_fields(entity, where)
+            self._check_display_field(entity, where)
+
+    def _check_entity_fields(self, entity: Entity, where: str) -> None:
+        seen: set[str] = set()
+        for f in entity.fields:
+            field_where = f"{where}.{f.name}"
+            if f.name in seen:
+                self._error(field_where, f"Pole {f.name!r} jest zdefiniowane dwa razy.")
+            seen.add(f.name)
+
+            if f.name in RESERVED_FIELD_NAMES:
+                self._error(
+                    field_where,
+                    f"Nazwa {f.name!r} jest zarezerwowana — Runtime dodaje tę kolumnę sam.",
+                )
+
+            if f.type is FieldType.ENUM:
+                if not f.options:
+                    self._error(field_where, "Pole typu enum wymaga listy options.")
+                elif len(set(f.options)) != len(f.options):
+                    self._error(field_where, "Lista options zawiera powtórzone wartości.")
+
+            if f.type is FieldType.RELATION:
+                if not f.target:
+                    self._error(field_where, "Relacja wymaga pola target (nazwa encji).")
+                elif self.bp.entity(f.target) is None:
+                    self._error(
+                        field_where, f"Relacja wskazuje na nieistniejącą encję {f.target!r}."
+                    )
+            elif f.target:
+                self._error(field_where, "Pole target ma sens tylko dla relacji.")
+
+            if f.min is not None and f.max is not None and f.min > f.max:
+                self._error(field_where, "Wartość min jest większa niż max.")
+
+            if f.required and f.unique and f.default is not None:
+                self._warn(
+                    field_where,
+                    "Pole unikalne z wartością domyślną pozwoli zapisać tylko jeden rekord.",
+                )
+
+    def _check_display_field(self, entity: Entity, where: str) -> None:
+        names = {f.name for f in entity.fields}
+        if entity.display_field is None:
+            self._warn(
+                where,
+                "Brak display_field — rekordy będą pokazywane jako identyfikator.",
+            )
+        elif entity.display_field not in names:
+            self._error(
+                where,
+                f"display_field {entity.display_field!r} nie jest polem tej encji.",
+            )
+
+    # ------------------------------------------------------------- strony
+
+    def _check_pages(self) -> None:
+        ids: set[str] = set()
+        paths: set[str] = set()
+        for index, page in enumerate(self.bp.pages):
+            where = f"pages[{index}]:{page.id}"
+            if page.id in ids:
+                self._error(where, f"Strona o id {page.id!r} jest zdefiniowana dwa razy.")
+            ids.add(page.id)
+            if page.path in paths:
+                self._error(where, f"Ścieżka {page.path!r} jest użyta przez inną stronę.")
+            paths.add(page.path)
+            self._check_node(page.root, f"{where}.root", seen_ids=set())
+
+        if self.bp.entities and not self.bp.pages:
+            self._warn("pages", "Aplikacja ma encje, ale nie ma żadnej strony.")
+
+    def _check_node(self, node: ViewNode, where: str, seen_ids: set[str]) -> None:
+        if node.id in seen_ids:
+            self._error(where, f"Identyfikator węzła {node.id!r} powtarza się na tej stronie.")
+        seen_ids.add(node.id)
+
+        definition = self.catalog.get(node.type)
+        if definition is None:
+            self._error(where, f"Nieznany komponent {node.type!r}.")
+            return
+
+        if node.children and not definition.container:
+            self._error(
+                where,
+                f"Komponent {node.type!r} nie może zawierać innych komponentów.",
+            )
+
+        self._check_props(node, definition, where)
+
+        for i, child in enumerate(node.children):
+            self._check_node(child, f"{where}.children[{i}]:{child.id}", seen_ids)
+
+    def _check_props(self, node: ViewNode, definition, where: str) -> None:
+        for name in node.props:
+            if name not in definition.props:
+                self._error(where, f"Komponent {node.type!r} nie ma właściwości {name!r}.")
+
+        entity: Entity | None = None
+        entity_prop = node.props.get("entity")
+        if "entity" in definition.props and entity_prop is not None:
+            if not isinstance(entity_prop, str):
+                self._error(f"{where}.entity", "Nazwa encji musi być tekstem.")
+            else:
+                entity = self.bp.entity(entity_prop)
+                if entity is None:
+                    self._error(f"{where}.entity", f"Nieistniejąca encja {entity_prop!r}.")
+
+        for name, prop in definition.props.items():
+            if name not in node.props:
+                continue
+            value = node.props[name]
+            prop_where = f"{where}.{name}"
+
+            if prop.type == "string" and not isinstance(value, str):
+                self._error(prop_where, "Wartość musi być tekstem.")
+            elif prop.type == "number" and (
+                isinstance(value, bool) or not isinstance(value, int | float)
+            ):
+                self._error(prop_where, "Wartość musi być liczbą.")
+            elif prop.type == "boolean" and not isinstance(value, bool):
+                self._error(prop_where, "Wartość musi być prawdą albo fałszem.")
+            elif prop.type == "enum" and value not in prop.options:
+                self._error(
+                    prop_where,
+                    f"Wartość {value!r} poza dozwolonymi: {', '.join(prop.options)}.",
+                )
+            elif prop.type in {"field", "field_list"}:
+                self._check_field_reference(prop.type, value, entity, entity_prop, prop_where)
+
+        self._check_component_rules(node, entity, where)
+
+    def _check_field_reference(
+        self,
+        prop_type: str,
+        value: object,
+        entity: Entity | None,
+        entity_name: object,
+        where: str,
+    ) -> None:
+        """Sprawdza, czy właściwość wskazuje na pole istniejące w encji."""
+        names = [value] if prop_type == "field" else value
+        if prop_type == "field_list" and not isinstance(value, list):
+            self._error(where, "Wartość musi być listą nazw pól.")
+            return
+
+        if entity is None:
+            # Encji nie ustawiono lub nie istnieje — tam już jest błąd, nie dublujemy go.
+            if entity_name is None:
+                self._error(where, "Najpierw wybierz encję, z której pochodzą pola.")
+            return
+
+        available = {f.name for f in entity.fields} | RESERVED_FIELD_NAMES
+        for name in names:  # type: ignore[union-attr]
+            if not isinstance(name, str):
+                self._error(where, "Nazwa pola musi być tekstem.")
+            elif name not in available:
+                self._error(where, f"Encja {entity.name!r} nie ma pola {name!r}.")
+
+    def _check_component_rules(self, node: ViewNode, entity: Entity | None, where: str) -> None:
+        """Reguły zależne od konkretnego komponentu."""
+        if node.type in {"table", "form", "chart"} and "entity" not in node.props:
+            self._error(where, f"Komponent {node.type!r} wymaga wskazania encji.")
+
+        if node.type == "chart" and entity is not None:
+            self._check_numeric_field(node, entity, "value_field", where)
+
+        if node.type == "stat":
+            aggregate = node.props.get("aggregate", "count")
+            if aggregate != "count":
+                if "entity" not in node.props:
+                    self._error(where, f"Agregat {aggregate!r} wymaga wskazania encji.")
+                if not node.props.get("value_field"):
+                    self._error(where, f"Agregat {aggregate!r} wymaga pola value_field.")
+                elif entity is not None and aggregate in NUMERIC_AGGREGATES:
+                    self._check_numeric_field(node, entity, "value_field", where)
+
+    def _check_numeric_field(
+        self, node: ViewNode, entity: Entity, prop_name: str, where: str
+    ) -> None:
+        name = node.props.get(prop_name)
+        if not isinstance(name, str):
+            return
+        target = next((f for f in entity.fields if f.name == name), None)
+        if target is not None and target.type not in NUMERIC_FIELD_TYPES:
+            self._error(
+                f"{where}.{prop_name}",
+                f"Pole {name!r} ma typ {target.type.value} — potrzebne jest pole liczbowe.",
+            )
+
+    # ------------------------------------------------------------- role
+
+    def _check_roles(self) -> None:
+        page_ids = {p.id for p in self.bp.pages}
+        seen: set[str] = set()
+        for index, role in enumerate(self.bp.roles):
+            where = f"roles[{index}]:{role.name}"
+            if role.name in seen:
+                self._error(where, f"Rola {role.name!r} jest zdefiniowana dwa razy.")
+            seen.add(role.name)
+
+            for permission in role.permissions:
+                if self.bp.entity(permission.entity) is None:
+                    self._error(
+                        where,
+                        f"Uprawnienie wskazuje na nieistniejącą encję {permission.entity!r}.",
+                    )
+
+            for page_id in role.pages or []:
+                if page_id not in page_ids:
+                    self._error(where, f"Rola odwołuje się do nieistniejącej strony {page_id!r}.")
+
+        if self.bp.roles and not any(r.admin for r in self.bp.roles):
+            self._warn("roles", "Żadna rola nie jest administratorem — nikt nie zarządza aplikacją.")
+
+
+def validate(blueprint: Blueprint, catalog: ComponentCatalog | None = None) -> list[Problem]:
+    """Zwraca listę problemów. Pusta lista oznacza Blueprint gotowy do publikacji."""
+    return Validator(blueprint, catalog).validate()
+
+
+def errors(problems: list[Problem]) -> list[Problem]:
+    return [p for p in problems if p.severity == "error"]
+
+
+def is_publishable(problems: list[Problem]) -> bool:
+    """Publikacja jest możliwa, gdy nie ma błędów. Ostrzeżenia nie blokują."""
+    return not errors(problems)

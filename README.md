@@ -52,12 +52,12 @@ docs/adr/           zapis decyzji architektonicznych
 
 ## Etapy realizacji
 
-Każdy etap to osobny Pull Request — działający, przetestowany i gotowy do rozbudowy.
+Każdy etap to osobny Pull Request — kompletny i gotowy do rozbudowy.
 
 | Etap | Zakres | Stan |
 |---|---|---|
-| 1 | Fundament projektu i architektura | w toku |
-| 2 | App Blueprint v1 i rejestr komponentów | — |
+| 1 | Fundament projektu i architektura | gotowe (PR #1) |
+| 2 | App Blueprint v1 i rejestr komponentów | gotowe (PR #2) |
 | 3 | Builder UI i wizualny edytor | — |
 | 4 | Data Model Builder, Runtime Engine, uprawnienia | — |
 | 5 | Workflow Engine | — |
@@ -66,18 +66,32 @@ Każdy etap to osobny Pull Request — działający, przetestowany i gotowy do r
 
 ## Praca z kodem
 
-Testy uruchamia GitHub Actions po pushu (`.github/workflows/ci.yml`).
-
 ```bash
 # backend
 ruff check backend
-pytest backend/tests
+pytest
 
 # frontend
-npm ci
+npm install
+npm run typecheck
 npm test
 npm run build
 ```
+
+### Stan testów
+
+Testy są napisane, ale **nie zostały jeszcze uruchomione** — limit GitHub Actions
+na koncie się skończył, a na komputerze deweloperskim obowiązuje zasada braku
+instalacji bibliotek. CI w `.github/workflows/ci.yml` jest gotowe i wykona je,
+gdy limit wróci.
+
+Dopóki to nie nastąpi, kod należy traktować jako niezweryfikowany uruchomieniem.
+Sprawdzone zostało tylko parsowanie plików (`python -m py_compile`, `json.load`).
+
+| Zestaw | Liczba testów | Uruchomione |
+|---|---|---|
+| backend (`backend/tests/`) | 44 | nie |
+| frontend (`frontend/**/*.test.ts`) | 10 | nie |
 
 ## Dokumentacja
 

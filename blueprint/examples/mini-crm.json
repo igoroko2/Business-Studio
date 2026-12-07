@@ -1,0 +1,230 @@
+{
+  "format_version": 1,
+  "meta": {
+    "name": "Mini CRM",
+    "description": "Przykładowa aplikacja: klienci, oferty i zadania. Pokazuje możliwości formatu App Blueprint v1."
+  },
+  "entities": [
+    {
+      "name": "klient",
+      "label": "Klient",
+      "label_plural": "Klienci",
+      "display_field": "nazwa",
+      "fields": [
+        { "name": "nazwa", "label": "Nazwa", "type": "text", "required": true, "max_length": 200 },
+        { "name": "nip", "label": "NIP", "type": "text", "unique": true, "pattern": "^[0-9]{10}$" },
+        { "name": "email", "label": "E-mail", "type": "email" },
+        { "name": "telefon", "label": "Telefon", "type": "phone" },
+        {
+          "name": "status",
+          "label": "Status",
+          "type": "enum",
+          "required": true,
+          "default": "potencjalny",
+          "options": ["potencjalny", "aktywny", "zawieszony", "zakonczony"]
+        },
+        { "name": "notatki", "label": "Notatki", "type": "long_text" }
+      ]
+    },
+    {
+      "name": "oferta",
+      "label": "Oferta",
+      "label_plural": "Oferty",
+      "display_field": "numer",
+      "fields": [
+        { "name": "numer", "label": "Numer", "type": "text", "required": true, "unique": true, "max_length": 40 },
+        {
+          "name": "klient",
+          "label": "Klient",
+          "type": "relation",
+          "required": true,
+          "target": "klient",
+          "on_delete": "restrict"
+        },
+        { "name": "wartosc", "label": "Wartość netto", "type": "decimal", "required": true, "min": 0 },
+        {
+          "name": "stan",
+          "label": "Stan",
+          "type": "enum",
+          "required": true,
+          "default": "szkic",
+          "options": ["szkic", "wyslana", "zaakceptowana", "odrzucona"]
+        },
+        { "name": "wazna_do", "label": "Ważna do", "type": "date" }
+      ]
+    },
+    {
+      "name": "zadanie",
+      "label": "Zadanie",
+      "label_plural": "Zadania",
+      "display_field": "tytul",
+      "fields": [
+        { "name": "tytul", "label": "Tytuł", "type": "text", "required": true, "max_length": 200 },
+        { "name": "klient", "label": "Klient", "type": "relation", "target": "klient", "on_delete": "set_null" },
+        { "name": "termin", "label": "Termin", "type": "datetime" },
+        { "name": "zrobione", "label": "Zrobione", "type": "boolean", "default": false }
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "id": "pulpit",
+      "title": "Pulpit",
+      "path": "/",
+      "root": {
+        "id": "n1",
+        "type": "page",
+        "props": { "title": "Pulpit" },
+        "children": [
+          {
+            "id": "n2",
+            "type": "container",
+            "props": { "direction": "row", "gap": 16 },
+            "children": [
+              {
+                "id": "n3",
+                "type": "stat",
+                "props": { "label": "Liczba klientów", "entity": "klient", "aggregate": "count" }
+              },
+              {
+                "id": "n4",
+                "type": "stat",
+                "props": {
+                  "label": "Wartość ofert",
+                  "entity": "oferta",
+                  "aggregate": "sum",
+                  "value_field": "wartosc"
+                }
+              }
+            ]
+          },
+          {
+            "id": "n5",
+            "type": "card",
+            "props": { "title": "Oferty po stanie" },
+            "children": [
+              {
+                "id": "n6",
+                "type": "chart",
+                "props": {
+                  "entity": "oferta",
+                  "kind": "bar",
+                  "group_by": "stan",
+                  "value_field": "wartosc"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "klienci",
+      "title": "Klienci",
+      "path": "/klienci",
+      "root": {
+        "id": "k1",
+        "type": "page",
+        "props": { "title": "Klienci" },
+        "children": [
+          {
+            "id": "k2",
+            "type": "table",
+            "props": {
+              "entity": "klient",
+              "columns": ["nazwa", "nip", "email", "status"],
+              "page_size": 25,
+              "searchable": true
+            }
+          },
+          {
+            "id": "k3",
+            "type": "card",
+            "props": { "title": "Nowy klient" },
+            "children": [
+              {
+                "id": "k4",
+                "type": "form",
+                "props": {
+                  "entity": "klient",
+                  "fields": ["nazwa", "nip", "email", "telefon", "status", "notatki"],
+                  "submit_label": "Dodaj klienta"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "oferty",
+      "title": "Oferty",
+      "path": "/oferty",
+      "root": {
+        "id": "o1",
+        "type": "page",
+        "props": { "title": "Oferty" },
+        "children": [
+          {
+            "id": "o2",
+            "type": "table",
+            "props": {
+              "entity": "oferta",
+              "columns": ["numer", "klient", "wartosc", "stan", "wazna_do"],
+              "page_size": 50,
+              "searchable": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "zadania",
+      "title": "Zadania",
+      "path": "/zadania",
+      "root": {
+        "id": "z1",
+        "type": "page",
+        "props": { "title": "Zadania" },
+        "children": [
+          {
+            "id": "z2",
+            "type": "table",
+            "props": {
+              "entity": "zadanie",
+              "columns": ["tytul", "klient", "termin", "zrobione"],
+              "page_size": 25,
+              "searchable": false
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "roles": [
+    {
+      "name": "admin",
+      "label": "Administrator",
+      "admin": true,
+      "permissions": []
+    },
+    {
+      "name": "handlowiec",
+      "label": "Handlowiec",
+      "permissions": [
+        { "entity": "klient", "actions": ["read", "create", "update"], "scope": "all" },
+        { "entity": "oferta", "actions": ["read", "create", "update"], "scope": "all" },
+        { "entity": "zadanie", "actions": ["read", "create", "update", "delete"], "scope": "own" }
+      ]
+    },
+    {
+      "name": "podglad",
+      "label": "Podgląd",
+      "permissions": [
+        { "entity": "klient", "actions": ["read"], "scope": "all" },
+        { "entity": "oferta", "actions": ["read"], "scope": "all" }
+      ],
+      "pages": ["pulpit", "klienci", "oferty"]
+    }
+  ]
+}
