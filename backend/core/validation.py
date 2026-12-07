@@ -20,7 +20,6 @@ from core.blueprint import (
     Blueprint,
     Entity,
     FieldType,
-    Page,
     ViewNode,
 )
 from core.components import ComponentCatalog, load_catalog
@@ -290,10 +289,15 @@ class Validator:
 
             for page_id in role.pages or []:
                 if page_id not in page_ids:
-                    self._error(where, f"Rola odwołuje się do nieistniejącej strony {page_id!r}.")
+                    self._error(
+                        where, f"Rola odwołuje się do nieistniejącej strony {page_id!r}."
+                    )
 
         if self.bp.roles and not any(r.admin for r in self.bp.roles):
-            self._warn("roles", "Żadna rola nie jest administratorem — nikt nie zarządza aplikacją.")
+            self._warn(
+                "roles",
+                "Żadna rola nie jest administratorem — nikt nie zarządza aplikacją.",
+            )
 
 
 def validate(blueprint: Blueprint, catalog: ComponentCatalog | None = None) -> list[Problem]:
