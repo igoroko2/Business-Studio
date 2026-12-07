@@ -19,7 +19,6 @@ from sqlalchemy import (
     Column,
     Date,
     DateTime,
-    Enum as SqlEnum,
     ForeignKey,
     Integer,
     MetaData,
@@ -31,6 +30,9 @@ from sqlalchemy import (
     func,
     inspect,
     select,
+)
+from sqlalchemy import (
+    Enum as SqlEnum,
 )
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.schema import CreateColumn
@@ -107,9 +109,7 @@ def build_metadata(blueprint: Blueprint) -> MetaData:
                         f"Pole relacji {entity.name}.{field.name} nie może być wymagane "
                         "przy on_delete=set_null."
                     )
-                foreign_keys.append(
-                    ForeignKey(f"{field.target}.id", ondelete=on_delete)
-                )
+                foreign_keys.append(ForeignKey(f"{field.target}.id", ondelete=on_delete))
             columns.append(
                 Column(
                     field.name,
@@ -142,9 +142,7 @@ def _existing_unique(connection: Connection, table_name: str) -> set[tuple[str, 
     constraints = inspector.get_unique_constraints(table_name)
     indexes = inspector.get_indexes(table_name)
     result = {tuple(item.get("column_names") or ()) for item in constraints}
-    result.update(
-        tuple(item.get("column_names") or ()) for item in indexes if item.get("unique")
-    )
+    result.update(tuple(item.get("column_names") or ()) for item in indexes if item.get("unique"))
     return result
 
 
@@ -219,9 +217,7 @@ def plan_schema(connection: Connection, blueprint: Blueprint) -> SchemaPlan:
                     "wymaga jawnej migracji"
                 )
             if bool(actual["nullable"]) != bool(expected.nullable):
-                blocked.append(
-                    f"{table.name}.{name}: zmiana nullability wymaga jawnej migracji"
-                )
+                blocked.append(f"{table.name}.{name}: zmiana nullability wymaga jawnej migracji")
 
         missing_unique = _expected_unique(table) - _existing_unique(connection, table.name)
         for columns in sorted(missing_unique):
@@ -237,7 +233,12 @@ def plan_schema(connection: Connection, blueprint: Blueprint) -> SchemaPlan:
                 "wymaga jawnej migracji"
             )
         expected_checks = {
-            _normalize_sql(constraint.sqltext)
+            _normalize_sql(
+                constraint.sqltext.compile(
+                    dialect=connection.dialect,
+                    compile_kwargs={"literal_binds": True, "render_postcompile": True},
+                )
+            ).replace(_normalize_sql(f"{table.name}."), "")
             for constraint in table.constraints
             if isinstance(constraint, CheckConstraint)
         }
@@ -315,4 +316,3 @@ def apply_schema(engine: Engine, blueprint: Blueprint) -> SchemaPlan:
 def create_database_engine(url: str, **kwargs: Any) -> Engine:
     """Creates an engine; kept here to centralize Runtime connection setup."""
     return create_engine(url, future=True, pool_pre_ping=True, **kwargs)
-

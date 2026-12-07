@@ -129,7 +129,10 @@ class Validator:
                     try:
                         re.compile(f.pattern)
                     except re.error:
-                        self._error(field_where, "pattern nie jest poprawnym wyrażeniem regularnym.")
+                        self._error(
+                            field_where,
+                            "pattern nie jest poprawnym wyrażeniem regularnym.",
+                        )
 
             for bound_name, bound in (("min", f.min), ("max", f.max)):
                 if bound is not None and not math.isfinite(bound):
@@ -313,9 +316,7 @@ class Validator:
 
             for page_id in role.pages or []:
                 if page_id not in page_ids:
-                    self._error(
-                        where, f"Rola odwołuje się do nieistniejącej strony {page_id!r}."
-                    )
+                    self._error(where, f"Rola odwołuje się do nieistniejącej strony {page_id!r}.")
 
         if self.bp.roles and not any(r.admin for r in self.bp.roles):
             self._warn(

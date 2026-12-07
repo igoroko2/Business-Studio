@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Annotated, Any
 
 from fastapi import Body, FastAPI
+
 from core.blueprint import FORMAT_VERSION, blueprint_json_schema
 from core.components import load_catalog
 from core.loader import load_document
@@ -25,6 +26,7 @@ def create_app(runtime: RuntimeConfig | None = None) -> FastAPI:
     if runtime is not None:
         app.include_router(create_runtime_router(runtime))
         if runtime.migrate_on_startup:
+
             @app.on_event("startup")
             def _prepare_runtime() -> None:
                 prepare_runtime(runtime)

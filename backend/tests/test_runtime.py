@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import MetaData, Table, create_engine, event, inspect, select
@@ -170,7 +168,7 @@ def test_required_additive_column_is_blocked_without_data_loss(blueprint, engine
     assert "region" not in {column["name"] for column in inspect(engine).get_columns("customer")}
 
 
-@pytest.mark.parametrize("change", ["remove", "type", "nullable"])
+@pytest.mark.parametrize("change", ["remove", "type", "nullable", "enum_options"])
 def test_destructive_or_incompatible_changes_are_blocked(blueprint, engine, change):
     apply_schema(engine, blueprint)
     updated = blueprint.model_copy(deep=True)
@@ -178,8 +176,10 @@ def test_destructive_or_incompatible_changes_are_blocked(blueprint, engine, chan
         updated.entities[0].fields = [updated.entities[0].fields[0]]
     elif change == "type":
         updated.entities[0].fields[0].type = FieldType.LONG_TEXT
-    else:
+    elif change == "nullable":
         updated.entities[0].fields[0].required = False
+    else:
+        updated.entities[1].fields[1].options = ["open", "done", "blocked"]
 
     with pytest.raises(SchemaMigrationError):
         apply_schema(engine, updated)
@@ -204,8 +204,16 @@ def test_record_validation_checks_required_enum_and_email(blueprint):
 def test_runtime_crud_enforces_own_scope(blueprint, engine):
     apply_schema(engine, blueprint)
     owner = RuntimePrincipal(role="owner", user_id="u-1")
-    provider: Callable[[], RuntimePrincipal] = lambda: owner
-    config = RuntimeConfig(blueprint, engine, principal_dependency=provider, migrate_on_startup=False)
+
+    def provider() -> RuntimePrincipal:
+        return owner
+
+    config = RuntimeConfig(
+        blueprint,
+        engine,
+        principal_dependency=provider,
+        migrate_on_startup=False,
+    )
     client = TestClient(create_app(config))
 
     created = client.post("/api/runtime/task", json={"title": "Call customer"})
@@ -227,19 +235,29 @@ def test_runtime_rejects_forbidden_and_out_of_scope_records(blueprint, engine):
     owner = RuntimePrincipal(role="owner", user_id="u-1")
 
     admin_app = create_app(
-        RuntimeConfig(blueprint, engine, principal_dependency=lambda: admin, migrate_on_startup=False)
+        RuntimeConfig(
+            blueprint, engine, principal_dependency=lambda: admin, migrate_on_startup=False
+        )
     )
     admin_client = TestClient(admin_app)
     created = admin_client.post("/api/runtime/task", json={"title": "Private"}).json()
 
     other_owner_app = create_app(
-        RuntimeConfig(blueprint, engine, principal_dependency=lambda: owner, migrate_on_startup=False)
+        RuntimeConfig(
+            blueprint,
+            engine,
+            principal_dependency=lambda: owner,
+            migrate_on_startup=False,
+        )
     )
     other_owner_client = TestClient(other_owner_app)
     assert other_owner_client.get(f"/api/runtime/task/{created['id']}").status_code == 404
-    assert other_owner_client.patch(
-        f"/api/runtime/task/{created['id']}", json={"title": "Hijack"}
-    ).status_code == 404
+    assert (
+        other_owner_client.patch(
+            f"/api/runtime/task/{created['id']}", json={"title": "Hijack"}
+        ).status_code
+        == 404
+    )
 
     reader_app = create_app(
         RuntimeConfig(

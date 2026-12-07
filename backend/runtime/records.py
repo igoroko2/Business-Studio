@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -37,8 +37,12 @@ def _validate_value(field: EntityField, value: Any) -> Any:
                 raise RecordValidationError(
                     f"Pole {field.name!r} przekracza maksymalną długość {field.max_length}."
                 )
-            if field.type is FieldType.EMAIL and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", value):
-                raise RecordValidationError(f"Pole {field.name!r} nie jest poprawnym adresem e-mail.")
+            if field.type is FieldType.EMAIL and not re.fullmatch(
+                r"[^@\s]+@[^@\s]+\.[^@\s]+", value
+            ):
+                raise RecordValidationError(
+                    f"Pole {field.name!r} nie jest poprawnym adresem e-mail."
+                )
             if field.pattern and re.fullmatch(field.pattern, value) is None:
                 raise RecordValidationError(f"Pole {field.name!r} ma niepoprawny format.")
             return value
@@ -68,7 +72,9 @@ def _validate_value(field: EntityField, value: Any) -> Any:
                 try:
                     return date.fromisoformat(value)
                 except ValueError as error:
-                    raise RecordValidationError(f"Pole {field.name!r} ma niepoprawną datę.") from error
+                    raise RecordValidationError(
+                        f"Pole {field.name!r} ma niepoprawną datę."
+                    ) from error
             raise RecordValidationError(f"Pole {field.name!r} musi być datą ISO.")
         case FieldType.DATETIME:
             if isinstance(value, str):
@@ -80,7 +86,7 @@ def _validate_value(field: EntityField, value: Any) -> Any:
                     ) from error
             if not isinstance(value, datetime):
                 raise RecordValidationError(f"Pole {field.name!r} musi być datą i godziną ISO.")
-            return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+            return value if value.tzinfo else value.replace(tzinfo=UTC)
         case FieldType.ENUM:
             if not isinstance(value, str) or value not in (field.options or []):
                 raise RecordValidationError(f"Pole {field.name!r} ma wartość spoza listy.")
@@ -95,7 +101,9 @@ def _validate_value(field: EntityField, value: Any) -> Any:
     return numeric_value
 
 
-def validate_record(entity: Entity, payload: dict[str, Any], *, partial: bool = False) -> dict[str, Any]:
+def validate_record(
+    entity: Entity, payload: dict[str, Any], *, partial: bool = False
+) -> dict[str, Any]:
     field_map = {field.name: field for field in entity.fields}
     unknown = payload.keys() - field_map.keys()
     if unknown:
@@ -173,7 +181,7 @@ class RecordStore:
     ) -> dict[str, Any]:
         entity = self._entity(entity_name)
         values = validate_record(entity, payload)
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         values.update(created_at=now, updated_at=now, created_by=principal.user_id)
         table = self.metadata.tables[entity_name]
         with self.engine.begin() as connection:
@@ -199,7 +207,7 @@ class RecordStore:
         if scope is Scope.OWN:
             assert_record_owner(principal, scope, principal.user_id)
             statement = statement.where(table.c.created_by == principal.user_id)
-        values["updated_at"] = datetime.now(timezone.utc)
+        values["updated_at"] = datetime.now(UTC)
         with self.engine.begin() as connection:
             result = connection.execute(statement.values(**values))
             if result.rowcount == 0:
@@ -224,4 +232,3 @@ class RecordStore:
             result = connection.execute(statement)
         if result.rowcount == 0:
             raise RecordNotFound(record_id)
-

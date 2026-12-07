@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy.engine import Engine
@@ -68,7 +69,10 @@ def create_runtime_router(config: RuntimeConfig) -> APIRouter:
     def get_blueprint(active: RuntimePrincipal = principal) -> dict[str, Any]:
         role = next((item for item in config.blueprint.roles if item.name == active.role), None)
         if role is None:
-            raise HTTPException(status_code=403, detail="Rola użytkownika nie istnieje w Blueprincie.")
+            raise HTTPException(
+                status_code=403,
+                detail="Rola użytkownika nie istnieje w Blueprincie.",
+            )
         document = config.blueprint.model_dump(mode="json")
         document["pages"] = [
             page.model_dump(mode="json")
@@ -94,19 +98,25 @@ def create_runtime_router(config: RuntimeConfig) -> APIRouter:
     @router.post("/{entity}", status_code=status.HTTP_201_CREATED)
     def create_record(
         entity: str,
-        payload: dict[str, Any] = Body(),
+        payload: Annotated[dict[str, Any], Body()],
         active: RuntimePrincipal = principal,
     ) -> dict[str, Any]:
         _entity_or_404(config.blueprint, entity)
         scope = _scope(config.blueprint, active, entity, Action.CREATE)
         if scope is Scope.OWN and active.user_id is None:
-            raise HTTPException(status_code=403, detail="Uprawnienie own wymaga identyfikatora użytkownika.")
+            raise HTTPException(
+                status_code=403,
+                detail="Uprawnienie own wymaga identyfikatora użytkownika.",
+            )
         try:
             return store.create(entity, payload, active)
         except RecordValidationError as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
         except IntegrityError as error:
-            raise HTTPException(status_code=409, detail="Rekord narusza ograniczenia modelu danych.") from error
+            raise HTTPException(
+                status_code=409,
+                detail="Rekord narusza ograniczenia modelu danych.",
+            ) from error
 
     @router.get("/{entity}/{record_id}")
     def get_record(
@@ -125,7 +135,7 @@ def create_runtime_router(config: RuntimeConfig) -> APIRouter:
     def update_record(
         entity: str,
         record_id: int,
-        payload: dict[str, Any] = Body(),
+        payload: Annotated[dict[str, Any], Body()],
         active: RuntimePrincipal = principal,
     ) -> dict[str, Any]:
         _entity_or_404(config.blueprint, entity)
@@ -137,7 +147,10 @@ def create_runtime_router(config: RuntimeConfig) -> APIRouter:
         except (RecordNotFound, PermissionDenied) as error:
             raise _not_found(error) from error
         except IntegrityError as error:
-            raise HTTPException(status_code=409, detail="Rekord narusza ograniczenia modelu danych.") from error
+            raise HTTPException(
+                status_code=409,
+                detail="Rekord narusza ograniczenia modelu danych.",
+            ) from error
 
     @router.delete("/{entity}/{record_id}", status_code=status.HTTP_204_NO_CONTENT)
     def delete_record(
@@ -164,4 +177,3 @@ def create_runtime_router(config: RuntimeConfig) -> APIRouter:
 def prepare_runtime(config: RuntimeConfig) -> None:
     """Applies Blueprint schema migrations before Runtime starts serving."""
     apply_schema(config.engine, config.blueprint)
-
