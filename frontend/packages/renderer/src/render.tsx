@@ -37,7 +37,7 @@ function fieldLabel(ctx: RenderContext, entityName: string, fieldName: string): 
 function renderLeaf(node: ViewNode, ctx: RenderContext): ReactNode {
   switch (node.type) {
     case "text": {
-      const variant = prop(node, "variant", "body");
+      const variant = prop<string>(node, "variant", "body");
       const content = prop(node, "content", "");
       if (variant === "heading") return <h2>{content}</h2>;
       if (variant === "caption") return <small>{content}</small>;
@@ -136,7 +136,7 @@ function containerStyle(node: ViewNode): CSSProperties {
   if (node.type !== "container") return {};
   return {
     display: "flex",
-    flexDirection: prop(node, "direction", "column") === "row" ? "row" : "column",
+    flexDirection: prop<string>(node, "direction", "column") === "row" ? "row" : "column",
     gap: prop(node, "gap", 16),
   };
 }
