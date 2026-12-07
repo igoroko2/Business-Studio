@@ -9,18 +9,25 @@ from __future__ import annotations
 from typing import Annotated, Any
 
 from fastapi import Body, FastAPI
-
 from core.blueprint import FORMAT_VERSION, blueprint_json_schema
 from core.components import load_catalog
 from core.loader import load_document
 from core.validation import is_publishable
+from runtime.api import RuntimeConfig, create_runtime_router, prepare_runtime
 
 VERSION = "0.2.0"
 
 
-def create_app() -> FastAPI:
+def create_app(runtime: RuntimeConfig | None = None) -> FastAPI:
     """Fabryka aplikacji FastAPI (wzorzec create_app ze Smart Home Registry)."""
     app = FastAPI(title="Business Studio", version=VERSION)
+
+    if runtime is not None:
+        app.include_router(create_runtime_router(runtime))
+        if runtime.migrate_on_startup:
+            @app.on_event("startup")
+            def _prepare_runtime() -> None:
+                prepare_runtime(runtime)
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
