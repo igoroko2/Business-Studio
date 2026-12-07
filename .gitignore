@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.venv/
+
+# Node
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Środowisko i sekrety
+.env
+.env.*
+!.env.example
+klucze/
+*.key
+
+# Edytory i system
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

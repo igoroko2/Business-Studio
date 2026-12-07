@@ -1,0 +1,26 @@
+{
+  "name": "business-studio",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "frontend/packages/*",
+    "frontend/apps/*"
+  ],
+  "scripts": {
+    "typecheck": "tsc -p frontend/packages/components && tsc -p frontend/packages/renderer && tsc -p frontend/apps/builder && tsc -p frontend/apps/runtime-ui",
+    "test": "vitest run",
+    "build": "npm run build --workspace @business-studio/builder --workspace @business-studio/runtime-ui"
+  },
+  "dependencies": {
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "18.3.12",
+    "@types/react-dom": "18.3.1",
+    "@vitejs/plugin-react": "4.3.4",
+    "typescript": "5.6.3",
+    "vite": "5.4.11",
+    "vitest": "2.1.8"
+  }
+}
