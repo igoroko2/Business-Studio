@@ -14,7 +14,9 @@ export interface ValidationResult {
   problems: ValidationProblem[];
 }
 
-const BASE = import.meta.env?.["VITE_API_BASE"] ?? "";
+// Adres backendu Studia. Pusty = ten sam host, co Builder (tak działa na Pi,
+// gdzie backend wystawia zbudowane pliki Buildera — docs/adr/0003).
+const BASE = "";
 
 export async function validateBlueprint(blueprint: Blueprint): Promise<ValidationResult> {
   const response = await fetch(`${BASE}/api/blueprint/validate`, {
