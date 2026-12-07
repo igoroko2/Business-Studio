@@ -16,6 +16,7 @@ import { useMemo, useReducer, useState } from "react";
 import { validateBlueprint, type ValidationResult } from "./api";
 import { Palette } from "./Palette";
 import { DataModelPanel } from "./DataModelPanel";
+import { WorkflowPanel } from "./WorkflowPanel";
 import { PropertiesPanel } from "./PropertiesPanel";
 import { createReducer, currentPage, initialState, type BuilderState } from "./state";
 import { TreePanel } from "./TreePanel";
@@ -27,7 +28,7 @@ export function Builder({ initial }: { initial?: Blueprint }) {
   const [state, dispatch] = useReducer(reducer, initial ?? emptyBlueprint(), initialState);
   const [validation, setValidation] = useState<ValidationResult | null>(null);
   const [checking, setChecking] = useState(false);
-  const [mode, setMode] = useState<"pages" | "data">("pages");
+  const [mode, setMode] = useState<"pages" | "data" | "workflows">("pages");
 
   const page = currentPage(state);
   const selectedNode = page && state.selectedId ? findNode(page.root, state.selectedId) : null;
@@ -78,12 +79,18 @@ export function Builder({ initial }: { initial?: Blueprint }) {
                 </>
               )}
             </>
-          ) : (
+          ) : mode === "data" ? (
             <div className="bs-model-summary">
               <h4>Model danych</h4>
               <p>{state.blueprint.entities.length} encji</p>
               <p>{state.blueprint.entities.reduce((count, entity) => count + entity.fields.length, 0)} pól</p>
               <p>Relacje: {state.blueprint.entities.reduce((count, entity) => count + entity.fields.filter((field) => field.type === "relation").length, 0)}</p>
+            </div>
+          ) : (
+            <div className="bs-model-summary">
+              <h4>Workflow</h4>
+              <p>{state.blueprint.workflows?.length ?? 0} automatyzacji</p>
+              <p>{state.blueprint.workflows?.filter((workflow) => workflow.enabled !== false).length ?? 0} aktywnych</p>
             </div>
           )}
         </nav>
@@ -93,6 +100,15 @@ export function Builder({ initial }: { initial?: Blueprint }) {
             <DataModelPanel
               entities={state.blueprint.entities}
               onChange={(entities) => dispatch({ type: "setEntities", entities })}
+            />
+          </main>
+        ) : mode === "workflows" ? (
+          <main className="bs-workflow-canvas">
+            <WorkflowPanel
+              workflows={state.blueprint.workflows ?? []}
+              entities={state.blueprint.entities}
+              roles={state.blueprint.roles}
+              onChange={(workflows) => dispatch({ type: "setWorkflows", workflows })}
             />
           </main>
         ) : (
@@ -152,8 +168,8 @@ function Toolbar({
   dispatch: React.Dispatch<Parameters<ReturnType<typeof createReducer>>[1]>;
   checking: boolean;
   onCheck: () => void;
-  mode: "pages" | "data";
-  onModeChange: (mode: "pages" | "data") => void;
+  mode: "pages" | "data" | "workflows";
+  onModeChange: (mode: "pages" | "data" | "workflows") => void;
 }) {
   return (
     <header className="bs-toolbar">
@@ -178,6 +194,14 @@ function Toolbar({
         onClick={() => onModeChange("data")}
       >
         Model danych
+      </button>
+      <button
+        type="button"
+        className={mode === "workflows" ? "bs-mode-active" : ""}
+        aria-pressed={mode === "workflows"}
+        onClick={() => onModeChange("workflows")}
+      >
+        Workflow
       </button>
       <span className="bs-spacer" />
       <button type="button" disabled={state.past.length === 0} onClick={() => dispatch({ type: "undo" })}>

@@ -6,6 +6,9 @@ Projekty, wersje, publikacja i wdrożenia dochodzą w kolejnych etapach.
 
 from __future__ import annotations
 
+import asyncio
+import logging
+from contextlib import asynccontextmanager
 from typing import Annotated, Any
 
 from fastapi import Body, FastAPI
@@ -15,21 +18,41 @@ from core.components import load_catalog
 from core.loader import load_document
 from core.validation import is_publishable
 from runtime.api import RuntimeConfig, create_runtime_router, prepare_runtime
+from runtime.workflows import WorkflowExecutor
 
 VERSION = "0.2.0"
+logger = logging.getLogger(__name__)
 
 
 def create_app(runtime: RuntimeConfig | None = None) -> FastAPI:
     """Fabryka aplikacji FastAPI (wzorzec create_app ze Smart Home Registry)."""
-    app = FastAPI(title="Business Studio", version=VERSION)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        if runtime is not None and runtime.migrate_on_startup:
+            prepare_runtime(runtime)
+
+        scheduler = None
+        if runtime is not None and any(
+            workflow.trigger.event == "scheduled" for workflow in runtime.blueprint.workflows
+        ):
+            executor = WorkflowExecutor(runtime.blueprint, runtime.engine, runtime.integrations)
+            scheduler = asyncio.create_task(_workflow_scheduler_loop(executor))
+            app.state.workflow_scheduler = scheduler
+        try:
+            yield
+        finally:
+            if scheduler is not None:
+                scheduler.cancel()
+                try:
+                    await scheduler
+                except asyncio.CancelledError:
+                    pass
+
+    app = FastAPI(title="Business Studio", version=VERSION, lifespan=lifespan)
 
     if runtime is not None:
         app.include_router(create_runtime_router(runtime))
-        if runtime.migrate_on_startup:
-
-            @app.on_event("startup")
-            def _prepare_runtime() -> None:
-                prepare_runtime(runtime)
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
@@ -66,6 +89,16 @@ def create_app(runtime: RuntimeConfig | None = None) -> FastAPI:
         }
 
     return app
+
+
+async def _workflow_scheduler_loop(executor: WorkflowExecutor) -> None:
+    """Poll durable schedule rows without blocking the ASGI event loop."""
+    while True:
+        try:
+            await asyncio.to_thread(executor.run_due_schedules)
+        except Exception:
+            logger.exception("Błąd workera harmonogramu workflow.")
+        await asyncio.sleep(10)
 
 
 app = create_app()

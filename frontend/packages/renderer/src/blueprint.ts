@@ -74,12 +74,48 @@ export interface Role {
   pages?: string[] | null;
 }
 
+export type WorkflowValue = string | number | boolean | null | { ref: string };
+
+export interface WorkflowCondition {
+  ref: string;
+  operator: "eq" | "ne" | "gt" | "gte" | "lt" | "lte" | "contains" | "is_set";
+  value?: WorkflowValue;
+}
+
+export interface WorkflowTrigger {
+  event: "manual" | "scheduled" | "record.created" | "record.updated" | "record.deleted";
+  entity?: string | null;
+  interval_seconds?: number | null;
+}
+
+export type WorkflowStep =
+  | { type: "set_variable"; name: string; value: WorkflowValue }
+  | { type: "create_record"; entity: string; values: Record<string, WorkflowValue> }
+  | { type: "update_record"; entity: string; record_id: WorkflowValue; values: Record<string, WorkflowValue> }
+  | { type: "delete_record"; entity: string; record_id: WorkflowValue }
+  | { type: "query_records"; entity: string; variable: string; limit?: number }
+  | { type: "for_each"; items: WorkflowValue; item_variable: string; steps: WorkflowStep[] }
+  | { type: "try_catch"; error_variable?: string; try_steps: WorkflowStep[]; catch_steps: WorkflowStep[] }
+  | { type: "integration_call"; integration: string; payload?: Record<string, WorkflowValue>; result_variable?: string | null }
+  | { type: "branch"; condition: WorkflowCondition; then_steps: WorkflowStep[]; else_steps: WorkflowStep[] };
+
+export interface Workflow {
+  id: string;
+  name: string;
+  enabled?: boolean;
+  trigger: WorkflowTrigger;
+  run_as_role?: string | null;
+  condition?: WorkflowCondition | null;
+  steps: WorkflowStep[];
+}
+
 export interface Blueprint {
   format_version: number;
   meta: { name: string; description?: string };
   entities: Entity[];
   pages: Page[];
   roles: Role[];
+  workflows?: Workflow[];
 }
 
 export function emptyBlueprint(name = "Nowa aplikacja"): Blueprint {
@@ -89,5 +125,6 @@ export function emptyBlueprint(name = "Nowa aplikacja"): Blueprint {
     entities: [],
     pages: [],
     roles: [{ name: "admin", label: "Administrator", admin: true, permissions: [] }],
+    workflows: [],
   };
 }

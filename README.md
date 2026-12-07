@@ -59,10 +59,17 @@ Każdy etap to osobny Pull Request — kompletny i gotowy do rozbudowy.
 | 1 | Fundament projektu i architektura | gotowe (PR #1) |
 | 2 | App Blueprint v1 i rejestr komponentów | gotowe (PR #2) |
 | 3 | Builder UI i wizualny edytor | gotowe (PR #3) |
-| 4 | Data Model Builder, Runtime Engine, uprawnienia | — |
-| 5 | Workflow Engine | — |
+| 4 | Data Model Builder, Runtime Engine, uprawnienia | gotowe (PR #4) |
+| 5 | Workflow Engine | gotowy lokalnie; oczekuje na push i CI |
 | 6 | Live Preview i licencjonowanie | — |
 | 7 | Deployment Manager, wersjonowanie, kopie zapasowe | — |
+
+## Workflow Engine
+
+Blueprinty mogą wyzwalać workflow po zmianie rekordu, ręcznie lub według
+interwału. Runtime interpretuje ograniczone kroki danych: warunki IF/ELSE,
+zmienne, zapytania, pętle, CRUD, obsługę błędów i hostowe integracje. Limity
+wykonania oraz API opisuje [dokumentacja Workflow](docs/WORKFLOWS.md).
 
 ## Praca z kodem
 
@@ -78,22 +85,18 @@ npm test
 npm run build
 ```
 
-### Stan testów
+### Ostatnia weryfikacja lokalna
 
-Testy są napisane, ale **nie zostały jeszcze uruchomione** — limit GitHub Actions
-na koncie się skończył, a na komputerze deweloperskim obowiązuje zasada braku
-instalacji bibliotek. CI w `.github/workflows/ci.yml` jest gotowe i wykona je,
-gdy limit wróci.
-
-Dopóki to nie nastąpi, kod należy traktować jako niezweryfikowany uruchomieniem.
-Sprawdzone zostało tylko parsowanie plików (`python -m py_compile`, `json.load`).
-
-| Zestaw | Liczba testów | Uruchomione |
-|---|---|---|
-| backend (`backend/tests/`) | 44 | nie |
-| frontend (`frontend/**/*.test.ts`) | 54 | nie |
+| Zestaw | Wynik |
+|---|---|
+| Ruff | zaliczony |
+| backend (`backend/tests/`) | 68 zaliczonych |
+| frontend (`frontend/**/*.test.ts`) | 57 zaliczonych |
+| TypeScript | zaliczony dla wszystkich pakietów |
+| build Builder i Runtime UI | zaliczony |
 
 ## Dokumentacja
 
 - [Architektura](docs/ARCHITEKTURA.md)
+- [Workflow Engine](docs/WORKFLOWS.md)
 - [Decyzje architektoniczne (ADR)](docs/adr/)

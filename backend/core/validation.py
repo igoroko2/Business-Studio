@@ -20,9 +20,20 @@ from typing import Literal
 from core.blueprint import (
     RESERVED_FIELD_NAMES,
     Blueprint,
+    BranchStep,
+    CreateRecordStep,
+    DeleteRecordStep,
     Entity,
     FieldType,
+    ForEachStep,
+    IntegrationCallStep,
+    QueryRecordsStep,
+    SetVariableStep,
+    TryCatchStep,
+    UpdateRecordStep,
     ViewNode,
+    WorkflowStep,
+    WorkflowValueReference,
 )
 from core.components import ComponentCatalog, load_catalog
 
@@ -72,6 +83,7 @@ class Validator:
         self._check_entities()
         self._check_pages()
         self._check_roles()
+        self._check_workflows()
         return self.problems
 
     # ------------------------------------------------------------- encje
@@ -323,6 +335,151 @@ class Validator:
                 "roles",
                 "Żadna rola nie jest administratorem — nikt nie zarządza aplikacją.",
             )
+
+    # ------------------------------------------------------------- workflow
+
+    def _check_workflows(self) -> None:
+        seen: set[str] = set()
+        for index, workflow in enumerate(self.bp.workflows):
+            where = f"workflows[{index}]:{workflow.id}"
+            if workflow.id in seen:
+                self._error(where, f"Workflow o id {workflow.id!r} jest zdefiniowany dwa razy.")
+            seen.add(workflow.id)
+            trigger_entity = workflow.trigger.entity
+            if workflow.trigger.event == "manual":
+                if trigger_entity is not None or workflow.trigger.interval_seconds is not None:
+                    self._error(
+                        f"{where}.trigger", "Wyzwalacz manual nie może mieć encji ani interwału."
+                    )
+                if workflow.run_as_role is not None:
+                    self._error(where, "run_as_role jest dostępne tylko dla workflow scheduled.")
+            elif workflow.trigger.event == "scheduled":
+                if trigger_entity is not None:
+                    self._error(f"{where}.trigger", "Wyzwalacz scheduled nie może wskazywać encji.")
+                if workflow.trigger.interval_seconds is None:
+                    self._error(f"{where}.trigger", "Wyzwalacz scheduled wymaga interval_seconds.")
+                if workflow.run_as_role is None:
+                    self._error(where, "Workflow scheduled wymaga jawnego run_as_role.")
+                elif not any(role.name == workflow.run_as_role for role in self.bp.roles):
+                    self._error(where, f"Nieznana rola run_as_role {workflow.run_as_role!r}.")
+            else:
+                if workflow.trigger.interval_seconds is not None:
+                    self._error(f"{where}.trigger", "Zdarzenie rekordu nie może mieć interwału.")
+                if trigger_entity is None:
+                    self._error(f"{where}.trigger", "Wyzwalacz rekordu wymaga wskazania encji.")
+                elif self.bp.entity(trigger_entity) is None:
+                    self._error(f"{where}.trigger", f"Nieistniejąca encja {trigger_entity!r}.")
+            if workflow.condition:
+                self._check_workflow_reference(
+                    workflow.condition.ref, trigger_entity, f"{where}.condition.ref"
+                )
+                if isinstance(workflow.condition.value, WorkflowValueReference):
+                    self._check_workflow_reference(
+                        workflow.condition.value.ref,
+                        trigger_entity,
+                        f"{where}.condition.value.ref",
+                    )
+            self._check_workflow_steps(workflow.steps, trigger_entity, f"{where}.steps")
+
+    def _check_workflow_steps(
+        self,
+        steps: list[WorkflowStep],
+        trigger_entity: str | None,
+        where: str,
+        depth: int = 0,
+    ) -> None:
+        if depth > 8:
+            self._error(where, "Zagnieżdżenie kroków workflow przekracza limit 8.")
+            return
+        for index, step in enumerate(steps):
+            step_where = f"{where}[{index}]"
+            if isinstance(step, (CreateRecordStep, UpdateRecordStep)):
+                entity = self.bp.entity(step.entity)
+                if entity is None:
+                    self._error(step_where, f"Nieistniejąca encja {step.entity!r}.")
+                else:
+                    allowed = {field.name for field in entity.fields}
+                    unknown = step.values.keys() - allowed
+                    for field_name in sorted(unknown):
+                        self._error(
+                            step_where,
+                            f"Encja {step.entity!r} nie ma pola {field_name!r}.",
+                        )
+                for value in step.values.values():
+                    if isinstance(value, WorkflowValueReference):
+                        self._check_workflow_reference(
+                            value.ref, trigger_entity, f"{step_where}.values"
+                        )
+                if isinstance(step, UpdateRecordStep) and isinstance(
+                    step.record_id, WorkflowValueReference
+                ):
+                    self._check_workflow_reference(
+                        step.record_id.ref, trigger_entity, f"{step_where}.record_id"
+                    )
+            elif isinstance(step, DeleteRecordStep) and isinstance(
+                step.record_id, WorkflowValueReference
+            ):
+                self._check_workflow_reference(
+                    step.record_id.ref, trigger_entity, f"{step_where}.record_id"
+                )
+            elif isinstance(step, SetVariableStep) and isinstance(
+                step.value, WorkflowValueReference
+            ):
+                self._check_workflow_reference(
+                    step.value.ref, trigger_entity, f"{step_where}.value"
+                )
+            elif isinstance(step, QueryRecordsStep):
+                if self.bp.entity(step.entity) is None:
+                    self._error(step_where, f"Nieistniejąca encja {step.entity!r}.")
+            elif isinstance(step, ForEachStep):
+                if isinstance(step.items, WorkflowValueReference):
+                    self._check_workflow_reference(
+                        step.items.ref, trigger_entity, f"{step_where}.items"
+                    )
+                self._check_workflow_steps(
+                    step.steps, trigger_entity, f"{step_where}.steps", depth + 1
+                )
+            elif isinstance(step, TryCatchStep):
+                self._check_workflow_steps(
+                    step.try_steps, trigger_entity, f"{step_where}.try_steps", depth + 1
+                )
+                self._check_workflow_steps(
+                    step.catch_steps, trigger_entity, f"{step_where}.catch_steps", depth + 1
+                )
+            elif isinstance(step, IntegrationCallStep):
+                for value in step.payload.values():
+                    if isinstance(value, WorkflowValueReference):
+                        self._check_workflow_reference(
+                            value.ref, trigger_entity, f"{step_where}.payload"
+                        )
+            elif isinstance(step, BranchStep):
+                self._check_workflow_reference(
+                    step.condition.ref, trigger_entity, f"{step_where}.condition.ref"
+                )
+                if isinstance(step.condition.value, WorkflowValueReference):
+                    self._check_workflow_reference(
+                        step.condition.value.ref,
+                        trigger_entity,
+                        f"{step_where}.condition.value.ref",
+                    )
+                self._check_workflow_steps(
+                    step.then_steps, trigger_entity, f"{step_where}.then_steps", depth + 1
+                )
+                self._check_workflow_steps(
+                    step.else_steps, trigger_entity, f"{step_where}.else_steps", depth + 1
+                )
+
+    def _check_workflow_reference(self, ref: str, trigger_entity: str | None, where: str) -> None:
+        prefix = "trigger.record."
+        if not ref.startswith(prefix):
+            return
+        field_name = ref.removeprefix(prefix)
+        entity = self.bp.entity(trigger_entity) if trigger_entity else None
+        available = (
+            {field.name for field in entity.fields} | RESERVED_FIELD_NAMES if entity else set()
+        )
+        if entity is None or field_name not in available:
+            self._error(where, f"Odwołanie {ref!r} nie istnieje w encji wyzwalacza.")
 
 
 def validate(blueprint: Blueprint, catalog: ComponentCatalog | None = None) -> list[Problem]:

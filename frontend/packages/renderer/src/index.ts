@@ -7,6 +7,11 @@ export type {
   Permission,
   Role,
   ViewNode,
+  Workflow,
+  WorkflowCondition,
+  WorkflowStep,
+  WorkflowTrigger,
+  WorkflowValue,
 } from "./blueprint";
 export { FORMAT_VERSION, emptyBlueprint } from "./blueprint";
 

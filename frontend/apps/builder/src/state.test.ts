@@ -190,6 +190,21 @@ describe("historia", () => {
     state = reducer(state, { type: "markSaved" });
     expect(state.dirty).toBe(false);
   });
+
+  it("zapis workflow trafia do historii zmian Blueprintu", () => {
+    let state = initialState(emptyBlueprint());
+    const workflows = [{
+      id: "manual_task",
+      name: "Zadanie ręczne",
+      trigger: { event: "manual" as const },
+      steps: [{ type: "set_variable" as const, name: "done", value: true }],
+    }];
+    state = reducer(state, { type: "setWorkflows", workflows });
+    expect(state.blueprint.workflows).toEqual(workflows);
+    expect(state.dirty).toBe(true);
+    state = reducer(state, { type: "undo" });
+    expect(state.blueprint.workflows).toEqual([]);
+  });
 });
 
 describe("wczytanie Blueprintu", () => {
