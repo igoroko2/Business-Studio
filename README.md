@@ -58,7 +58,7 @@ Każdy etap to osobny Pull Request — kompletny i gotowy do rozbudowy.
 |---|---|---|
 | 1 | Fundament projektu i architektura | gotowe (PR #1) |
 | 2 | App Blueprint v1 i rejestr komponentów | gotowe (PR #2) |
-| 3 | Builder UI i wizualny edytor | — |
+| 3 | Builder UI i wizualny edytor | gotowe (PR #3) |
 | 4 | Data Model Builder, Runtime Engine, uprawnienia | — |
 | 5 | Workflow Engine | — |
 | 6 | Live Preview i licencjonowanie | — |
@@ -91,7 +91,7 @@ Sprawdzone zostało tylko parsowanie plików (`python -m py_compile`, `json.load
 | Zestaw | Liczba testów | Uruchomione |
 |---|---|---|
 | backend (`backend/tests/`) | 44 | nie |
-| frontend (`frontend/**/*.test.ts`) | 10 | nie |
+| frontend (`frontend/**/*.test.ts`) | 54 | nie |
 
 ## Dokumentacja
 
