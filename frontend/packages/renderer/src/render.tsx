@@ -6,9 +6,9 @@
  * czy węzły są klikalne (tryb edycji).
  */
 
-import { Fragment, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 
-import type { Entity, ViewNode } from "./blueprint";
+import type { Entity, EntityField, ViewNode } from "./blueprint";
 import { aggregate, groupSum, type Aggregate, type DataSource } from "./data";
 
 export interface RenderContext {
@@ -16,8 +16,11 @@ export interface RenderContext {
   entities: Entity[];
   /** Tryb edycji: węzły można zaznaczać (Canvas). W aplikacji klienta wyłączony. */
   editing?: boolean;
+  /** Runtime udostępnia interakcje i zapis; Canvas pozostaje podglądem projektu. */
+  mode?: "builder" | "runtime";
   selectedId?: string;
   onSelect?: (id: string) => void;
+  onSubmit?: (entity: string, values: Record<string, unknown>) => void | Promise<void>;
 }
 
 function prop<T>(node: ViewNode, name: string, fallback: T): T {
@@ -87,16 +90,140 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
 function FormView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactNode {
   const entity = prop(node, "entity", "");
   const fields = prop<string[]>(node, "fields", []);
+  const definition = ctx.entities.find((item) => item.name === entity);
+  const [values, setValues] = useState<Record<string, unknown>>(() =>
+    Object.fromEntries(
+      fields.map((name) => {
+        const field = definition?.fields.find((item) => item.name === name);
+        return [name, field?.default ?? ""];
+      }),
+    ),
+  );
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const runtime = ctx.mode === "runtime";
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!runtime || !ctx.onSubmit) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await ctx.onSubmit(entity, values);
+      setValues(Object.fromEntries(fields.map((name) => [name, ""])));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
-    <form className="bs-form" onSubmit={(e) => e.preventDefault()}>
-      {fields.map((field) => (
-        <label key={field} className="bs-field">
-          <span>{fieldLabel(ctx, entity, field)}</span>
-          <input name={field} readOnly={!ctx.editing} />
-        </label>
-      ))}
-      <button type="submit">{prop(node, "submit_label", "Zapisz")}</button>
+    <form className="bs-form" onSubmit={submit}>
+      {fields.map((name) => {
+        const field = definition?.fields.find((item) => item.name === name);
+        if (!field) return null;
+        return (
+          <label key={name} className="bs-field">
+            <span>{field.label || fieldLabel(ctx, entity, name)}</span>
+            <FieldInput
+              field={field}
+              value={values[name]}
+              disabled={!runtime || saving}
+              onChange={(value) => setValues((current) => ({ ...current, [name]: value }))}
+            />
+          </label>
+        );
+      })}
+      {error && <p className="bs-error" role="alert">{error}</p>}
+      {runtime && ctx.onSubmit && (
+        <button type="submit" disabled={saving}>
+          {saving ? "Zapisuję…" : prop(node, "submit_label", "Zapisz")}
+        </button>
+      )}
     </form>
+  );
+}
+
+function FieldInput({
+  field,
+  value,
+  disabled,
+  onChange,
+}: {
+  field: EntityField;
+  value: unknown;
+  disabled: boolean;
+  onChange: (value: unknown) => void;
+}): ReactNode {
+  if (field.type === "long_text") {
+    return (
+      <textarea
+        name={field.name}
+        required={field.required}
+        maxLength={field.max_length ?? undefined}
+        value={String(value ?? "")}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    );
+  }
+  if (field.type === "enum") {
+    return (
+      <select
+        name={field.name}
+        required={field.required}
+        value={String(value ?? "")}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.value)}
+      >
+        <option value="">Wybierz…</option>
+        {(field.options ?? []).map((option) => <option key={option} value={option}>{option}</option>)}
+      </select>
+    );
+  }
+  if (field.type === "boolean") {
+    return (
+      <input
+        name={field.name}
+        type="checkbox"
+        checked={Boolean(value)}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+    );
+  }
+  const type =
+    field.type === "integer" || field.type === "decimal" || field.type === "relation"
+      ? "number"
+      : field.type === "date"
+        ? "date"
+        : field.type === "datetime"
+          ? "datetime-local"
+          : field.type === "email"
+            ? "email"
+            : field.type === "phone"
+              ? "tel"
+              : "text";
+  return (
+    <input
+      name={field.name}
+      type={type}
+      step={field.type === "decimal" ? "any" : undefined}
+      required={field.required}
+      maxLength={field.max_length ?? undefined}
+      min={field.min ?? undefined}
+      max={field.max ?? undefined}
+      pattern={field.pattern ?? undefined}
+      value={String(value ?? "")}
+      disabled={disabled}
+      onChange={(event) => {
+        const input = event.target.value;
+        if (input === "") onChange("");
+        else if (field.type === "integer" || field.type === "relation") onChange(Number(input));
+        else onChange(input);
+      }}
+    />
   );
 }
 

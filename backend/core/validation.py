@@ -12,6 +12,8 @@ ryzykownych, nie niepoprawnych.
 
 from __future__ import annotations
 
+import math
+import re
 from dataclasses import dataclass
 from typing import Literal
 
@@ -29,6 +31,9 @@ Severity = Literal["error", "warning"]
 # Agregaty, które wymagają pola liczbowego ("count" działa bez pola).
 NUMERIC_AGGREGATES = frozenset({"sum", "avg"})
 NUMERIC_FIELD_TYPES = frozenset({FieldType.INTEGER, FieldType.DECIMAL})
+STRING_FIELD_TYPES = frozenset(
+    {FieldType.TEXT, FieldType.LONG_TEXT, FieldType.EMAIL, FieldType.PHONE, FieldType.ENUM}
+)
 
 
 @dataclass(frozen=True)
@@ -110,6 +115,28 @@ class Validator:
                     )
             elif f.target:
                 self._error(field_where, "Pole target ma sens tylko dla relacji.")
+            if f.type is FieldType.RELATION and f.required and f.on_delete.value == "set_null":
+                self._error(field_where, "Wymagana relacja nie może używać on_delete=set_null.")
+
+            if f.max_length is not None and f.type not in STRING_FIELD_TYPES:
+                self._error(field_where, "max_length jest dostępne tylko dla pól tekstowych.")
+            if (f.min is not None or f.max is not None) and f.type not in NUMERIC_FIELD_TYPES:
+                self._error(field_where, "min i max są dostępne tylko dla pól liczbowych.")
+            if f.pattern is not None:
+                if f.type not in STRING_FIELD_TYPES - {FieldType.ENUM}:
+                    self._error(field_where, "pattern jest dostępny tylko dla pól tekstowych.")
+                else:
+                    try:
+                        re.compile(f.pattern)
+                    except re.error:
+                        self._error(
+                            field_where,
+                            "pattern nie jest poprawnym wyrażeniem regularnym.",
+                        )
+
+            for bound_name, bound in (("min", f.min), ("max", f.max)):
+                if bound is not None and not math.isfinite(bound):
+                    self._error(field_where, f"Wartość {bound_name} musi być skończona.")
 
             if f.min is not None and f.max is not None and f.min > f.max:
                 self._error(field_where, "Wartość min jest większa niż max.")
@@ -289,9 +316,7 @@ class Validator:
 
             for page_id in role.pages or []:
                 if page_id not in page_ids:
-                    self._error(
-                        where, f"Rola odwołuje się do nieistniejącej strony {page_id!r}."
-                    )
+                    self._error(where, f"Rola odwołuje się do nieistniejącej strony {page_id!r}.")
 
         if self.bp.roles and not any(r.admin for r in self.bp.roles):
             self._warn(

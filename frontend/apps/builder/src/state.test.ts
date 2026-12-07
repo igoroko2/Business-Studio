@@ -94,6 +94,68 @@ describe("komponenty", () => {
   });
 });
 
+describe("model danych", () => {
+  it("zapisuje encje w Blueprincie i cofa zmianę", () => {
+    const state = initialState(emptyBlueprint());
+    const entities: Blueprint["entities"] = [
+      {
+        name: "customer",
+        label: "Klient",
+        fields: [{ name: "name", label: "Nazwa", type: "text", required: true }],
+      },
+    ];
+    const changed = reducer(state, { type: "setEntities", entities });
+    expect(changed.blueprint.entities).toEqual(entities);
+    expect(changed.dirty).toBe(true);
+    expect(reducer(changed, { type: "undo" }).blueprint.entities).toEqual([]);
+  });
+
+  it("aktualizuje relacje i widoki po zmianie identyfikatorów modelu", () => {
+    const blueprint: Blueprint = {
+      ...emptyBlueprint("CRM"),
+      entities: [
+        {
+          name: "customer",
+          label: "Klient",
+          display_field: "name",
+          fields: [{ name: "name", label: "Nazwa", type: "text" }],
+        },
+      ],
+      pages: [{
+        id: "customers",
+        title: "Klienci",
+        path: "/klienci",
+        root: {
+          id: "root",
+          type: "page",
+          children: [{ id: "table", type: "table", props: { entity: "customer", columns: ["name"] } }],
+        },
+      }],
+      roles: [{
+        name: "operator",
+        label: "Operator",
+        permissions: [{ entity: "customer", actions: ["read"] }],
+      }],
+    };
+    const state = reducer(initialState(blueprint), {
+      type: "setEntities",
+      entities: [{
+        name: "client",
+        label: "Klient",
+        display_field: "display_name",
+        fields: [{ name: "display_name", label: "Nazwa", type: "text" }],
+      }],
+    });
+
+    expect(state.blueprint.roles[0]?.permissions?.[0]?.entity).toBe("client");
+    expect(state.blueprint.pages[0]?.root.children?.[0]?.props).toEqual({
+      entity: "client",
+      columns: ["display_name"],
+    });
+    expect(state.blueprint.entities[0]?.display_field).toBe("display_name");
+  });
+});
+
 describe("historia", () => {
   it("cofa i ponawia", () => {
     let state = reducer(withPage(), { type: "addComponent", componentType: "button" });
