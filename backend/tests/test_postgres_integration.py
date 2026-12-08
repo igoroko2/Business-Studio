@@ -18,7 +18,12 @@ from core.blueprint import Blueprint, BlueprintMeta, Entity, EntityField, FieldT
 from runtime.api import RuntimeConfig
 from runtime.permissions import RuntimePrincipal
 from runtime.records import RecordStore
-from runtime.schema import MIGRATION_TABLE, apply_schema, build_metadata
+from runtime.schema import (
+    MIGRATION_TABLE,
+    _check_constraint_signature,
+    apply_schema,
+    build_metadata,
+)
 from studio.app import create_app
 
 
@@ -93,6 +98,22 @@ def _insert_customer(
             "updated_at": datetime.now(UTC),
             "created_by": "postgres-test-user",
         },
+    )
+
+
+def test_enum_check_signature_normalizes_postgresql_reflection() -> None:
+    sqlite_check = "customer.status IN ('active', 'inactive')"
+    postgres_check = (
+        "((status)::text = ANY ((ARRAY['active'::character varying, "
+        "'inactive'::character varying])::text[]))"
+    )
+    changed_options = "status IN ('active', 'inactive', 'pending')"
+
+    assert _check_constraint_signature(sqlite_check, {"status"}) == (
+        _check_constraint_signature(postgres_check, {"status"})
+    )
+    assert _check_constraint_signature(changed_options, {"status"}) != (
+        _check_constraint_signature(sqlite_check, {"status"})
     )
 
 
@@ -268,10 +289,11 @@ def test_postgres_tenant_databases_do_not_share_records(postgres_url: URL) -> No
 def test_postgres_dump_and_restore_preserve_runtime_schema(
     postgres_engine: Engine, postgres_url: URL, tmp_path
 ) -> None:
+    docker_container = os.environ.get("TEST_POSTGRES_DOCKER_CONTAINER")
     pg_dump = shutil.which("pg_dump")
     pg_restore = shutil.which("pg_restore")
-    if not pg_dump or not pg_restore:
-        pytest.skip("pg_dump/pg_restore are not installed; backup/restore check is CI-only.")
+    if not docker_container and (not pg_dump or not pg_restore):
+        pytest.skip("Install matching pg_dump/pg_restore or set TEST_POSTGRES_DOCKER_CONTAINER.")
 
     blueprint = _blueprint()
     apply_schema(postgres_engine, blueprint)
@@ -303,39 +325,88 @@ def test_postgres_dump_and_restore_preserve_runtime_schema(
         connection_options.extend(["--username", postgres_url.username])
 
     try:
-        dump = subprocess.run(
-            [
-                pg_dump,
+        if docker_container:
+            docker_credentials = (
+                ["--env", f"PGPASSWORD={postgres_url.password}"] if postgres_url.password else []
+            )
+            docker_connection = ["--host=127.0.0.1"]
+            if postgres_url.username:
+                docker_connection.append(f"--username={postgres_url.username}")
+            dump_command = [
+                "docker",
+                "exec",
+                *docker_credentials,
+                docker_container,
+                "pg_dump",
                 "--format=custom",
-                f"--file={backup_path}",
-                *connection_options,
+                *docker_connection,
                 f"--dbname={postgres_url.database}",
-            ],
-            env=cli_environment,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+            ]
+            with backup_path.open("wb") as backup_file:
+                dump = subprocess.run(
+                    dump_command,
+                    stdout=backup_file,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    check=False,
+                )
+        else:
+            dump = subprocess.run(
+                [
+                    pg_dump,
+                    "--format=custom",
+                    f"--file={backup_path}",
+                    *connection_options,
+                    f"--dbname={postgres_url.database}",
+                ],
+                env=cli_environment,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
         assert dump.returncode == 0, dump.stderr
 
         with maintenance_engine.connect() as connection:
             connection.exec_driver_sql(f'CREATE DATABASE "{restored_name}"')
 
-        restore = subprocess.run(
-            [
-                pg_restore,
+        if docker_container:
+            restore_command = [
+                "docker",
+                "exec",
+                "--interactive",
+                *docker_credentials,
+                docker_container,
+                "pg_restore",
                 "--exit-on-error",
                 "--no-owner",
                 "--no-acl",
-                *connection_options,
+                *docker_connection,
                 f"--dbname={restored_name}",
-                str(backup_path),
-            ],
-            env=cli_environment,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+            ]
+            with backup_path.open("rb") as backup_file:
+                restore = subprocess.run(
+                    restore_command,
+                    stdin=backup_file,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+        else:
+            restore = subprocess.run(
+                [
+                    pg_restore,
+                    "--exit-on-error",
+                    "--no-owner",
+                    "--no-acl",
+                    *connection_options,
+                    f"--dbname={restored_name}",
+                    str(backup_path),
+                ],
+                env=cli_environment,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
         assert restore.returncode == 0, restore.stderr
 
         restored_engine = create_engine(postgres_url.set(database=restored_name), future=True)

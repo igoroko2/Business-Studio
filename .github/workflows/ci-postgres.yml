@@ -46,5 +46,9 @@ jobs:
             requirements-dev.txt
       - run: python -m pip install -r requirements-dev.txt
       - run: python -m ruff check backend
-      - run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Expose the PostgreSQL 16 container for version-matched backup tools
+        run: |
+          container_id="$(docker ps --filter ancestor=postgres:16 --format '{{.ID}}' | head -n 1)"
+          test -n "$container_id"
+          echo "TEST_POSTGRES_DOCKER_CONTAINER=$container_id" >> "$GITHUB_ENV"
       - run: python -m pytest -q backend/tests/test_runtime.py backend/tests/test_postgres_integration.py
