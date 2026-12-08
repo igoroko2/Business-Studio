@@ -87,6 +87,7 @@ function WorkflowOutputsEditor({
                 <option value="text">Tekst</option>
                 <option value="number">Liczba</option>
                 <option value="boolean">Tak/Nie</option>
+                <option value="date">Data</option>
               </select>
             </label>
             <button type="button" className="bs-danger" aria-label={`Usuń wynik ${output.label}`} onClick={() =>

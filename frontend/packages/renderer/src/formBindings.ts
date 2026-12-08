@@ -7,10 +7,11 @@ export interface WorkflowFieldBinding {
 
 export type WorkflowFieldBindings = Record<string, WorkflowFieldBinding>;
 
-export function outputTypeForFormField(field: EntityField): "text" | "number" | "boolean" | null {
+export function outputTypeForFormField(field: EntityField): "text" | "number" | "boolean" | "date" | null {
   if (["text", "long_text", "email", "phone"].includes(field.type)) return "text";
   if (["integer", "decimal"].includes(field.type)) return "number";
   if (field.type === "boolean") return "boolean";
+  if (field.type === "date") return "date";
   return null;
 }
 
@@ -43,9 +44,25 @@ export function formWorkflowValueIsCompatible(
       return field.max === undefined || field.max === null || value <= field.max;
     case "boolean":
       return typeof value === "boolean";
+    case "date":
+      return typeof value === "string" && isCanonicalIsoDate(value);
     default:
       return false;
   }
+}
+
+function isCanonicalIsoDate(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const parsed = new Date(0);
+  parsed.setUTCHours(0, 0, 0, 0);
+  parsed.setUTCFullYear(year, month - 1, day);
+  return parsed.getUTCFullYear() === year &&
+    parsed.getUTCMonth() === month - 1 &&
+    parsed.getUTCDate() === day;
 }
 
 export function resolveFormWorkflowDefaults(

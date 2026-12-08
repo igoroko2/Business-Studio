@@ -512,6 +512,7 @@ class Validator:
                 "integer": {"number"},
                 "decimal": {"number"},
                 "boolean": {"boolean"},
+                "date": {"date"},
             }
             expected = allowed_types.get(field.type.value, set())
             if output.value_type not in expected:

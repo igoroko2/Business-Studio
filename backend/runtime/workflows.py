@@ -12,7 +12,7 @@ import math
 import re
 from collections import deque
 from collections.abc import Callable, Mapping
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -263,6 +263,13 @@ class WorkflowExecutor:
                         outputs[output.name] = numeric
             elif output.value_type == "boolean" and isinstance(value, bool):
                 outputs[output.name] = value
+            elif output.value_type == "date" and isinstance(value, str):
+                try:
+                    parsed_date = date.fromisoformat(value)
+                except ValueError:
+                    continue
+                if parsed_date.isoformat() == value:
+                    outputs[output.name] = value
         return outputs
 
     @staticmethod
