@@ -216,6 +216,15 @@ Business Studio jest wewnętrznym narzędziem firmy wdrożeniowej, nie publiczny
 - SEC-08 jest zamknięte dla opisanej luki workflow po scaleniu PR #35.
 - PR #36 na starej gałęzi został zamknięty przez użytkownika. Nie zawierał dodatkowego kodu SEC-08 względem `main`; porównanie wykazało tylko cztery nieaktualne pliki dokumentacji, w tym konflikt `docs/PROJECT_STATUS.md`. Nie scalać tego PR.
 
+### Uzupełnienie 8.4 po scaleniu PR #39 — spójność odwołań modelu
+
+- PR #39 jest na `origin/main`; kontynuacja jest na `codex/stage-8-field-picker`.
+- Zmiana nazw encji i pól aktualizuje wyzwalacze workflow, cele kroków CRUD/query, klucze pól w operacjach zapisu oraz warunki i odwołania `trigger.record.<pole>`.
+- Rekurencyjna obsługa kroków obejmuje warunki rozgałęzień, pętle, try/catch oraz payloady integracji. Nazwy kluczy payloadu i niezwiązane referencje zmiennych zostają zachowane.
+- Edycja modelu i powiązań workflow jest jednym wpisem historii Undo/Redo.
+- Regresja sprawdza też strony, role i cele relacji. Pełny frontend: Vitest **148 passed**, cztery projekty TypeScript, buildy Vite Buildera/Runtime UI i `git diff --check` — zaliczone.
+- Backend i Ruff nie były uruchamiane ponownie, ponieważ kod backendu nie uległ zmianie. CI GitHub, ręczny odbiór przeglądarkowy i test fizycznego Raspberry Pi czekają.
+
 ## 7. Kryteria akceptacji Etapu 8
 
 Po całym etapie integrator może bez edycji JSON:

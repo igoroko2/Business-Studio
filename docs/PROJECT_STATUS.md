@@ -177,4 +177,14 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Ukończyć i zweryfikować gałąź `codex/stage-8-table-ux`, utworzyć draft PR, a po scaleniu przejść odbiór 8.7: użytkownik sprawdza widok tabeli w Preview, sortowanie, filtrowanie, wyszukiwanie i mini CRM. Przygotować checklistę publikacji/testowego wdrożenia. Deployment Manager nie jest włączony w Compose urządzenia testowego; nie montować Docker socketu jako obejścia. Nie wykonano testu wizualnego w przeglądarce ani testu Raspberry Pi.
+Użytkownik tworzy draft PR z gałęzi `codex/stage-8-field-picker` i sprawdza jego CI oraz UI w swojej przeglądarce. Po scaleniu kontynuować pozostałe poprawki 8.4–8.6, a potem przygotować odbiór 8.7 na syntetycznym mini CRM. Przygotować checklistę publikacji i testowego wdrożenia. Deployment Manager nie jest włączony w Compose urządzenia testowego; nie montować Docker socketu jako obejścia. Nie wykonano testu wizualnego w przeglądarce ani testu Raspberry Pi.
+
+## Postęp po scaleniu PR #39 — Inspector i spójność modelu
+
+- PR #39 znajduje się na `origin/main` (`c6dbc59`). Bieżąca gałąź `codex/stage-8-field-picker` jest oparta o tę bazę i zawiera wyszukiwany wybór pól, porządek kolumn, ostrzeżenia Inspectora, dostępne klawiaturą zakładki, bezpieczną historię rewizji projektu oraz wyłączanie przycisków Runtime bez akcji.
+- Zmiana identyfikatora encji lub pola aktualizuje teraz również Blueprint workflow: wyzwalacze i cele kroków CRUD/query, klucze pól w zapisie, warunki oraz referencje `trigger.record.<pole>`. Rekurencja obejmuje `branch`, `for_each` i `try_catch`; refy w payloadach integracji są aktualizowane bez zmiany nazw ich kluczy. Zmiana pozostaje jedną operacją Undo/Redo.
+- Test regresyjny sprawdza też relacje, role, widoki, odwołania zagnieżdżone i cofnięcie całej edycji.
+- Weryfikacja bieżącego kodu: Vitest **148 passed**; TypeScript: wszystkie cztery projekty bez diagnostyk; produkcyjne buildy Buildera i Runtime UI zaliczone; `git diff --check` zaliczone. Backend i Ruff nie były ponownie uruchamiane, ponieważ ta zmiana dotyczy wyłącznie frontendu.
+- Build Vite uruchomiony początkowo z katalogu repozytorium zakończył się błędem braku `index.html`; po uruchomieniu z katalogów obu aplikacji buildy przeszły. Nie jest to błąd produktu.
+- Nie uruchomiono CI, nie utworzono PR i nie wykonano odbioru w przeglądarce. Następny krok GitHub wykonuje użytkownik.
+- Zmiana jest zgodna z bazowymi TXT: Business Studio pozostaje niezależną platformą, używa wspólnego wersjonowanego Blueprintu, a żadna zmiana nie dotyczy CCRM, Smart Home Registry, produkcyjnych danych ani infrastruktury.
