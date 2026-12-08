@@ -13,8 +13,10 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.routing import Mount
 
 from studio.app import create_app
+from studio.preview_worker import create_preview_app
 from studio.previews import PreviewError, PreviewManager
 
 EXAMPLE_BLUEPRINT = Path(__file__).resolve().parents[2] / "blueprint" / "examples" / "mini-crm.json"
@@ -80,6 +82,43 @@ def test_preview_starts_fixed_runtime_with_isolated_database_and_token(
     finally:
         manager.close()
     assert not list(root.glob("preview-*"))
+
+
+def test_preview_mounts_runtime_ui_without_builder(tmp_path, blueprint_document, monkeypatch):
+    workdir = tmp_path / "preview"
+    workdir.mkdir()
+    runtime_ui = tmp_path / "runtime-ui"
+    runtime_ui.mkdir()
+    (runtime_ui / "index.html").write_text(
+        "<!doctype html><main>runtime preview</main>", encoding="utf-8"
+    )
+    builder_ui = tmp_path / "builder-ui"
+    builder_ui.mkdir()
+    (builder_ui / "index.html").write_text(
+        "<!doctype html><main>Business Studio Builder</main>", encoding="utf-8"
+    )
+    config_path = workdir / "worker.json"
+    config_path.write_text(
+        json.dumps(
+            {
+                "blueprint": blueprint_document,
+                "database_path": str(workdir / "preview.sqlite3"),
+                "token": "preview-token-which-is-long-enough-for-this-test",
+                "activity_path": str(workdir / "activity"),
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("BUSINESS_STUDIO_PREVIEW_CONFIG", str(config_path))
+    monkeypatch.setenv("BUSINESS_STUDIO_RUNTIME_UI_DIR", str(runtime_ui))
+    monkeypatch.setenv("BUSINESS_STUDIO_BUILDER_UI_DIR", str(builder_ui))
+    monkeypatch.delenv("BUSINESS_STUDIO_PREVIEW_KEY", raising=False)
+    monkeypatch.delenv("BUSINESS_STUDIO_DEPLOYMENT_KEY", raising=False)
+
+    app = create_preview_app()
+    ui_mounts = [route for route in app.routes if isinstance(route, Mount)]
+
+    assert [route.name for route in ui_mounts] == ["runtime-ui"]
 
 
 def test_preview_key_is_required_and_invalid_blueprint_is_rejected(tmp_path, blueprint_document):
