@@ -11,6 +11,7 @@ import {
   moveSibling,
   nextId,
   removeNode,
+  setResponsive,
   setProp,
 } from "./tree-ops";
 
@@ -84,6 +85,14 @@ describe("zmiany w drzewie", () => {
     expect(findNode(set, "b")?.props?.["text"]).toBe("Zapisz");
     const cleared = setProp(set, "b", "text", undefined);
     expect(findNode(cleared, "b")?.props).toEqual({});
+  });
+
+  it("ustawia osobne nadpisanie bez zmiany właściwości desktop", () => {
+    const root = setResponsive(tree(), "a", { mobile: { direction: "column", columns: 1 } });
+    expect(findNode(root, "a")?.props).toBeUndefined();
+    expect(findNode(root, "a")?.responsive?.mobile).toEqual({ direction: "column", columns: 1 });
+    const cleared = setResponsive(root, "a", undefined);
+    expect(findNode(cleared, "a")?.responsive).toBeUndefined();
   });
 
   it("przesuwa wśród rodzeństwa", () => {

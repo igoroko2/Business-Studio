@@ -1,0 +1,128 @@
+# Status Business Studio
+
+## Aktualny etap
+
+- **Etap:** 8 — Professional Builder & UI/UX.
+- **Podetap:** 8.7 — testy użytkowe i odbiór. Funkcjonalności 8.1–8.6 są wprowadzone lokalnie; pełny odbiór przez użytkownika i test wdrożeniowy pozostają otwarte.
+- **Baza audytu:** `main` po scaleniu PR #27, commit `45327e6b397e6d773f8076d47be77b55fc888b64`.
+- **Zakres zatwierdzony przez użytkownika:** realizacja etapów 8–15 etapami.
+
+Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audyt potwierdził działanie podstawowego Runtime, Blueprintu, workflow backendowego, licencji, Live Preview i API Deployment Managera w zakresie objętym istniejącymi testami. Nie oznacza to jeszcze, że wszystkie te możliwości mają kompletny interfejs Buildera ani że wszystkie scenariusze produkcyjne zostały odebrane.
+
+## Potwierdzone działanie
+
+- Live Preview uruchamia rzeczywisty Runtime z odizolowaną bazą testową; zrzut użytkownika pokazuje wybór roli `admin` i komunikat o izolowanych danych.
+- Tailscale na Raspberry Pi kieruje port `8444` do Buildera (`8770`), a `8445` do Preview (`8790`).
+- Builder, Runtime i backend korzystają z App Blueprint; ten sam renderer obsługuje Canvas i Runtime.
+- Backend ma testy modeli danych, workflow, licencjonowania, Preview i Deployment Managera.
+
+## Wyniki audytu bazowego
+
+- Backend: `pytest -q` — **93 passed**.
+- Frontend: Vitest — **57 passed** w 5 plikach.
+- Typy TypeScript: komponenty, renderer, Builder i Runtime UI — wszystkie cztery komendy zakończone kodem 0.
+- Ruff: `ruff check backend` — bez uwag.
+- Lokalny TestClient: zbudowany Builder `200`, `/healthz` `200`, `/api/components` `200` i 9 definicji komponentów.
+- GitHub Actions dla PR #10: backend, frontend i budowa obu obrazów Docker — zielone.
+- Testy lokalne wykonano w Windows, Python 3.15.2. CI korzysta z Pythona 3.12.
+- `act` i Docker CLI nie są dostępne w bieżącym środowisku PC. Nie uruchomiono testów Act ani testów na fizycznym Raspberry Pi w ramach tego audytu.
+- Przeglądarki nie użyto zgodnie z wcześniejszą prośbą użytkownika. Ocenę wizualną oparto na przesłanych zrzutach oraz kodzie.
+
+## Wyniki po wdrożeniu 8.1
+
+- Backend: **102 passed**; pełny zestaw, w tym testy Preview i nowe testy API projektów.
+- Frontend: **62 passed** w 6 plikach.
+- TypeScript: wszystkie cztery pakiety zakończone kodem 0.
+- Ruff: wszystkie kontrole przeszły.
+- Vite: produkcyjne buildy Buildera i Runtime UI zakończone powodzeniem.
+- Docker CLI i `act` nie są dostępne, dlatego nie zbudowano lokalnych obrazów i nie uruchomiono workflow przez Act.
+- Testy backendu wymagają lokalnych loopback socketów; sandbox blokował `TestClient`, więc pełny `pytest` uruchomiono z dostępem do loopback. Próba w sandboxie wykazała dodatkowo brak katalogu domowego w okrojonym środowisku Preview; ścieżka rejestru jest teraz rozwiązywana leniwie, a testy Preview przechodzą.
+
+## Wyniki po wdrożeniu 8.2
+
+- Frontend: **65 testów passed** w 7 plikach.
+- TypeScript: komponenty, renderer, Builder i Runtime UI — wszystkie cztery komendy zakończone kodem 0.
+- Vite: produkcyjne buildy Buildera i Runtime UI — zakończone powodzeniem.
+- Dodano tokeny Design Systemu, motyw Buildera, nawigację trzech działających narzędzi, skalowalne/zwijane panele, układ mobilny App Shell i puste widoki prowadzące do następnego kroku.
+- Nie wykonano ręcznej kontroli wizualnej w przeglądarce zgodnie z wcześniejszą prośbą użytkownika.
+
+## Weryfikacja bieżąca — podetapy 8.1–8.6
+
+- Backend: **185 passed, 5 skipped** w `pytest backend/tests`. Pięć pominiętych testów wymagają `TEST_DATABASE_URL` wskazującego PostgreSQL; Preview i TestClient uruchomiono lokalnie z dostępem do loopback.
+- Frontend: **103 passed** w Vitest.
+- TypeScript: cztery projekty (components, renderer, Builder, Runtime UI) — bez diagnostyk.
+- Buildy Vite Buildera i Runtime UI — zaliczone.
+- Ruff: `ruff check backend` — wszystkie kontrole przeszły.
+- Wykryte ostrzeżenia deprecacyjne: OpenTelemetry oraz integracja Starlette/httpx; nie powodują błędów testów.
+- `npm` nie jest zainstalowany. Testy, typecheck i buildy frontendu uruchomiono bezpośrednio z `node_modules/.bin`; `pnpm` nie wykonał testów z powodu EPERM podczas próby utworzenia symlinka workspace w sandboxie.
+- Nie wykonano ręcznego odbioru Buildera, testów E2E ani testu na Raspberry Pi; użytkownik prosił, by nie używać przeglądarki.
+
+## Postęp 8.3
+
+- Biblioteka komponentów ma wyszukiwanie, kategorie, ikony, opisy i szybkie dodawanie. Działa na 9 wpisach aktywnego katalogu (w tym węzeł strony).
+- Canvas pozwala przeciągać komponenty do dozwolonych kontenerów, zmieniać ich rozmiar, używać siatki i prowadnic resize oraz ustawiać zoom 50–150%.
+- Drzewo ma zwijanie gałęzi, czytelne nazwy z właściwości, przenoszenie w górę/dół, drag/drop do kontenerów oraz zagnieżdżanie/wyjmowanie.
+- Warstwy można ukrywać i blokować. Ustawienia są zapisywane lokalnie per projekt/strona i nie trafiają do Blueprintu; ukrywanie nie wpływa na Runtime, a blokada ogranicza edycję i operacje na zablokowanym poddrzewie.
+- Shift zaznacza wiele elementów. Rodzeństwo można grupować w kontener; wiele elementów można kopiować, wklejać, duplikować i usuwać. Schowek zachowuje całe poddrzewa i dostaje nowe identyfikatory.
+- Menu kontekstowe i skróty obsługują kopiowanie, wklejanie, duplikowanie, usuwanie i Undo/Redo. Zmiany układu są pojedynczymi operacjami historii.
+- Blueprint v1 rozszerzono kompatybilnie o ograniczone właściwości układu Flex/Grid i wymiarów. Backend waliduje zakresy; wspólny Renderer zachowuje wygląd istniejących projektów bez tych właściwości.
+- Siatka i prowadnice dotyczą układu Flex/Grid oraz resize; Canvas nie ma swobodnego pozycjonowania na współrzędnych.
+- Backend: **109 passed**; frontend: **89 passed**; Ruff, cztery komendy TypeScript i buildy Vite obu aplikacji — zaliczone po zmianach opisanych niżej.
+- Ręczna weryfikacja przeglądarkowa pozostaje niewykonana na prośbę użytkownika.
+
+## Postęp 8.4
+
+- Inspector grupuje właściwości według metadanych wspólnego katalogu; istniejące Blueprints bez metadanych zachowują domyślne grupowanie.
+- Tabela obsługuje konfigurowalne pole i warunek filtra (`contains`/`equals`), wyszukiwanie, sortowanie i stronicowanie na danych pobranych przez Runtime.
+- Przycisk może uruchomić aktywny workflow ręczny. Wybór workflow jest ograniczony do aktywnych wyzwalaczy ręcznych, walidowany przy publikacji i wykonywany przez Runtime API.
+- Endpoint ręcznego workflow już wymaga roli administratora; Runtime przekazuje rolę, pokazuje błąd HTTP i odświeża dane po wykonaniu.
+- Ograniczenia: wykonanie z przycisku jest admin-only i nie przekazuje parametrów. Pełny wizualny projektant źródeł danych i zdarzeń pozostaje do realizacji.
+- Weryfikacja kodu z tamtej zmiany: backend 109 testów, frontend 89 testów, Ruff, TypeScript i buildy Vite zaliczone.
+
+## Postęp 8.5 — ERD i przegląd zmian modelu
+
+- Model danych pokazuje diagram encji i relacji oraz listę relacji. Wybór encji na diagramie przełącza formularz edycji.
+- Builder porównuje model z wersją Blueprintu załadowaną przy otwarciu projektu i ostrzega o usuniętych encjach/polach oraz zmianach wymagających migracji.
+- Panel jawnie mówi, że przegląd dotyczy Blueprintu i nie odczytuje bieżącej bazy. Runtime nadal wykonuje własne sprawdzenie i blokuje niebezpieczne automatyczne migracje.
+- Typowe warunki i kroki workflow mają teraz pola formularza. `for_each`, `try_catch` i wywołania integracji pozostają jawnie oznaczone jako zaawansowany JSON, bo nie istnieje jeszcze dla nich bezpieczny konfigurator integracji.
+- Testy ręcznego workflow oraz historia wykonania używają chronionego API Studio, które przekazuje do Runtime wyłącznie stałe ścieżki i administratora Preview. UI wymaga aktywnej instancji z aktualnym Blueprintem.
+
+## Postęp 8.6 — role, motyw i widoki responsywne
+
+- Dodano widok edycji ról: administrator, widoczne strony, uprawnienia odczytu/tworzenia/zmiany/usuwania dla encji oraz zakres „wszystkie/własne rekordy”.
+- Edycje trafiają do wersjonowanego Blueprintu, obsługują Undo/Redo i walidację po stronie backendu. Runtime nadal egzekwuje uprawnienia na API.
+- Ostatniego administratora nie można usunąć ani wyłączyć; roli używanej przez workflow harmonogramu nie można usunąć bez wcześniejszego odłączenia.
+- Theme Designer edytuje opcjonalny, wersjonowany obiekt Blueprintu; backend ogranicza kolor do HEX, a typografię/nawigację/zaokrąglenia do jawnych wartości. Runtime i Builder Canvas dostają bezpieczne zmienne stylów, bez arbitralnego CSS i z kontrastowym tekstem akcji.
+- Nadpisania Tablet/Mobile przechowują ograniczone wymiary i układ w opcjonalnym polu `responsive` węzła Blueprintu. Renderer używa tych samych reguł w Canvas i Runtime; Builder pozwala przełączać szerokość urządzenia i edytować nadpisania w Inspectorze.
+- Testy backendu obejmują wartości dozwolone oraz odrzucanie zakresów spoza schematu. TypeScript wszystkich pakietów nie zgłasza błędów; pełny backend i Ruff przeszły. Aktualne Vitest/buildy Vite pozostają niewykonane z powodu braku Node/npm w środowisku.
+
+## Wyniki i zakres 8.1
+
+- **Implementacja ukończona; ręczny odbiór wizualny oczekuje na kliknięcie użytkownika.**
+- Dodano API projektów Buildera oparte o SQLite: utworzenie, lista, odczyt, autosave z kontrolą rewizji, historia, przywracanie i archiwizacja bez usuwania danych.
+- Dodano testy serwera dla walidacji formatu Blueprint, niezmiennej historii rewizji, konfliktów zapisów i archiwizacji oraz testy klienta API i ochrony dirty state.
+- Interfejs otwiera ostatni projekt, pozwala utworzyć i przełączyć projekt, pokazuje status zapisu, wykonuje autosave, zgłasza konflikty i umożliwia wczytanie wersji serwera lub zapisanie lokalnego stanu jako osobnego projektu.
+- Rejestr projektów używa `BUSINESS_STUDIO_DATA_ROOT` albo domyślnego `~/.business-studio`; instalacja Studio zapisuje go w `/var/lib/business-studio/projects.sqlite3`.
+- Studio używa trwałego montowania `/var/lib/business-studio`. Backup tej bazy pozostaje zadaniem Etapu 12.
+
+## Pozostałe braki do Etapu 8
+
+1. Canvas nie ma współrzędnego freeform. Ustawienia lock/hide są lokalne dla przeglądarki, nie synchronizują się między urządzeniami.
+2. Przycisk uruchamia ręczne workflow tylko jako administrator. Inne akcje, argumenty workflow i powiązanie ze zdarzeniami formularzy pozostają do zaprojektowania.
+3. Workflow Builder pozostaje listą kroków, nie diagramem węzłów. Najczęstsze warunki i typy kroków mają formularze, a rzadsze kroki są zaawansowanym JSON. Test i historia w UI są ograniczone do aktywnych workflow ręcznych w bieżącym Preview.
+4. Motyw klienta i responsywne nadpisania są już dostępne; wymagają jeszcze ręcznego sprawdzenia wizualnego po stronie użytkownika.
+5. ERD jest podglądem relacji, a nie edytorem ich kierunku/kardynalności. Ostrzeżenia schematu są Blueprint diffem, nie planem względem konkretnej bazy wdrożenia.
+6. Brakuje rejestru modułów i biblioteki szablonów. To zakres Etapu 9, nie bieżącej implementacji Etapu 8.
+7. Nie ma testów E2E przeglądarki ani konfiguracji Playwright/Cypress. Istnieją testy jednostkowe i integracyjne.
+
+## Ryzyka i ograniczenia
+
+- Backup rejestru projektów Studio nie jest jeszcze automatyzowany; zostanie pokryty w audycie backupu Etapu 12.
+- Ręczne workflow wywołane z przycisku wymaga uprawnień administratora według istniejącej polityki endpointu.
+- Builder nie ma własnego logowania. Dostęp administracyjny opiera się obecnie na ograniczeniu sieciowym; nie należy wystawiać go publicznie bez dodatkowego zabezpieczenia.
+- Preview uruchamia proces podrzędny z tym samym kontem systemowym co Studio. Dane i środowisko są izolowane, ale nie ma granicy izolacji kontenera.
+- Otrzymane makiety są referencją koncepcyjną, nie dowodem, że pokazane moduły i ekrany już działają.
+
+## Następne zadanie
+
+Dokończyć kodowy przegląd kryteriów Etapu 8, przygotować testowe wdrożenie i checklistę ręcznego odbioru dla użytkownika. Po jego kliknięciu poprawić wykryte problemy. Nie wykonano testu wizualnego w przeglądarce ani testu Raspberry Pi; lokalne Vitest i buildy Vite zostały już uruchomione i zaliczone.

@@ -84,6 +84,23 @@ describe("komponenty", () => {
     expect(findNode(currentPage(state)!.root, state.selectedId!)?.props?.["text"]).toBe("Wyślij");
   });
 
+  it("zapisuje resize jako jedną operację historii", () => {
+    let state = reducer(withPage(), { type: "addComponent", componentType: "container" });
+    const nodeId = state.selectedId!;
+    const before = state.past.length;
+    state = reducer(state, {
+      type: "setProps",
+      nodeId,
+      values: { width_percent: 70, min_height: 240 },
+    });
+    expect(findNode(currentPage(state)!.root, nodeId)?.props).toMatchObject({
+      width_percent: 70,
+      min_height: 240,
+    });
+    expect(state.past).toHaveLength(before + 1);
+    expect(reducer(state, { type: "undo" }).blueprint.pages[0]?.root.children?.[0]?.props).not.toHaveProperty("width_percent");
+  });
+
   it("nie przenosi do komponentu, który nie jest kontenerem", () => {
     let state = reducer(withPage(), { type: "addComponent", componentType: "button" });
     const buttonId = state.selectedId!;
@@ -91,6 +108,132 @@ describe("komponenty", () => {
     state = reducer(state, { type: "addComponent", componentType: "text" });
     const textId = state.selectedId!;
     expect(reducer(state, { type: "moveNode", nodeId: textId, parentId: buttonId })).toBe(state);
+  });
+
+  it("przenosi element do wybranego kontenera i zapisuje hierarchię w Blueprint", () => {
+    let state = reducer(withPage(), { type: "addComponent", componentType: "card" });
+    const cardId = state.selectedId!;
+    state = reducer(state, { type: "select", nodeId: null });
+    state = reducer(state, { type: "addComponent", componentType: "text" });
+    const textId = state.selectedId!;
+    state = reducer(state, { type: "moveNode", nodeId: textId, parentId: cardId });
+    expect(findNode(currentPage(state)!.root, cardId)?.children?.map((node) => node.id)).toEqual([textId]);
+    expect(state.dirty).toBe(true);
+  });
+
+  it("duplikuje zagnieżdżone drzewo z nowymi identyfikatorami", () => {
+    let state = reducer(withPage(), { type: "addComponent", componentType: "card" });
+    const cardId = state.selectedId!;
+    state = reducer(state, { type: "addComponent", componentType: "container" });
+    const containerId = state.selectedId!;
+    state = reducer(state, { type: "addComponent", componentType: "text" });
+    const textId = state.selectedId!;
+    state = reducer(state, { type: "select", nodeId: containerId });
+    state = reducer(state, { type: "duplicateSelected" });
+    const duplicate = findNode(currentPage(state)!.root, state.selectedId!);
+    expect(duplicate?.id).not.toBe(containerId);
+    expect(duplicate?.children?.[0]?.id).not.toBe(textId);
+    expect(duplicate?.children?.[0]?.type).toBe("text");
+    expect(findNode(currentPage(state)!.root, cardId)?.children?.map((node) => node.id)).toEqual([
+      containerId,
+      duplicate?.id,
+    ]);
+  });
+
+  it("kopiuje i wkleja zagnieżdżone drzewo jako rodzeństwo bez powielania ID", () => {
+    let state = reducer(withPage(), { type: "addComponent", componentType: "container" });
+    const sourceId = state.selectedId!;
+    state = reducer(state, { type: "addComponent", componentType: "text" });
+    const childId = state.selectedId!;
+    state = reducer(state, { type: "select", nodeId: sourceId });
+    state = reducer(state, { type: "copySelected" });
+    expect(state.clipboard?.nodes[0]?.id).toBe(sourceId);
+    state = reducer(state, { type: "pasteCopied" });
+
+    const root = currentPage(state)!.root;
+    const nodes = root.children ?? [];
+    const pasted = nodes[1];
+    expect(nodes).toHaveLength(2);
+    expect(pasted?.type).toBe("container");
+    expect(pasted?.id).not.toBe(sourceId);
+    expect(pasted?.children?.[0]?.id).not.toBe(childId);
+    expect(findNode(root, pasted?.children?.[0]?.id ?? "missing")?.type).toBe("text");
+    expect(state.selectedIds).toEqual([pasted?.id]);
+    expect(state.past).toHaveLength(4);
+  });
+
+  it("zaznacza wiele elementów i grupuje rodzeństwo w jeden kontener", () => {
+    let state = reducer(withPage(), { type: "addComponent", componentType: "text" });
+    const firstId = state.selectedId!;
+    state = reducer(state, { type: "addComponent", componentType: "button" });
+    const secondId = state.selectedId!;
+    state = reducer(state, { type: "select", nodeId: firstId });
+    state = reducer(state, { type: "select", nodeId: secondId, additive: true });
+    expect(state.selectedIds).toEqual([firstId, secondId]);
+
+    const before = state.past.length;
+    state = reducer(state, { type: "groupSelected" });
+    const group = findNode(currentPage(state)!.root, state.selectedId!);
+    expect(group?.type).toBe("container");
+    expect(group?.children?.map((node) => node.id)).toEqual([firstId, secondId]);
+    expect(state.selectedIds).toEqual([group?.id]);
+    expect(state.past).toHaveLength(before + 1);
+  });
+
+  it("nie grupuje elementów z różnych rodziców", () => {
+    let state = reducer(withPage(), { type: "addComponent", componentType: "card" });
+    const cardId = state.selectedId!;
+    state = reducer(state, { type: "addComponent", componentType: "text" });
+    const nestedId = state.selectedId!;
+    state = reducer(state, { type: "select", nodeId: cardId });
+    state = reducer(state, { type: "select", nodeId: nestedId, additive: true });
+    expect(reducer(state, { type: "groupSelected" })).toBe(state);
+  });
+
+  it("kopiuje, wkleja i duplikuje wiele wybranych elementów", () => {
+    let state = reducer(withPage(), { type: "addComponent", componentType: "text" });
+    const firstId = state.selectedId!;
+    state = reducer(state, { type: "addComponent", componentType: "button" });
+    const secondId = state.selectedId!;
+    state = reducer(state, { type: "select", nodeId: firstId });
+    state = reducer(state, { type: "select", nodeId: secondId, additive: true });
+    state = reducer(state, { type: "copySelected" });
+    expect(state.clipboard?.nodes.map((node) => node.id)).toEqual([firstId, secondId]);
+    state = reducer(state, { type: "pasteCopied" });
+    expect(currentPage(state)?.root.children?.map((node) => node.type)).toEqual([
+      "text", "button", "text", "button",
+    ]);
+    expect(state.selectedIds).toHaveLength(2);
+    expect(new Set(currentPage(state)?.root.children?.map((node) => node.id)).size).toBe(4);
+    state = reducer(state, { type: "duplicateSelected" });
+    expect(currentPage(state)?.root.children).toHaveLength(6);
+    expect(state.selectedIds).toHaveLength(2);
+  });
+});
+
+describe("motyw aplikacji", () => {
+  it("zapisuje ustawienia motywu w Blueprint i obsługuje cofanie", () => {
+    let state = initialState(emptyBlueprint());
+    state = reducer(state, {
+      type: "setTheme",
+      theme: { ...state.blueprint.theme!, primary_color: "#008877", navigation: "top" },
+    });
+    expect(state.blueprint.theme?.primary_color).toBe("#008877");
+    expect(state.dirty).toBe(true);
+    state = reducer(state, { type: "undo" });
+    expect(state.blueprint.theme?.primary_color).toBe("#4F46E5");
+    expect(state.blueprint.theme?.navigation).toBe("sidebar");
+  });
+});
+
+describe("układy responsywne", () => {
+  it("zapisuje ustawienia telefonu w Blueprint i obsługuje cofanie", () => {
+    let state = reducer(withPage(), { type: "addComponent", componentType: "container" });
+    const nodeId = state.selectedId!;
+    state = reducer(state, { type: "setResponsive", nodeId, responsive: { mobile: { direction: "column", columns: 1 } } });
+    expect(findNode(currentPage(state)!.root, nodeId)?.responsive?.mobile?.columns).toBe(1);
+    state = reducer(state, { type: "undo" });
+    expect(findNode(currentPage(state)!.root, nodeId)?.responsive).toBeUndefined();
   });
 });
 
@@ -156,6 +299,22 @@ describe("model danych", () => {
   });
 });
 
+describe("role i uprawnienia", () => {
+  it("zapisuje role w Blueprincie i cofa zmianę", () => {
+    const state = initialState(emptyBlueprint());
+    const roles: Blueprint["roles"] = [{
+      name: "operator",
+      label: "Operator",
+      permissions: [{ entity: "customer", actions: ["read"], scope: "own" }],
+      pages: [],
+    }];
+    const changed = reducer(state, { type: "setRoles", roles });
+    expect(changed.blueprint.roles).toEqual(roles);
+    expect(changed.dirty).toBe(true);
+    expect(reducer(changed, { type: "undo" }).blueprint.roles).toEqual(state.blueprint.roles);
+  });
+});
+
 describe("historia", () => {
   it("cofa i ponawia", () => {
     let state = reducer(withPage(), { type: "addComponent", componentType: "button" });
@@ -189,6 +348,17 @@ describe("historia", () => {
     expect(state.dirty).toBe(true);
     state = reducer(state, { type: "markSaved" });
     expect(state.dirty).toBe(false);
+  });
+
+  it("spóźniony autosave nie oznacza nowszych zmian jako zapisanych", () => {
+    const first = withPage();
+    const savedBlueprint = first.blueprint;
+    const newer = reducer(first, { type: "addComponent", componentType: "button" });
+
+    const afterSave = reducer(newer, { type: "markSaved", blueprint: savedBlueprint });
+
+    expect(afterSave).toBe(newer);
+    expect(afterSave.dirty).toBe(true);
   });
 
   it("zapis workflow trafia do historii zmian Blueprintu", () => {

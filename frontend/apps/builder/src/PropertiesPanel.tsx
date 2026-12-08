@@ -5,12 +5,16 @@
  */
 
 import type { ComponentRegistry, PropDefinition } from "@business-studio/components";
-import type { Blueprint, ViewNode } from "@business-studio/renderer";
+import type { Blueprint, ResponsiveLayout, ResponsiveSettings, ViewNode } from "@business-studio/renderer";
+import type { BuilderViewport } from "./preferences";
 
 interface Props {
   registry: ComponentRegistry;
   blueprint: Blueprint;
   node: ViewNode | null;
+  responsiveViewport: BuilderViewport;
+  onResponsiveChange: (responsive: ResponsiveSettings | undefined) => void;
+  readOnly?: boolean;
   onChange: (name: string, value: unknown) => void;
 }
 
@@ -40,6 +44,19 @@ function PropEditor({
   onChange: (name: string, value: unknown) => void;
 }) {
   const id = `prop-${name}`;
+  const shownValue = value === undefined ? def.default : value;
+
+  if (node.type === "button" && name === "action") {
+    return (
+      <label htmlFor={id} className="bs-prop">
+        <span>Akcja po kliknięciu</span>
+        <select id={id} value={shownValue === "run_workflow" ? "run_workflow" : "none"} onChange={(e) => onChange(name, e.target.value === "none" ? "" : e.target.value)}>
+          <option value="none">Brak akcji</option>
+          <option value="run_workflow">Uruchom workflow ręczny</option>
+        </select>
+      </label>
+    );
+  }
 
   switch (def.type) {
     case "boolean":
@@ -49,7 +66,7 @@ function PropEditor({
           <input
             id={id}
             type="checkbox"
-            checked={Boolean(value)}
+            checked={Boolean(shownValue)}
             onChange={(e) => onChange(name, e.target.checked)}
           />
         </label>
@@ -62,7 +79,10 @@ function PropEditor({
           <input
             id={id}
             type="number"
-            value={value === undefined ? "" : String(value)}
+            min={def.min}
+            max={def.max}
+            step={1}
+            value={shownValue === undefined ? "" : String(shownValue)}
             onChange={(e) => onChange(name, e.target.value === "" ? undefined : Number(e.target.value))}
           />
         </label>
@@ -70,23 +90,28 @@ function PropEditor({
 
     case "enum":
     case "entity":
-    case "field": {
+    case "field":
+    case "workflow": {
       const options =
         def.type === "enum"
           ? [...(def.options ?? [])]
           : def.type === "entity"
             ? entityOptions(blueprint)
-            : fieldOptions(blueprint, node.props?.entity);
+            : def.type === "field"
+              ? fieldOptions(blueprint, node.props?.entity)
+              : (blueprint.workflows ?? [])
+                  .filter((workflow) => workflow.enabled !== false && workflow.trigger.event === "manual")
+                  .map((workflow) => workflow.id);
       return (
         <label htmlFor={id} className="bs-prop">
           <span>{def.label}</span>
-          <select id={id} value={String(value ?? "")} onChange={(e) => onChange(name, e.target.value)}>
-            <option value="">—</option>
-            {options.map((opt) => (
-              <option key={opt} value={opt}>
-                {opt}
-              </option>
-            ))}
+          <select id={id} value={String(shownValue ?? "")} onChange={(e) => onChange(name, e.target.value)}>
+            <option value="">{def.type === "workflow" ? "— wybierz workflow —" : "—"}</option>
+            {def.type === "workflow"
+              ? (blueprint.workflows ?? [])
+                  .filter((workflow) => workflow.enabled !== false && workflow.trigger.event === "manual")
+                  .map((workflow) => <option key={workflow.id} value={workflow.id}>{workflow.name}</option>)
+              : options.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
           </select>
         </label>
       );
@@ -94,7 +119,7 @@ function PropEditor({
 
     case "field_list": {
       const options = fieldOptions(blueprint, node.props?.entity);
-      const selected = Array.isArray(value) ? (value as string[]) : [];
+      const selected = Array.isArray(shownValue) ? (shownValue as string[]) : [];
       const toggle = (field: string) =>
         onChange(
           name,
@@ -125,7 +150,7 @@ function PropEditor({
           <input
             id={id}
             type="text"
-            value={String(value ?? "")}
+            value={String(shownValue ?? "")}
             onChange={(e) => onChange(name, e.target.value)}
           />
         </label>
@@ -133,7 +158,15 @@ function PropEditor({
   }
 }
 
-export function PropertiesPanel({ registry, blueprint, node, onChange }: Props) {
+export function PropertiesPanel({
+  registry,
+  blueprint,
+  node,
+  responsiveViewport,
+  onResponsiveChange,
+  onChange,
+  readOnly = false,
+}: Props) {
   if (!node) {
     return <p className="bs-empty">Zaznacz komponent, aby zobaczyć jego właściwości.</p>;
   }
@@ -141,25 +174,145 @@ export function PropertiesPanel({ registry, blueprint, node, onChange }: Props) 
   if (!definition) {
     return <p className="bs-empty">Nieznany komponent: {node.type}</p>;
   }
-  const entries = Object.entries(definition.props);
+  const entries = Object.entries(definition.props).filter(
+    ([name]) => name !== "workflow_id" || node.props?.action === "run_workflow",
+  );
+  const breakpoint = responsiveViewport === "desktop" ? null : responsiveViewport;
+  const responsiveValue = breakpoint ? node.responsive?.[breakpoint] ?? {} : {};
+  const updateResponsive = (name: keyof ResponsiveLayout, value: ResponsiveLayout[keyof ResponsiveLayout] | undefined) => {
+    if (!breakpoint) return;
+    const nextBreakpoint = { ...responsiveValue, [name]: value };
+    if (value === undefined) delete nextBreakpoint[name];
+    const next = { ...node.responsive, [breakpoint]: nextBreakpoint };
+    if (Object.keys(nextBreakpoint).length === 0) delete next[breakpoint];
+    onResponsiveChange(Object.keys(next).length > 0 ? next : undefined);
+  };
+  const grouped = new Map<string, [string, PropDefinition][]>();
+  for (const [name, def] of entries) {
+    const group = def.group ?? (
+      ["entity", "field", "field_list", "columns", "filter_field", "sort_field", "page_size", "searchable"].includes(name)
+        ? "Dane"
+        : "Ogólne"
+    );
+    grouped.set(group, [...(grouped.get(group) ?? []), [name, def]]);
+  }
   return (
     <div className="bs-properties">
       <header>
         <strong>{definition.label}</strong>
         <code>{node.id}</code>
       </header>
+      {readOnly && <p className="bs-feature-note" role="status">Ta warstwa jest zablokowana. Odblokuj ją w drzewie warstw, aby edytować właściwości.</p>}
+      {node.type === "button" && (
+        <p className="bs-feature-note" role="note">
+          Przycisk może uruchomić aktywny workflow ręczny. Runtime i backend sprawdzają uprawnienia roli przed wykonaniem.
+        </p>
+      )}
       {entries.length === 0 && <small>Ten komponent nie ma właściwości.</small>}
-      {entries.map(([name, def]) => (
-        <PropEditor
-          key={name}
-          name={name}
-          def={def}
-          value={node.props?.[name]}
-          blueprint={blueprint}
-          node={node}
-          onChange={onChange}
-        />
-      ))}
+      <fieldset className="bs-inspector-fields" disabled={readOnly}>
+        {[...grouped].map(([group, props], index) => (
+          <details key={group} className="bs-prop-group" open={index === 0}>
+            <summary>{group}</summary>
+            <div className="bs-prop-group-content">
+              {props.map(([name, def]) => (
+                <PropEditor
+                  key={name}
+                  name={name}
+                  def={def}
+                  value={node.props?.[name]}
+                  blueprint={blueprint}
+                  node={node}
+                  onChange={onChange}
+                />
+              ))}
+            </div>
+          </details>
+        ))}
+      </fieldset>
+      <details className="bs-prop-group bs-responsive-group" open>
+        <summary>Responsywność</summary>
+        <div className="bs-prop-group-content">
+          {breakpoint === null ? (
+            <p className="bs-feature-note" role="status">Wybierz Tablet lub Telefon w pasku nad Canvas, aby ustawić nadpisania dla danego widoku.</p>
+          ) : (
+            <>
+              <p className="bs-feature-note">Nadpisania dotyczą tylko widoku: {breakpoint === "tablet" ? "tablet" : "telefon"}. Pozostałe wartości dziedziczą ustawienia bazowe.</p>
+              <fieldset className="bs-inspector-fields" disabled={readOnly}>
+                <ResponsiveNumber
+                  label="Szerokość (%)"
+                  value={responsiveValue.width_percent}
+                  min={10}
+                  max={100}
+                  onChange={(value) => updateResponsive("width_percent", value)}
+                />
+                <ResponsiveNumber
+                  label="Minimalna wysokość (px)"
+                  value={responsiveValue.min_height}
+                  min={0}
+                  max={2000}
+                  onChange={(value) => updateResponsive("min_height", value)}
+                />
+                {definition.container && (
+                  <>
+                    <ResponsiveSelect label="Układ" value={responsiveValue.layout} options={[["block", "Blokowy"], ["flex", "Flex"], ["grid", "Siatka"]]} onChange={(value) => updateResponsive("layout", value as ResponsiveLayout["layout"] | undefined)} />
+                    <ResponsiveSelect label="Kierunek" value={responsiveValue.direction} options={[["column", "Kolumna"], ["row", "Wiersz"]]} onChange={(value) => updateResponsive("direction", value as ResponsiveLayout["direction"] | undefined)} />
+                    <ResponsiveNumber label="Kolumny siatki" value={responsiveValue.columns} min={1} max={12} onChange={(value) => updateResponsive("columns", value)} />
+                    <ResponsiveNumber label="Odstęp (px)" value={responsiveValue.gap} min={0} max={64} onChange={(value) => updateResponsive("gap", value)} />
+                    <ResponsiveNumber label="Wypełnienie (px)" value={responsiveValue.padding} min={0} max={64} onChange={(value) => updateResponsive("padding", value)} />
+                    <ResponsiveSelect label="Wyrównanie" value={responsiveValue.align} options={[["stretch", "Rozciągnij"], ["start", "Początek"], ["center", "Środek"], ["end", "Koniec"]]} onChange={(value) => updateResponsive("align", value as ResponsiveLayout["align"] | undefined)} />
+                    <ResponsiveSelect label="Rozmieszczenie" value={responsiveValue.justify} options={[["start", "Początek"], ["center", "Środek"], ["end", "Koniec"], ["space_between", "Równe odstępy"]]} onChange={(value) => updateResponsive("justify", value as ResponsiveLayout["justify"] | undefined)} />
+                  </>
+                )}
+              </fieldset>
+              <button
+                type="button"
+                disabled={readOnly || !node.responsive?.[breakpoint]}
+                onClick={() => {
+                  const next = { ...node.responsive };
+                  delete next[breakpoint];
+                  onResponsiveChange(Object.keys(next).length ? next : undefined);
+                }}
+              >
+                Wyczyść ustawienia dla {breakpoint === "tablet" ? "tabletu" : "telefonu"}
+              </button>
+            </>
+          )}
+        </div>
+      </details>
     </div>
+  );
+}
+
+function ResponsiveNumber({ label, value, min, max, onChange }: {
+  label: string;
+  value: number | undefined;
+  min: number;
+  max: number;
+  onChange: (value: number | undefined) => void;
+}) {
+  const id = `responsive-${label.toLocaleLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+  return (
+    <label htmlFor={id} className="bs-prop">
+      <span>{label}</span>
+      <input id={id} type="number" min={min} max={max} value={value ?? ""} onChange={(event) => onChange(event.target.value === "" ? undefined : Number(event.target.value))} />
+    </label>
+  );
+}
+
+function ResponsiveSelect({ label, value, options, onChange }: {
+  label: string;
+  value: string | undefined;
+  options: [string, string][];
+  onChange: (value: string | undefined) => void;
+}) {
+  const id = `responsive-${label.toLocaleLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+  return (
+    <label htmlFor={id} className="bs-prop">
+      <span>{label}</span>
+      <select id={id} value={value ?? ""} onChange={(event) => onChange(event.target.value || undefined)}>
+        <option value="">Dziedzicz bazowe</option>
+        {options.map(([option, title]) => <option key={option} value={option}>{title}</option>)}
+      </select>
+    </label>
   );
 }

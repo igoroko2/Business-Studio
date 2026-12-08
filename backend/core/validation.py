@@ -298,6 +298,12 @@ class Validator:
                 isinstance(value, bool) or not isinstance(value, int | float)
             ):
                 self._error(prop_where, "Wartość musi być liczbą.")
+            elif prop.type == "number" and not math.isfinite(value):
+                self._error(prop_where, "Wartość musi być liczbą skończoną.")
+            elif prop.type == "number" and prop.minimum is not None and value < prop.minimum:
+                self._error(prop_where, f"Wartość nie może być mniejsza niż {prop.minimum}.")
+            elif prop.type == "number" and prop.maximum is not None and value > prop.maximum:
+                self._error(prop_where, f"Wartość nie może być większa niż {prop.maximum}.")
             elif prop.type == "boolean" and not isinstance(value, bool):
                 self._error(prop_where, "Wartość musi być prawdą albo fałszem.")
             elif prop.type == "enum" and value not in prop.options:
@@ -307,6 +313,16 @@ class Validator:
                 )
             elif prop.type in {"field", "field_list"}:
                 self._check_field_reference(prop.type, value, entity, entity_prop, prop_where)
+            elif prop.type == "workflow":
+                if not isinstance(value, str):
+                    self._error(prop_where, "Identyfikator workflow musi być tekstem.")
+                elif not any(
+                    workflow.id == value
+                    and workflow.enabled
+                    and workflow.trigger.event == "manual"
+                    for workflow in self.bp.workflows
+                ):
+                    self._error(prop_where, "Wskaż aktywny workflow z wyzwalaczem ręcznym.")
 
         self._check_component_rules(node, entity, where)
 
@@ -341,6 +357,10 @@ class Validator:
         """Reguły zależne od konkretnego komponentu."""
         if node.type in {"table", "form", "chart"} and "entity" not in node.props:
             self._error(where, f"Komponent {node.type!r} wymaga wskazania encji.")
+
+        if node.type == "button" and node.props.get("action") == "run_workflow":
+            if not node.props.get("workflow_id"):
+                self._error(where, "Akcja przycisku wymaga wskazania workflow_id.")
 
         if node.type == "chart" and entity is not None:
             self._check_numeric_field(node, entity, "value_field", where)

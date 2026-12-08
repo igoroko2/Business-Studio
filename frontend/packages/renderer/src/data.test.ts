@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Entity } from "./blueprint";
-import { aggregate, groupSum, SampleDataSource } from "./data";
+import { aggregate, groupSum, queryTableRecords, SampleDataSource } from "./data";
 
 const entities: Entity[] = [
   {
@@ -74,5 +74,32 @@ describe("groupSum", () => {
 
   it("brakującą wartość grupuje jako kreskę", () => {
     expect(groupSum([{ id: 1 }], "stan")).toEqual([{ key: "—", value: 1 }]);
+  });
+});
+
+describe("queryTableRecords", () => {
+  const rows = [
+    { id: 1, name: "Żuraw", status: "Aktywny", score: 8 },
+    { id: 2, name: "Aster", status: "Nowy", score: 12 },
+    { id: 3, name: "Bursztyn", status: "Aktywny", score: 4 },
+  ];
+
+  it("filters by configured field and search, then sorts without mutating source rows", () => {
+    const result = queryTableRecords(rows, {
+      columns: ["name", "status"],
+      filterField: "status",
+      filterOperator: "equals",
+      filterValue: "aktywny",
+      sortField: "score",
+      sortOrder: "desc",
+    }, "uraw");
+    expect(result.map((row) => row.id)).toEqual([1]);
+    expect(rows.map((row) => row.id)).toEqual([1, 2, 3]);
+  });
+
+  it("sorts numeric values in ascending or descending order", () => {
+    const config = { columns: ["name"], sortField: "score", sortOrder: "asc" as const };
+    expect(queryTableRecords(rows, config).map((row) => row.score)).toEqual([4, 8, 12]);
+    expect(queryTableRecords(rows, { ...config, sortOrder: "desc" }).map((row) => row.score)).toEqual([12, 8, 4]);
   });
 });

@@ -2,8 +2,14 @@
 
 Ten pakiet uruchamia Builder na `127.0.0.1:8770` i jeden aktywny Live Preview na
 `127.0.0.1:8790`. Studio jest dostępne przez Tailscale Serve na porcie 8444, a podgląd
-pod stałym adresem HTTPS na porcie 8445. Nie jest potrzebna baza PostgreSQL ani dostęp
-do gniazda Dockera. Każdy podgląd używa osobnej, tymczasowej bazy SQLite.
+pod stałym adresem HTTPS na porcie 8445. Rejestr projektów Buildera i historia szkiców
+trafiają do `/var/lib/business-studio/projects.sqlite3`; nie jest potrzebna osobna baza
+PostgreSQL dla samego Studio ani dostęp do gniazda Dockera. Każdy podgląd używa oddzielnej,
+tymczasowej bazy SQLite. Wdrożone aplikacje klientów nadal korzystają z PostgreSQL.
+
+Kontener montuje trwały `/var/lib/business-studio`, aby zachować projekty po aktualizacji
+obrazu. Uwzględnij `projects.sqlite3` w backupie Studio. Nie kopiuj aktywnego pliku bazy
+zwykłym `cp`; do kopii SQLite użyj API backupu SQLite lub zatrzymaj Studio na czas kopii.
 
 Kontener korzysta z sieci hosta, aby proces podglądu mógł słuchać na loopback i działać
 z Tailscale Serve. Nie publikuje portów na LAN ani w Internecie. W Compose nie ma montowania

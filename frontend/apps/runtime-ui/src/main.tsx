@@ -1,7 +1,8 @@
-import { RenderView, type Blueprint, type DataRecord, type DataSource } from "@business-studio/renderer";
+import { applicationThemeStyle, RenderView, type Blueprint, type DataRecord, type DataSource } from "@business-studio/renderer";
 import { StrictMode, useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 
+import "../../../packages/renderer/src/responsive.css";
 import "./runtime.css";
 
 interface RuntimeState {
@@ -85,8 +86,10 @@ function RuntimeApp() {
         blueprint.pages.some((page) => page.id === current) ? current : blueprint.pages[0]?.id ?? null,
       );
       setError(null);
+      return true;
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
+      return false;
     } finally {
       setLoading(false);
     }
@@ -114,6 +117,16 @@ function RuntimeApp() {
     await load();
   }
 
+  async function runManualWorkflow(workflowId: string) {
+    const response = await fetch(`/api/runtime/workflows/${encodeURIComponent(workflowId)}/run`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: requestHeaders(previewRole),
+    });
+    if (!response.ok) throw await responseError(response);
+    if (await load(previewRole)) setNotice("Workflow został uruchomiony.");
+  }
+
   if (loading && !runtime) return <main className="runtime-message">Ładowanie aplikacji…</main>;
   if (error && !runtime) {
     return (
@@ -125,11 +138,16 @@ function RuntimeApp() {
     );
   }
   if (!runtime) return null;
+  const theme = runtime.blueprint.theme;
 
   return (
-    <div className="runtime-app">
+    <div
+      className="runtime-app"
+      data-appearance={theme?.appearance ?? "light"}
+      style={applicationThemeStyle(theme)}
+    >
       <header className="runtime-header">
-        <strong>{runtime.blueprint.meta.name}</strong>
+        <strong>{theme?.logo_text || runtime.blueprint.meta.name}</strong>
         {previewToken && (
           <label>
             Testuj jako{" "}
@@ -155,7 +173,7 @@ function RuntimeApp() {
           {license.message}
         </p>
       )}
-      <div className="runtime-layout">
+      <div className="runtime-layout" data-navigation={theme?.navigation ?? "sidebar"}>
         <nav className="runtime-nav" aria-label="Nawigacja aplikacji">
           {runtime.blueprint.pages.filter((item) => item.in_menu).map((item) => (
             <button
@@ -179,6 +197,7 @@ function RuntimeApp() {
                 entities: runtime.blueprint.entities,
                 mode: "runtime",
                 onSubmit: submit,
+                onAction: runManualWorkflow,
               }}
             />
           ) : (

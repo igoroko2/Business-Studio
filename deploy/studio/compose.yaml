@@ -17,5 +17,6 @@ services:
       BUSINESS_STUDIO_PREVIEW_ROOT: /var/lib/business-studio/previews
       BUSINESS_STUDIO_BUILDER_UI_DIR: /app/frontend/apps/builder/dist
       BUSINESS_STUDIO_RUNTIME_UI_DIR: /app/frontend/apps/runtime-ui/dist
+      BUSINESS_STUDIO_DATA_ROOT: /var/lib/business-studio
     volumes:
-      - /var/lib/business-studio/previews:/var/lib/business-studio/previews
+      - /var/lib/business-studio:/var/lib/business-studio

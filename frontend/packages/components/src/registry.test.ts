@@ -49,6 +49,16 @@ describe("ComponentRegistry", () => {
     expect(registry.defaultProps("button")).toEqual({ text: "Zapisz" });
     expect(registry.defaultProps("nie-ma")).toEqual({});
   });
+
+  it("sprawdza granice właściwości liczbowych", () => {
+    const registry = new ComponentRegistry();
+    expect(() => registry.register({
+      type: "x",
+      label: "X",
+      container: false,
+      props: { size: { type: "number", label: "Rozmiar", min: 1, max: 4, default: 5 } },
+    })).toThrow("wartość domyślna jest poza zakresem");
+  });
 });
 
 describe("wbudowany katalog", () => {
@@ -63,5 +73,11 @@ describe("wbudowany katalog", () => {
     const registry = createBuiltinRegistry();
     expect(registry.get("card")?.container).toBe(true);
     expect(registry.get("table")?.container).toBe(false);
+  });
+
+  it("udostępnia właściwości działania i grupy z rejestru", () => {
+    const registry = createBuiltinRegistry();
+    expect(registry.get("button")?.props["workflow_id"]?.type).toBe("workflow");
+    expect(registry.get("table")?.props["filter_field"]?.group).toBe("Dane");
   });
 });

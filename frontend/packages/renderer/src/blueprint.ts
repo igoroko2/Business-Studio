@@ -51,6 +51,24 @@ export interface ViewNode {
   component_version?: number;
   props?: Record<string, unknown>;
   children?: ViewNode[];
+  responsive?: ResponsiveSettings;
+}
+
+export interface ResponsiveLayout {
+  layout?: "block" | "flex" | "grid";
+  direction?: "row" | "column";
+  columns?: number;
+  gap?: number;
+  padding?: number;
+  align?: "start" | "center" | "end" | "stretch";
+  justify?: "start" | "center" | "end" | "space_between";
+  width_percent?: number;
+  min_height?: number;
+}
+
+export interface ResponsiveSettings {
+  tablet?: ResponsiveLayout;
+  mobile?: ResponsiveLayout;
 }
 
 export interface Page {
@@ -60,6 +78,24 @@ export interface Page {
   in_menu?: boolean;
   root: ViewNode;
 }
+
+export interface ApplicationTheme {
+  primary_color: string;
+  appearance: "light" | "dark" | "system";
+  navigation: "sidebar" | "top";
+  font_family: "system" | "serif" | "monospace";
+  border_radius: "compact" | "comfortable" | "rounded";
+  logo_text: string;
+}
+
+export const DEFAULT_APPLICATION_THEME: ApplicationTheme = {
+  primary_color: "#4F46E5",
+  appearance: "light",
+  navigation: "sidebar",
+  font_family: "system",
+  border_radius: "comfortable",
+  logo_text: "",
+};
 
 export interface Permission {
   entity: string;
@@ -117,6 +153,7 @@ export interface Blueprint {
   meta: { name: string; description?: string };
   entities: Entity[];
   pages: Page[];
+  theme?: ApplicationTheme;
   roles: Role[];
   workflows?: Workflow[];
 }
@@ -129,6 +166,7 @@ export function emptyBlueprint(name = "Nowa aplikacja"): Blueprint {
     meta: { name, description: "" },
     entities: [],
     pages: [],
+    theme: { ...DEFAULT_APPLICATION_THEME },
     roles: [{ name: "admin", label: "Administrator", admin: true, permissions: [] }],
     workflows: [],
   };

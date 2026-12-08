@@ -142,6 +142,69 @@ def test_preview_key_is_required_and_invalid_blueprint_is_rejected(tmp_path, blu
         manager.close()
 
 
+def test_preview_workflow_proxy_runs_and_lists_history_only_with_studio_key(
+    tmp_path, blueprint_document, runtime_ui_dir
+):
+    document = copy.deepcopy(blueprint_document)
+    document["workflows"] = [
+        {
+            "id": "preview_manual_test",
+            "name": "Test podglądu",
+            "enabled": True,
+            "trigger": {"event": "manual"},
+            "steps": [{"type": "set_variable", "name": "result", "value": "ok"}],
+        }
+    ]
+    manager = PreviewManager(
+        ACCESS_KEY,
+        root=tmp_path / "previews",
+        runtime_ui_dir=runtime_ui_dir,
+        startup_timeout=15,
+    )
+    try:
+        with TestClient(create_app(preview_manager=manager)) as client:
+            started = client.post(
+                "/api/previews",
+                headers={"X-Studio-Preview-Key": ACCESS_KEY},
+                json=document,
+            )
+            assert started.status_code == 200
+            preview_id = started.json()["id"]
+
+            run_path = f"/api/previews/{preview_id}/workflows/preview_manual_test/run"
+            assert client.post(run_path).status_code == 401
+            executed = client.post(run_path, headers={"X-Studio-Preview-Key": ACCESS_KEY})
+            assert executed.status_code == 200
+            assert executed.json()["workflow_id"] == "preview_manual_test"
+            assert executed.json()["status"] == "success"
+            assert "#token=" not in executed.text
+
+            history = client.get(
+                f"/api/previews/{preview_id}/workflow-runs?limit=20",
+                headers={"X-Studio-Preview-Key": ACCESS_KEY},
+            )
+            assert history.status_code == 200
+            assert len(history.json()) == 1
+            assert history.json()[0]["workflow_id"] == "preview_manual_test"
+            assert history.json()[0]["status"] == "success"
+            assert "#token=" not in history.text
+
+            missing = client.post(
+                f"/api/previews/{preview_id}/workflows/not_configured/run",
+                headers={"X-Studio-Preview-Key": ACCESS_KEY},
+            )
+            assert missing.status_code == 404
+
+            stopped = client.delete(
+                f"/api/previews/{preview_id}",
+                headers={"X-Studio-Preview-Key": ACCESS_KEY},
+            )
+            assert stopped.status_code == 204
+            assert manager.list() == []
+    finally:
+        manager.close()
+
+
 def test_fixed_preview_port_uses_stable_public_https_url(tmp_path):
     manager = PreviewManager(
         ACCESS_KEY,

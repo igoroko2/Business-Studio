@@ -1,9 +1,12 @@
 export type {
   Blueprint,
+  ApplicationTheme,
   Entity,
   EntityField,
   FieldType,
   Page,
+  ResponsiveLayout,
+  ResponsiveSettings,
   Permission,
   Role,
   ViewNode,
@@ -13,7 +16,7 @@ export type {
   WorkflowTrigger,
   WorkflowValue,
 } from "./blueprint";
-export { FORMAT_VERSION, emptyBlueprint } from "./blueprint";
+export { DEFAULT_APPLICATION_THEME, FORMAT_VERSION, emptyBlueprint } from "./blueprint";
 
 export { checkTree } from "./tree";
 export type { TreeProblem } from "./tree";
@@ -28,6 +31,7 @@ export {
   moveSibling,
   nextId,
   removeNode,
+  setResponsive,
   setProp,
 } from "./tree-ops";
 
@@ -36,3 +40,5 @@ export type { Aggregate, DataRecord, DataSource } from "./data";
 
 export { RenderNode, RenderView } from "./render";
 export type { RenderContext } from "./render";
+export { applicationThemeStyle, contrastRatio, resolveApplicationTheme } from "./theme";
+export type { ApplicationThemeStyles } from "./theme";

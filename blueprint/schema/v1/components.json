@@ -6,7 +6,16 @@
       "label": "Strona",
       "container": true,
       "props": {
-        "title": { "type": "string", "label": "Tytuł", "default": "" }
+        "title": { "type": "string", "label": "Tytuł", "group": "Ogólne", "default": "" },
+        "layout": { "type": "enum", "label": "Układ", "group": "Układ", "default": "flex", "options": ["flex", "grid"] },
+        "direction": { "type": "enum", "label": "Kierunek elementów", "group": "Układ", "default": "column", "options": ["row", "column"] },
+        "columns": { "type": "number", "label": "Kolumny siatki", "group": "Układ", "default": 2, "min": 1, "max": 12 },
+        "gap": { "type": "number", "label": "Odstęp", "group": "Układ", "default": 16, "min": 0, "max": 64 },
+        "padding": { "type": "number", "label": "Wewnętrzny odstęp", "group": "Układ", "default": 16, "min": 0, "max": 64 },
+        "width_percent": { "type": "number", "label": "Szerokość (%)", "group": "Układ", "min": 10, "max": 100 },
+        "min_height": { "type": "number", "label": "Minimalna wysokość (px)", "group": "Układ", "min": 0, "max": 2000 },
+        "align": { "type": "enum", "label": "Wyrównanie elementów", "group": "Układ", "default": "stretch", "options": ["start", "center", "end", "stretch"] },
+        "justify": { "type": "enum", "label": "Rozmieszczenie", "group": "Układ", "default": "start", "options": ["start", "center", "end", "space_between"] }
       }
     },
     {
@@ -14,13 +23,21 @@
       "label": "Kontener",
       "container": true,
       "props": {
+        "layout": { "type": "enum", "label": "Układ", "group": "Układ", "default": "flex", "options": ["flex", "grid"] },
         "direction": {
           "type": "enum",
-          "label": "Kierunek",
+          "label": "Kierunek elementów",
+          "group": "Układ",
           "default": "column",
           "options": ["row", "column"]
         },
-        "gap": { "type": "number", "label": "Odstęp", "default": 16 }
+        "columns": { "type": "number", "label": "Kolumny siatki", "group": "Układ", "default": 2, "min": 1, "max": 12 },
+        "gap": { "type": "number", "label": "Odstęp", "group": "Układ", "default": 16, "min": 0, "max": 64 },
+        "padding": { "type": "number", "label": "Wewnętrzny odstęp", "group": "Układ", "default": 16, "min": 0, "max": 64 },
+        "width_percent": { "type": "number", "label": "Szerokość (%)", "group": "Układ", "min": 10, "max": 100 },
+        "min_height": { "type": "number", "label": "Minimalna wysokość (px)", "group": "Układ", "min": 0, "max": 2000 },
+        "align": { "type": "enum", "label": "Wyrównanie elementów", "group": "Układ", "default": "stretch", "options": ["start", "center", "end", "stretch"] },
+        "justify": { "type": "enum", "label": "Rozmieszczenie", "group": "Układ", "default": "start", "options": ["start", "center", "end", "space_between"] }
       }
     },
     {
@@ -28,7 +45,16 @@
       "label": "Karta",
       "container": true,
       "props": {
-        "title": { "type": "string", "label": "Tytuł", "default": "" }
+        "title": { "type": "string", "label": "Tytuł", "group": "Ogólne", "default": "" },
+        "layout": { "type": "enum", "label": "Układ", "group": "Układ", "default": "flex", "options": ["flex", "grid"] },
+        "direction": { "type": "enum", "label": "Kierunek elementów", "group": "Układ", "default": "column", "options": ["row", "column"] },
+        "columns": { "type": "number", "label": "Kolumny siatki", "group": "Układ", "default": 2, "min": 1, "max": 12 },
+        "gap": { "type": "number", "label": "Odstęp", "group": "Układ", "default": 16, "min": 0, "max": 64 },
+        "padding": { "type": "number", "label": "Wewnętrzny odstęp", "group": "Układ", "default": 16, "min": 0, "max": 64 },
+        "width_percent": { "type": "number", "label": "Szerokość (%)", "group": "Układ", "min": 10, "max": 100 },
+        "min_height": { "type": "number", "label": "Minimalna wysokość (px)", "group": "Układ", "min": 0, "max": 2000 },
+        "align": { "type": "enum", "label": "Wyrównanie elementów", "group": "Układ", "default": "stretch", "options": ["start", "center", "end", "stretch"] },
+        "justify": { "type": "enum", "label": "Rozmieszczenie", "group": "Układ", "default": "start", "options": ["start", "center", "end", "space_between"] }
       }
     },
     {
@@ -36,10 +62,11 @@
       "label": "Tekst",
       "container": false,
       "props": {
-        "content": { "type": "string", "label": "Treść", "default": "" },
+        "content": { "type": "string", "label": "Treść", "group": "Ogólne", "default": "" },
         "variant": {
           "type": "enum",
           "label": "Styl",
+          "group": "Wygląd",
           "default": "body",
           "options": ["heading", "body", "caption"]
         }
@@ -50,14 +77,16 @@
       "label": "Przycisk",
       "container": false,
       "props": {
-        "text": { "type": "string", "label": "Napis", "default": "Zapisz" },
+        "text": { "type": "string", "label": "Napis", "group": "Ogólne", "default": "Zapisz" },
         "variant": {
           "type": "enum",
           "label": "Styl",
+          "group": "Wygląd",
           "default": "primary",
           "options": ["primary", "secondary", "danger"]
         },
-        "action": { "type": "string", "label": "Akcja", "default": "" }
+        "action": { "type": "string", "label": "Akcja", "group": "Akcje", "default": "" },
+        "workflow_id": { "type": "workflow", "label": "Workflow ręczny", "group": "Akcje" }
       }
     },
     {
@@ -65,10 +94,15 @@
       "label": "Tabela",
       "container": false,
       "props": {
-        "entity": { "type": "entity", "label": "Encja" },
-        "columns": { "type": "field_list", "label": "Kolumny" },
-        "page_size": { "type": "number", "label": "Wierszy na stronie", "default": 25 },
-        "searchable": { "type": "boolean", "label": "Wyszukiwanie", "default": true }
+        "entity": { "type": "entity", "label": "Encja", "group": "Dane" },
+        "columns": { "type": "field_list", "label": "Kolumny", "group": "Dane" },
+        "page_size": { "type": "number", "label": "Wierszy na stronie", "group": "Dane", "default": 25 },
+        "searchable": { "type": "boolean", "label": "Wyszukiwanie", "group": "Dane", "default": true },
+        "filter_field": { "type": "field", "label": "Pole filtra", "group": "Dane" },
+        "filter_operator": { "type": "enum", "label": "Warunek filtra", "group": "Dane", "default": "contains", "options": ["contains", "equals"] },
+        "filter_value": { "type": "string", "label": "Wartość filtra", "group": "Dane", "default": "" },
+        "sort_field": { "type": "field", "label": "Sortuj według", "group": "Dane" },
+        "sort_order": { "type": "enum", "label": "Kolejność sortowania", "group": "Dane", "default": "asc", "options": ["asc", "desc"] }
       }
     },
     {

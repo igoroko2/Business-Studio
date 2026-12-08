@@ -63,6 +63,8 @@ Każdy etap to osobny Pull Request — kompletny i gotowy do rozbudowy.
 | 5 | Workflow Engine | gotowe (PR #5) |
 | 6 | Live Preview i licencjonowanie | gotowe (PR #6) |
 | 7 | Deployment Manager, wersjonowanie, kopie zapasowe | gotowe (PR #7) |
+| 8 | Professional Builder & UI/UX | w toku — 8.7 testy użytkowe i odbiór |
+| 9–15 | Moduły, integracje, BI, bezpieczeństwo, pilotaż, centrum klientów i dojrzałość produktu | zaplanowane |
 
 ## Workflow Engine
 
@@ -85,15 +87,17 @@ npm test
 npm run build
 ```
 
-### Ostatnia weryfikacja lokalna
+### Ostatnia lokalna weryfikacja Etapu 8 (8.1–8.6)
 
 | Zestaw | Wynik |
 |---|---|
-| Ruff | zaliczony |
-| backend (`backend/tests/`) | 82 zaliczone |
-| frontend (`frontend/**/*.test.ts`) | 57 zaliczonych |
-| TypeScript | zaliczony dla wszystkich pakietów |
-| build Builder i Runtime UI | zaliczony |
+| Ruff | wszystkie kontrole zaliczone |
+| backend (`backend/tests/`) | 185 passed, 5 skipped (wymagają PostgreSQL przez `TEST_DATABASE_URL`) |
+| frontend (Vitest) | 103 passed |
+| TypeScript | cztery pakiety bez diagnostyk |
+| build Builder i Runtime UI | oba buildy Vite zaliczone |
+
+Testy backendu wymagające loopback uruchomiono w lokalnym środowisku testowym. `npm` nie jest zainstalowany; Vitest, TypeScript i Vite uruchomiono bezpośrednio z `node_modules/.bin`. Nie wykonano interaktywnego odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.
 
 Obraz `deploy/Dockerfile.runtime` jest budowany przez job `runtime-image` w GitHub Actions.
 Na lokalnym komputerze Docker nie jest zainstalowany.
@@ -101,6 +105,8 @@ Na lokalnym komputerze Docker nie jest zainstalowany.
 ## Dokumentacja
 
 - [Architektura](docs/ARCHITEKTURA.md)
+- [Status projektu](docs/PROJECT_STATUS.md)
+- [Plan Etapu 8](docs/stages/STAGE_08.md)
 - [Wdrożenia, wersjonowanie i backupy](deploy/README.md)
 - [Instalacja testowa na Raspberry Pi](deploy/studio/README.md)
 - [Workflow Engine](docs/WORKFLOWS.md)

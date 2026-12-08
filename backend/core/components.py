@@ -8,6 +8,7 @@ się rozjechać.
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -18,15 +19,20 @@ CATALOG_PATH = REPO_ROOT / "blueprint" / "schema" / "v1" / "components.json"
 
 # Typy właściwości. "entity", "field" i "field_list" to odwołania do modelu danych
 # i są sprawdzane względem encji z Blueprintu.
-PROP_TYPES = frozenset({"string", "number", "boolean", "enum", "entity", "field", "field_list"})
+PROP_TYPES = frozenset(
+    {"string", "number", "boolean", "enum", "entity", "field", "field_list", "workflow"}
+)
 
 
 @dataclass(frozen=True)
 class PropDefinition:
     type: str
     label: str
+    group: str | None = None
     default: Any = None
     options: tuple[str, ...] = ()
+    minimum: float | int | None = None
+    maximum: float | int | None = None
 
 
 @dataclass(frozen=True)
@@ -57,8 +63,11 @@ class ComponentCatalog:
                         name: {
                             "type": p.type,
                             "label": p.label,
+                            **({"group": p.group} if p.group is not None else {}),
                             **({"default": p.default} if p.default is not None else {}),
                             **({"options": list(p.options)} if p.options else {}),
+                            **({"min": p.minimum} if p.minimum is not None else {}),
+                            **({"max": p.maximum} if p.maximum is not None else {}),
                         }
                         for name, p in c.props.items()
                     },
@@ -79,14 +88,33 @@ def parse_catalog(raw: dict[str, Any]) -> ComponentCatalog:
         for name, prop in item.get("props", {}).items():
             if prop["type"] not in PROP_TYPES:
                 raise ValueError(f"{ctype}.{name}: nieznany typ właściwości {prop['type']!r}.")
+            group = prop.get("group")
+            if group is not None and (not isinstance(group, str) or not group.strip()):
+                raise ValueError(f"{ctype}.{name}: grupa właściwości musi być niepustym tekstem.")
             options = tuple(prop.get("options", ()))
             if prop["type"] == "enum" and not options:
                 raise ValueError(f"{ctype}.{name}: właściwość enum wymaga listy options.")
+            minimum = prop.get("min")
+            maximum = prop.get("max")
+            if (minimum is not None or maximum is not None) and prop["type"] != "number":
+                raise ValueError(f"{ctype}.{name}: zakres min/max dotyczy tylko liczb.")
+            for bound in (minimum, maximum):
+                if bound is not None and (
+                    isinstance(bound, bool)
+                    or not isinstance(bound, int | float)
+                    or not math.isfinite(bound)
+                ):
+                    raise ValueError(f"{ctype}.{name}: zakres min/max musi być skończoną liczbą.")
+            if minimum is not None and maximum is not None and minimum > maximum:
+                raise ValueError(f"{ctype}.{name}: min nie może być większe od max.")
             props[name] = PropDefinition(
                 type=prop["type"],
                 label=prop["label"],
+                group=group,
                 default=prop.get("default"),
                 options=options,
+                minimum=minimum,
+                maximum=maximum,
             )
         components[ctype] = ComponentDefinition(
             type=ctype, label=item["label"], container=bool(item["container"]), props=props
