@@ -5,7 +5,7 @@
 - **Etap:** 8 — Professional Builder & UI/UX.
 - **Podetap:** 8.4 — ergonomia tabel Runtime. PR #28–#37 są scalone; 8.0–8.2 ukończone, 8.3–8.6 częściowo wdrożone, 8.7 (odbiór) otwarty.
 - **Baza audytu:** `main` po scaleniu PR #37, commit `06ff9effbc1c707d0172a207d4480ffb7ae7d392`.
-- **Bieżąca gałąź:** `codex/stage-8-table-ux`, zawiera wcześniejsze commity `15c9331` i `03d1576` oraz lokalne zmiany ergonomii tabeli oczekujące na commit/push. Dodaje sortowanie nagłówkami, opóźnione wyszukiwanie i zakres/liczbę wyników. GitHub nie pokazuje PR dla tej gałęzi; CI PR nie uruchomił się.
+- **Bieżąca gałąź:** `codex/stage-8-table-ux`, wypchnięta do `14ed55e` (commity `15c9331`, `03d1576`, `14ed55e`). Dodaje sortowanie nagłówkami, opóźnione wyszukiwanie i zakres/liczbę wyników. GitHub nie pokazuje PR dla tej gałęzi; CI PR nie uruchomił się.
 - **PR #37:** scalony 2026-12-08. CI #132 oraz PostgreSQL integration #27 przeszły.
 - **PR #36:** zamknięty przez użytkownika 2026-12-08; SEC-08 jest już w scalonym PR #35. PR #36 zawierał wyłącznie nieaktualne dokumenty i miał konflikt w `docs/PROJECT_STATUS.md`; nie scalać.
 - **Roadmap źródłowy:** [MASTER_ROADMAP.md](MASTER_ROADMAP.md) — śledzona w repozytorium kopia zatwierdzonego planu etapów 8–15.
