@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import os
+from collections.abc import Iterator
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import MetaData, Table, create_engine, event, inspect, select
@@ -38,7 +41,12 @@ from studio.app import create_app
 
 
 @pytest.fixture
-def engine() -> Engine:
+def engine(request: pytest.FixtureRequest) -> Iterator[Engine]:
+    # The dedicated PostgreSQL workflow reuses the full runtime suite against PG 16.
+    if os.environ.get("TEST_DATABASE_URL"):
+        yield request.getfixturevalue("postgres_engine")
+        return
+
     # TestClient serves requests on a worker thread. Keep one in-memory SQLite
     # connection so setup and request handlers see the same test database.
     database = create_engine(
@@ -54,8 +62,10 @@ def engine() -> Engine:
         cursor.execute("PRAGMA foreign_keys=ON")
         cursor.close()
 
-    return database
-
+    try:
+        yield database
+    finally:
+        database.dispose()
 
 @pytest.fixture
 def blueprint() -> Blueprint:
