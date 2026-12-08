@@ -1,0 +1,1357 @@
+"""Immutable Blueprint releases, staged Runtime deployments, and verified backups."""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import shutil
+import socket
+import sqlite3
+import subprocess
+import threading
+import time
+import urllib.error
+import urllib.request
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from pydantic import BaseModel, ConfigDict, Field
+
+from core.loader import load_document
+from runtime.licensing import LicenseManager
+
+RUNTIME_VERSION = "0.2.0"
+
+
+class DeploymentError(RuntimeError):
+    """A release or deployment cannot safely proceed."""
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def _canonical(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def _slug(value: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")[:40]
+    return slug or "app"
+
+
+def _component_versions(document: dict[str, Any]) -> list[dict[str, Any]]:
+    components: dict[tuple[str, int], int] = {}
+
+    def visit(node: dict[str, Any]) -> None:
+        key = (str(node["type"]), int(node.get("component_version", 1)))
+        components[key] = components.get(key, 0) + 1
+        for child in node.get("children", []):
+            visit(child)
+
+    for page in document.get("pages", []):
+        visit(page["root"])
+    return [
+        {"type": component, "version": version, "count": count}
+        for (component, version), count in sorted(components.items())
+    ]
+
+
+class ReleaseStore:
+    """Small transactional SQLite ledger for apps, immutable releases, and deployments."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
+        with self._session() as connection:
+            connection.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS release_apps (
+                    app_id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    installation_id TEXT NOT NULL UNIQUE,
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS release_versions (
+                    app_id TEXT NOT NULL REFERENCES release_apps(app_id),
+                    version INTEGER NOT NULL,
+                    blueprint_version INTEGER NOT NULL,
+                    app_version TEXT NOT NULL,
+                    status TEXT NOT NULL CHECK(status IN ('draft','published')),
+                    change_type TEXT NOT NULL,
+                    change_note TEXT NOT NULL,
+                    component_versions_json TEXT NOT NULL,
+                    blueprint_json TEXT NOT NULL,
+                    sha256 TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    published_at TEXT,
+                    PRIMARY KEY(app_id, version)
+                );
+                CREATE TABLE IF NOT EXISTS release_deployments (
+                    deployment_id TEXT PRIMARY KEY,
+                    app_id TEXT NOT NULL REFERENCES release_apps(app_id),
+                    version INTEGER NOT NULL,
+                    status TEXT NOT NULL,
+                    health TEXT NOT NULL,
+                    license_state TEXT NOT NULL,
+                    url TEXT NOT NULL,
+                    bind_host TEXT NOT NULL,
+                    port INTEGER NOT NULL,
+                    service_name TEXT NOT NULL,
+                    project_name TEXT NOT NULL,
+                    runtime_version TEXT NOT NULL,
+                    activation_marker TEXT NOT NULL,
+                    compose_path TEXT NOT NULL,
+                    env_path TEXT NOT NULL,
+                    backup_path TEXT,
+                    last_update TEXT NOT NULL
+                );
+                """
+            )
+        if os.name != "nt":
+            try:
+                self.path.chmod(0o600)
+            except OSError:
+                pass
+
+    def _connect(self) -> sqlite3.Connection:
+        connection = sqlite3.connect(self.path, timeout=30)
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA foreign_keys=ON")
+        connection.execute("PRAGMA journal_mode=WAL")
+        return connection
+
+    @contextmanager
+    def _session(self) -> Iterator[sqlite3.Connection]:
+        connection = self._connect()
+        try:
+            with connection:
+                yield connection
+        finally:
+            connection.close()
+
+    def create_app(self, app_id: str, name: str, installation_id: str) -> None:
+        with self._lock, self._session() as connection:
+            connection.execute(
+                "INSERT INTO release_apps VALUES (?, ?, ?, ?)",
+                (app_id, name, installation_id, _now()),
+            )
+
+    def get_app(self, app_id: str) -> dict[str, Any] | None:
+        with self._session() as connection:
+            row = connection.execute(
+                "SELECT * FROM release_apps WHERE app_id=?", (app_id,)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def add_version(
+        self,
+        app_id: str,
+        document: dict[str, Any],
+        note: str,
+        change_type: str,
+        status_value: str = "draft",
+    ) -> dict[str, Any]:
+        with self._lock, self._session() as connection:
+            app = connection.execute(
+                "SELECT app_id FROM release_apps WHERE app_id=?", (app_id,)
+            ).fetchone()
+            if app is None:
+                raise DeploymentError("Nie znaleziono aplikacji.")
+            latest = connection.execute(
+                "SELECT version, blueprint_version, app_version FROM release_versions "
+                "WHERE app_id=? ORDER BY version DESC LIMIT 1",
+                (app_id,),
+            ).fetchone()
+            version = int(latest["version"]) + 1 if latest else 1
+            bp_version = int(latest["blueprint_version"]) + 1 if latest else 1
+            if latest:
+                version_match = re.fullmatch(
+                    r"(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?", latest["app_version"]
+                )
+                if version_match is None:
+                    raise DeploymentError("Poprzednia wersja aplikacji ma niepoprawny SemVer.")
+                major, minor, patch = (int(part) for part in version_match.groups())
+                app_version = f"{major}.{minor}.{patch + 1}"
+            else:
+                app_version = str(document.get("app_version", "0.1.0"))
+            document = dict(document)
+            document["blueprint_version"] = bp_version
+            document["app_version"] = app_version
+            encoded = _canonical(document)
+            digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+            components = _component_versions(document)
+            connection.execute(
+                "INSERT INTO release_versions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    app_id,
+                    version,
+                    bp_version,
+                    app_version,
+                    status_value,
+                    change_type,
+                    note[:1000],
+                    _canonical(components),
+                    encoded,
+                    digest,
+                    _now(),
+                    None,
+                ),
+            )
+            row = connection.execute(
+                "SELECT * FROM release_versions WHERE app_id=? AND version=?",
+                (app_id, version),
+            ).fetchone()
+        return self._version_dict(row)
+
+    @staticmethod
+    def _version_dict(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
+        result = dict(row)
+        result["component_versions"] = json.loads(result.pop("component_versions_json"))
+        result["blueprint"] = json.loads(result.pop("blueprint_json"))
+        return result
+
+    def get_version(self, app_id: str, version: int) -> dict[str, Any] | None:
+        with self._session() as connection:
+            row = connection.execute(
+                "SELECT * FROM release_versions WHERE app_id=? AND version=?",
+                (app_id, version),
+            ).fetchone()
+        return self._version_dict(row) if row else None
+
+    def list_versions(self, app_id: str) -> list[dict[str, Any]]:
+        with self._session() as connection:
+            rows = connection.execute(
+                "SELECT * FROM release_versions WHERE app_id=? ORDER BY version DESC", (app_id,)
+            ).fetchall()
+        return [self._version_dict(row) for row in rows]
+
+    def publish(self, app_id: str, version: int) -> dict[str, Any]:
+        with self._lock, self._session() as connection:
+            row = connection.execute(
+                "SELECT * FROM release_versions WHERE app_id=? AND version=?",
+                (app_id, version),
+            ).fetchone()
+            if row is None:
+                raise DeploymentError("Nie znaleziono wersji Blueprintu.")
+            if row["status"] != "draft":
+                raise DeploymentError("Opublikowana wersja jest niezmienna.")
+            connection.execute(
+                "UPDATE release_versions SET status='published', published_at=? "
+                "WHERE app_id=? AND version=?",
+                (_now(), app_id, version),
+            )
+        return self.get_version(app_id, version) or {}
+
+    def active_deployment(self, app_id: str) -> dict[str, Any] | None:
+        with self._session() as connection:
+            row = connection.execute(
+                "SELECT * FROM release_deployments WHERE app_id=? AND status='active' "
+                "ORDER BY last_update DESC LIMIT 1",
+                (app_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def list_deployments(self, app_id: str) -> list[dict[str, Any]]:
+        with self._session() as connection:
+            rows = connection.execute(
+                "SELECT * FROM release_deployments WHERE app_id=? ORDER BY last_update DESC",
+                (app_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def previous_deployment(self, app_id: str, version: int) -> dict[str, Any] | None:
+        with self._session() as connection:
+            row = connection.execute(
+                "SELECT * FROM release_deployments WHERE app_id=? AND version=? "
+                "AND status='inactive' ORDER BY last_update DESC LIMIT 1",
+                (app_id, version),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def save_deployment(self, value: dict[str, Any]) -> None:
+        columns = (
+            "deployment_id,app_id,version,status,health,license_state,url,bind_host,port,"
+            "service_name,project_name,runtime_version,activation_marker,compose_path,"
+            "env_path,backup_path,last_update"
+        )
+        with self._lock, self._session() as connection:
+            if value["status"] == "active":
+                connection.execute(
+                    "UPDATE release_deployments SET status='inactive',last_update=? "
+                    "WHERE app_id=? AND status='active'",
+                    (_now(), value["app_id"]),
+                )
+            connection.execute(
+                f"INSERT OR REPLACE INTO release_deployments ({columns}) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                tuple(value[key] for key in columns.split(",")),
+            )
+
+
+class BackupManager:
+    """Encrypts PostgreSQL dumps and publishes only checksummed, restorable archives."""
+
+    def __init__(self, identity: Path | None, recipient: str | None, retention_days: int = 90):
+        self.identity = identity
+        self.recipient = recipient
+        self.retention_days = retention_days
+
+    @staticmethod
+    def _run(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess:
+        return subprocess.run(args, check=True, capture_output=True, timeout=300, **kwargs)
+
+    def create(self, deployment: dict[str, Any], root: Path) -> dict[str, Any]:
+        if not self.identity or not self.recipient:
+            raise DeploymentError(
+                "Kopie wymagają BUSINESS_STUDIO_BACKUP_AGE_IDENTITY i "
+                "BUSINESS_STUDIO_BACKUP_AGE_RECIPIENT."
+            )
+        if shutil.which("age") is None or shutil.which("age-keygen") is None:
+            raise DeploymentError("Brakuje poleceń age i age-keygen na serwerze Studio.")
+        if not self.identity.is_file():
+            raise DeploymentError("Nie znaleziono prywatnego klucza age.")
+        if os.name != "nt" and self.identity.stat().st_mode & 0o077:
+            raise DeploymentError("Plik klucza age musi mieć uprawnienia 0600.")
+        key = self._run(["age-keygen", "-y", str(self.identity)]).stdout.decode().strip()
+        if not hmac.compare_digest(key, self.recipient):
+            raise DeploymentError("Odbiorca age nie pasuje do prywatnego klucza kopii.")
+
+        directory = root / "backups"
+        directory.mkdir(parents=True, exist_ok=True)
+        if os.name != "nt":
+            directory.chmod(0o700)
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+        backup_id = f"{deployment['app_id']}-{stamp}-{secrets.token_hex(4)}"
+        final = directory / f"{backup_id}.dump.age"
+        partial = directory / f".{backup_id}.partial"
+        compose = deployment["compose_path"]
+        env_file = deployment["env_path"]
+        project = deployment["project_name"]
+        dump = subprocess.Popen(
+            [
+                "docker",
+                "compose",
+                "--env-file",
+                env_file,
+                "-p",
+                project,
+                "-f",
+                compose,
+                "exec",
+                "-T",
+                "db",
+                "pg_dump",
+                "-Fc",
+                "-U",
+                "studio",
+                "business_studio",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        assert dump.stdout is not None
+        with partial.open("xb") as stream:
+            encrypt = subprocess.Popen(
+                ["age", "-r", self.recipient],
+                stdin=dump.stdout,
+                stdout=stream,
+                stderr=subprocess.PIPE,
+            )
+            dump.stdout.close()
+            age_error = encrypt.communicate(timeout=300)[1]
+            dump_error = dump.communicate(timeout=300)[1]
+        if dump.returncode != 0 or encrypt.returncode != 0:
+            partial.unlink(missing_ok=True)
+            detail = (age_error or dump_error).decode(errors="replace")[-1000:]
+            raise DeploymentError(f"Nie udało się utworzyć zaszyfrowanej kopii: {detail}")
+
+        docker_base = [
+            "docker",
+            "compose",
+            "--env-file",
+            env_file,
+            "-p",
+            project,
+            "-f",
+            compose,
+            "exec",
+            "-T",
+            "db",
+        ]
+        check_database = f"backup_check_{secrets.token_hex(4)}"
+        self._run([*docker_base, "createdb", "-U", "studio", check_database])
+        decrypt = subprocess.Popen(
+            ["age", "-d", "-i", str(self.identity), str(partial)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        assert decrypt.stdout is not None
+        restore = subprocess.Popen(
+            [
+                *docker_base,
+                "pg_restore",
+                "--exit-on-error",
+                "--no-owner",
+                "--no-acl",
+                "-U",
+                "studio",
+                "-d",
+                check_database,
+            ],
+            stdin=decrypt.stdout,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+        )
+        decrypt.stdout.close()
+        restore_error = restore.communicate(timeout=300)[1]
+        decrypt_error = decrypt.communicate(timeout=300)[1]
+        if restore.returncode != 0 or decrypt.returncode != 0:
+            self._run([*docker_base, "dropdb", "--if-exists", "-U", "studio", check_database])
+            partial.unlink(missing_ok=True)
+            detail = (restore_error or decrypt_error).decode(errors="replace")[-1000:]
+            raise DeploymentError(f"Kopia nie przeszła próby odtworzenia: {detail}")
+        self._run([*docker_base, "dropdb", "-U", "studio", check_database])
+
+        digest = hashlib.sha256(partial.read_bytes()).hexdigest()
+        manifest = {
+            "backup_id": backup_id,
+            "app_id": deployment["app_id"],
+            "version": deployment["version"],
+            "created_at": _now(),
+            "sha256": digest,
+            "file": final.name,
+            "encrypted": True,
+            "restore_test": "passed",
+        }
+        try:
+            os.link(partial, final)  # Atomic no-overwrite publication on the same filesystem.
+        except FileExistsError as error:
+            partial.unlink(missing_ok=True)
+            raise DeploymentError("Plik kopii już istnieje; nie zostanie nadpisany.") from error
+        partial.unlink()
+        if os.name != "nt":
+            final.chmod(0o600)
+        (directory / f"{backup_id}.json").write_text(
+            json.dumps(manifest, indent=2), encoding="utf-8"
+        )
+        self.prune(directory)
+        return manifest
+
+    def restore(self, manifest: dict[str, Any], directory: Path, target: dict[str, Any]) -> None:
+        if not self.identity or not self.recipient:
+            raise DeploymentError("Odtwarzanie wymaga skonfigurowanego klucza age.")
+        backup_path = directory / manifest["file"]
+        try:
+            if backup_path.resolve().parent != directory.resolve():
+                raise DeploymentError("Ścieżka kopii wykracza poza katalog aplikacji.")
+            digest = hashlib.sha256(backup_path.read_bytes()).hexdigest()
+        except OSError as error:
+            raise DeploymentError("Nie można odczytać kopii do odtworzenia.") from error
+        if not hmac.compare_digest(digest, manifest["sha256"]):
+            raise DeploymentError("Suma kontrolna kopii nie zgadza się z manifestem.")
+        decrypt = subprocess.Popen(
+            ["age", "-d", "-i", str(self.identity), str(backup_path)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        assert decrypt.stdout is not None
+        restore = subprocess.Popen(
+            [
+                "docker",
+                "compose",
+                "--env-file",
+                target["env_path"],
+                "-p",
+                target["project_name"],
+                "-f",
+                target["compose_path"],
+                "exec",
+                "-T",
+                "db",
+                "pg_restore",
+                "--clean",
+                "--if-exists",
+                "--exit-on-error",
+                "--no-owner",
+                "--no-acl",
+                "-U",
+                "studio",
+                "-d",
+                "business_studio",
+            ],
+            stdin=decrypt.stdout,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+        )
+        decrypt.stdout.close()
+        restore_error = restore.communicate(timeout=900)[1]
+        decrypt_error = decrypt.communicate(timeout=900)[1]
+        if restore.returncode != 0 or decrypt.returncode != 0:
+            detail = (restore_error or decrypt_error).decode(errors="replace")[-1000:]
+            raise DeploymentError(f"Nie udało się odtworzyć bazy kandydata: {detail}")
+
+    @staticmethod
+    def list_verified(directory: Path) -> list[dict[str, Any]]:
+        backups: list[dict[str, Any]] = []
+        for manifest_path in sorted(directory.glob("*.json"), reverse=True):
+            try:
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                backup_path = directory / manifest["file"]
+                if backup_path.resolve().parent != directory.resolve():
+                    continue
+                actual = hashlib.sha256(backup_path.read_bytes()).hexdigest()
+                if hmac.compare_digest(actual, manifest["sha256"]):
+                    backups.append(manifest)
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+        return backups
+
+    def prune(self, directory: Path) -> None:
+        cutoff = datetime.now(UTC) - timedelta(days=self.retention_days)
+        for manifest_path in directory.glob("*.json"):
+            try:
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                created = datetime.fromisoformat(manifest["created_at"])
+                if created < cutoff:
+                    backup_path = directory / manifest["file"]
+                    backup_path.unlink(missing_ok=True)
+                    manifest_path.unlink(missing_ok=True)
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+
+
+class DeploymentManager:
+    """Coordinates immutable releases and side-by-side Runtime cutovers."""
+
+    def __init__(
+        self,
+        root: Path,
+        access_key: str,
+        license_public_key: str | None,
+        *,
+        bind_host: str = "127.0.0.1",
+        public_host: str | None = None,
+        repository_root: Path | None = None,
+        command_runner=None,
+        health_check=None,
+    ) -> None:
+        if len(access_key) < 32:
+            raise ValueError("BUSINESS_STUDIO_DEPLOYMENT_KEY musi mieć co najmniej 32 znaki.")
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+", bind_host):
+            raise ValueError("Adres wiązania wdrożeń musi być adresem IP lub nazwą hosta.")
+        self.root = root.resolve()
+        self.root.mkdir(parents=True, exist_ok=True)
+        if os.name != "nt":
+            self.root.chmod(0o700)
+        self.access_key = access_key
+        self.license_public_key = license_public_key
+        self.bind_host = bind_host
+        self.public_host = public_host or "127.0.0.1"
+        self.repository_root = repository_root or Path(__file__).resolve().parents[2]
+        self.store = ReleaseStore(self.root / "deployment-registry.sqlite3")
+        self.backups = BackupManager(
+            Path(os.environ["BUSINESS_STUDIO_BACKUP_AGE_IDENTITY"])
+            if os.environ.get("BUSINESS_STUDIO_BACKUP_AGE_IDENTITY")
+            else None,
+            os.environ.get("BUSINESS_STUDIO_BACKUP_AGE_RECIPIENT"),
+        )
+        self._command_runner = command_runner or self._run_command
+        self._health_check = health_check or self._check_health
+        self._lock = threading.RLock()
+
+    @staticmethod
+    def _run_command(args: list[str], cwd: Path, timeout: int = 300) -> None:
+        subprocess.run(args, cwd=cwd, check=True, capture_output=True, text=True, timeout=timeout)
+
+    @staticmethod
+    def _check_health(url: str, timeout: float = 90) -> bool:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            try:
+                with urllib.request.urlopen(f"{url}/healthz", timeout=2) as response:
+                    if response.status == 200 and json.load(response).get("status") == "ok":
+                        return True
+            except (OSError, urllib.error.URLError, ValueError):
+                time.sleep(1)
+        return False
+
+    def _runtime_exec(self, deployment: dict[str, Any], *command: str) -> None:
+        self._command_runner(
+            [
+                "docker", "compose", "--env-file", deployment["env_path"], "-p",
+                deployment["project_name"], "-f", deployment["compose_path"],
+                "exec", "-T", deployment["service_name"], *command,
+            ],
+            cwd=self.repository_root,
+            timeout=60,
+        )
+
+    def _activate_runtime(self, deployment: dict[str, Any]) -> None:
+        self._runtime_exec(deployment, "touch", deployment["activation_marker"])
+
+    def _deactivate_runtime(self, deployment: dict[str, Any]) -> None:
+        self._runtime_exec(deployment, "rm", "-f", deployment["activation_marker"])
+        self._command_runner(
+            [
+                "docker", "compose", "--env-file", deployment["env_path"], "-p",
+                deployment["project_name"], "-f", deployment["compose_path"], "stop",
+                deployment["service_name"],
+            ],
+            cwd=self.repository_root,
+            timeout=120,
+        )
+
+    def create_app(self, document: dict[str, Any], note: str = "") -> dict[str, Any]:
+        loaded = load_document(document)
+        if not loaded.ok or loaded.blueprint is None:
+            raise DeploymentError("Blueprint nie przeszedł walidacji publikacyjnej.")
+        base = _slug(loaded.blueprint.meta.name)
+        app_id = f"{base}-{secrets.token_hex(4)}"
+        installation_id = str(uuid.uuid4())
+        self.store.create_app(app_id, loaded.blueprint.meta.name, installation_id)
+        version = self.store.add_version(
+            app_id, loaded.blueprint.model_dump(mode="json"), note, "draft"
+        )
+        return {"app_id": app_id, "installation_id": installation_id, "version": version}
+
+    def create_version(
+        self, app_id: str, document: dict[str, Any], note: str = ""
+    ) -> dict[str, Any]:
+        loaded = load_document(document)
+        if not loaded.ok or loaded.blueprint is None:
+            raise DeploymentError("Blueprint nie przeszedł walidacji publikacyjnej.")
+        return self.store.add_version(
+            app_id, loaded.blueprint.model_dump(mode="json"), note, "draft"
+        )
+
+    def rollback_version(self, app_id: str, version: int, note: str = "") -> dict[str, Any]:
+        source = self.store.get_version(app_id, version)
+        if source is None or source["status"] != "published":
+            raise DeploymentError("Wycofać można tylko opublikowaną wersję.")
+        return self.store.add_version(
+            app_id, source["blueprint"], note or f"Rollback do wersji {version}", "rollback"
+        )
+
+    def publish(self, app_id: str, version: int) -> dict[str, Any]:
+        item = self.store.get_version(app_id, version)
+        if item is None:
+            raise DeploymentError("Nie znaleziono wersji Blueprintu.")
+        loaded = load_document(item["blueprint"])
+        if not loaded.ok:
+            raise DeploymentError("Blueprint nie przeszedł ponownej walidacji publikacyjnej.")
+        return self.store.publish(app_id, version)
+
+    def activate_license(self, app_id: str, document: dict[str, Any]) -> dict[str, Any]:
+        app = self.store.get_app(app_id)
+        if app is None:
+            raise DeploymentError("Nie znaleziono aplikacji.")
+        if not self.license_public_key:
+            raise DeploymentError("Studio nie ma skonfigurowanego klucza publicznego licencji.")
+        try:
+            candidate = LicenseManager(self.license_public_key, app["installation_id"])
+            result = candidate.install(document)
+        except (ValueError, TypeError) as error:
+            raise DeploymentError("Licencja nie przeszła weryfikacji.") from error
+        if result.read_only:
+            raise DeploymentError("Licencja jest nieaktywna, nieprawidłowa lub wygasła.")
+        manager = LicenseManager(
+            self.license_public_key,
+            app["installation_id"],
+            storage_path=self.root / "apps" / app_id / "license-store.json",
+        )
+        return manager.install(document).to_dict()
+
+    def deploy(
+        self,
+        app_id: str,
+        version: int,
+        license_document: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        with self._lock:
+            app = self.store.get_app(app_id)
+            release = self.store.get_version(app_id, version)
+            if app is None or release is None:
+                raise DeploymentError("Nie znaleziono aplikacji lub wersji Blueprintu.")
+            if release["status"] != "published":
+                raise DeploymentError("Do wdrożenia Blueprint musi być opublikowany.")
+            if not self.license_public_key:
+                raise DeploymentError("Studio nie ma skonfigurowanego klucza publicznego licencji.")
+            app_root = self.root / "apps" / app_id
+            app_root.mkdir(parents=True, exist_ok=True)
+            if os.name != "nt":
+                app_root.chmod(0o700)
+            env_path = app_root / ".env"
+            self._ensure_environment(env_path)
+            supplied_license = license_document is not None
+            if license_document is None:
+                try:
+                    license_document = json.loads(
+                        (app_root / "license-store.json").read_text(encoding="utf-8")
+                    )["license"]
+                except (OSError, ValueError, KeyError, TypeError) as error:
+                    raise DeploymentError("Najpierw aktywuj licencję tej instalacji.") from error
+            if supplied_license:
+                license_status = self.activate_license(app_id, license_document)
+            else:
+                stored_license = LicenseManager(
+                    self.license_public_key,
+                    app["installation_id"],
+                    storage_path=app_root / "license-store.json",
+                )
+                license_status = stored_license.current_status()
+                if license_status.read_only:
+                    raise DeploymentError("Licencja jest nieaktywna, nieprawidłowa lub wygasła.")
+            license_state = (
+                license_status["status"]
+                if isinstance(license_status, dict)
+                else license_status.status
+            )
+
+            previous = self.store.active_deployment(app_id)
+            backup_manifest = None
+            roles = release["blueprint"].get("roles", [])
+            if not roles:
+                raise DeploymentError("Blueprint musi mieć co najmniej jedną rolę Runtime.")
+            version_root = app_root / "releases" / f"v{version}"
+            version_root.mkdir(parents=True, exist_ok=True)
+            if os.name != "nt":
+                version_root.chmod(0o700)
+            login_urls, auth_snapshot, token_registry = self._prepare_auth(app_root, roles)
+            self._write_readonly(version_root / "auth.json", json.dumps(auth_snapshot, indent=2))
+            blueprint_path = version_root / "blueprint.json"
+            self._write_readonly(blueprint_path, json.dumps(release["blueprint"], indent=2))
+            initial_license = version_root / "initial-license.json"
+            self._write_readonly(initial_license, json.dumps(license_document, indent=2))
+            deployment_id = str(uuid.uuid4())
+            activation_marker = f"/state/active-{deployment_id}"
+            runtime_config = version_root / f"runtime-{deployment_id[:8]}.json"
+            self._write_readonly(
+                runtime_config,
+                json.dumps(
+                    {
+                        "installation_id": app["installation_id"],
+                        "workflow_activation_file": activation_marker,
+                    },
+                    indent=2,
+                ),
+            )
+            project_name = f"{app_id}-d{deployment_id[:8]}"
+            service = "runtime"
+            compose_path = version_root / f"compose-{deployment_id[:8]}.yml"
+            port = self._available_port()
+            self._write_compose(
+                compose_path,
+                app_id,
+                project_name,
+                service,
+                runtime_config,
+                version_root,
+                app_root,
+                port,
+            )
+            deployment = {
+                "deployment_id": deployment_id,
+                "app_id": app_id,
+                "version": version,
+                "status": "preparing",
+                "health": "pending",
+                "license_state": license_state,
+                "url": f"http://{self.public_host}:{port}",
+                "bind_host": self.bind_host,
+                "port": port,
+                "service_name": service,
+                "project_name": project_name,
+                "runtime_version": RUNTIME_VERSION,
+                "activation_marker": activation_marker,
+                "compose_path": str(compose_path),
+                "env_path": str(env_path),
+                "backup_path": None,
+                "last_update": _now(),
+            }
+            self.store.save_deployment(deployment)
+            previous_paused = False
+            try:
+                self._command_runner(
+                    ["docker", "volume", "create", f"business-studio-{app_id}-license"],
+                    cwd=self.repository_root,
+                    timeout=60,
+                )
+                self._command_runner(
+                    [
+                        "docker", "compose", "--env-file", str(env_path), "-p",
+                        project_name, "-f", str(compose_path), "build", service,
+                    ],
+                    cwd=self.repository_root,
+                    timeout=900,
+                )
+                if previous is not None:
+                    previous_paused = True
+                    self._deactivate_runtime(previous)
+                    backup_manifest = self.backups.create(previous, app_root)
+                    deployment["backup_path"] = str(
+                        app_root / "backups" / backup_manifest["file"]
+                    )
+                    self.store.save_deployment(deployment)
+                if previous is not None and backup_manifest is not None:
+                    self._command_runner(
+                        [
+                            "docker",
+                            "compose",
+                            "--env-file",
+                            str(env_path),
+                            "-p",
+                            project_name,
+                            "-f",
+                            str(compose_path),
+                            "up",
+                            "-d",
+                            "db",
+                        ],
+                        cwd=self.repository_root,
+                        timeout=300,
+                    )
+                    self.backups.restore(backup_manifest, app_root / "backups", deployment)
+                self._command_runner(
+                    [
+                        "docker",
+                        "compose",
+                        "--env-file",
+                        str(env_path),
+                        "-p",
+                        project_name,
+                        "-f",
+                        str(compose_path),
+                        "up",
+                        "-d",
+                        service,
+                    ],
+                    cwd=self.repository_root,
+                    timeout=900,
+                )
+                if not self._health_check(deployment["url"]):
+                    raise DeploymentError("Nowy Runtime nie przeszedł kontroli zdrowia.")
+                self._activate_runtime(deployment)
+                if not self._health_check(deployment["url"]):
+                    raise DeploymentError(
+                        "Runtime nie przeszedł kontroli zdrowia po aktywacji workflow."
+                    )
+            except Exception as error:
+                try:
+                    self._deactivate_runtime(deployment)
+                except Exception:
+                    pass
+                try:
+                    self._command_runner(
+                        [
+                            "docker",
+                            "compose",
+                            "--env-file",
+                            str(env_path),
+                            "-p",
+                            project_name,
+                            "-f",
+                            str(compose_path),
+                            "down",
+                            "-v",
+                        ],
+                        cwd=self.repository_root,
+                        timeout=120,
+                    )
+                except Exception:
+                    pass
+                recovery_error = None
+                if previous is not None and previous_paused:
+                    try:
+                        self._command_runner(
+                            [
+                                "docker", "compose", "--env-file", previous["env_path"], "-p",
+                                previous["project_name"], "-f", previous["compose_path"],
+                                "up", "-d", previous["service_name"],
+                            ],
+                            cwd=self.repository_root,
+                            timeout=300,
+                        )
+                        self._activate_runtime(previous)
+                        if not self._health_check(previous["url"]):
+                            raise DeploymentError(
+                                "Poprzedni Runtime nie wrócił do zdrowego stanu."
+                            )
+                    except Exception as restore_error:
+                        recovery_error = restore_error
+                deployment.update(status="failed", health="failed", last_update=_now())
+                self.store.save_deployment(deployment)
+                if recovery_error is not None:
+                    raise DeploymentError(
+                        f"Wdrożenie nie powiodło się ({error}); nie udało się też "
+                        f"przywrócić poprzedniego Runtime ({recovery_error})."
+                    ) from error
+                if isinstance(error, DeploymentError):
+                    raise
+                raise DeploymentError(f"Wdrożenie nie powiodło się: {error}") from error
+
+            deployment.update(status="active", health="healthy", last_update=_now())
+            self.store.save_deployment(deployment)
+            self._write_private(
+                app_root / "runtime-token-registry.json", json.dumps(token_registry, indent=2)
+            )
+            stop_warning = None
+            if previous is not None:
+                try:
+                    self._command_runner(
+                        [
+                            "docker",
+                            "compose",
+                            "--env-file",
+                            previous["env_path"],
+                            "-p",
+                            previous["project_name"],
+                            "-f",
+                            previous["compose_path"],
+                            "stop",
+                        ],
+                        cwd=self.repository_root,
+                        timeout=120,
+                    )
+                except Exception as error:
+                    stop_warning = f"Nowy Runtime działa, ale poprzedni nie zatrzymał się: {error}"
+            return {
+                **deployment,
+                "backup": backup_manifest,
+                "previous_runtime_stop_warning": stop_warning,
+                "login_urls": {
+                    role: f"{deployment['url']}/#runtime_token={token}"
+                    for role, token in login_urls.items()
+                },
+                "credentials_returned_once": bool(login_urls),
+            }
+
+    def _prepare_auth(
+        self, app_root: Path, roles: list[dict[str, Any]]
+    ) -> tuple[dict[str, str], dict[str, Any], dict[str, Any]]:
+        registry_path = app_root / "runtime-token-registry.json"
+        try:
+            registry = (
+                json.loads(registry_path.read_text(encoding="utf-8"))
+                if registry_path.exists()
+                else {}
+            )
+        except (OSError, ValueError, TypeError) as error:
+            raise DeploymentError("Nie można odczytać rejestru tokenów Runtime.") from error
+        login_urls: dict[str, str] = {}
+        role_users = dict(registry.get("roles", {}))
+        for role in roles:
+            role_name = role["name"]
+            if role_name not in role_users:
+                token = secrets.token_urlsafe(32)
+                role_users[role_name] = {
+                    "token_sha256": hashlib.sha256(token.encode()).hexdigest(),
+                    "user_id": str(uuid.uuid4()),
+                }
+                login_urls[role_name] = token
+        snapshot = {
+            "tokens": [{"role": role["name"], **role_users[role["name"]]} for role in roles]
+        }
+        return login_urls, snapshot, {"roles": role_users}
+
+    def backup(self, app_id: str) -> dict[str, Any]:
+        deployment = self.store.active_deployment(app_id)
+        if deployment is None:
+            raise DeploymentError("Aplikacja nie ma aktywnego wdrożenia.")
+        return self.backups.create(deployment, self.root / "apps" / app_id)
+
+    def list_backups(self, app_id: str) -> list[dict[str, Any]]:
+        app = self.store.get_app(app_id)
+        if app is None:
+            raise DeploymentError("Nie znaleziono aplikacji.")
+        return self.backups.list_verified(self.root / "apps" / app_id / "backups")
+
+    def rollback_deployment(self, app_id: str, version: int) -> dict[str, Any]:
+        with self._lock:
+            app = self.store.get_app(app_id)
+            active = self.store.active_deployment(app_id)
+            previous = self.store.previous_deployment(app_id, version)
+            if app is None or active is None or previous is None:
+                raise DeploymentError(
+                    "Brakuje aktywnego wdrożenia lub zapisanej wersji do rollbacku."
+                )
+            backup = self.backups.create(active, self.root / "apps" / app_id)
+            rollback_id = str(uuid.uuid4())
+            rollback_compose = Path(previous["compose_path"]).with_name(
+                f"rollback-{rollback_id[:8]}.yml"
+            )
+            port = self._available_port()
+            compose_text = Path(previous["compose_path"]).read_text(encoding="utf-8")
+            old_binding = f"{previous['bind_host']}:{previous['port']}:8000"
+            if old_binding not in compose_text:
+                raise DeploymentError("Nie można przygotować portu dla przywracanej wersji.")
+            compose_text = compose_text.replace(
+                old_binding, f"{previous['bind_host']}:{port}:8000", 1
+            )
+            rollback_compose.write_text(compose_text, encoding="utf-8")
+            if os.name != "nt":
+                rollback_compose.chmod(0o600)
+            rollback = {
+                **previous,
+                "deployment_id": rollback_id,
+                "status": "preparing",
+                "health": "pending",
+                "url": f"http://{self.public_host}:{port}",
+                "port": port,
+                "compose_path": str(rollback_compose),
+                "backup_path": str(self.root / "apps" / app_id / "backups" / backup["file"]),
+                "last_update": _now(),
+            }
+            self.store.save_deployment(rollback)
+            active_paused = False
+            try:
+                self._command_runner(
+                    [
+                        "docker",
+                        "compose",
+                        "--env-file",
+                        rollback["env_path"],
+                        "-p",
+                        rollback["project_name"],
+                        "-f",
+                        rollback["compose_path"],
+                        "up",
+                        "-d",
+                        rollback["service_name"],
+                    ],
+                    cwd=self.repository_root,
+                    timeout=300,
+                )
+                if not self._health_check(rollback["url"]):
+                    raise DeploymentError("Przywrócona wersja nie przeszła kontroli zdrowia.")
+                active_paused = True
+                self._deactivate_runtime(active)
+                self._activate_runtime(rollback)
+                if not self._health_check(rollback["url"]):
+                    raise DeploymentError(
+                        "Przywrócona wersja nie przeszła kontroli po aktywacji workflow."
+                    )
+            except Exception as error:
+                try:
+                    self._deactivate_runtime(rollback)
+                except Exception:
+                    pass
+                try:
+                    self._command_runner(
+                        [
+                            "docker",
+                            "compose",
+                            "--env-file",
+                            rollback["env_path"],
+                            "-p",
+                            rollback["project_name"],
+                            "-f",
+                            rollback["compose_path"],
+                            "stop",
+                            rollback["service_name"],
+                        ],
+                        cwd=self.repository_root,
+                        timeout=120,
+                    )
+                except Exception:
+                    pass
+                recovery_error = None
+                if active_paused:
+                    try:
+                        self._command_runner(
+                            [
+                                "docker", "compose", "--env-file", active["env_path"], "-p",
+                                active["project_name"], "-f", active["compose_path"],
+                                "up", "-d", active["service_name"],
+                            ],
+                            cwd=self.repository_root,
+                            timeout=300,
+                        )
+                        self._activate_runtime(active)
+                        if not self._health_check(active["url"]):
+                            raise DeploymentError(
+                                "Dotychczasowy Runtime nie wrócił do zdrowego stanu."
+                            )
+                    except Exception as restore_error:
+                        recovery_error = restore_error
+                rollback.update(status="failed", health="failed", last_update=_now())
+                self.store.save_deployment(rollback)
+                if recovery_error is not None:
+                    raise DeploymentError(
+                        f"Rollback nie powiódł się ({error}); nie udało się też "
+                        f"przywrócić aktywnego Runtime ({recovery_error})."
+                    ) from error
+                if isinstance(error, DeploymentError):
+                    raise
+                raise DeploymentError(f"Rollback wdrożenia nie powiódł się: {error}") from error
+            rollback.update(status="active", health="healthy", last_update=_now())
+            self.store.save_deployment(rollback)
+            stop_warning = None
+            try:
+                self._command_runner(
+                    [
+                        "docker",
+                        "compose",
+                        "--env-file",
+                        active["env_path"],
+                        "-p",
+                        active["project_name"],
+                        "-f",
+                        active["compose_path"],
+                        "stop",
+                    ],
+                    cwd=self.repository_root,
+                    timeout=120,
+                )
+            except Exception as error:
+                stop_warning = f"Rollback działa, ale poprzedni Runtime nie zatrzymał się: {error}"
+            return {
+                **rollback,
+                "backup": backup,
+                "previous_runtime_stop_warning": stop_warning,
+            }
+
+    def status(self, app_id: str) -> dict[str, Any]:
+        app = self.store.get_app(app_id)
+        if app is None:
+            raise DeploymentError("Nie znaleziono aplikacji.")
+        active = self.store.active_deployment(app_id)
+        if active is not None:
+            active["health"] = (
+                "healthy" if self._health_check(active["url"], timeout=3) else "unhealthy"
+            )
+            active["last_update"] = _now()
+        return {
+            "app_id": app_id,
+            "name": app["name"],
+            "installation_id": app["installation_id"],
+            "active_deployment": active,
+            "deployments": self.store.list_deployments(app_id),
+            "versions": [
+                {key: value for key, value in item.items() if key != "blueprint"}
+                for item in self.store.list_versions(app_id)
+            ],
+        }
+
+    def _write_compose(
+        self,
+        path: Path,
+        app_id: str,
+        project_name: str,
+        service: str,
+        runtime_config: Path,
+        version_root: Path,
+        app_root: Path,
+        port: int,
+    ) -> None:
+        def quote(value: Any) -> str:
+            return json.dumps(str(value).replace("\\", "/"))
+
+        path.write_text(
+            "\n".join(
+                [
+                    "services:",
+                    "  db:",
+                    "    image: postgres:16",
+                    "    environment:",
+                    "      POSTGRES_DB: business_studio",
+                    "      POSTGRES_USER: studio",
+                    "      POSTGRES_PASSWORD: ${DB_PASSWORD}",
+                    "    volumes:",
+                    "      - postgres-data:/var/lib/postgresql/data",
+                    "    healthcheck:",
+                    '      test: ["CMD-SHELL", "pg_isready -U studio -d business_studio"]',
+                    "      interval: 5s",
+                    "      timeout: 3s",
+                    "      retries: 20",
+                    "    restart: unless-stopped",
+                    f"  {service}:",
+                    "    image: business-studio-runtime:0.2.0",
+                    "    build:",
+                    f"      context: {quote(self.repository_root)}",
+                    "      dockerfile: deploy/Dockerfile.runtime",
+                    "    environment:",
+                    "      BUSINESS_STUDIO_RUNTIME_CONFIG: /config/runtime.json",
+                    "      BUSINESS_STUDIO_DB_URL: postgresql+psycopg://studio:${DB_PASSWORD}@db:5432/business_studio",
+                    "      BUSINESS_STUDIO_LICENSE_PUBLIC_KEY: ${LICENSE_PUBLIC_KEY}",
+                    "      BUSINESS_STUDIO_LICENSE_STATE: /state/license-store.json",
+                    "      BUSINESS_STUDIO_INITIAL_LICENSE: /config/initial-license.json",
+                    "      BUSINESS_STUDIO_RUNTIME_UI_DIR: /app/runtime-ui",
+                    "    volumes:",
+                    f"      - {quote(runtime_config)}:/config/runtime.json:ro",
+                    f"      - {quote(version_root / 'blueprint.json')}:/config/blueprint.json:ro",
+                    f"      - {quote(version_root / 'initial-license.json')}"
+                    ":/config/initial-license.json:ro",
+                    f"      - {quote(version_root / 'auth.json')}:/config/auth.json:ro",
+                    "      - license-state:/state",
+                    "    ports:",
+                    f'      - "{self.bind_host}:{port}:8000"',
+                    "    depends_on:",
+                    "      db:",
+                    "        condition: service_healthy",
+                    "    restart: unless-stopped",
+                    "    healthcheck:",
+                    '      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen(\'http://127.0.0.1:8000/healthz\')"]',
+                    "      interval: 10s",
+                    "      timeout: 3s",
+                    "      retries: 5",
+                    "volumes:",
+                    "  postgres-data:",
+                    f"    name: business-studio-{project_name}-postgres",
+                    "  license-state:",
+                    "    external: true",
+                    f"    name: business-studio-{app_id}-license",
+                    "",
+                ]
+            ),
+            encoding="utf-8",
+        )
+        if os.name != "nt":
+            path.chmod(0o600)
+
+    @staticmethod
+    def _write_private(path: Path, text: str) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
+        with temporary.open("x", encoding="utf-8") as handle:
+            handle.write(text)
+        if os.name != "nt":
+            temporary.chmod(0o600)
+        os.replace(temporary, path)
+
+    def _ensure_environment(self, path: Path) -> None:
+        values: dict[str, str] = {}
+        if path.exists():
+            try:
+                for line in path.read_text(encoding="utf-8").splitlines():
+                    key, separator, value = line.partition("=")
+                    if separator and key in {"DB_PASSWORD", "LICENSE_PUBLIC_KEY"}:
+                        values[key] = value
+            except OSError as error:
+                raise DeploymentError("Nie można odczytać sekretów aplikacji.") from error
+        password = values.get("DB_PASSWORD", "")
+        if password and not re.fullmatch(r"[A-Za-z0-9_-]{32,100}", password):
+            raise DeploymentError("Hasło PostgreSQL w konfiguracji jest nieprawidłowe.")
+        existing_key = values.get("LICENSE_PUBLIC_KEY")
+        if existing_key and existing_key != self.license_public_key:
+            raise DeploymentError("Zmiana klucza licencji wymaga osobnego procesu rotacji klucza.")
+        if not password:
+            password = secrets.token_urlsafe(32)
+        content = f"DB_PASSWORD={password}\nLICENSE_PUBLIC_KEY={self.license_public_key}\n"
+        self._write_private(path, content)
+
+    @staticmethod
+    def _write_readonly(path: Path, text: str) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
+        with temporary.open("x", encoding="utf-8") as handle:
+            handle.write(text)
+        if os.name != "nt":
+            temporary.chmod(0o644)
+        os.replace(temporary, path)
+
+    @staticmethod
+    def _available_port() -> int:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as candidate:
+            candidate.bind(("127.0.0.1", 0))
+            return int(candidate.getsockname()[1])
+
+
+class CreateReleaseRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    blueprint: dict[str, Any]
+    change_note: str = Field(default="", max_length=1000)
+
+
+class DeployRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    license: dict[str, Any] | None = None
+
+
+class LicenseRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    license: dict[str, Any]
+
+
+def create_deployment_router(manager: DeploymentManager) -> APIRouter:
+    router = APIRouter(prefix="/api/deployment", tags=["Deployment Manager"])
+
+    def authenticate(x_deployment_key: str | None = Header(default=None)) -> None:
+        if not x_deployment_key or not hmac.compare_digest(manager.access_key, x_deployment_key):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED, detail="Nieprawidłowy klucz API."
+            )
+
+    auth = [Depends(authenticate)]
+
+    def call(function, *args, **kwargs):
+        try:
+            return function(*args, **kwargs)
+        except DeploymentError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+
+    @router.post("/apps", dependencies=auth, status_code=201)
+    def create_app(request: CreateReleaseRequest) -> dict[str, Any]:
+        return call(manager.create_app, request.blueprint, request.change_note)
+
+    @router.get("/apps/{app_id}", dependencies=auth)
+    def get_status(app_id: str) -> dict[str, Any]:
+        return call(manager.status, app_id)
+
+    @router.post("/apps/{app_id}/versions", dependencies=auth, status_code=201)
+    def create_version(app_id: str, request: CreateReleaseRequest) -> dict[str, Any]:
+        return call(manager.create_version, app_id, request.blueprint, request.change_note)
+
+    @router.get("/apps/{app_id}/versions", dependencies=auth)
+    def list_versions(app_id: str) -> list[dict[str, Any]]:
+        if manager.store.get_app(app_id) is None:
+            raise HTTPException(status_code=404, detail="Nie znaleziono aplikacji.")
+        return [
+            {key: value for key, value in item.items() if key != "blueprint"}
+            for item in manager.store.list_versions(app_id)
+        ]
+
+    @router.post("/apps/{app_id}/versions/{version}/publish", dependencies=auth)
+    def publish(app_id: str, version: int) -> dict[str, Any]:
+        return call(manager.publish, app_id, version)
+
+    @router.post("/apps/{app_id}/license", dependencies=auth)
+    def activate_license(app_id: str, request: LicenseRequest) -> dict[str, Any]:
+        return call(manager.activate_license, app_id, request.license)
+
+    @router.post("/apps/{app_id}/rollback/{version}", dependencies=auth, status_code=201)
+    def rollback(app_id: str, version: int, request: Request) -> dict[str, Any]:
+        note = request.query_params.get("note", "")
+        return call(manager.rollback_version, app_id, version, note)
+
+    @router.post(
+        "/apps/{app_id}/deployment-rollback/{version}",
+        dependencies=auth,
+        status_code=201,
+    )
+    def rollback_deployment(app_id: str, version: int) -> dict[str, Any]:
+        return call(manager.rollback_deployment, app_id, version)
+
+    @router.post("/apps/{app_id}/deployments", dependencies=auth, status_code=201)
+    def deploy(app_id: str, version: int, request: DeployRequest) -> dict[str, Any]:
+        return call(manager.deploy, app_id, version, request.license)
+
+    @router.post("/apps/{app_id}/backups", dependencies=auth, status_code=201)
+    def backup(app_id: str) -> dict[str, Any]:
+        return call(manager.backup, app_id)
+
+    @router.get("/apps/{app_id}/backups", dependencies=auth)
+    def list_backups(app_id: str) -> list[dict[str, Any]]:
+        return call(manager.list_backups, app_id)
+
+    return router

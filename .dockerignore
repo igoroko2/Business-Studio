@@ -1,0 +1,15 @@
+.git
+.github
+.codex
+.codex-test-env
+.venv
+node_modules
+**/node_modules
+**/dist
+**/__pycache__
+*.py[cod]
+.pytest_cache
+.ruff_cache
+.env
+.env.*
+.business-studio

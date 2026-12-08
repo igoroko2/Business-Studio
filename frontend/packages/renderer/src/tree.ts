@@ -1,22 +1,11 @@
 /**
- * Renderer — zamienia drzewo komponentów z Blueprintu na interfejs.
- *
- * Ten sam Renderer działa w Canvas Buildera i w aplikacji klienta
- * (patrz docs/ARCHITEKTURA.md, punkt 3).
- *
- * Na etapie 1 to szkielet: sprawdzenie drzewa względem rejestru komponentów.
- * Rysowanie w React dochodzi w etapie 3.
+ * Sprawdzanie drzewa widoku względem rejestru komponentów.
+ * Szybka kontrola po stronie przeglądarki; pełną walidację robi backend.
  */
 
 import type { ComponentRegistry } from "@business-studio/components";
 
-/** Węzeł drzewa widoku zapisany w Blueprincie. */
-export interface ViewNode {
-  id: string;
-  type: string;
-  props?: Record<string, unknown>;
-  children?: ViewNode[];
-}
+import type { ViewNode } from "./blueprint";
 
 export interface TreeProblem {
   nodeId: string;

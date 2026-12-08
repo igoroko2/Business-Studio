@@ -1,0 +1,470 @@
+"""Controlled local Runtime preview process lifecycle."""
+
+from __future__ import annotations
+
+import hmac
+import http.client
+import json
+import os
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Body, HTTPException, Request
+
+from core.loader import load_document
+
+MAX_BLUEPRINT_BYTES = 1_000_000
+MAX_PREVIEWS = 5
+
+
+class PreviewError(ValueError):
+    """A Blueprint or preview lifecycle operation could not be completed."""
+
+
+class PreviewNotFound(PreviewError):
+    """The requested preview does not exist or is no longer running."""
+
+
+@dataclass
+class PreviewSession:
+    id: str
+    process: subprocess.Popen
+    workdir: Path
+    port: int
+    token: str
+    roles: list[str]
+    created_at: datetime
+    activity_file: Path
+    log_path: Path
+    blueprint: dict[str, Any]
+
+
+class PreviewManager:
+    """Run only the fixed Runtime worker with an isolated SQLite database.
+
+    Blueprint JSON is data interpreted by Runtime. It is never executed as Python
+    or used to select a process command. Each child receives only preview-specific
+    configuration and a minimal set of operating-system environment variables.
+    """
+
+    def __init__(
+        self,
+        access_key: str,
+        *,
+        root: Path | None = None,
+        bind_host: str = "127.0.0.1",
+        public_host: str | None = None,
+        runtime_ui_dir: Path | None = None,
+        idle_timeout: timedelta = timedelta(minutes=30),
+        startup_timeout: float = 10,
+        max_previews: int = MAX_PREVIEWS,
+    ) -> None:
+        if len(access_key) < 32:
+            raise ValueError("Klucz API podglądu musi mieć co najmniej 32 znaki.")
+        if not bind_host or any(char in bind_host for char in "/\\\r\n"):
+            raise ValueError("Niepoprawny adres nasłuchiwania podglądu.")
+        if public_host and any(char in public_host for char in "/\\?#@\r\n"):
+            raise ValueError("Podaj sam host podglądu, bez schematu ani ścieżki URL.")
+        if idle_timeout <= timedelta(0) or startup_timeout <= 0 or max_previews < 1:
+            raise ValueError("Limity Live Preview muszą być dodatnie.")
+        self._access_key = access_key
+        self.root = (root or Path(tempfile.gettempdir()) / "business-studio-previews").resolve()
+        self.bind_host = bind_host
+        local_host = bind_host in {"127.0.0.1", "localhost"}
+        self.public_host = public_host or ("127.0.0.1" if local_host else bind_host)
+        self.runtime_ui_dir = runtime_ui_dir
+        self.idle_timeout = idle_timeout
+        self.startup_timeout = startup_timeout
+        self.max_previews = max_previews
+        self._sessions: dict[str, PreviewSession] = {}
+        self._lock = threading.RLock()
+        self._start_lock = threading.Lock()
+        self._closed = threading.Event()
+        self._reaper = threading.Thread(target=self._reap_loop, name="preview-reaper", daemon=True)
+        self._reaper.start()
+
+    def authorize(self, supplied_key: str | None) -> bool:
+        return bool(supplied_key) and hmac.compare_digest(self._access_key, supplied_key)
+
+    def create(self, document: dict[str, Any]) -> dict[str, Any]:
+        encoded = json.dumps(document, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        if len(encoded) > MAX_BLUEPRINT_BYTES:
+            raise PreviewError("Blueprint przekracza limit 1 MB dla Live Preview.")
+        loaded = load_document(document)
+        if not loaded.ok or loaded.blueprint is None:
+            messages = "; ".join(problem.message for problem in loaded.problems[:5])
+            raise PreviewError(f"Blueprint jest niepoprawny: {messages}")
+        blueprint = loaded.blueprint.model_dump(mode="json")
+        with self._start_lock:
+            with self._lock:
+                self._remove_finished_locked()
+                if len(self._sessions) >= self.max_previews:
+                    raise PreviewError(f"Osiągnięto limit {self.max_previews} aktywnych podglądów.")
+            return self._start(blueprint)
+
+    def refresh(self, preview_id: str, document: dict[str, Any]) -> dict[str, Any]:
+        with self._lock:
+            if preview_id not in self._sessions:
+                raise PreviewNotFound("Nie znaleziono aktywnego podglądu.")
+        encoded = json.dumps(document, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        loaded = load_document(document)
+        if len(encoded) > MAX_BLUEPRINT_BYTES or not loaded.ok or loaded.blueprint is None:
+            raise PreviewError("Nowy Blueprint jest niepoprawny lub przekracza limit 1 MB.")
+        self.stop(preview_id)
+        return self.create(document)
+
+    def get(self, preview_id: str) -> dict[str, Any]:
+        with self._lock:
+            session = self._sessions.get(preview_id)
+            if session is None:
+                raise PreviewNotFound("Nie znaleziono aktywnego podglądu.")
+            if session.process.poll() is not None:
+                raise PreviewError("Proces podglądu został nieoczekiwanie zatrzymany.")
+            return self._public_record(session)
+
+    def list(self) -> list[dict[str, Any]]:
+        self.reap_idle()
+        with self._lock:
+            self._remove_finished_locked()
+            return [self._public_record(session) for session in self._sessions.values()]
+
+    def stop(self, preview_id: str) -> None:
+        with self._lock:
+            session = self._sessions.get(preview_id)
+        if session is None:
+            raise PreviewNotFound("Nie znaleziono aktywnego podglądu.")
+        self._stop_process(session.process)
+        if not self._remove_workdir(session.workdir):
+            raise PreviewError("Nie udało się usunąć katalogu danych podglądu; ponów zatrzymanie.")
+        with self._lock:
+            self._sessions.pop(preview_id, None)
+
+    def close(self) -> None:
+        self._closed.set()
+        self._reaper.join(timeout=2)
+        with self._lock:
+            preview_ids = list(self._sessions)
+        for preview_id in preview_ids:
+            try:
+                self.stop(preview_id)
+            except PreviewError:
+                pass
+
+    def reap_idle(self) -> None:
+        now = time.time()
+        with self._lock:
+            expired = [
+                session.id
+                for session in self._sessions.values()
+                if session.process.poll() is not None
+                or now - self._last_activity(session) >= self.idle_timeout.total_seconds()
+            ]
+        for preview_id in expired:
+            try:
+                self.stop(preview_id)
+            except PreviewError:
+                pass
+
+    def _start(self, blueprint: dict[str, Any]) -> dict[str, Any]:
+        source_runtime_ui = (
+            Path(__file__).resolve().parents[2]
+            / "frontend"
+            / "apps"
+            / "runtime-ui"
+            / "dist"
+        )
+        runtime_ui = (self.runtime_ui_dir or source_runtime_ui).resolve()
+        if not (runtime_ui / "index.html").is_file():
+            raise PreviewError(
+                "Runtime UI nie jest zbudowany. Uruchom npm run build przed Live Preview."
+            )
+        self.root.mkdir(parents=True, exist_ok=True)
+        preview_id = uuid.uuid4().hex
+        workdir = Path(tempfile.mkdtemp(prefix=f"preview-{preview_id}-", dir=self.root)).resolve()
+        config_path = workdir / "worker.json"
+        activity_file = workdir / "activity"
+        log_path = workdir / "worker.log"
+        token = secrets.token_urlsafe(32)
+        config = {
+            "blueprint": blueprint,
+            "database_path": str(workdir / "preview.sqlite3"),
+            "token": token,
+            "activity_path": str(activity_file),
+        }
+        config_path.write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")
+        if os.name != "nt":
+            config_path.chmod(0o600)
+        activity_file.touch()
+        backend_dir = Path(__file__).resolve().parents[1]
+        safe_env = self._worker_environment(config_path, runtime_ui, backend_dir)
+        launch_error: str | None = None
+        for _attempt in range(5):
+            port = self._free_port()
+            with log_path.open("ab") as log:
+                try:
+                    process = subprocess.Popen(
+                        [
+                            sys.executable,
+                            "-m",
+                            "uvicorn",
+                            "studio.preview_worker:create_preview_app",
+                            "--factory",
+                            "--host",
+                            self.bind_host,
+                            "--port",
+                            str(port),
+                            "--no-access-log",
+                            "--log-level",
+                            "info",
+                        ],
+                        cwd=backend_dir,
+                        env=safe_env,
+                        stdin=subprocess.DEVNULL,
+                        stdout=log,
+                        stderr=subprocess.STDOUT,
+                        close_fds=True,
+                        **self._process_options(),
+                    )
+                except OSError as error:
+                    launch_error = str(error)
+                    break
+            if self._wait_ready(process, port):
+                roles = [role.name for role in loaded_blueprint_roles(blueprint)]
+                session = PreviewSession(
+                    id=preview_id,
+                    process=process,
+                    workdir=workdir,
+                    port=port,
+                    token=token,
+                    roles=roles,
+                    created_at=datetime.now(UTC),
+                    activity_file=activity_file,
+                    log_path=log_path,
+                    blueprint=blueprint,
+                )
+                with self._lock:
+                    self._sessions[preview_id] = session
+                return {
+                    **self._public_record(session),
+                    "preview_url": self._preview_url(port, token),
+                }
+            launch_error = self._worker_failure(process, log_path)
+            self._stop_process(process)
+            address_in_use = launch_error and "address already in use" in launch_error.lower()
+            if process.returncode not in {None, 0} and launch_error and not address_in_use:
+                break
+
+        self._remove_workdir(workdir)
+        raise PreviewError(f"Nie udało się uruchomić Runtime Preview. {launch_error or ''}".strip())
+
+    def _worker_environment(
+        self, config_path: Path, runtime_ui: Path, backend_dir: Path
+    ) -> dict[str, str]:
+        allowed = {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "LANG", "LC_ALL"}
+        environment = {key: value for key, value in os.environ.items() if key.upper() in allowed}
+        environment.update(
+            {
+                "PYTHONPATH": str(backend_dir),
+                "BUSINESS_STUDIO_PREVIEW_CONFIG": str(config_path),
+                "BUSINESS_STUDIO_RUNTIME_UI_DIR": str(runtime_ui),
+            }
+        )
+        return environment
+
+    def _process_options(self) -> dict[str, Any]:
+        if os.name == "nt":
+            return {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)}
+        return {"start_new_session": True}
+
+    def _free_port(self) -> int:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            listener.bind((self.bind_host, 0))
+            return int(listener.getsockname()[1])
+
+    def _wait_ready(self, process: subprocess.Popen, port: int) -> bool:
+        deadline = time.monotonic() + self.startup_timeout
+        address = (
+            "127.0.0.1"
+            if self.bind_host in {"0.0.0.0", "localhost", "127.0.0.1"}
+            else self.bind_host
+        )
+        while time.monotonic() < deadline:
+            if process.poll() is not None:
+                return False
+            connection = http.client.HTTPConnection(address, port, timeout=0.4)
+            try:
+                connection.request("GET", "/healthz", headers={"Connection": "close"})
+                response = connection.getresponse()
+                response.read()
+                if response.status == 200:
+                    return True
+            except OSError:
+                pass
+            finally:
+                connection.close()
+            time.sleep(0.1)
+        return False
+
+    @staticmethod
+    def _worker_failure(process: subprocess.Popen, log_path: Path) -> str:
+        try:
+            lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+            if lines:
+                return " ".join(lines[-3:])[-600:]
+        except OSError:
+            pass
+        if process.poll() is None:
+            return "Przekroczono limit czasu uruchamiania (worker nie zgłosił błędu)."
+        return f"Proces zakończył się kodem {process.returncode}."
+
+    @staticmethod
+    def _stop_process(process: subprocess.Popen) -> None:
+        if process.poll() is not None:
+            return
+        process.terminate()
+        try:
+            process.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=3)
+
+    def _last_activity(self, session: PreviewSession) -> float:
+        try:
+            return session.activity_file.stat().st_mtime
+        except OSError:
+            return session.created_at.timestamp()
+
+    def _remove_finished_locked(self) -> None:
+        finished = [
+            preview_id
+            for preview_id, session in self._sessions.items()
+            if session.process.poll() is not None
+        ]
+        for preview_id in finished:
+            session = self._sessions[preview_id]
+            if self._remove_workdir(session.workdir):
+                self._sessions.pop(preview_id, None)
+
+    def _remove_workdir(self, workdir: Path) -> bool:
+        resolved = workdir.resolve()
+        if resolved.name.startswith("preview-") and resolved.parent == self.root:
+            for attempt in range(10):
+                try:
+                    shutil.rmtree(resolved)
+                except FileNotFoundError:
+                    return True
+                except OSError:
+                    if attempt == 9:
+                        return False
+                    time.sleep(0.1)
+                else:
+                    return not resolved.exists()
+        return False
+
+    def _public_record(self, session: PreviewSession) -> dict[str, Any]:
+        return {
+            "id": session.id,
+            "status": "running" if session.process.poll() is None else "stopped",
+            "port": session.port,
+            "roles": session.roles,
+            "created_at": session.created_at.isoformat(),
+            "last_activity_at": datetime.fromtimestamp(
+                self._last_activity(session), UTC
+            ).isoformat(),
+        }
+
+    def _preview_url(self, port: int, token: str) -> str:
+        host = self.public_host
+        if ":" in host and not host.startswith("["):
+            host = f"[{host}]"
+        return f"http://{host}:{port}/#token={token}"
+
+    def _reap_loop(self) -> None:
+        while not self._closed.wait(30):
+            try:
+                self.reap_idle()
+            except OSError:
+                continue
+
+
+def loaded_blueprint_roles(document: dict[str, Any]):
+    """Return roles from a previously validated normalized Blueprint."""
+    result = load_document(document)
+    if result.blueprint is None:
+        return []
+    return result.blueprint.roles
+
+
+def create_preview_router(manager: PreviewManager | None):
+    """Expose preview lifecycle operations behind a separate configured key."""
+    router = APIRouter(prefix="/api/previews", tags=["Live Preview"])
+
+    def authorize(request: Request) -> PreviewManager:
+        if manager is None:
+            raise HTTPException(status_code=503, detail="Live Preview nie jest skonfigurowany.")
+        if not manager.authorize(request.headers.get("X-Studio-Preview-Key")):
+            raise HTTPException(
+                status_code=401,
+                detail="Niepoprawny klucz dostępu do Live Preview.",
+            )
+        return manager
+
+    def translate(error: PreviewError) -> HTTPException:
+        status_code = 404 if isinstance(error, PreviewNotFound) else 422
+        return HTTPException(status_code=status_code, detail=str(error))
+
+    @router.get("")
+    def list_previews(request: Request) -> list[dict[str, Any]]:
+        return authorize(request).list()
+
+    @router.post("")
+    def start_preview(
+        request: Request, document: Annotated[dict[str, Any], Body()]
+    ) -> dict[str, Any]:
+        active = authorize(request)
+        try:
+            return active.create(document)
+        except PreviewError as error:
+            raise translate(error) from error
+
+    @router.get("/{preview_id}")
+    def get_preview(preview_id: str, request: Request) -> dict[str, Any]:
+        active = authorize(request)
+        try:
+            return active.get(preview_id)
+        except PreviewError as error:
+            raise translate(error) from error
+
+    @router.post("/{preview_id}/refresh")
+    def refresh_preview(
+        preview_id: str,
+        request: Request,
+        document: Annotated[dict[str, Any], Body()],
+    ) -> dict[str, Any]:
+        active = authorize(request)
+        try:
+            return active.refresh(preview_id, document)
+        except PreviewError as error:
+            raise translate(error) from error
+
+    @router.delete("/{preview_id}", status_code=204)
+    def stop_preview(preview_id: str, request: Request) -> None:
+        active = authorize(request)
+        try:
+            active.stop(preview_id)
+        except PreviewError as error:
+            raise translate(error) from error
+
+    return router

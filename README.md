@@ -52,34 +52,57 @@ docs/adr/           zapis decyzji architektonicznych
 
 ## Etapy realizacji
 
-Każdy etap to osobny Pull Request — działający, przetestowany i gotowy do rozbudowy.
+Każdy etap to osobny Pull Request — kompletny i gotowy do rozbudowy.
 
 | Etap | Zakres | Stan |
 |---|---|---|
-| 1 | Fundament projektu i architektura | w toku |
-| 2 | App Blueprint v1 i rejestr komponentów | — |
-| 3 | Builder UI i wizualny edytor | — |
-| 4 | Data Model Builder, Runtime Engine, uprawnienia | — |
-| 5 | Workflow Engine | — |
-| 6 | Live Preview i licencjonowanie | — |
-| 7 | Deployment Manager, wersjonowanie, kopie zapasowe | — |
+| 1 | Fundament projektu i architektura | gotowe (PR #1) |
+| 2 | App Blueprint v1 i rejestr komponentów | gotowe (PR #2) |
+| 3 | Builder UI i wizualny edytor | gotowe (PR #3) |
+| 4 | Data Model Builder, Runtime Engine, uprawnienia | gotowe (PR #4) |
+| 5 | Workflow Engine | gotowe (PR #5) |
+| 6 | Live Preview i licencjonowanie | gotowe (PR #6) |
+| 7 | Deployment Manager, wersjonowanie, kopie zapasowe | gotowe (PR #7) |
+
+## Workflow Engine
+
+Blueprinty mogą wyzwalać workflow po zmianie rekordu, ręcznie lub według
+interwału. Runtime interpretuje ograniczone kroki danych: warunki IF/ELSE,
+zmienne, zapytania, pętle, CRUD, obsługę błędów i hostowe integracje. Limity
+wykonania oraz API opisuje [dokumentacja Workflow](docs/WORKFLOWS.md).
 
 ## Praca z kodem
-
-Testy uruchamia GitHub Actions po pushu (`.github/workflows/ci.yml`).
 
 ```bash
 # backend
 ruff check backend
-pytest backend/tests
+pytest
 
 # frontend
-npm ci
+npm install
+npm run typecheck
 npm test
 npm run build
 ```
 
+### Ostatnia weryfikacja lokalna
+
+| Zestaw | Wynik |
+|---|---|
+| Ruff | zaliczony |
+| backend (`backend/tests/`) | 82 zaliczone |
+| frontend (`frontend/**/*.test.ts`) | 57 zaliczonych |
+| TypeScript | zaliczony dla wszystkich pakietów |
+| build Builder i Runtime UI | zaliczony |
+
+Obraz `deploy/Dockerfile.runtime` jest budowany przez job `runtime-image` w GitHub Actions.
+Na lokalnym komputerze Docker nie jest zainstalowany.
+
 ## Dokumentacja
 
 - [Architektura](docs/ARCHITEKTURA.md)
+- [Wdrożenia, wersjonowanie i backupy](deploy/README.md)
+- [Workflow Engine](docs/WORKFLOWS.md)
+- [Live Preview](docs/LIVE_PREVIEW.md)
+- [Licencjonowanie Runtime](docs/LICENCJE.md)
 - [Decyzje architektoniczne (ADR)](docs/adr/)

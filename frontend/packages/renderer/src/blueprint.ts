@@ -1,0 +1,135 @@
+/**
+ * Typy App Blueprint v1 po stronie frontendu.
+ *
+ * Lustro modelu z `backend/core/blueprint.py`. Źródłem prawdy o poprawności
+ * jest backend (`POST /api/blueprint/validate`) — te typy służą tylko
+ * do bezpiecznej edycji w Builderze i renderowania.
+ */
+
+export const FORMAT_VERSION = 1;
+
+export type FieldType =
+  | "text"
+  | "long_text"
+  | "integer"
+  | "decimal"
+  | "boolean"
+  | "date"
+  | "datetime"
+  | "email"
+  | "phone"
+  | "enum"
+  | "relation";
+
+export interface EntityField {
+  name: string;
+  label: string;
+  type: FieldType;
+  required?: boolean;
+  unique?: boolean;
+  default?: string | number | boolean | null;
+  max_length?: number | null;
+  min?: number | null;
+  max?: number | null;
+  pattern?: string | null;
+  options?: string[] | null;
+  target?: string | null;
+  on_delete?: "restrict" | "set_null" | "cascade";
+}
+
+export interface Entity {
+  name: string;
+  label: string;
+  label_plural?: string;
+  display_field?: string | null;
+  fields: EntityField[];
+}
+
+export interface ViewNode {
+  id: string;
+  type: string;
+  component_version?: number;
+  props?: Record<string, unknown>;
+  children?: ViewNode[];
+}
+
+export interface Page {
+  id: string;
+  title: string;
+  path: string;
+  in_menu?: boolean;
+  root: ViewNode;
+}
+
+export interface Permission {
+  entity: string;
+  actions: ("read" | "create" | "update" | "delete")[];
+  scope?: "all" | "own";
+}
+
+export interface Role {
+  name: string;
+  label: string;
+  admin?: boolean;
+  permissions?: Permission[];
+  pages?: string[] | null;
+}
+
+export type WorkflowValue = string | number | boolean | null | { ref: string };
+
+export interface WorkflowCondition {
+  ref: string;
+  operator: "eq" | "ne" | "gt" | "gte" | "lt" | "lte" | "contains" | "is_set";
+  value?: WorkflowValue;
+}
+
+export interface WorkflowTrigger {
+  event: "manual" | "scheduled" | "record.created" | "record.updated" | "record.deleted";
+  entity?: string | null;
+  interval_seconds?: number | null;
+}
+
+export type WorkflowStep =
+  | { type: "set_variable"; name: string; value: WorkflowValue }
+  | { type: "create_record"; entity: string; values: Record<string, WorkflowValue> }
+  | { type: "update_record"; entity: string; record_id: WorkflowValue; values: Record<string, WorkflowValue> }
+  | { type: "delete_record"; entity: string; record_id: WorkflowValue }
+  | { type: "query_records"; entity: string; variable: string; limit?: number }
+  | { type: "for_each"; items: WorkflowValue; item_variable: string; steps: WorkflowStep[] }
+  | { type: "try_catch"; error_variable?: string; try_steps: WorkflowStep[]; catch_steps: WorkflowStep[] }
+  | { type: "integration_call"; integration: string; payload?: Record<string, WorkflowValue>; result_variable?: string | null }
+  | { type: "branch"; condition: WorkflowCondition; then_steps: WorkflowStep[]; else_steps: WorkflowStep[] };
+
+export interface Workflow {
+  id: string;
+  name: string;
+  enabled?: boolean;
+  trigger: WorkflowTrigger;
+  run_as_role?: string | null;
+  condition?: WorkflowCondition | null;
+  steps: WorkflowStep[];
+}
+
+export interface Blueprint {
+  format_version: number;
+  blueprint_version?: number;
+  app_version?: string;
+  meta: { name: string; description?: string };
+  entities: Entity[];
+  pages: Page[];
+  roles: Role[];
+  workflows?: Workflow[];
+}
+
+export function emptyBlueprint(name = "Nowa aplikacja"): Blueprint {
+  return {
+    format_version: FORMAT_VERSION,
+    blueprint_version: 1,
+    app_version: "0.1.0",
+    meta: { name, description: "" },
+    entities: [],
+    pages: [],
+    roles: [{ name: "admin", label: "Administrator", admin: true, permissions: [] }],
+    workflows: [],
+  };
+}

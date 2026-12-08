@@ -1,0 +1,612 @@
+"""Tests for stage 4: generated SQL schema, record validation, and RBAC."""
+
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import MetaData, Table, create_engine, event, inspect, select
+from sqlalchemy.engine import Engine
+from sqlalchemy.pool import StaticPool
+
+from core.blueprint import (
+    Action,
+    Blueprint,
+    BlueprintMeta,
+    Entity,
+    EntityField,
+    FieldType,
+    Permission,
+    Role,
+    Scope,
+    Workflow,
+    WorkflowCondition,
+    WorkflowTrigger,
+)
+from runtime.api import RuntimeConfig
+from runtime.permissions import RuntimePrincipal
+from runtime.records import RecordStore
+from runtime.schema import (
+    MIGRATION_TABLE,
+    SchemaMigrationError,
+    apply_schema,
+    blueprint_fingerprint,
+    build_metadata,
+    plan_schema,
+)
+from runtime.workflows import WorkflowExecutor
+from studio.app import create_app
+
+
+@pytest.fixture
+def engine() -> Engine:
+    # TestClient serves requests on a worker thread. Keep one in-memory SQLite
+    # connection so setup and request handlers see the same test database.
+    database = create_engine(
+        "sqlite+pysqlite:///:memory:",
+        future=True,
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+
+    @event.listens_for(database, "connect")
+    def enable_foreign_keys(dbapi_connection, _connection_record):
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
+    return database
+
+
+@pytest.fixture
+def blueprint() -> Blueprint:
+    return Blueprint(
+        meta=BlueprintMeta(name="Test CRM"),
+        entities=[
+            Entity(
+                name="customer",
+                label="Klient",
+                fields=[
+                    EntityField(name="name", label="Nazwa", type=FieldType.TEXT, required=True),
+                    EntityField(name="email", label="E-mail", type=FieldType.EMAIL, unique=True),
+                ],
+            ),
+            Entity(
+                name="task",
+                label="Zadanie",
+                fields=[
+                    EntityField(name="title", label="Tytuł", type=FieldType.TEXT, required=True),
+                    EntityField(
+                        name="status",
+                        label="Status",
+                        type=FieldType.ENUM,
+                        options=["open", "done"],
+                        default="open",
+                    ),
+                    EntityField(
+                        name="customer_id",
+                        label="Klient",
+                        type=FieldType.RELATION,
+                        target="customer",
+                        on_delete="restrict",
+                    ),
+                ],
+            ),
+        ],
+        roles=[
+            Role(name="admin", label="Administrator", admin=True),
+            Role(
+                name="owner",
+                label="Właściciel",
+                permissions=[
+                    Permission(
+                        entity="task",
+                        actions=[Action.READ, Action.CREATE, Action.UPDATE, Action.DELETE],
+                        scope=Scope.OWN,
+                    )
+                ],
+                pages=[],
+            ),
+            Role(name="reader", label="Czytelnik", permissions=[]),
+        ],
+    )
+
+
+def test_metadata_maps_fields_and_relations(blueprint):
+    metadata = build_metadata(blueprint)
+    customer = metadata.tables["customer"]
+    task = metadata.tables["task"]
+
+    assert customer.c.name.nullable is False
+    assert customer.c.email.unique is True
+    assert task.c.status.type.enums == ["open", "done"]
+    foreign_key = next(iter(task.c.customer_id.foreign_keys))
+    assert foreign_key.target_fullname == "customer.id"
+    assert foreign_key.ondelete == "RESTRICT"
+    assert {"id", "created_at", "updated_at", "created_by"}.issubset(task.c.keys())
+
+
+def test_apply_schema_creates_tables_and_records_blueprint_hash(blueprint, engine):
+    plan = apply_schema(engine, blueprint)
+    assert set(plan.create_tables) == {"customer", "task"}
+    assert set(inspect(engine).get_table_names()) == {"customer", "task", MIGRATION_TABLE}
+
+    ledger = Table(MIGRATION_TABLE, MetaData(), autoload_with=engine)
+    with engine.connect() as connection:
+        hashes = connection.execute(select(ledger.c.blueprint_hash)).scalars().all()
+    assert hashes == [blueprint_fingerprint(blueprint)]
+
+
+def test_apply_schema_is_idempotent(blueprint, engine):
+    apply_schema(engine, blueprint)
+    plan = apply_schema(engine, blueprint)
+    assert plan.create_tables == ()
+    assert plan.add_columns == ()
+    assert plan.blocked_changes == ()
+
+
+def test_optional_additive_column_is_planned_and_applied(blueprint, engine):
+    apply_schema(engine, blueprint)
+    updated = blueprint.model_copy(deep=True)
+    updated.entities[0].fields.append(
+        EntityField(name="phone", label="Telefon", type=FieldType.PHONE)
+    )
+
+    with engine.connect() as connection:
+        plan = plan_schema(connection, updated)
+    assert plan.add_columns == (("customer", "phone"),)
+    assert plan.safe
+
+    applied = apply_schema(engine, updated)
+    assert applied.add_columns == (("customer", "phone"),)
+    assert "phone" in {column["name"] for column in inspect(engine).get_columns("customer")}
+
+
+def test_required_additive_column_is_blocked_without_data_loss(blueprint, engine):
+    apply_schema(engine, blueprint)
+    updated = blueprint.model_copy(deep=True)
+    updated.entities[0].fields.append(
+        EntityField(name="region", label="Region", type=FieldType.TEXT, required=True)
+    )
+
+    with pytest.raises(SchemaMigrationError, match="jawnej migracji"):
+        apply_schema(engine, updated)
+    assert "region" not in {column["name"] for column in inspect(engine).get_columns("customer")}
+
+
+@pytest.mark.parametrize("change", ["remove", "type", "nullable", "enum_options"])
+def test_destructive_or_incompatible_changes_are_blocked(blueprint, engine, change):
+    apply_schema(engine, blueprint)
+    updated = blueprint.model_copy(deep=True)
+    if change == "remove":
+        updated.entities[0].fields = [updated.entities[0].fields[0]]
+    elif change == "type":
+        updated.entities[0].fields[0].type = FieldType.LONG_TEXT
+    elif change == "nullable":
+        updated.entities[0].fields[0].required = False
+    else:
+        updated.entities[1].fields[1].options = ["open", "done", "blocked"]
+
+    with pytest.raises(SchemaMigrationError):
+        apply_schema(engine, updated)
+
+
+def test_record_validation_checks_required_enum_and_email(blueprint):
+    from runtime.records import RecordValidationError, validate_record
+
+    customer = blueprint.entity("customer")
+    with pytest.raises(RecordValidationError, match="wymagane"):
+        validate_record(customer, {"email": "person@example.com"})
+    with pytest.raises(RecordValidationError, match="e-mail"):
+        validate_record(customer, {"name": "A", "email": "bad"})
+    with pytest.raises(RecordValidationError, match="Nieznane"):
+        validate_record(customer, {"name": "A", "is_admin": True})
+
+    task = blueprint.entity("task")
+    with pytest.raises(RecordValidationError, match="spoza listy"):
+        validate_record(task, {"title": "A", "status": "blocked"})
+
+
+def test_runtime_crud_enforces_own_scope(blueprint, engine):
+    apply_schema(engine, blueprint)
+    owner = RuntimePrincipal(role="owner", user_id="u-1")
+
+    def provider() -> RuntimePrincipal:
+        return owner
+
+    config = RuntimeConfig(
+        blueprint,
+        engine,
+        principal_dependency=provider,
+        migrate_on_startup=False,
+    )
+    client = TestClient(create_app(config))
+
+    created = client.post("/api/runtime/task", json={"title": "Call customer"})
+    assert created.status_code == 201
+    record = created.json()
+    assert record["status"] == "open"
+    assert record["created_by"] == "u-1"
+
+    assert client.get("/api/runtime/task").json()[0]["id"] == record["id"]
+    updated = client.patch(f"/api/runtime/task/{record['id']}", json={"title": "Follow up"})
+    assert updated.status_code == 200
+    assert updated.json()["title"] == "Follow up"
+    assert client.delete(f"/api/runtime/task/{record['id']}").status_code == 204
+
+
+def test_runtime_rejects_forbidden_and_out_of_scope_records(blueprint, engine):
+    apply_schema(engine, blueprint)
+    admin = RuntimePrincipal(role="admin", user_id="u-admin")
+    owner = RuntimePrincipal(role="owner", user_id="u-1")
+
+    admin_app = create_app(
+        RuntimeConfig(
+            blueprint, engine, principal_dependency=lambda: admin, migrate_on_startup=False
+        )
+    )
+    admin_client = TestClient(admin_app)
+    created = admin_client.post("/api/runtime/task", json={"title": "Private"}).json()
+
+    other_owner_app = create_app(
+        RuntimeConfig(
+            blueprint,
+            engine,
+            principal_dependency=lambda: owner,
+            migrate_on_startup=False,
+        )
+    )
+    other_owner_client = TestClient(other_owner_app)
+    assert other_owner_client.get(f"/api/runtime/task/{created['id']}").status_code == 404
+    assert (
+        other_owner_client.patch(
+            f"/api/runtime/task/{created['id']}", json={"title": "Hijack"}
+        ).status_code
+        == 404
+    )
+
+    reader_app = create_app(
+        RuntimeConfig(
+            blueprint,
+            engine,
+            principal_dependency=lambda: RuntimePrincipal(role="reader", user_id="u-2"),
+            migrate_on_startup=False,
+        )
+    )
+    assert TestClient(reader_app).get("/api/runtime/task").status_code == 403
+
+
+def test_runtime_requires_authenticated_principal(blueprint, engine):
+    apply_schema(engine, blueprint)
+    client = TestClient(create_app(RuntimeConfig(blueprint, engine, migrate_on_startup=False)))
+    assert client.get("/api/runtime/task").status_code == 401
+
+
+def test_blueprint_endpoint_filters_hidden_pages(blueprint, engine):
+    apply_schema(engine, blueprint)
+    document = blueprint.model_copy(deep=True)
+    document.pages = []
+    principal = RuntimePrincipal(role="owner", user_id="u-1")
+    client = TestClient(
+        create_app(
+            RuntimeConfig(
+                document,
+                engine,
+                principal_dependency=lambda: principal,
+                migrate_on_startup=False,
+            )
+        )
+    )
+    assert client.get("/api/runtime/blueprint").json()["pages"] == []
+
+
+def test_record_created_workflow_runs_branch_and_updates_record(blueprint, engine):
+    from core.blueprint import BranchStep, UpdateRecordStep, WorkflowValueReference
+
+    blueprint.workflows = [
+        Workflow(
+            id="vip_follow_up",
+            name="Oznacz VIP",
+            trigger=WorkflowTrigger(event="record.created", entity="customer"),
+            steps=[
+                BranchStep(
+                    type="branch",
+                    condition=WorkflowCondition(
+                        ref="trigger.record.name", operator="eq", value="VIP"
+                    ),
+                    then_steps=[
+                        UpdateRecordStep(
+                            type="update_record",
+                            entity="customer",
+                            record_id=WorkflowValueReference(ref="trigger.record.id"),
+                            values={"name": "VIP obsłużony"},
+                        )
+                    ],
+                )
+            ],
+        )
+    ]
+    apply_schema(engine, blueprint)
+    principal = RuntimePrincipal(role="admin", user_id="u-admin")
+    created = RecordStore(blueprint, engine).create("customer", {"name": "VIP"}, principal)
+    result = WorkflowExecutor(blueprint, engine).dispatch(
+        "record.created", "customer", created, principal
+    )
+
+    assert result[0]["status"] == "success"
+    assert RecordStore(blueprint, engine).get("customer", 1, principal, Scope.ALL)["name"] == (
+        "VIP obsłużony"
+    )
+    logs = WorkflowExecutor(blueprint, engine).list_runs()
+    assert [run["status"] for run in logs] == ["success"]
+
+
+def test_workflow_action_enforces_actor_permissions(blueprint, engine):
+    from core.blueprint import CreateRecordStep
+
+    blueprint.workflows = [
+        Workflow(
+            id="create_customer",
+            name="Utwórz klienta",
+            trigger=WorkflowTrigger(event="manual"),
+            steps=[
+                CreateRecordStep(type="create_record", entity="customer", values={"name": "Flow"})
+            ],
+        )
+    ]
+    apply_schema(engine, blueprint)
+    owner = RuntimePrincipal(role="owner", user_id="u-1")
+    result = WorkflowExecutor(blueprint, engine).dispatch(
+        "manual", None, None, owner, workflow_id="create_customer"
+    )
+
+    assert result[0]["status"] == "failed"
+    assert "Brak uprawnienia create" in result[0]["error"]
+    assert RecordStore(blueprint, engine).list("customer", owner, Scope.ALL) == []
+
+
+def test_manual_workflow_endpoint_is_admin_only_and_logs_runs(blueprint, engine):
+    blueprint.workflows = [
+        Workflow(
+            id="admin_job",
+            name="Zadanie administratora",
+            trigger=WorkflowTrigger(event="manual"),
+            steps=[{"type": "set_variable", "name": "done", "value": True}],
+        )
+    ]
+    apply_schema(engine, blueprint)
+    admin = TestClient(
+        create_app(
+            RuntimeConfig(
+                blueprint,
+                engine,
+                principal_dependency=lambda: RuntimePrincipal("admin", "u-admin"),
+                migrate_on_startup=False,
+            )
+        )
+    )
+    assert admin.post("/api/runtime/workflows/admin_job/run").json()["status"] == "success"
+    assert admin.get("/api/runtime/workflows/runs").json()[0]["workflow_id"] == "admin_job"
+
+    reader = TestClient(
+        create_app(
+            RuntimeConfig(
+                blueprint,
+                engine,
+                principal_dependency=lambda: RuntimePrincipal("reader", "u-2"),
+                migrate_on_startup=False,
+            )
+        )
+    )
+    assert reader.post("/api/runtime/workflows/admin_job/run").status_code == 403
+    assert reader.get("/api/runtime/workflows/runs").status_code == 403
+
+
+def test_workflow_validation_rejects_missing_trigger_field(blueprint):
+    from core.blueprint import SetVariableStep
+    from core.validation import errors, validate
+
+    blueprint.workflows = [
+        Workflow(
+            id="bad_reference",
+            name="Niepoprawne odwołanie",
+            trigger=WorkflowTrigger(event="record.created", entity="customer"),
+            steps=[
+                SetVariableStep(
+                    type="set_variable",
+                    name="copy",
+                    value={"ref": "trigger.record.does_not_exist"},
+                )
+            ],
+        )
+    ]
+    assert any(
+        "nie istnieje w encji wyzwalacza" in item.message for item in errors(validate(blueprint))
+    )
+
+
+def test_workflow_validation_rejects_excessive_nested_steps(blueprint):
+    from core.blueprint import BranchStep, SetVariableStep
+    from core.validation import errors, validate
+
+    nested = SetVariableStep(type="set_variable", name="done", value=True)
+    for _ in range(10):
+        nested = BranchStep(
+            type="branch",
+            condition=WorkflowCondition(ref="trigger.event", operator="is_set"),
+            then_steps=[nested],
+        )
+    blueprint.workflows = [
+        Workflow(
+            id="deep_flow",
+            name="Zagnieżdżony workflow",
+            trigger=WorkflowTrigger(event="manual"),
+            steps=[nested],
+        )
+    ]
+
+    assert any("przekracza limit 8" in item.message for item in errors(validate(blueprint)))
+
+
+def test_query_loop_and_try_catch_steps_are_bounded_and_executable(blueprint, engine):
+    from core.blueprint import ForEachStep, QueryRecordsStep, SetVariableStep, TryCatchStep
+
+    blueprint.workflows = [
+        Workflow(
+            id="query_loop",
+            name="Lista klientów",
+            trigger=WorkflowTrigger(event="manual"),
+            steps=[
+                QueryRecordsStep(type="query_records", entity="customer", variable="customers"),
+                ForEachStep(
+                    type="for_each",
+                    items={"ref": "variables.customers"},
+                    item_variable="customer",
+                    steps=[
+                        SetVariableStep(
+                            type="set_variable",
+                            name="last_name",
+                            value={"ref": "variables.customer.name"},
+                        )
+                    ],
+                ),
+                TryCatchStep(
+                    type="try_catch",
+                    error_variable="failure",
+                    try_steps=[{"type": "integration_call", "integration": "not_configured"}],
+                    catch_steps=[
+                        SetVariableStep(
+                            type="set_variable",
+                            name="caught",
+                            value={"ref": "variables.failure"},
+                        )
+                    ],
+                ),
+            ],
+        )
+    ]
+    apply_schema(engine, blueprint)
+    principal = RuntimePrincipal(role="admin", user_id="u-admin")
+    RecordStore(blueprint, engine).create("customer", {"name": "Ala"}, principal)
+
+    result = WorkflowExecutor(blueprint, engine).dispatch(
+        "manual", None, None, principal, workflow_id="query_loop"
+    )
+
+    assert result[0]["status"] == "success"
+    assert any(step["type"] == "for_each" and step["count"] == 1 for step in result[0]["steps"])
+    assert any(step["type"] == "try_catch" for step in result[0]["steps"])
+
+
+def test_registered_integration_receives_payload_without_blueprint_url(blueprint, engine):
+    from core.blueprint import IntegrationCallStep
+
+    received = []
+
+    def notify(payload, principal):
+        received.append((payload, principal.role))
+        return {"accepted": True}
+
+    blueprint.workflows = [
+        Workflow(
+            id="notify_admin",
+            name="Powiadom administratora",
+            trigger=WorkflowTrigger(event="manual"),
+            steps=[
+                IntegrationCallStep(
+                    type="integration_call",
+                    integration="notify_admin",
+                    payload={"message": "Test"},
+                    result_variable="delivery",
+                )
+            ],
+        )
+    ]
+    apply_schema(engine, blueprint)
+    principal = RuntimePrincipal(role="admin", user_id="u-admin")
+    result = WorkflowExecutor(blueprint, engine, integrations={"notify_admin": notify}).dispatch(
+        "manual", None, None, principal, workflow_id="notify_admin"
+    )
+
+    assert result[0]["status"] == "success"
+    assert received == [({"message": "Test"}, "admin")]
+
+
+def test_scheduled_workflow_claims_due_run_and_records_log(blueprint, engine):
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import update
+
+    from core.blueprint import SetVariableStep
+    from runtime.workflows import _workflow_schedules
+
+    blueprint.workflows = [
+        Workflow(
+            id="hourly_check",
+            name="Kontrola cykliczna",
+            trigger=WorkflowTrigger(event="scheduled", interval_seconds=60),
+            run_as_role="reader",
+            steps=[SetVariableStep(type="set_variable", name="checked", value=True)],
+        )
+    ]
+    apply_schema(engine, blueprint)
+    executor = WorkflowExecutor(blueprint, engine)
+    now = datetime.now(UTC)
+    with engine.begin() as connection:
+        connection.execute(
+            update(_workflow_schedules).values(next_run_at=now - timedelta(seconds=1))
+        )
+
+    results = executor.run_due_schedules(now=now)
+
+    assert results[0]["workflow_id"] == "hourly_check"
+    assert results[0]["status"] == "success"
+    assert executor.run_due_schedules(now=now) == []
+
+
+def test_runtime_crud_dispatches_matching_workflow(blueprint, engine):
+    blueprint.workflows = [
+        Workflow(
+            id="customer_created",
+            name="Klient utworzony",
+            trigger=WorkflowTrigger(event="record.created", entity="customer"),
+            steps=[{"type": "set_variable", "name": "seen", "value": True}],
+        )
+    ]
+    apply_schema(engine, blueprint)
+    client = TestClient(
+        create_app(
+            RuntimeConfig(
+                blueprint,
+                engine,
+                principal_dependency=lambda: RuntimePrincipal("admin", "u-admin"),
+                migrate_on_startup=False,
+            )
+        )
+    )
+
+    created = client.post("/api/runtime/customer", json={"name": "Ola"})
+
+    assert created.status_code == 201
+    runs = client.get("/api/runtime/workflows/runs").json()
+    assert runs[0]["workflow_id"] == "customer_created"
+    assert runs[0]["event"] == "record.created"
+
+
+def test_scheduled_runtime_starts_and_stops_poller(blueprint, engine):
+    blueprint.workflows = [
+        Workflow(
+            id="poller_check",
+            name="Sprawdzenie workera",
+            trigger=WorkflowTrigger(event="scheduled", interval_seconds=60),
+            run_as_role="reader",
+            steps=[{"type": "set_variable", "name": "ok", "value": True}],
+        )
+    ]
+    app = create_app(RuntimeConfig(blueprint, engine))
+
+    with TestClient(app) as client:
+        assert client.get("/healthz").status_code == 200
+        task = app.state.workflow_scheduler
+        assert not task.done()
+
+    assert task.cancelled()

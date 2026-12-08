@@ -1,19 +1,133 @@
 """Studio API — backend Buildera.
 
-Na etapie 1 wystawia tylko stan zdrowia usługi i wersję formatu Blueprintu.
+Etap 2: katalog komponentów, JSON Schema formatu i walidacja Blueprintu.
 Projekty, wersje, publikacja i wdrożenia dochodzą w kolejnych etapach.
 """
 
 from __future__ import annotations
 
-from fastapi import FastAPI
+import asyncio
+import logging
+import os
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Annotated, Any
 
-from core.blueprint import FORMAT_VERSION
+from fastapi import Body, FastAPI, Request
+from fastapi.responses import JSONResponse
+
+from core.blueprint import FORMAT_VERSION, blueprint_json_schema
+from core.components import load_catalog
+from core.loader import load_document
+from core.validation import is_publishable
+from runtime.api import RuntimeConfig, create_runtime_router, prepare_runtime
+from runtime.licensing import LicenseManager
+from runtime.workflows import WorkflowExecutor
+from studio.deployments import DeploymentManager, create_deployment_router
+from studio.previews import PreviewManager, create_preview_router
+
+VERSION = "0.2.0"
+logger = logging.getLogger(__name__)
 
 
-def create_app() -> FastAPI:
+def create_app(
+    runtime: RuntimeConfig | None = None,
+    preview_manager: PreviewManager | None = None,
+    deployment_manager: DeploymentManager | None = None,
+) -> FastAPI:
     """Fabryka aplikacji FastAPI (wzorzec create_app ze Smart Home Registry)."""
-    app = FastAPI(title="Business Studio", version="0.1.0")
+
+    if preview_manager is None:
+        access_key = os.environ.get("BUSINESS_STUDIO_PREVIEW_KEY")
+        if access_key:
+            preview_manager = PreviewManager(
+                access_key,
+                root=Path(
+                    os.environ.get(
+                        "BUSINESS_STUDIO_PREVIEW_ROOT",
+                        str(Path(os.getenv("TEMP", "/tmp")) / "business-studio-previews"),
+                    )
+                ),
+                bind_host=os.environ.get("BUSINESS_STUDIO_PREVIEW_BIND_HOST", "127.0.0.1"),
+                public_host=os.environ.get("BUSINESS_STUDIO_PREVIEW_PUBLIC_HOST"),
+                runtime_ui_dir=(
+                    Path(os.environ["BUSINESS_STUDIO_RUNTIME_UI_DIR"])
+                    if os.environ.get("BUSINESS_STUDIO_RUNTIME_UI_DIR")
+                    else None
+                ),
+            )
+
+    if deployment_manager is None and os.environ.get("BUSINESS_STUDIO_DEPLOYMENT_KEY"):
+        deployment_manager = DeploymentManager(
+            root=Path(
+                os.environ.get(
+                    "BUSINESS_STUDIO_DATA_ROOT",
+                    str(Path.home() / ".business-studio"),
+                )
+            ),
+            access_key=os.environ["BUSINESS_STUDIO_DEPLOYMENT_KEY"],
+            license_public_key=os.environ.get("BUSINESS_STUDIO_LICENSE_PUBLIC_KEY"),
+            bind_host=os.environ.get("BUSINESS_STUDIO_DEPLOY_BIND_HOST", "127.0.0.1"),
+            public_host=os.environ.get("BUSINESS_STUDIO_DEPLOY_PUBLIC_HOST"),
+        )
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        if runtime is not None and runtime.migrate_on_startup:
+            prepare_runtime(runtime)
+
+        scheduler = None
+        if runtime is not None and any(
+            workflow.trigger.event == "scheduled" for workflow in runtime.blueprint.workflows
+        ):
+            executor = WorkflowExecutor(runtime.blueprint, runtime.engine, runtime.integrations)
+            scheduler = asyncio.create_task(
+                _workflow_scheduler_loop(
+                    executor,
+                    runtime.license_manager,
+                    runtime.workflow_activation_file,
+                )
+            )
+            app.state.workflow_scheduler = scheduler
+        try:
+            yield
+        finally:
+            if scheduler is not None:
+                scheduler.cancel()
+                try:
+                    await scheduler
+                except asyncio.CancelledError:
+                    pass
+            if preview_manager is not None:
+                preview_manager.close()
+
+    app = FastAPI(title="Business Studio", version=VERSION, lifespan=lifespan)
+    app.include_router(create_preview_router(preview_manager))
+    if deployment_manager is not None:
+        app.include_router(create_deployment_router(deployment_manager))
+
+    if runtime is not None and runtime.license_manager is not None:
+
+        @app.middleware("http")
+        async def enforce_license_read_only(request: Request, call_next):
+            if request.url.path.startswith("/api/runtime") and request.method.upper() not in {
+                "GET",
+                "HEAD",
+                "OPTIONS",
+            } and request.url.path != "/api/runtime/license":
+                license_status = runtime.license_manager.current_status()
+                if license_status.read_only:
+                    return JSONResponse(
+                        status_code=423,
+                        content={
+                            "detail": license_status.message or "Licencja blokuje zapis.",
+                            "license": license_status.to_dict(),
+                        },
+                    )
+            return await call_next(request)
+
+    if runtime is not None:
+        app.include_router(create_runtime_router(runtime))
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
@@ -23,11 +137,50 @@ def create_app() -> FastAPI:
     def info() -> dict[str, object]:
         return {
             "name": "Business Studio",
-            "version": "0.1.0",
+            "version": VERSION,
             "blueprint_format_version": FORMAT_VERSION,
         }
 
+    @app.get("/api/components")
+    def components() -> dict[str, Any]:
+        """Katalog komponentów — Builder buduje z niego paletę i panel właściwości."""
+        return load_catalog().to_dict()
+
+    @app.get("/api/blueprint/schema")
+    def schema() -> dict[str, Any]:
+        return blueprint_json_schema()
+
+    @app.post("/api/blueprint/validate")
+    def validate_blueprint(document: Annotated[dict[str, Any], Body()]) -> dict[str, Any]:
+        """Sprawdza Blueprint. Zawsze 200 — wynik jest w treści, nie w kodzie odpowiedzi."""
+        result = load_document(document)
+        return {
+            "valid": result.blueprint is not None,
+            "publishable": result.blueprint is not None and is_publishable(result.problems),
+            "problems": [
+                {"severity": p.severity, "where": p.where, "message": p.message}
+                for p in result.problems
+            ],
+        }
+
     return app
+
+
+async def _workflow_scheduler_loop(
+    executor: WorkflowExecutor,
+    license_manager: LicenseManager | None = None,
+    activation_file: Path | None = None,
+) -> None:
+    """Poll durable schedule rows without blocking the ASGI event loop."""
+    while True:
+        try:
+            activated = activation_file is None or activation_file.is_file()
+            licensed = license_manager is None or not license_manager.current_status().read_only
+            if activated and licensed:
+                await asyncio.to_thread(executor.run_due_schedules)
+        except Exception:
+            logger.exception("Błąd workera harmonogramu workflow.")
+        await asyncio.sleep(10)
 
 
 app = create_app()

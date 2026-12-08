@@ -1,19 +1,194 @@
-import { StrictMode } from "react";
+import { RenderView, type Blueprint, type DataRecord, type DataSource } from "@business-studio/renderer";
+import { StrictMode, useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 
-/**
- * Interfejs aplikacji klienta. Renderuje widoki z opublikowanego Blueprintu.
- * Na etapie 1 to szkielet — renderowanie dochodzi w etapie 4.
- */
+import "./runtime.css";
+
+interface RuntimeState {
+  blueprint: Blueprint;
+  records: Record<string, DataRecord[]>;
+}
+
+interface RuntimeLicenseStatus {
+  status?: string;
+  read_only?: boolean;
+  message?: string | null;
+}
+
+const previewToken = new URLSearchParams(window.location.hash.slice(1)).get("token");
+const runtimeToken = new URLSearchParams(window.location.hash.slice(1)).get("runtime_token");
+const requestedPreviewRole = new URLSearchParams(window.location.search).get("role");
+
+function requestHeaders(role?: string): Record<string, string> {
+  return {
+    ...(previewToken ? { "X-Preview-Token": previewToken } : {}),
+    ...(runtimeToken ? { Authorization: `Bearer ${runtimeToken}` } : {}),
+    ...(previewToken && role ? { "X-Preview-Role": role } : {}),
+  };
+}
+
+class RuntimeDataSource implements DataSource {
+  constructor(private readonly records: Record<string, DataRecord[]>) {}
+
+  list(entity: string): DataRecord[] {
+    return this.records[entity] ?? [];
+  }
+}
+
+async function responseError(response: Response): Promise<Error> {
+  let detail = `Runtime API odpowiedziało ${response.status}.`;
+  try {
+    const body = await response.json() as { detail?: unknown };
+    if (typeof body.detail === "string") detail = body.detail;
+  } catch {
+    // Keep the HTTP status message when the server does not return JSON.
+  }
+  return new Error(detail);
+}
+
 function RuntimeApp() {
-  return <main>Aplikacja klienta — Runtime Engine</main>;
+  const [runtime, setRuntime] = useState<RuntimeState | null>(null);
+  const [pageId, setPageId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [previewRole, setPreviewRole] = useState(requestedPreviewRole ?? "");
+  const [license, setLicense] = useState<RuntimeLicenseStatus | null>(null);
+
+  const load = useCallback(async (requestedRole = previewRole) => {
+    setLoading(true);
+    try {
+      const blueprintResponse = await fetch("/api/runtime/blueprint", {
+        credentials: "same-origin",
+        headers: requestHeaders(requestedRole),
+      });
+      if (!blueprintResponse.ok) throw await responseError(blueprintResponse);
+      const blueprint = await blueprintResponse.json() as Blueprint;
+      const activeRole = requestedRole || blueprint.roles[0]?.name || "";
+      if (!requestedRole && activeRole) setPreviewRole(activeRole);
+      const records = await Promise.all(blueprint.entities.map(async (entity) => {
+        const response = await fetch(`/api/runtime/${encodeURIComponent(entity.name)}`, {
+          credentials: "same-origin",
+          headers: requestHeaders(activeRole),
+        });
+        if (response.status === 403) return [entity.name, []] as const;
+        if (!response.ok) throw await responseError(response);
+        return [entity.name, await response.json() as DataRecord[]] as const;
+      }));
+      setRuntime({ blueprint, records: Object.fromEntries(records) });
+      const licenseResponse = await fetch("/api/runtime/license", {
+        credentials: "same-origin",
+        headers: requestHeaders(activeRole),
+      });
+      setLicense(licenseResponse.ok ? await licenseResponse.json() as RuntimeLicenseStatus : null);
+      setPageId((current) =>
+        blueprint.pages.some((page) => page.id === current) ? current : blueprint.pages[0]?.id ?? null,
+      );
+      setError(null);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setLoading(false);
+    }
+  }, [previewRole]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const data = useMemo(() => new RuntimeDataSource(runtime?.records ?? {}), [runtime?.records]);
+  const page = runtime?.blueprint.pages.find((item) => item.id === pageId);
+
+  async function submit(entity: string, values: Record<string, unknown>) {
+    const payload = Object.fromEntries(
+      Object.entries(values).filter(([, value]) => value !== ""),
+    );
+    const response = await fetch(`/api/runtime/${encodeURIComponent(entity)}`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", ...requestHeaders(previewRole) },
+      body: JSON.stringify(payload),
+    });
+    if (!response.ok) throw await responseError(response);
+    setNotice("Rekord został zapisany.");
+    await load();
+  }
+
+  if (loading && !runtime) return <main className="runtime-message">Ładowanie aplikacji…</main>;
+  if (error && !runtime) {
+    return (
+      <main className="runtime-message runtime-error" role="alert">
+        <h1>Nie można uruchomić aplikacji</h1>
+        <p>{error}</p>
+        <button type="button" onClick={() => void load()}>Spróbuj ponownie</button>
+      </main>
+    );
+  }
+  if (!runtime) return null;
+
+  return (
+    <div className="runtime-app">
+      <header className="runtime-header">
+        <strong>{runtime.blueprint.meta.name}</strong>
+        {previewToken && (
+          <label>
+            Testuj jako{" "}
+            <select
+              value={previewRole}
+              onChange={(event) => {
+                setPreviewRole(event.target.value);
+              }}
+            >
+              {runtime.blueprint.roles.map((role) => (
+                <option key={role.name} value={role.name}>{role.name}</option>
+              ))}
+            </select>
+          </label>
+        )}
+        <button type="button" onClick={() => void load()} disabled={loading}>
+          {loading ? "Odświeżam…" : "Odśwież dane"}
+        </button>
+      </header>
+      {previewToken && <p className="runtime-notice" role="status">Podgląd używa odizolowanych danych testowych.</p>}
+      {license?.message && (
+        <p className={license.read_only ? "runtime-error" : "runtime-notice"} role="status">
+          {license.message}
+        </p>
+      )}
+      <div className="runtime-layout">
+        <nav className="runtime-nav" aria-label="Nawigacja aplikacji">
+          {runtime.blueprint.pages.filter((item) => item.in_menu).map((item) => (
+            <button
+              type="button"
+              key={item.id}
+              className={item.id === pageId ? "runtime-nav-active" : ""}
+              onClick={() => { setPageId(item.id); setNotice(null); }}
+            >
+              {item.title}
+            </button>
+          ))}
+        </nav>
+        <main className="runtime-content">
+          {error && <p className="runtime-error" role="alert">{error}</p>}
+          {notice && <p className="runtime-notice" role="status">{notice}</p>}
+          {page ? (
+            <RenderView
+              root={page.root}
+              ctx={{
+                data,
+                entities: runtime.blueprint.entities,
+                mode: "runtime",
+                onSubmit: submit,
+              }}
+            />
+          ) : (
+            <p className="runtime-message">Ta rola nie ma dostępnych stron.</p>
+          )}
+        </main>
+      </div>
+    </div>
+  );
 }
 
 const root = document.getElementById("root");
-if (root) {
-  createRoot(root).render(
-    <StrictMode>
-      <RuntimeApp />
-    </StrictMode>,
-  );
-}
+if (root) createRoot(root).render(<StrictMode><RuntimeApp /></StrictMode>);

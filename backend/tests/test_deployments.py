@@ -1,0 +1,265 @@
+"""Release history and staged deployment behavior."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from fastapi.testclient import TestClient
+
+from runtime.licensing import canonical_payload
+from studio.app import create_app
+from studio.deployments import BackupManager, DeploymentError, DeploymentManager
+
+EXAMPLE = Path(__file__).resolve().parents[2] / "blueprint" / "examples" / "mini-crm.json"
+
+
+@pytest.fixture
+def deployment_manager(tmp_path):
+    private_key = Ed25519PrivateKey.generate()
+    public_key = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    commands = []
+
+    def command_runner(args, *, cwd, timeout):
+        commands.append((args, cwd, timeout))
+
+    manager = DeploymentManager(
+        tmp_path,
+        "management-key-that-is-at-least-32-characters",
+        base64.b64encode(public_key).decode("ascii"),
+        command_runner=command_runner,
+        health_check=lambda _url, timeout=90: True,
+    )
+    document = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    now = datetime.now(UTC)
+    payload = {
+        "license_id": "license-test",
+        "customer_id": "customer-test",
+        "installation_id": "",
+        "activated_at": (now - timedelta(days=1)).isoformat(),
+        "expires_at": (now + timedelta(days=365)).isoformat(),
+    }
+    yield manager, document, private_key, payload, commands
+
+
+def signed_license(private_key, payload):
+    payload = dict(payload)
+    signature = private_key.sign(canonical_payload(payload))
+    return {"payload": payload, "signature": base64.b64encode(signature).decode("ascii")}
+
+
+def make_app(manager, document):
+    created = manager.create_app(document, "Initial draft")
+    app_id = created["app_id"]
+    manager.publish(app_id, 1)
+    return app_id, created
+
+
+def test_release_versions_are_immutable_and_rollback_creates_new_draft(
+    deployment_manager,
+):
+    manager, document, _private_key, _payload, _commands = deployment_manager
+    app_id, created = make_app(manager, document)
+
+    first = manager.store.get_version(app_id, 1)
+    assert first["status"] == "published"
+    assert first["published_at"]
+    assert first["blueprint"]["blueprint_version"] == 1
+    assert first["blueprint"]["app_version"] == "0.1.0"
+    assert (
+        first["sha256"]
+        == hashlib.sha256(
+            json.dumps(
+                first["blueprint"], sort_keys=True, separators=(",", ":"), ensure_ascii=False
+            ).encode("utf-8")
+        ).hexdigest()
+    )
+    assert first["component_versions"]
+    assert created["installation_id"]
+
+    with pytest.raises(DeploymentError, match="niezmienna"):
+        manager.publish(app_id, 1)
+
+    updated = dict(document)
+    updated["meta"] = {**document["meta"], "description": "Nowy opis"}
+    second = manager.create_version(app_id, updated, "Updated description")
+    manager.publish(app_id, second["version"])
+    rolled_back = manager.rollback_version(app_id, 1, "Restore published v1")
+
+    assert rolled_back["status"] == "draft"
+    assert rolled_back["change_type"] == "rollback"
+    assert rolled_back["blueprint"]["blueprint_version"] == 3
+    assert rolled_back["blueprint"]["app_version"] == "0.1.2"
+    assert [item["version"] for item in manager.store.list_versions(app_id)] == [3, 2, 1]
+
+
+def test_release_rejects_unsupported_component_version(deployment_manager):
+    manager, document, _private_key, _payload, _commands = deployment_manager
+    unsupported = json.loads(json.dumps(document))
+    unsupported["pages"][0]["root"]["component_version"] = 2
+
+    with pytest.raises(DeploymentError, match="walidacji"):
+        manager.create_app(unsupported)
+
+
+def test_deployment_stages_candidate_and_leaves_old_runtime_active_on_failed_health(
+    deployment_manager,
+):
+    manager, document, private_key, payload, commands = deployment_manager
+    app_id, created = make_app(manager, document)
+    payload["installation_id"] = created["installation_id"]
+    first = manager.deploy(app_id, 1, signed_license(private_key, payload))
+
+    assert first["health"] == "healthy"
+    assert first["runtime_version"] == "0.2.0"
+    assert first["credentials_returned_once"] is True
+    assert "admin" in first["login_urls"]
+    runtime_token = first["login_urls"]["admin"].split("runtime_token=", 1)[1]
+    auth_file = Path(first["compose_path"]).parent / "auth.json"
+    auth = json.loads(auth_file.read_text(encoding="utf-8"))
+    assert (
+        auth["tokens"][0]["token_sha256"]
+        == hashlib.sha256(runtime_token.encode("utf-8")).hexdigest()
+    )
+    assert runtime_token not in auth_file.read_text(encoding="utf-8")
+    assert Path(first["compose_path"]).is_file()
+    compose = Path(first["compose_path"]).read_text(encoding="utf-8")
+    assert "image: postgres:16" in compose
+    assert "deploy/Dockerfile.runtime" in compose
+    assert f"business-studio-{first['project_name']}-postgres" in compose
+    runtime_configs = list(Path(first["compose_path"]).parent.glob("runtime-*.json"))
+    assert len(runtime_configs) == 1
+    assert json.loads(runtime_configs[0].read_text(encoding="utf-8"))[
+        "workflow_activation_file"
+    ] == first["activation_marker"]
+
+    updated = dict(document)
+    updated["meta"] = {**document["meta"], "description": "Candidate version"}
+    manager.create_version(app_id, updated, "candidate")
+    manager.publish(app_id, 2)
+
+    previous = manager.store.active_deployment(app_id)
+
+    class TestBackups:
+        def create(self, *_args):
+            previous_commands = [
+                args
+                for args, _cwd, _timeout in commands
+                if "-p" in args
+                and args[args.index("-p") + 1] == previous["project_name"]
+            ]
+            assert previous_commands[-2][previous_commands[-2].index("exec") :] == [
+                "exec",
+                "-T",
+                previous["service_name"],
+                "rm",
+                "-f",
+                previous["activation_marker"],
+            ]
+            assert previous_commands[-1][-2:] == ["stop", previous["service_name"]]
+            assert not any(args[-1] == "stop" for args in previous_commands)
+            return {"file": "verified.age", "sha256": "test"}
+
+        def restore(self, *_args):
+            return None
+
+    manager.backups = TestBackups()
+    manager._health_check = lambda url, timeout=90: url == first["url"]
+
+    with pytest.raises(DeploymentError, match="kontroli zdrowia"):
+        manager.deploy(app_id, 2, signed_license(private_key, payload))
+
+    active = manager.store.active_deployment(app_id)
+    assert active["version"] == 1
+    cleaned_projects = [
+        args[args.index("-p") + 1] for args, _cwd, _timeout in commands if "down" in args
+    ]
+    assert active["project_name"] not in cleaned_projects
+    failed = next(
+        item for item in manager.store.list_deployments(app_id) if item["status"] == "failed"
+    )
+    assert cleaned_projects == [failed["project_name"]]
+    restored_commands = [
+        args
+        for args, _cwd, _timeout in commands
+        if "-p" in args and args[args.index("-p") + 1] == active["project_name"]
+    ]
+    assert restored_commands[-2][-3:] == ["up", "-d", active["service_name"]]
+    assert restored_commands[-1][-5:-2] == [
+        "exec", "-T", active["service_name"]
+    ]
+    assert restored_commands[-1][-2] == "touch"
+
+
+def test_deployment_rollback_restarts_previous_isolated_database(deployment_manager):
+    manager, document, private_key, payload, commands = deployment_manager
+    app_id, created = make_app(manager, document)
+    payload["installation_id"] = created["installation_id"]
+    first = manager.deploy(app_id, 1, signed_license(private_key, payload))
+
+    updated = dict(document)
+    updated["meta"] = {**document["meta"], "description": "New version"}
+    manager.create_version(app_id, updated, "Second release")
+    manager.publish(app_id, 2)
+
+    class TestBackups:
+        def create(self, *_args):
+            return {"file": "verified.age", "sha256": "test"}
+
+        def restore(self, *_args):
+            return None
+
+    manager.backups = TestBackups()
+    second = manager.deploy(app_id, 2, signed_license(private_key, payload))
+    rolled_back = manager.rollback_deployment(app_id, 1)
+
+    assert rolled_back["version"] == 1
+    assert rolled_back["project_name"] == first["project_name"]
+    assert rolled_back["deployment_id"] != first["deployment_id"]
+    assert rolled_back["port"] != first["port"]
+    assert manager.store.active_deployment(app_id)["version"] == 1
+    assert second["project_name"] in [
+        args[args.index("-p") + 1] for args, _cwd, _timeout in commands if "stop" in args
+    ]
+
+
+def test_backup_listing_checks_encrypted_file_checksum(tmp_path):
+    directory = tmp_path / "backups"
+    directory.mkdir()
+    archive = directory / "snapshot.dump.age"
+    archive.write_bytes(b"encrypted snapshot")
+    manifest = {
+        "file": archive.name,
+        "sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
+    }
+    (directory / "snapshot.json").write_text(json.dumps(manifest), encoding="utf-8")
+    backups = BackupManager(None, None).list_verified(directory)
+    assert backups == [manifest]
+
+    archive.write_bytes(b"modified")
+    assert BackupManager.list_verified(directory) == []
+
+
+def test_deployment_api_requires_management_key(deployment_manager):
+    manager, document, _private_key, _payload, _commands = deployment_manager
+    client = TestClient(create_app(deployment_manager=manager))
+
+    denied = client.post("/api/deployment/apps", json={"blueprint": document})
+    assert denied.status_code == 401
+
+    created = client.post(
+        "/api/deployment/apps",
+        headers={"X-Deployment-Key": manager.access_key},
+        json={"blueprint": document, "change_note": "First version"},
+    )
+    assert created.status_code == 201
+    assert created.json()["version"]["status"] == "draft"

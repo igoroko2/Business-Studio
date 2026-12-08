@@ -2,15 +2,35 @@
  * Rejestr komponentów.
  *
  * Każdy komponent zgłasza tu swój typ i schemat właściwości.
- * Z tego schematu powstanie automatycznie panel właściwości w Builderze
- * i walidacja Blueprintu (patrz docs/ARCHITEKTURA.md, punkt 4).
+ * Z tego schematu powstaje panel właściwości w Builderze i walidacja Blueprintu
+ * (docs/ARCHITEKTURA.md, punkt 4).
  *
- * Na etapie 1 to szkielet: rejestracja, odczyt i lista.
- * Konkretne komponenty (tabela, formularz, karta, wykres...) dochodzą w etapie 2.
+ * Wbudowane komponenty pochodzą z `blueprint/schema/v1/components.json` —
+ * tego samego pliku, z którego korzysta backend (`backend/core/components.py`).
  */
 
-/** Typy właściwości, które Builder umie edytować w panelu właściwości. */
-export type PropType = "string" | "number" | "boolean" | "enum";
+/**
+ * Typy właściwości, które Builder umie edytować w panelu właściwości.
+ * "entity", "field" i "field_list" to odwołania do modelu danych Blueprintu.
+ */
+export type PropType =
+  | "string"
+  | "number"
+  | "boolean"
+  | "enum"
+  | "entity"
+  | "field"
+  | "field_list";
+
+export const PROP_TYPES: readonly PropType[] = [
+  "string",
+  "number",
+  "boolean",
+  "enum",
+  "entity",
+  "field",
+  "field_list",
+];
 
 export interface PropDefinition {
   type: PropType;
@@ -29,12 +49,34 @@ export interface ComponentDefinition {
   props: Record<string, PropDefinition>;
 }
 
+export interface ComponentCatalog {
+  catalog_version: number;
+  components: ComponentDefinition[];
+}
+
 export class ComponentRegistry {
   private readonly definitions = new Map<string, ComponentDefinition>();
+
+  /** Tworzy rejestr z katalogu JSON, sprawdzając jego poprawność. */
+  static fromCatalog(catalog: ComponentCatalog): ComponentRegistry {
+    const registry = new ComponentRegistry();
+    for (const definition of catalog.components) {
+      registry.register(definition);
+    }
+    return registry;
+  }
 
   register(definition: ComponentDefinition): void {
     if (this.definitions.has(definition.type)) {
       throw new Error(`Komponent "${definition.type}" jest już zarejestrowany.`);
+    }
+    for (const [name, prop] of Object.entries(definition.props)) {
+      if (!PROP_TYPES.includes(prop.type)) {
+        throw new Error(`${definition.type}.${name}: nieznany typ właściwości "${prop.type}".`);
+      }
+      if (prop.type === "enum" && (!prop.options || prop.options.length === 0)) {
+        throw new Error(`${definition.type}.${name}: właściwość enum wymaga listy options.`);
+      }
     }
     this.definitions.set(definition.type, definition);
   }
@@ -49,5 +91,16 @@ export class ComponentRegistry {
 
   list(): ComponentDefinition[] {
     return [...this.definitions.values()];
+  }
+
+  /** Wartości domyślne właściwości — używane, gdy Builder wstawia nowy komponent. */
+  defaultProps(type: string): Record<string, unknown> {
+    const definition = this.get(type);
+    if (!definition) return {};
+    const props: Record<string, unknown> = {};
+    for (const [name, prop] of Object.entries(definition.props)) {
+      if (prop.default !== undefined) props[name] = prop.default;
+    }
+    return props;
   }
 }

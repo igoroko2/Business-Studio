@@ -1,0 +1,234 @@
+"""Validated CRUD operations over Blueprint-generated SQLAlchemy tables."""
+
+from __future__ import annotations
+
+import re
+from datetime import UTC, date, datetime
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+from sqlalchemy import delete, insert, select, update
+from sqlalchemy.engine import Engine
+
+from core.blueprint import Blueprint, Entity, EntityField, FieldType, Scope
+from runtime.permissions import RuntimePrincipal, assert_record_owner
+from runtime.schema import build_metadata
+
+
+class RecordValidationError(ValueError):
+    """Record payload does not match the entity definition."""
+
+
+class RecordNotFound(LookupError):
+    """Record does not exist in the caller's visible scope."""
+
+
+def _validate_value(field: EntityField, value: Any) -> Any:
+    if value is None:
+        if field.required:
+            raise RecordValidationError(f"Pole {field.name!r} jest wymagane.")
+        return None
+
+    match field.type:
+        case FieldType.TEXT | FieldType.LONG_TEXT | FieldType.EMAIL | FieldType.PHONE:
+            if not isinstance(value, str):
+                raise RecordValidationError(f"Pole {field.name!r} musi być tekstem.")
+            if field.max_length is not None and len(value) > field.max_length:
+                raise RecordValidationError(
+                    f"Pole {field.name!r} przekracza maksymalną długość {field.max_length}."
+                )
+            if field.type is FieldType.EMAIL and not re.fullmatch(
+                r"[^@\s]+@[^@\s]+\.[^@\s]+", value
+            ):
+                raise RecordValidationError(
+                    f"Pole {field.name!r} nie jest poprawnym adresem e-mail."
+                )
+            if field.pattern and re.fullmatch(field.pattern, value) is None:
+                raise RecordValidationError(f"Pole {field.name!r} ma niepoprawny format.")
+            return value
+        case FieldType.INTEGER | FieldType.RELATION:
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise RecordValidationError(f"Pole {field.name!r} musi być liczbą całkowitą.")
+            numeric_value = value
+        case FieldType.DECIMAL:
+            if isinstance(value, bool) or not isinstance(value, int | float | str | Decimal):
+                raise RecordValidationError(f"Pole {field.name!r} musi być liczbą.")
+            try:
+                numeric_value = Decimal(str(value))
+            except InvalidOperation as error:
+                raise RecordValidationError(f"Pole {field.name!r} musi być liczbą.") from error
+            if not numeric_value.is_finite():
+                raise RecordValidationError(f"Pole {field.name!r} musi być skończoną liczbą.")
+        case FieldType.BOOLEAN:
+            if not isinstance(value, bool):
+                raise RecordValidationError(f"Pole {field.name!r} musi być wartością logiczną.")
+            return value
+        case FieldType.DATE:
+            if isinstance(value, datetime):
+                raise RecordValidationError(f"Pole {field.name!r} musi być datą bez godziny.")
+            if isinstance(value, date):
+                return value
+            if isinstance(value, str):
+                try:
+                    return date.fromisoformat(value)
+                except ValueError as error:
+                    raise RecordValidationError(
+                        f"Pole {field.name!r} ma niepoprawną datę."
+                    ) from error
+            raise RecordValidationError(f"Pole {field.name!r} musi być datą ISO.")
+        case FieldType.DATETIME:
+            if isinstance(value, str):
+                try:
+                    value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+                except ValueError as error:
+                    raise RecordValidationError(
+                        f"Pole {field.name!r} ma niepoprawną datę i godzinę."
+                    ) from error
+            if not isinstance(value, datetime):
+                raise RecordValidationError(f"Pole {field.name!r} musi być datą i godziną ISO.")
+            return value if value.tzinfo else value.replace(tzinfo=UTC)
+        case FieldType.ENUM:
+            if not isinstance(value, str) or value not in (field.options or []):
+                raise RecordValidationError(f"Pole {field.name!r} ma wartość spoza listy.")
+            return value
+
+    if field.min is not None and numeric_value < field.min:
+        raise RecordValidationError(f"Pole {field.name!r} jest mniejsze niż {field.min}.")
+    if field.max is not None and numeric_value > field.max:
+        raise RecordValidationError(f"Pole {field.name!r} jest większe niż {field.max}.")
+    if field.type is FieldType.DECIMAL:
+        return numeric_value
+    return numeric_value
+
+
+def validate_record(
+    entity: Entity, payload: dict[str, Any], *, partial: bool = False
+) -> dict[str, Any]:
+    field_map = {field.name: field for field in entity.fields}
+    unknown = payload.keys() - field_map.keys()
+    if unknown:
+        raise RecordValidationError(f"Nieznane pola: {', '.join(sorted(unknown))}.")
+
+    result: dict[str, Any] = {}
+    for field in entity.fields:
+        if field.name in payload:
+            result[field.name] = _validate_value(field, payload[field.name])
+        elif not partial:
+            if field.default is not None:
+                result[field.name] = _validate_value(field, field.default)
+            elif field.required:
+                raise RecordValidationError(f"Pole {field.name!r} jest wymagane.")
+    return result
+
+
+class RecordStore:
+    """CRUD storage for one immutable Blueprint snapshot and database engine."""
+
+    def __init__(self, blueprint: Blueprint, engine: Engine) -> None:
+        self.blueprint = blueprint
+        self.engine = engine
+        self.metadata = build_metadata(blueprint)
+
+    def _entity(self, entity_name: str) -> Entity:
+        entity = self.blueprint.entity(entity_name)
+        if entity is None:
+            raise KeyError(entity_name)
+        return entity
+
+    def list(
+        self,
+        entity_name: str,
+        principal: RuntimePrincipal,
+        scope: Scope,
+        *,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[dict[str, Any]]:
+        self._entity(entity_name)
+        table = self.metadata.tables[entity_name]
+        statement = select(table).order_by(table.c.id).limit(limit).offset(offset)
+        if scope is Scope.OWN:
+            assert_record_owner(principal, scope, principal.user_id)
+            statement = statement.where(table.c.created_by == principal.user_id)
+        with self.engine.connect() as connection:
+            rows = connection.execute(statement).mappings().all()
+        return [dict(row) for row in rows]
+
+    def get(
+        self,
+        entity_name: str,
+        record_id: int,
+        principal: RuntimePrincipal,
+        scope: Scope,
+    ) -> dict[str, Any]:
+        self._entity(entity_name)
+        table = self.metadata.tables[entity_name]
+        statement = select(table).where(table.c.id == record_id)
+        if scope is Scope.OWN:
+            assert_record_owner(principal, scope, principal.user_id)
+            statement = statement.where(table.c.created_by == principal.user_id)
+        with self.engine.connect() as connection:
+            row = connection.execute(statement).mappings().first()
+        if row is None:
+            raise RecordNotFound(record_id)
+        return dict(row)
+
+    def create(
+        self,
+        entity_name: str,
+        payload: dict[str, Any],
+        principal: RuntimePrincipal,
+    ) -> dict[str, Any]:
+        entity = self._entity(entity_name)
+        values = validate_record(entity, payload)
+        now = datetime.now(UTC)
+        values.update(created_at=now, updated_at=now, created_by=principal.user_id)
+        table = self.metadata.tables[entity_name]
+        with self.engine.begin() as connection:
+            result = connection.execute(insert(table).values(**values))
+            record_id = result.inserted_primary_key[0]
+            row = connection.execute(select(table).where(table.c.id == record_id)).mappings().one()
+        return dict(row)
+
+    def update(
+        self,
+        entity_name: str,
+        record_id: int,
+        payload: dict[str, Any],
+        principal: RuntimePrincipal,
+        scope: Scope,
+    ) -> dict[str, Any]:
+        entity = self._entity(entity_name)
+        values = validate_record(entity, payload, partial=True)
+        if not values:
+            return self.get(entity_name, record_id, principal, scope)
+        table = self.metadata.tables[entity_name]
+        statement = update(table).where(table.c.id == record_id)
+        if scope is Scope.OWN:
+            assert_record_owner(principal, scope, principal.user_id)
+            statement = statement.where(table.c.created_by == principal.user_id)
+        values["updated_at"] = datetime.now(UTC)
+        with self.engine.begin() as connection:
+            result = connection.execute(statement.values(**values))
+            if result.rowcount == 0:
+                raise RecordNotFound(record_id)
+            row = connection.execute(select(table).where(table.c.id == record_id)).mappings().one()
+        return dict(row)
+
+    def delete(
+        self,
+        entity_name: str,
+        record_id: int,
+        principal: RuntimePrincipal,
+        scope: Scope,
+    ) -> None:
+        self._entity(entity_name)
+        table = self.metadata.tables[entity_name]
+        statement = delete(table).where(table.c.id == record_id)
+        if scope is Scope.OWN:
+            assert_record_owner(principal, scope, principal.user_id)
+            statement = statement.where(table.c.created_by == principal.user_id)
+        with self.engine.begin() as connection:
+            result = connection.execute(statement)
+        if result.rowcount == 0:
+            raise RecordNotFound(record_id)

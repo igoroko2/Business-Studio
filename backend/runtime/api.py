@@ -1,0 +1,253 @@
+"""FastAPI routes for a Blueprint-driven Runtime instance."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response, status
+from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError
+
+from core.blueprint import Action, Blueprint, Scope
+from runtime.licensing import LicenseManager, LicenseVerificationError
+from runtime.permissions import (
+    PermissionDenied,
+    RuntimePrincipal,
+    authorize,
+    can_access_page,
+)
+from runtime.records import RecordNotFound, RecordStore, RecordValidationError
+from runtime.schema import apply_schema
+from runtime.workflows import WorkflowExecutor, ensure_workflow_log_table
+
+PrincipalDependency = Callable[..., RuntimePrincipal]
+
+
+def principal_from_request(request: Request) -> RuntimePrincipal:
+    """Reads identity installed by the host's authentication middleware.
+
+    Runtime never trusts a role or user identifier supplied directly in a
+    request header. The host must authenticate the user and place a
+    ``RuntimePrincipal`` on ``request.state.runtime_principal``.
+    """
+    principal = getattr(request.state, "runtime_principal", None)
+    if not isinstance(principal, RuntimePrincipal):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Wymagane logowanie.")
+    return principal
+
+
+@dataclass(frozen=True)
+class RuntimeConfig:
+    blueprint: Blueprint
+    engine: Engine
+    principal_dependency: PrincipalDependency = principal_from_request
+    migrate_on_startup: bool = True
+    integrations: Mapping[str, Callable[[dict[str, Any], RuntimePrincipal], Any]] | None = None
+    license_manager: LicenseManager | None = None
+    workflow_activation_file: Path | None = None
+
+
+def _entity_or_404(blueprint: Blueprint, entity_name: str) -> None:
+    if blueprint.entity(entity_name) is None:
+        raise HTTPException(status_code=404, detail="Nie znaleziono encji.")
+
+
+def _scope(blueprint: Blueprint, principal: RuntimePrincipal, entity: str, action: Action) -> Scope:
+    try:
+        return authorize(blueprint, principal, entity, action)
+    except PermissionDenied as error:
+        raise HTTPException(status_code=403, detail=str(error)) from error
+
+
+def _not_found(error: Exception) -> HTTPException:
+    return HTTPException(status_code=404, detail="Nie znaleziono rekordu.")
+
+
+def create_runtime_router(config: RuntimeConfig) -> APIRouter:
+    router = APIRouter(prefix="/api/runtime", tags=["Runtime"])
+    store = RecordStore(config.blueprint, config.engine)
+    workflows = WorkflowExecutor(config.blueprint, config.engine, config.integrations)
+    principal = Depends(config.principal_dependency)
+
+    @router.get("/license")
+    def license_status() -> dict[str, Any]:
+        if config.license_manager is None:
+            return {"status": "not_configured", "read_only": False}
+        return config.license_manager.current_status().to_dict()
+
+    @router.get("/license/history")
+    def license_history(active: RuntimePrincipal = principal) -> list[dict[str, str]]:
+        if config.license_manager is None:
+            return []
+        role = next((item for item in config.blueprint.roles if item.name == active.role), None)
+        if role is None or not role.admin:
+            raise HTTPException(
+                status_code=403,
+                detail="Historia licencji jest dostępna dla administratora.",
+            )
+        return config.license_manager.history()
+
+    @router.post("/license")
+    def install_license(
+        document: Annotated[dict[str, Any], Body()],
+        active: RuntimePrincipal = principal,
+    ) -> dict[str, Any]:
+        if config.license_manager is None:
+            raise HTTPException(status_code=404, detail="Moduł licencji nie jest skonfigurowany.")
+        role = next((item for item in config.blueprint.roles if item.name == active.role), None)
+        if role is None or not role.admin:
+            raise HTTPException(status_code=403, detail="Licencję może aktywować administrator.")
+        try:
+            return config.license_manager.install(document).to_dict()
+        except LicenseVerificationError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+
+    @router.get("/blueprint")
+    def get_blueprint(active: RuntimePrincipal = principal) -> dict[str, Any]:
+        role = next((item for item in config.blueprint.roles if item.name == active.role), None)
+        if role is None:
+            raise HTTPException(
+                status_code=403,
+                detail="Rola użytkownika nie istnieje w Blueprincie.",
+            )
+        document = config.blueprint.model_dump(mode="json")
+        document["pages"] = [
+            page.model_dump(mode="json")
+            for page in config.blueprint.pages
+            if can_access_page(config.blueprint, active, page.id)
+        ]
+        return document
+
+    @router.get("/workflows/runs")
+    def workflow_runs(
+        active: RuntimePrincipal = principal,
+        limit: int = Query(default=50, ge=1, le=100),
+    ) -> list[dict[str, Any]]:
+        role = next((item for item in config.blueprint.roles if item.name == active.role), None)
+        if role is None or not role.admin:
+            raise HTTPException(
+                status_code=403, detail="Logi workflow są dostępne dla administratora."
+            )
+        return workflows.list_runs(limit=limit)
+
+    @router.get("/{entity}")
+    def list_records(
+        entity: str,
+        active: RuntimePrincipal = principal,
+        limit: int = Query(default=100, ge=1, le=500),
+        offset: int = Query(default=0, ge=0),
+    ) -> list[dict[str, Any]]:
+        _entity_or_404(config.blueprint, entity)
+        scope = _scope(config.blueprint, active, entity, Action.READ)
+        try:
+            return store.list(entity, active, scope, limit=limit, offset=offset)
+        except PermissionDenied as error:
+            raise HTTPException(status_code=403, detail=str(error)) from error
+
+    @router.post("/{entity}", status_code=status.HTTP_201_CREATED)
+    def create_record(
+        entity: str,
+        payload: Annotated[dict[str, Any], Body()],
+        active: RuntimePrincipal = principal,
+    ) -> dict[str, Any]:
+        _entity_or_404(config.blueprint, entity)
+        scope = _scope(config.blueprint, active, entity, Action.CREATE)
+        if scope is Scope.OWN and active.user_id is None:
+            raise HTTPException(
+                status_code=403,
+                detail="Uprawnienie own wymaga identyfikatora użytkownika.",
+            )
+        try:
+            record = store.create(entity, payload, active)
+            workflows.dispatch("record.created", entity, record, active)
+            return record
+        except RecordValidationError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        except IntegrityError as error:
+            raise HTTPException(
+                status_code=409,
+                detail="Rekord narusza ograniczenia modelu danych.",
+            ) from error
+
+    @router.get("/{entity}/{record_id}")
+    def get_record(
+        entity: str,
+        record_id: int,
+        active: RuntimePrincipal = principal,
+    ) -> dict[str, Any]:
+        _entity_or_404(config.blueprint, entity)
+        scope = _scope(config.blueprint, active, entity, Action.READ)
+        try:
+            return store.get(entity, record_id, active, scope)
+        except (RecordNotFound, PermissionDenied) as error:
+            raise _not_found(error) from error
+
+    @router.patch("/{entity}/{record_id}")
+    def update_record(
+        entity: str,
+        record_id: int,
+        payload: Annotated[dict[str, Any], Body()],
+        active: RuntimePrincipal = principal,
+    ) -> dict[str, Any]:
+        _entity_or_404(config.blueprint, entity)
+        scope = _scope(config.blueprint, active, entity, Action.UPDATE)
+        try:
+            record = store.update(entity, record_id, payload, active, scope)
+            workflows.dispatch("record.updated", entity, record, active)
+            return record
+        except RecordValidationError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        except (RecordNotFound, PermissionDenied) as error:
+            raise _not_found(error) from error
+        except IntegrityError as error:
+            raise HTTPException(
+                status_code=409,
+                detail="Rekord narusza ograniczenia modelu danych.",
+            ) from error
+
+    @router.delete("/{entity}/{record_id}", status_code=status.HTTP_204_NO_CONTENT)
+    def delete_record(
+        entity: str,
+        record_id: int,
+        active: RuntimePrincipal = principal,
+    ) -> Response:
+        _entity_or_404(config.blueprint, entity)
+        scope = _scope(config.blueprint, active, entity, Action.DELETE)
+        try:
+            deleted = store.get(entity, record_id, active, scope)
+            store.delete(entity, record_id, active, scope)
+            workflows.dispatch("record.deleted", entity, deleted, active)
+        except (RecordNotFound, PermissionDenied) as error:
+            raise _not_found(error) from error
+        except IntegrityError as error:
+            raise HTTPException(
+                status_code=409,
+                detail="Rekord jest używany przez inną encję i nie może zostać usunięty.",
+            ) from error
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    @router.post("/workflows/{workflow_id}/run")
+    def run_workflow(workflow_id: str, active: RuntimePrincipal = principal) -> dict[str, Any]:
+        role = next((item for item in config.blueprint.roles if item.name == active.role), None)
+        if role is None or not role.admin:
+            raise HTTPException(
+                status_code=403, detail="Workflow może ręcznie uruchomić administrator."
+            )
+        workflow = next(
+            (item for item in config.blueprint.workflows if item.id == workflow_id), None
+        )
+        if workflow is None or not workflow.enabled or workflow.trigger.event != "manual":
+            raise HTTPException(status_code=404, detail="Nie znaleziono aktywnego workflow manual.")
+        result = workflows.dispatch("manual", None, None, active, workflow_id=workflow_id)
+        return result[0] if result else {"workflow_id": workflow_id, "status": "skipped"}
+
+    return router
+
+
+def prepare_runtime(config: RuntimeConfig) -> None:
+    """Applies Blueprint schema migrations before Runtime starts serving."""
+    apply_schema(config.engine, config.blueprint)
+    ensure_workflow_log_table(config.engine)

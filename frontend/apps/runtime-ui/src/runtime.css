@@ -1,0 +1,60 @@
+:root {
+  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: #0f172a;
+  background: #f8fafc;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; }
+button, input, select, textarea { font: inherit; }
+button {
+  padding: 7px 11px;
+  color: inherit;
+  background: #fff;
+  border: 1px solid #dbe3ee;
+  border-radius: 6px;
+  cursor: pointer;
+}
+button:disabled { opacity: .6; cursor: default; }
+.runtime-app { min-height: 100vh; }
+.runtime-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 20px;
+  background: #fff;
+  border-bottom: 1px solid #dbe3ee;
+}
+.runtime-header strong { font-size: 16px; }
+.runtime-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: calc(100vh - 57px); }
+.runtime-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px;
+  background: #fff;
+  border-right: 1px solid #dbe3ee;
+}
+.runtime-nav button { text-align: left; }
+.runtime-nav button.runtime-nav-active { color: #1d4ed8; border-color: #2563eb; }
+.runtime-content { min-width: 0; padding: 24px; overflow: auto; }
+.runtime-message { max-width: 720px; margin: 10vh auto; padding: 24px; }
+.runtime-error { color: #b91c1c; }
+.runtime-notice { padding: 8px 12px; color: #166534; background: #dcfce7; border-radius: 6px; }
+.bs-node { margin: 8px 0; }
+.bs-table { width: 100%; border-collapse: collapse; background: #fff; }
+.bs-table th, .bs-table td { padding: 8px 10px; text-align: left; border-bottom: 1px solid #e2e8f0; }
+.bs-form { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; max-width: 640px; }
+.bs-field { display: flex; flex-direction: column; gap: 4px; width: 100%; }
+.bs-field input, .bs-field textarea, .bs-field select { min-height: 36px; padding: 6px 9px; border: 1px solid #cbd5e1; border-radius: 6px; }
+.bs-field textarea { min-height: 90px; }
+.bs-stat-value { font-size: 28px; font-weight: 600; }
+.bs-stat-label { color: #64748b; }
+.bs-chart-row { display: grid; grid-template-columns: 120px minmax(40px, 1fr) 60px; gap: 8px; align-items: center; margin: 4px 0; }
+.bs-chart-bar { height: 14px; background: #2563eb; border-radius: 3px; }
+@media (max-width: 760px) {
+  .runtime-layout { grid-template-columns: 1fr; }
+  .runtime-nav { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid #dbe3ee; }
+  .runtime-nav button { white-space: nowrap; }
+  .runtime-content { padding: 16px; }
+}

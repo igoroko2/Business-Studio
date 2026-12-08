@@ -1,0 +1,457 @@
+"""Bounded interpreter for declarative Blueprint workflows.
+
+Workflow documents are data, never Python or SQL. Every data operation is
+validated by RecordStore and checked against the active Blueprint role.
+"""
+
+from __future__ import annotations
+
+import json
+from collections import deque
+from collections.abc import Callable, Mapping
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import (
+    Column,
+    DateTime,
+    Integer,
+    MetaData,
+    String,
+    Table,
+    Text,
+    delete,
+    insert,
+    select,
+    update,
+)
+from sqlalchemy.engine import Engine
+
+from core.blueprint import (
+    Action,
+    Blueprint,
+    BranchStep,
+    CreateRecordStep,
+    DeleteRecordStep,
+    ForEachStep,
+    IntegrationCallStep,
+    QueryRecordsStep,
+    Scope,
+    SetVariableStep,
+    TryCatchStep,
+    UpdateRecordStep,
+    Workflow,
+    WorkflowCondition,
+    WorkflowStep,
+    WorkflowValueReference,
+)
+from runtime.permissions import RuntimePrincipal, authorize
+from runtime.records import RecordStore
+
+LOG_TABLE_NAME = "business_studio_workflow_runs"
+SCHEDULE_TABLE_NAME = "business_studio_workflow_schedules"
+MAX_QUEUED_EVENTS = 100
+MAX_EXECUTED_STEPS = 500
+MAX_BRANCH_DEPTH = 8
+
+_logs_meta = MetaData()
+_workflow_runs = Table(
+    LOG_TABLE_NAME,
+    _logs_meta,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("workflow_id", String(63), nullable=False, index=True),
+    Column("event", String(32), nullable=False),
+    Column("entity", String(63), nullable=True),
+    Column("status", String(16), nullable=False),
+    Column("started_at", DateTime(timezone=True), nullable=False),
+    Column("finished_at", DateTime(timezone=True), nullable=False),
+    Column("detail", Text, nullable=False, default="{}"),
+)
+_workflow_schedules = Table(
+    SCHEDULE_TABLE_NAME,
+    _logs_meta,
+    Column("workflow_id", String(63), primary_key=True),
+    Column("interval_seconds", Integer, nullable=False),
+    Column("next_run_at", DateTime(timezone=True), nullable=False, index=True),
+)
+
+
+class WorkflowExecutionError(RuntimeError):
+    """The workflow configuration or one of its bounded actions failed."""
+
+
+def ensure_workflow_log_table(engine: Engine) -> None:
+    """Create the workflow run log and scheduler tables when Runtime is prepared."""
+    _logs_meta.create_all(engine, tables=[_workflow_runs, _workflow_schedules], checkfirst=True)
+
+
+class WorkflowExecutor:
+    def __init__(
+        self,
+        blueprint: Blueprint,
+        engine: Engine,
+        integrations: Mapping[str, Callable[[dict[str, Any], RuntimePrincipal], Any]] | None = None,
+    ) -> None:
+        self.blueprint = blueprint
+        self.engine = engine
+        self.records = RecordStore(blueprint, engine)
+        self.integrations = integrations or {}
+        ensure_workflow_log_table(engine)
+        self._synchronize_schedules()
+
+    def dispatch(
+        self,
+        event: str,
+        entity: str | None,
+        record: dict[str, Any] | None,
+        principal: RuntimePrincipal,
+        *,
+        workflow_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Execute matching flows and any record events they generate."""
+        if event not in {
+            "manual",
+            "scheduled",
+            "record.created",
+            "record.updated",
+            "record.deleted",
+        }:
+            raise WorkflowExecutionError("Nieobsługiwane zdarzenie workflow.")
+        if event in {"manual", "scheduled"} and workflow_id is None:
+            raise WorkflowExecutionError("Uruchomienie workflow wymaga workflow_id.")
+
+        queue = deque([(event, entity, record)])
+        results: list[dict[str, Any]] = []
+        events_seen = 0
+        while queue:
+            current_event, current_entity, current_record = queue.popleft()
+            events_seen += 1
+            if events_seen > MAX_QUEUED_EVENTS:
+                raise WorkflowExecutionError("Przekroczono limit zdarzeń workflow.")
+            for workflow in self.blueprint.workflows:
+                if (
+                    current_event in {"manual", "scheduled"}
+                    and workflow_id is not None
+                    and workflow.id != workflow_id
+                ):
+                    continue
+                if not workflow.enabled or not self._matches(
+                    workflow, current_event, current_entity
+                ):
+                    continue
+                results.append(
+                    self._run_one(
+                        workflow,
+                        current_event,
+                        current_entity,
+                        current_record,
+                        principal,
+                        queue,
+                    )
+                )
+        return results
+
+    @staticmethod
+    def _matches(workflow: Workflow, event: str, entity: str | None) -> bool:
+        return workflow.trigger.event == event and (
+            workflow.trigger.event == "manual" or workflow.trigger.entity == entity
+        )
+
+    def _run_one(
+        self,
+        workflow: Workflow,
+        event: str,
+        entity: str | None,
+        record: dict[str, Any] | None,
+        principal: RuntimePrincipal,
+        queue: deque[tuple[str, str | None, dict[str, Any] | None]],
+    ) -> dict[str, Any]:
+        started = datetime.now(UTC)
+        context = {"event": event, "entity": entity, "record": record or {}}
+        variables: dict[str, Any] = {}
+        trace: list[dict[str, Any]] = []
+        status = "success"
+        error_message: str | None = None
+        try:
+            if workflow.condition and not self._condition(workflow.condition, context, variables):
+                status = "skipped"
+            else:
+                self._run_steps(workflow.steps, context, variables, principal, queue, trace, [0], 0)
+        except Exception as error:  # failures are persisted for Builder diagnostics
+            status = "failed"
+            error_message = str(error)[:1000]
+        finished = datetime.now(UTC)
+        detail = {"steps": trace, "error": error_message}
+        with self.engine.begin() as connection:
+            result = connection.execute(
+                insert(_workflow_runs).values(
+                    workflow_id=workflow.id,
+                    event=event,
+                    entity=entity,
+                    status=status,
+                    started_at=started,
+                    finished_at=finished,
+                    detail=json.dumps(detail, ensure_ascii=False, default=str),
+                )
+            )
+            run_id = result.inserted_primary_key[0]
+        return {"id": run_id, "workflow_id": workflow.id, "status": status, **detail}
+
+    def _run_steps(
+        self,
+        steps: list[WorkflowStep],
+        context: dict[str, Any],
+        variables: dict[str, Any],
+        principal: RuntimePrincipal,
+        queue: deque[tuple[str, str | None, dict[str, Any] | None]],
+        trace: list[dict[str, Any]],
+        count: list[int],
+        depth: int,
+    ) -> None:
+        if depth > MAX_BRANCH_DEPTH:
+            raise WorkflowExecutionError("Przekroczono limit zagnieżdżenia gałęzi.")
+        for step in steps:
+            count[0] += 1
+            if count[0] > MAX_EXECUTED_STEPS:
+                raise WorkflowExecutionError("Przekroczono limit kroków workflow.")
+            if isinstance(step, SetVariableStep):
+                variables[step.name] = self._resolve(step.value, context, variables)
+                trace.append({"type": step.type, "name": step.name, "status": "success"})
+            elif isinstance(step, CreateRecordStep):
+                scope = authorize(self.blueprint, principal, step.entity, Action.CREATE)
+                if scope is Scope.OWN and principal.user_id is None:
+                    raise WorkflowExecutionError(
+                        "Uprawnienie own wymaga identyfikatora użytkownika."
+                    )
+                values = self._resolve_mapping(step.values, context, variables)
+                created = self.records.create(step.entity, values, principal)
+                queue.append(("record.created", step.entity, created))
+                trace.append({"type": step.type, "entity": step.entity, "status": "success"})
+            elif isinstance(step, UpdateRecordStep):
+                scope = authorize(self.blueprint, principal, step.entity, Action.UPDATE)
+                record_id = self._resolve(step.record_id, context, variables)
+                if isinstance(record_id, bool) or not isinstance(record_id, int):
+                    raise WorkflowExecutionError(
+                        "record_id musi rozwiązać się do liczby całkowitej."
+                    )
+                values = self._resolve_mapping(step.values, context, variables)
+                updated = self.records.update(step.entity, record_id, values, principal, scope)
+                queue.append(("record.updated", step.entity, updated))
+                trace.append({"type": step.type, "entity": step.entity, "status": "success"})
+            elif isinstance(step, DeleteRecordStep):
+                scope = authorize(self.blueprint, principal, step.entity, Action.DELETE)
+                record_id = self._resolve(step.record_id, context, variables)
+                if isinstance(record_id, bool) or not isinstance(record_id, int):
+                    raise WorkflowExecutionError(
+                        "record_id musi rozwiązać się do liczby całkowitej."
+                    )
+                deleted = self.records.get(step.entity, record_id, principal, scope)
+                self.records.delete(step.entity, record_id, principal, scope)
+                queue.append(("record.deleted", step.entity, deleted))
+                trace.append({"type": step.type, "entity": step.entity, "status": "success"})
+            elif isinstance(step, QueryRecordsStep):
+                scope = authorize(self.blueprint, principal, step.entity, Action.READ)
+                records = self.records.list(
+                    step.entity,
+                    principal,
+                    scope,
+                    limit=step.limit,
+                )
+                variables[step.variable] = records
+                trace.append({"type": step.type, "entity": step.entity, "status": "success"})
+            elif isinstance(step, ForEachStep):
+                items = self._resolve(step.items, context, variables)
+                if not isinstance(items, list):
+                    raise WorkflowExecutionError("for_each wymaga listy danych.")
+                if len(items) > 100:
+                    raise WorkflowExecutionError("for_each przekracza limit 100 elementów.")
+                for item in items:
+                    variables[step.item_variable] = item
+                    self._run_steps(
+                        step.steps, context, variables, principal, queue, trace, count, depth + 1
+                    )
+                trace.append({"type": step.type, "count": len(items), "status": "success"})
+            elif isinstance(step, TryCatchStep):
+                try:
+                    self._run_steps(
+                        step.try_steps,
+                        context,
+                        variables,
+                        principal,
+                        queue,
+                        trace,
+                        count,
+                        depth + 1,
+                    )
+                except Exception as error:
+                    variables[step.error_variable] = str(error)[:1000]
+                    self._run_steps(
+                        step.catch_steps,
+                        context,
+                        variables,
+                        principal,
+                        queue,
+                        trace,
+                        count,
+                        depth + 1,
+                    )
+                trace.append({"type": step.type, "status": "success"})
+            elif isinstance(step, IntegrationCallStep):
+                provider = self.integrations.get(step.integration)
+                if provider is None:
+                    raise WorkflowExecutionError(
+                        f"Integracja {step.integration!r} nie jest skonfigurowana przez hosta."
+                    )
+                payload = self._resolve_mapping(step.payload, context, variables)
+                response = provider(payload, principal)
+                if step.result_variable:
+                    variables[step.result_variable] = response
+                trace.append(
+                    {"type": step.type, "integration": step.integration, "status": "success"}
+                )
+            elif isinstance(step, BranchStep):
+                branch = (
+                    step.then_steps
+                    if self._condition(step.condition, context, variables)
+                    else step.else_steps
+                )
+                trace.append({"type": step.type, "status": "success"})
+                self._run_steps(
+                    branch, context, variables, principal, queue, trace, count, depth + 1
+                )
+            else:  # pragma: no cover - model validation makes this unreachable
+                raise WorkflowExecutionError("Nieobsługiwany typ kroku workflow.")
+
+    @classmethod
+    def _resolve_mapping(
+        cls, values: dict[str, Any], context: dict[str, Any], variables: dict[str, Any]
+    ) -> dict[str, Any]:
+        return {name: cls._resolve(value, context, variables) for name, value in values.items()}
+
+    @staticmethod
+    def _resolve(value: Any, context: dict[str, Any], variables: dict[str, Any]) -> Any:
+        if not isinstance(value, WorkflowValueReference):
+            return value
+        parts = value.ref.split(".")
+        root = context if parts[0] == "trigger" else variables
+        current: Any = root
+        for part in parts[1:] if parts[0] == "trigger" else parts[1:]:
+            if not isinstance(current, dict) or part not in current:
+                return None
+            current = current[part]
+        return current
+
+    @classmethod
+    def _condition(
+        cls, condition: WorkflowCondition, context: dict[str, Any], variables: dict[str, Any]
+    ) -> bool:
+        left = cls._resolve(WorkflowValueReference(ref=condition.ref), context, variables)
+        right = cls._resolve(condition.value, context, variables)
+        match condition.operator:
+            case "eq":
+                return left == right
+            case "ne":
+                return left != right
+            case "is_set":
+                return left is not None
+            case "contains":
+                return isinstance(left, str | list | dict) and right in left
+            case "gt":
+                return left is not None and right is not None and left > right
+            case "gte":
+                return left is not None and right is not None and left >= right
+            case "lt":
+                return left is not None and right is not None and left < right
+            case "lte":
+                return left is not None and right is not None and left <= right
+        raise WorkflowExecutionError("Nieobsługiwany operator warunku.")
+
+    def list_runs(self, *, limit: int = 100) -> list[dict[str, Any]]:
+        ensure_workflow_log_table(self.engine)
+        with self.engine.connect() as connection:
+            rows = connection.execute(
+                select(_workflow_runs).order_by(_workflow_runs.c.id.desc()).limit(limit)
+            ).mappings()
+            result = []
+            for row in rows:
+                item = dict(row)
+                item["detail"] = json.loads(item["detail"])
+                result.append(item)
+            return result
+
+    def _synchronize_schedules(self) -> None:
+        configured = {
+            workflow.id: workflow
+            for workflow in self.blueprint.workflows
+            if workflow.trigger.event == "scheduled"
+            and workflow.trigger.interval_seconds is not None
+        }
+        now = datetime.now(UTC)
+        with self.engine.begin() as connection:
+            existing_rows = connection.execute(select(_workflow_schedules)).mappings().all()
+            existing = {row["workflow_id"]: row for row in existing_rows}
+            stale = existing.keys() - configured.keys()
+            if stale:
+                connection.execute(
+                    delete(_workflow_schedules).where(_workflow_schedules.c.workflow_id.in_(stale))
+                )
+            for workflow_id, workflow in configured.items():
+                interval = workflow.trigger.interval_seconds
+                if interval is None:
+                    continue
+                row = existing.get(workflow_id)
+                if row is None:
+                    connection.execute(
+                        insert(_workflow_schedules).values(
+                            workflow_id=workflow_id,
+                            interval_seconds=interval,
+                            next_run_at=now + timedelta(seconds=interval),
+                        )
+                    )
+                elif row["interval_seconds"] != interval:
+                    connection.execute(
+                        update(_workflow_schedules)
+                        .where(_workflow_schedules.c.workflow_id == workflow_id)
+                        .values(
+                            interval_seconds=interval,
+                            next_run_at=now + timedelta(seconds=interval),
+                        )
+                    )
+
+    def run_due_schedules(self, *, now: datetime | None = None) -> list[dict[str, Any]]:
+        """Claim and run due schedules. The compare-and-set claim supports multiple workers."""
+        current = now or datetime.now(UTC)
+        if current.tzinfo is None:
+            current = current.replace(tzinfo=UTC)
+        claimed: list[str] = []
+        with self.engine.begin() as connection:
+            due_rows = (
+                connection.execute(
+                    select(_workflow_schedules).where(_workflow_schedules.c.next_run_at <= current)
+                )
+                .mappings()
+                .all()
+            )
+            for row in due_rows:
+                next_run = current + timedelta(seconds=row["interval_seconds"])
+                result = connection.execute(
+                    update(_workflow_schedules)
+                    .where(_workflow_schedules.c.workflow_id == row["workflow_id"])
+                    .where(_workflow_schedules.c.next_run_at == row["next_run_at"])
+                    .values(next_run_at=next_run)
+                )
+                if result.rowcount == 1:
+                    claimed.append(row["workflow_id"])
+
+        results = []
+        for workflow_id in claimed:
+            workflow = next(
+                (item for item in self.blueprint.workflows if item.id == workflow_id), None
+            )
+            if workflow is None or workflow.run_as_role is None:
+                continue
+            principal = RuntimePrincipal(role=workflow.run_as_role, user_id=None)
+            results.extend(
+                self.dispatch("scheduled", None, None, principal, workflow_id=workflow_id)
+            )
+        return results

@@ -1,7 +1,99 @@
-# Wdrożenia
+# Deployment Manager
 
-Tu powstaną pliki Docker i Compose (obrazy ARM64 dla Raspberry Pi):
+Deployment Manager jest częścią Studio API. Tworzy wersjonowane wydania Blueprintu,
+buduje obraz Runtime i uruchamia każdą aplikację w osobnym projekcie Docker Compose
+z osobną bazą PostgreSQL 16.
 
-- **studio** — backend Studia z wbudowanymi plikami Buildera (etap 3),
-- **podgląd** — osobny projekt Compose na własnym porcie dla Live Preview (etap 6),
-- **klient** — wdrożenie aplikacji klienta z Runtime Engine i własną bazą (etap 7).
+## Wymagania serwera Studio
+
+- Docker Engine i Docker Compose v2 z dostępem konta Studio do demona Dockera.
+- Python 3.12 i zbudowane lokalnie Studio API.
+- Dla backupów i aktualizacji istniejących wdrożeń: `age`, `age-keygen` oraz prywatny
+  klucz odbiorcy z prawami `0600`.
+- Klucz publiczny Ed25519 wystawcy licencji. Klucz prywatny pozostaje poza tym repozytorium.
+
+Konto z dostępem do demona Dockera może uruchamiać kontenery i ma uprawnienia zbliżone
+do roota na serwerze. Ogranicz dostęp do procesu Studio i jego API.
+
+## Konfiguracja
+
+| Zmienna | Wymagana | Znaczenie |
+|---|---:|---|
+| `BUSINESS_STUDIO_DEPLOYMENT_KEY` | tak | Klucz API do endpointów wdrożeń; co najmniej 32 znaki |
+| `BUSINESS_STUDIO_DATA_ROOT` | nie | Katalog rejestru wdrożeń i konfiguracji; domyślnie `~/.business-studio` |
+| `BUSINESS_STUDIO_LICENSE_PUBLIC_KEY` | tak | Base64 surowego klucza publicznego Ed25519 |
+| `BUSINESS_STUDIO_DEPLOY_BIND_HOST` | nie | Adres, na którym nasłuchują wdrożone aplikacje; domyślnie `127.0.0.1` |
+| `BUSINESS_STUDIO_DEPLOY_PUBLIC_HOST` | nie | Host używany w zwracanych linkach; domyślnie `127.0.0.1` |
+| `BUSINESS_STUDIO_BACKUP_AGE_IDENTITY` | dla backupów | Ścieżka do prywatnego klucza age |
+| `BUSINESS_STUDIO_BACKUP_AGE_RECIPIENT` | dla backupów | Odbiorca age; musi odpowiadać kluczowi prywatnemu |
+
+API wdrożeń jest wyłączone, jeśli brak `BUSINESS_STUDIO_DEPLOYMENT_KEY`. Każde żądanie
+do `/api/deployment/**` wymaga nagłówka `X-Deployment-Key`. Domyślnie aplikacje są
+dostępne tylko lokalnie. Aby udostępnić je w LAN/Tailscale, ustaw adres wiązania na
+interfejs serwera i host osiągalny z komputera. Endpoint zwraca HTTP; terminację TLS
+i publiczną domenę należy skonfigurować przed wystawieniem aplikacji do Internetu.
+
+## Cykl wydania
+
+1. `POST /api/deployment/apps` z polem `blueprint` i opcjonalnym `change_note` tworzy
+   aplikację oraz wersję Draft. Odpowiedź zawiera `app_id` i `installation_id`.
+2. Wystaw licencję przypisaną do `installation_id`. `POST /api/deployment/apps/{id}/license`
+   weryfikuje ją i zapisuje na potrzeby kolejnego wdrożenia. Alternatywnie możesz
+   przekazać licencję bezpośrednio przy wdrożeniu. Odnowienie licencji w już działającej
+   aplikacji wykonaj jako administrator przez `/api/runtime/license`.
+3. `POST /api/deployment/apps/{id}/versions/{version}/publish` ponownie waliduje
+   Blueprint i zamraża opublikowaną wersję. Opublikowanego dokumentu nie można edytować;
+   zmiany tworzą kolejną wersję Draft.
+4. `POST /api/deployment/apps/{id}/deployments?version=N` buduje i uruchamia Runtime.
+   Po pierwszym wdrożeniu odpowiedź zawiera jednorazowe linki logowania dla ról. Zapisz je
+   w menedżerze haseł. Studio przechowuje tylko skróty tokenów.
+5. `GET /api/deployment/apps/{id}` zwraca aktualny adres, wersje Blueprintu i Runtime,
+   stan licencji, health check oraz historię wdrożeń.
+
+Endpointy wersjonowania:
+
+- `POST /api/deployment/apps/{id}/versions` tworzy Draft z nowego Blueprintu.
+- `GET /api/deployment/apps/{id}/versions` zwraca historię, sumy SHA-256, notatki,
+  wersje Blueprintu i komponentów oraz statusy Draft/Published.
+- `POST /api/deployment/apps/{id}/rollback/{version}` tworzy nowy Draft z treścią
+  wcześniejszej opublikowanej wersji.
+- `POST /api/deployment/apps/{id}/deployment-rollback/{version}` przełącza na
+  poprzednie wdrożenie i jego zachowaną bazę.
+
+## Aktualizacje i rollback
+
+Aktualizacja istniejącej aplikacji buduje obraz kandydata, a następnie zatrzymuje jej
+Runtime, aby żadne zapisy nie ominęły kopii. Baza PostgreSQL pozostaje uruchomiona,
+podczas gdy Studio tworzy zaszyfrowany `pg_dump`. W czasie kopii, odtwarzania i migracji
+Runtime jest niedostępny. Studio sprawdza odbiorcę age, odszyfrowuje kopię do tymczasowej
+bazy testowej i wykonuje pełne `pg_restore`. Dopiero zweryfikowany plik `.dump.age` jest
+publikowany bez nadpisywania istniejących kopii. Domyślna retencja wynosi 90 dni.
+
+Compose projektu kandydata dostaje własny wolumen PostgreSQL. Studio odtwarza do niego
+ostatni backup, uruchamia Runtime bez schedulera, wykonuje migracje i czeka na `/healthz`.
+Po pomyślnym sprawdzeniu aktywuje scheduler kandydata. Zaplanowane workflow nie
+wykonują się w kandydacie przed przełączeniem. Błąd kopii, migracji lub health checku
+usuwa kandydata i uruchamia poprzedni Runtime z jego bazą. `deployment-rollback` uruchamia
+zachowany projekt i jego punkt w czasie; baza nowszego projektu także zostaje zachowana.
+Nieobsługiwane zmiany schematu są odrzucane przez Runtime bez usuwania danych.
+
+Ręczny backup:
+
+- `POST /api/deployment/apps/{id}/backups` tworzy zweryfikowaną kopię aktywnej bazy.
+- `GET /api/deployment/apps/{id}/backups` pokazuje tylko kopie, których suma SHA-256
+  nadal pasuje do manifestu.
+
+Kopie chronią bazę PostgreSQL. Katalog `BUSINESS_STUDIO_DATA_ROOT` zawiera również
+rejestr wydań, klucze konfiguracji i skróty tokenów — uwzględnij go w osobnej kopii
+serwera i zabezpiecz ją co najmniej tak samo jak kopie baz.
+
+## Obraz Runtime
+
+`Dockerfile.runtime` buduje statyczny Runtime UI w Node 22, a następnie kopiuje je do
+minimalnego obrazu Python 3.12. Kontener działa jako nieuprzywilejowany UID 10001.
+Compose nie publikuje portu PostgreSQL. Runtime przyjmuje losowy port hosta, domyślnie
+wiązany z loopback, i wymaga tokenu Bearer wygenerowanego dla roli Blueprintu.
+
+Studio powinno być uruchomione z katalogiem repozytorium dostępnym jako kontekst Docker
+oraz z dostępem do tego samego katalogu wdrożeń z poziomu demona Docker. Deployment
+Manager nie buduje jeszcze konfiguracji Caddy ani certyfikatów TLS.

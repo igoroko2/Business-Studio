@@ -1,0 +1,117 @@
+{
+  "catalog_version": 1,
+  "components": [
+    {
+      "type": "page",
+      "label": "Strona",
+      "container": true,
+      "props": {
+        "title": { "type": "string", "label": "Tytuł", "default": "" }
+      }
+    },
+    {
+      "type": "container",
+      "label": "Kontener",
+      "container": true,
+      "props": {
+        "direction": {
+          "type": "enum",
+          "label": "Kierunek",
+          "default": "column",
+          "options": ["row", "column"]
+        },
+        "gap": { "type": "number", "label": "Odstęp", "default": 16 }
+      }
+    },
+    {
+      "type": "card",
+      "label": "Karta",
+      "container": true,
+      "props": {
+        "title": { "type": "string", "label": "Tytuł", "default": "" }
+      }
+    },
+    {
+      "type": "text",
+      "label": "Tekst",
+      "container": false,
+      "props": {
+        "content": { "type": "string", "label": "Treść", "default": "" },
+        "variant": {
+          "type": "enum",
+          "label": "Styl",
+          "default": "body",
+          "options": ["heading", "body", "caption"]
+        }
+      }
+    },
+    {
+      "type": "button",
+      "label": "Przycisk",
+      "container": false,
+      "props": {
+        "text": { "type": "string", "label": "Napis", "default": "Zapisz" },
+        "variant": {
+          "type": "enum",
+          "label": "Styl",
+          "default": "primary",
+          "options": ["primary", "secondary", "danger"]
+        },
+        "action": { "type": "string", "label": "Akcja", "default": "" }
+      }
+    },
+    {
+      "type": "table",
+      "label": "Tabela",
+      "container": false,
+      "props": {
+        "entity": { "type": "entity", "label": "Encja" },
+        "columns": { "type": "field_list", "label": "Kolumny" },
+        "page_size": { "type": "number", "label": "Wierszy na stronie", "default": 25 },
+        "searchable": { "type": "boolean", "label": "Wyszukiwanie", "default": true }
+      }
+    },
+    {
+      "type": "form",
+      "label": "Formularz",
+      "container": false,
+      "props": {
+        "entity": { "type": "entity", "label": "Encja" },
+        "fields": { "type": "field_list", "label": "Pola" },
+        "submit_label": { "type": "string", "label": "Napis przycisku", "default": "Zapisz" }
+      }
+    },
+    {
+      "type": "chart",
+      "label": "Wykres",
+      "container": false,
+      "props": {
+        "entity": { "type": "entity", "label": "Encja" },
+        "kind": {
+          "type": "enum",
+          "label": "Rodzaj",
+          "default": "bar",
+          "options": ["bar", "line", "pie"]
+        },
+        "group_by": { "type": "field", "label": "Grupuj po" },
+        "value_field": { "type": "field", "label": "Pole wartości" }
+      }
+    },
+    {
+      "type": "stat",
+      "label": "Wskaźnik",
+      "container": false,
+      "props": {
+        "label": { "type": "string", "label": "Opis", "default": "" },
+        "entity": { "type": "entity", "label": "Encja" },
+        "aggregate": {
+          "type": "enum",
+          "label": "Agregat",
+          "default": "count",
+          "options": ["count", "sum", "avg", "min", "max"]
+        },
+        "value_field": { "type": "field", "label": "Pole wartości" }
+      }
+    }
+  ]
+}

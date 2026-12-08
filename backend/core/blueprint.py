@@ -1,37 +1,293 @@
-"""Model App Blueprint — podstawy.
+"""App Blueprint v1 — model formatu.
 
-Blueprint to jedyne źródło prawdy o aplikacji klienta (patrz docs/adr/0001).
-Na etapie 1 definiujemy tylko szkielet: wersję formatu i metadane.
-Pełny model danych, widoki i workflow dochodzą w etapie 2.
+Blueprint to jedyne źródło prawdy o aplikacji klienta (docs/adr/0001).
+Ten moduł opisuje *kształt* dokumentu (typy, wymagane pola, zakresy).
+Sprawdzanie powiązań między częściami (np. czy encja z relacji istnieje)
+robi `core.validation`.
+
+Zgodność wsteczna: nowe, opcjonalne pola można dodawać bez zmiany
+`FORMAT_VERSION`. Zmiana znaczenia lub usunięcie pola wymaga nowej wersji
+formatu i migracji w `core.format_migrations`.
 """
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from enum import StrEnum
+from typing import Annotated, Any, Literal
 
-# Wersja formatu Blueprintu. Rośnie, gdy zmienia się struktura dokumentu.
-# Migracje między wersjami formatu dojdą w etapie 2.
+from pydantic import BaseModel, ConfigDict, Field
+
 FORMAT_VERSION = 1
 
+# Identyfikatory encji, pól i ról trafiają do nazw tabel i kolumn PostgreSQL
+# (docs/adr/0002), dlatego są ograniczone do bezpiecznego zestawu znaków.
+IDENTIFIER = r"^[a-z][a-z0-9_]{0,62}$"
+PAGE_PATH = r"^/([a-z0-9][a-z0-9-]*(/[a-z0-9][a-z0-9-]*)*)?$"
 
-class BlueprintMeta(BaseModel):
-    """Metadane aplikacji opisanej Blueprintem."""
+# Kolumny dodawane automatycznie przez Runtime do każdej tabeli.
+RESERVED_FIELD_NAMES = frozenset({"id", "created_at", "updated_at", "created_by"})
 
+
+class StrictModel(BaseModel):
+    """Baza dla wszystkich części Blueprintu: nieznane klucze to błąd."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class BlueprintMeta(StrictModel):
     name: str = Field(min_length=1, max_length=120)
     description: str = Field(default="", max_length=1000)
 
 
-class Blueprint(BaseModel):
-    """App Blueprint — szkielet.
+# ---------------------------------------------------------------- model danych
 
-    Na etapie 1 zawiera tylko wersję formatu i metadane.
-    Kolejne etapy dodadzą: model danych (encje, pola, relacje),
-    widoki (strony złożone z komponentów) oraz workflow.
-    """
 
-    format_version: int = Field(default=FORMAT_VERSION)
+class FieldType(StrEnum):
+    TEXT = "text"
+    LONG_TEXT = "long_text"
+    INTEGER = "integer"
+    DECIMAL = "decimal"
+    BOOLEAN = "boolean"
+    DATE = "date"
+    DATETIME = "datetime"
+    EMAIL = "email"
+    PHONE = "phone"
+    ENUM = "enum"
+    RELATION = "relation"
+
+
+class OnDelete(StrEnum):
+    """Co się dzieje z rekordem, gdy usunięto rekord, na który wskazuje relacja."""
+
+    RESTRICT = "restrict"
+    SET_NULL = "set_null"
+    CASCADE = "cascade"
+
+
+class EntityField(StrictModel):
+    name: str = Field(pattern=IDENTIFIER)
+    label: str = Field(min_length=1, max_length=120)
+    type: FieldType
+    required: bool = False
+    unique: bool = False
+    default: str | int | float | bool | None = None
+
+    # walidacje zależne od typu
+    max_length: int | None = Field(default=None, ge=1, le=10_000)
+    min: float | None = None
+    max: float | None = None
+    pattern: str | None = Field(default=None, max_length=500)
+    options: list[str] | None = None  # tylko enum
+
+    # relacja wiele-do-jednego (klucz obcy)
+    target: str | None = Field(default=None, pattern=IDENTIFIER)
+    on_delete: OnDelete = OnDelete.RESTRICT
+
+
+class Entity(StrictModel):
+    name: str = Field(pattern=IDENTIFIER)
+    label: str = Field(min_length=1, max_length=120)
+    label_plural: str = Field(default="", max_length=120)
+    # pole pokazywane jako nazwa rekordu (np. w listach wyboru relacji)
+    display_field: str | None = Field(default=None, pattern=IDENTIFIER)
+    fields: list[EntityField] = Field(min_length=1)
+
+
+# ---------------------------------------------------------------- widoki
+
+
+class ViewNode(StrictModel):
+    """Węzeł drzewa widoku: komponent z katalogu, jego właściwości i dzieci."""
+
+    id: str = Field(min_length=1, max_length=64)
+    type: str = Field(min_length=1, max_length=64)
+    component_version: int = Field(default=1, ge=1)
+    props: dict[str, Any] = Field(default_factory=dict)
+    children: list[ViewNode] = Field(default_factory=list)
+
+
+class Page(StrictModel):
+    id: str = Field(pattern=IDENTIFIER)
+    title: str = Field(min_length=1, max_length=120)
+    path: str = Field(pattern=PAGE_PATH)
+    in_menu: bool = True
+    root: ViewNode
+
+
+# ---------------------------------------------------------------- uprawnienia
+
+
+class Action(StrEnum):
+    READ = "read"
+    CREATE = "create"
+    UPDATE = "update"
+    DELETE = "delete"
+
+
+class Scope(StrEnum):
+    """Zakres danych (wzorzec ze smart_home_registry: własność rekordu)."""
+
+    ALL = "all"
+    OWN = "own"  # tylko rekordy utworzone przez użytkownika (created_by)
+
+
+class Permission(StrictModel):
+    entity: str = Field(pattern=IDENTIFIER)
+    actions: list[Action] = Field(min_length=1)
+    scope: Scope = Scope.ALL
+
+
+class Role(StrictModel):
+    name: str = Field(pattern=IDENTIFIER)
+    label: str = Field(min_length=1, max_length=120)
+    # administrator ma pełny dostęp niezależnie od listy uprawnień
+    admin: bool = False
+    permissions: list[Permission] = Field(default_factory=list)
+    # widoczność stron jest oddzielona od uprawnień: ukrycie strony nie zabezpiecza danych
+    pages: list[str] | None = None  # None = wszystkie strony
+
+
+# ---------------------------------------------------------------- workflow
+
+
+class WorkflowTrigger(StrictModel):
+    event: Literal["manual", "scheduled", "record.created", "record.updated", "record.deleted"]
+    entity: str | None = Field(default=None, pattern=IDENTIFIER)
+    interval_seconds: int | None = Field(default=None, ge=60, le=86_400)
+
+
+class WorkflowValueReference(StrictModel):
+    """Safe data reference; workflow values never contain executable expressions."""
+
+    ref: str = Field(
+        pattern=r"^(trigger\.(event|entity|record\.[a-z][a-z0-9_]*)|variables\.[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*)$"
+    )
+
+
+WorkflowValue = str | int | float | bool | None | WorkflowValueReference
+
+
+class WorkflowCondition(StrictModel):
+    ref: str = Field(
+        pattern=r"^(trigger\.(event|entity|record\.[a-z][a-z0-9_]*)|variables\.[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*)$"
+    )
+    operator: Literal["eq", "ne", "gt", "gte", "lt", "lte", "contains", "is_set"]
+    value: WorkflowValue = None
+
+
+class SetVariableStep(StrictModel):
+    type: Literal["set_variable"]
+    name: str = Field(pattern=IDENTIFIER)
+    value: WorkflowValue
+
+
+class CreateRecordStep(StrictModel):
+    type: Literal["create_record"]
+    entity: str = Field(pattern=IDENTIFIER)
+    values: dict[str, WorkflowValue] = Field(min_length=1)
+
+
+class UpdateRecordStep(StrictModel):
+    type: Literal["update_record"]
+    entity: str = Field(pattern=IDENTIFIER)
+    record_id: WorkflowValue
+    values: dict[str, WorkflowValue] = Field(min_length=1)
+
+
+class DeleteRecordStep(StrictModel):
+    type: Literal["delete_record"]
+    entity: str = Field(pattern=IDENTIFIER)
+    record_id: WorkflowValue
+
+
+class QueryRecordsStep(StrictModel):
+    type: Literal["query_records"]
+    entity: str = Field(pattern=IDENTIFIER)
+    variable: str = Field(pattern=IDENTIFIER)
+    limit: int = Field(default=100, ge=1, le=100)
+
+
+class ForEachStep(StrictModel):
+    type: Literal["for_each"]
+    items: WorkflowValue
+    item_variable: str = Field(pattern=IDENTIFIER)
+    steps: list[WorkflowStep] = Field(min_length=1, max_length=50)
+
+
+class TryCatchStep(StrictModel):
+    type: Literal["try_catch"]
+    error_variable: str = Field(default="error", pattern=IDENTIFIER)
+    try_steps: list[WorkflowStep] = Field(min_length=1, max_length=50)
+    catch_steps: list[WorkflowStep] = Field(default_factory=list, max_length=50)
+
+
+class IntegrationCallStep(StrictModel):
+    """Calls a host-registered integration, never a URL supplied by a Blueprint."""
+
+    type: Literal["integration_call"]
+    integration: str = Field(pattern=IDENTIFIER)
+    payload: dict[str, WorkflowValue] = Field(default_factory=dict)
+    result_variable: str | None = Field(default=None, pattern=IDENTIFIER)
+
+
+class BranchStep(StrictModel):
+    type: Literal["branch"]
+    condition: WorkflowCondition
+    then_steps: list[WorkflowStep] = Field(default_factory=list, max_length=50)
+    else_steps: list[WorkflowStep] = Field(default_factory=list, max_length=50)
+
+
+WorkflowStep = Annotated[
+    SetVariableStep
+    | CreateRecordStep
+    | UpdateRecordStep
+    | DeleteRecordStep
+    | QueryRecordsStep
+    | ForEachStep
+    | TryCatchStep
+    | IntegrationCallStep
+    | BranchStep,
+    Field(discriminator="type"),
+]
+BranchStep.model_rebuild()
+ForEachStep.model_rebuild()
+TryCatchStep.model_rebuild()
+
+
+class Workflow(StrictModel):
+    id: str = Field(pattern=IDENTIFIER)
+    name: str = Field(min_length=1, max_length=120)
+    enabled: bool = True
+    trigger: WorkflowTrigger
+    run_as_role: str | None = Field(default=None, pattern=IDENTIFIER)
+    condition: WorkflowCondition | None = None
+    steps: list[WorkflowStep] = Field(min_length=1, max_length=100)
+
+
+# ---------------------------------------------------------------- dokument
+
+
+class Blueprint(StrictModel):
+    format_version: int = Field(default=FORMAT_VERSION, ge=1)
+    blueprint_version: int = Field(default=1, ge=1)
+    app_version: str = Field(default="0.1.0", pattern=r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
     meta: BlueprintMeta
+    entities: list[Entity] = Field(default_factory=list)
+    pages: list[Page] = Field(default_factory=list)
+    roles: list[Role] = Field(default_factory=list)
+    workflows: list[Workflow] = Field(default_factory=list, max_length=100)
 
     def is_supported(self) -> bool:
         """Czy ta wersja formatu jest obsługiwana przez bieżący silnik."""
         return self.format_version == FORMAT_VERSION
+
+    def entity(self, name: str) -> Entity | None:
+        return next((e for e in self.entities if e.name == name), None)
+
+
+def blueprint_json_schema() -> dict[str, Any]:
+    """JSON Schema formatu — dla Buildera, edytorów i zewnętrznych narzędzi."""
+    schema = Blueprint.model_json_schema()
+    schema["$id"] = f"https://business-studio/blueprint/v{FORMAT_VERSION}.schema.json"
+    schema["title"] = f"App Blueprint v{FORMAT_VERSION}"
+    return schema
