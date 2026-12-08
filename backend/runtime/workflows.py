@@ -127,7 +127,19 @@ class WorkflowExecutor:
             current_event, current_entity, current_record = queue.popleft()
             events_seen += 1
             if events_seen > MAX_QUEUED_EVENTS:
-                raise WorkflowExecutionError("Przekroczono limit zdarzeń workflow.")
+                # Rekord jest już zapisany przez wywołującego, więc nie rzucamy wyjątku
+                # (to dawało 500 po zapisie). Przerywamy kolejkę i zgłaszamy błąd w wyniku.
+                queue.clear()
+                results.append(
+                    {
+                        "id": None,
+                        "workflow_id": None,
+                        "status": "failed",
+                        "steps": [],
+                        "error": "Przekroczono limit zdarzeń workflow.",
+                    }
+                )
+                break
             for workflow in self.blueprint.workflows:
                 if (
                     current_event in {"manual", "scheduled"}
