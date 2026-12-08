@@ -9,9 +9,10 @@
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 import type { Entity, EntityField, ResponsiveLayout, ViewNode } from "./blueprint";
-import { aggregate, groupSum, queryTableRecords, type Aggregate, type DataPage, type DataRecord, type DataSource } from "./data";
+import { aggregate, groupSum, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, type Aggregate, type DataPage, type DataRecord, type DataSource } from "./data";
 
 const EMPTY_COLUMNS: string[] = [];
+const EMPTY_RECORDS: DataRecord[] = [];
 
 export interface RenderContext {
   data: DataSource;
@@ -122,17 +123,30 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   const [serverPage, setServerPage] = useState<DataPage | null>(null);
   const [serverLoading, setServerLoading] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
+  const [sortOverride, setSortOverride] = useState<{ field: string; order: "asc" | "desc" } | null>(null);
+  const [debouncedSearch, setDebouncedSearch] = useState(search);
   const searchable = prop(node, "searchable", true);
   const filterField = prop<string | undefined>(node, "filter_field", undefined);
   const filterOperator = prop<"contains" | "equals">(node, "filter_operator", "contains");
   const filterValue = prop(node, "filter_value", "");
-  const sortField = prop<string | undefined>(node, "sort_field", undefined);
-  const sortOrder = prop<"asc" | "desc">(node, "sort_order", "asc");
+  const configuredSortField = prop<string | undefined>(node, "sort_field", undefined);
+  const configuredSortOrder = prop<"asc" | "desc">(node, "sort_order", "asc");
+  const sortField = sortOverride?.field ?? configuredSortField;
+  const sortOrder = sortOverride?.order ?? configuredSortOrder;
   const queryPage = ctx.mode === "runtime" ? ctx.data.queryPage : undefined;
   const rawPageSize = prop(node, "page_size", 25);
   const pageSize = typeof rawPageSize === "number" && Number.isFinite(rawPageSize)
     ? Math.max(1, Math.min(200, Math.floor(rawPageSize)))
     : 25;
+
+  useEffect(() => {
+    const timeout = setTimeout(() => setDebouncedSearch(search), 250);
+    return () => clearTimeout(timeout);
+  }, [search]);
+
+  useEffect(() => {
+    setSortOverride(null);
+  }, [node.id, configuredSortField, configuredSortOrder]);
 
   useEffect(() => {
     if (!queryPage) {
@@ -153,7 +167,7 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
       filterValue,
       sortField,
       sortOrder,
-      search: searchable ? search : "",
+      search: searchable ? debouncedSearch : "",
       limit: pageSize,
       offset: page * pageSize,
     }, controller.signal).then((result) => {
@@ -180,7 +194,7 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
     sortField,
     sortOrder,
     searchable,
-    search,
+    debouncedSearch,
     page,
     pageSize,
   ]);
@@ -197,6 +211,18 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const activePage = Math.min(page, pageCount - 1);
   const rows = queryPage ? (serverPage?.records ?? []) : filtered.slice(activePage * pageSize, (activePage + 1) * pageSize);
+  const firstResult = total === 0 ? 0 : activePage * pageSize + 1;
+  const lastResult = Math.min((activePage + 1) * pageSize, total);
+  const resultSummary = queryPage && serverLoading && !serverPage
+    ? "Ładowanie wyników…"
+    : total === 0
+      ? "0 rekordów"
+      : `${firstResult}–${lastResult} z ${total} rekordów`;
+  function sortByColumn(field: string) {
+    const current = { field: sortField ?? "id", order: sortOrder };
+    setSortOverride(nextTableSort(current, field));
+    setPage(0);
+  }
   const emptyMessage = serverError
     ? "Nie udało się wczytać rekordów."
     : queryPage && serverLoading && !serverPage
@@ -209,14 +235,27 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
       {searchable && (
         <label className="bs-table-search">
           <span>Szukaj w tabeli</span>
-          <input type="search" value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }} />
+          <input type="search" maxLength={200} value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }} />
         </label>
       )}
       {serverError && <p className="bs-error" role="alert">{serverError}</p>}
       <table className="bs-table" aria-busy={queryPage ? serverLoading : undefined}>
         <thead>
           <tr>
-            {columns.map((col) => <th key={col}>{fieldLabel(ctx, entity, col)}</th>)}
+            {columns.map((col) => {
+              const label = fieldLabel(ctx, entity, col);
+              const selected = sortField === col;
+              const ariaSort = selected ? (sortOrder === "asc" ? "ascending" : "descending") : "none";
+              return (
+                <th key={col} aria-sort={queryPage ? ariaSort : undefined}>
+                  {queryPage ? (
+                    <button className="bs-table-sort" type="button" onClick={() => sortByColumn(col)}>
+                      {label}<span aria-hidden="true">{selected ? (sortOrder === "asc" ? " ↑" : " ↓") : " ↕"}</span>
+                    </button>
+                  ) : label}
+                </th>
+              );
+            })}
           </tr>
         </thead>
         <tbody>
@@ -229,6 +268,9 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
             : <tr><td colSpan={Math.max(1, columns.length)}>{emptyMessage}</td></tr>}
         </tbody>
       </table>
+      <div className="bs-table-summary" role="status" aria-live="polite" aria-atomic="true">
+        {resultSummary}
+      </div>
       {pageCount > 1 && (
         <nav className="bs-table-pagination" aria-label="Stronicowanie tabeli">
           <button type="button" disabled={activePage === 0} onClick={() => setPage(activePage - 1)}>Poprzednia</button>
@@ -284,6 +326,7 @@ function FormView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
               value={values[name]}
               disabled={!runtime || saving}
               relationRecords={field.target ? ctx.data.list(field.target) : []}
+              relationQueryPage={ctx.data.queryPage}
               relationDisplayField={field.target
                 ? ctx.entities.find((entity) => entity.name === field.target)?.display_field ??
                   ctx.entities.find((entity) => entity.name === field.target)?.fields.find((item) => item.type !== "relation")?.name
@@ -308,6 +351,7 @@ function FieldInput({
   value,
   disabled,
   relationRecords,
+  relationQueryPage,
   relationDisplayField,
   onChange,
 }: {
@@ -315,6 +359,7 @@ function FieldInput({
   value: unknown;
   disabled: boolean;
   relationRecords: DataRecord[];
+  relationQueryPage?: DataSource["queryPage"];
   relationDisplayField?: string;
   onChange: (value: unknown) => void;
 }): ReactNode {
@@ -345,31 +390,17 @@ function FieldInput({
     );
   }
   if (field.type === "relation") {
-    const records = relationRecords;
     return (
-      <>
-        <select
-          name={field.name}
-          required={field.required}
-          value={String(value ?? "")}
-          disabled={disabled || records.length === 0}
-          onChange={(event) => {
-            const selected = records.find((record) => String(record.id) === event.target.value);
-            onChange(selected?.id ?? "");
-          }}
-        >
-          <option value="">Wybierz rekord…</option>
-          {records.length === 0 && <option value="" disabled>Brak dostępnych rekordów</option>}
-          {records.map((record) => (
-            <option key={String(record.id)} value={String(record.id)}>
-              {String((relationDisplayField && record[relationDisplayField]) ?? record.id)}
-            </option>
-          ))}
-        </select>
-        {records.length === 0 && (
-          <small role="status">Brak rekordów encji „{field.target ?? "docelowej"}” albo brak uprawnienia do ich odczytu.</small>
-        )}
-      </>
+      <RelationFieldInput
+        key={`${field.name}:${field.target ?? ""}`}
+        field={field}
+        value={value}
+        disabled={disabled}
+        records={relationRecords}
+        queryPage={relationQueryPage}
+        displayField={relationDisplayField}
+        onChange={onChange}
+      />
     );
   }
   if (field.type === "boolean") {
@@ -414,6 +445,141 @@ function FieldInput({
         else onChange(input);
       }}
     />
+  );
+}
+
+function RelationFieldInput({
+  field,
+  value,
+  disabled,
+  records: initialRecords,
+  queryPage,
+  displayField,
+  onChange,
+}: {
+  field: EntityField;
+  value: unknown;
+  disabled: boolean;
+  records: DataRecord[];
+  queryPage?: DataSource["queryPage"];
+  displayField?: string;
+  onChange: (value: unknown) => void;
+}): ReactNode {
+  const target = field.target ?? "";
+  const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [page, setPage] = useState(0);
+  const [serverPage, setServerPage] = useState<DataPage | null>(null);
+  const [loading, setLoading] = useState(() => Boolean(queryPage && field.target));
+  const [error, setError] = useState<string | null>(null);
+  const [selectedRecord, setSelectedRecord] = useState<DataRecord | null>(() =>
+    initialRecords.find((record) => String(record.id) === String(value ?? "")) ?? null,
+  );
+  const serverBacked = Boolean(queryPage && target);
+
+  useEffect(() => {
+    const timeout = setTimeout(() => setDebouncedSearch(search), 250);
+    return () => clearTimeout(timeout);
+  }, [search]);
+
+  useEffect(() => {
+    if (!queryPage || !target) {
+      setServerPage(null);
+      setLoading(false);
+      setError(null);
+      return;
+    }
+    let active = true;
+    const controller = new AbortController();
+    setServerPage(null);
+    setLoading(true);
+    setError(null);
+    void queryPage(target, {
+      ...relationLookupQuery(displayField, debouncedSearch, page),
+    }, controller.signal).then((result) => {
+      if (!active) return;
+      setServerPage(result);
+      const lastPage = Math.max(0, Math.ceil(result.total / RELATION_LOOKUP_PAGE_SIZE) - 1);
+      if (page > lastPage) setPage(lastPage);
+    }).catch((reason: unknown) => {
+      if (active) setError(reason instanceof Error ? reason.message : String(reason));
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [queryPage, target, displayField, debouncedSearch, page]);
+
+  const records = serverBacked ? (serverPage?.records ?? EMPTY_RECORDS) : initialRecords;
+  const total = serverBacked ? (serverPage?.total ?? 0) : initialRecords.length;
+  const pageCount = Math.max(1, Math.ceil(total / RELATION_LOOKUP_PAGE_SIZE));
+  const activePage = Math.min(page, pageCount - 1);
+  const selectedValue = String(value ?? "");
+
+  useEffect(() => {
+    if (selectedValue === "") {
+      setSelectedRecord(null);
+      return;
+    }
+    const visibleSelection = records.find((record) => String(record.id) === selectedValue);
+    if (visibleSelection) setSelectedRecord(visibleSelection);
+  }, [selectedValue, records]);
+
+  const options = selectedRecord && !records.some((record) => String(record.id) === String(selectedRecord.id))
+    ? [selectedRecord, ...records]
+    : records;
+  const displayName = (record: DataRecord) => String((displayField && record[displayField]) ?? record.id);
+  const firstResult = total === 0 ? 0 : activePage * RELATION_LOOKUP_PAGE_SIZE + 1;
+  const lastResult = Math.min((activePage + 1) * RELATION_LOOKUP_PAGE_SIZE, total);
+
+  return (
+    <div className="bs-relation-picker">
+      {serverBacked && displayField && (
+        <input
+          type="search"
+          maxLength={200}
+          value={search}
+          aria-label={`Szukaj w polu ${field.label || field.name}`}
+          placeholder="Wyszukaj rekord…"
+          disabled={disabled}
+          onChange={(event) => { setSearch(event.target.value); setPage(0); }}
+        />
+      )}
+      {error && <small className="bs-error" role="alert">Nie udało się wczytać rekordów: {error}</small>}
+      <select
+        name={field.name}
+        aria-label={field.label || field.name}
+        required={field.required}
+        value={selectedValue}
+        disabled={disabled || (loading && options.length === 0) || options.length === 0}
+        onChange={(event) => {
+          const selected = options.find((record) => String(record.id) === event.target.value) ?? null;
+          setSelectedRecord(selected);
+          onChange(selected?.id ?? "");
+        }}
+      >
+        <option value="">Wybierz rekord…</option>
+        {selectedValue && !options.some((record) => String(record.id) === selectedValue) && (
+          <option value={selectedValue}>Rekord #{selectedValue}</option>
+        )}
+        {options.map((record) => (
+          <option key={String(record.id)} value={String(record.id)}>{displayName(record)}</option>
+        ))}
+      </select>
+      {loading && <small role="status">Wczytywanie rekordów…</small>}
+      {!loading && !error && total === 0 && (
+        <small role="status">Brak rekordów encji „{target || "docelowej"}” albo brak uprawnienia do ich odczytu.</small>
+      )}
+      {serverBacked && pageCount > 1 && (
+        <nav className="bs-relation-pagination" aria-label={`Stronicowanie pola ${field.label || field.name}`}>
+          <small>{firstResult}–{lastResult} z {total}</small>
+          <button type="button" disabled={disabled || activePage === 0} onClick={() => setPage(activePage - 1)}>Poprzednia</button>
+          <button type="button" disabled={disabled || activePage + 1 >= pageCount} onClick={() => setPage(activePage + 1)}>Następna</button>
+        </nav>
+      )}
+    </div>
   );
 }
 

@@ -3,9 +3,10 @@
 ## Aktualny etap
 
 - **Etap:** 8 — Professional Builder & UI/UX.
-- **Podetap:** 8 — Professional Builder & UI/UX. PR #28–#35 są scalone; 8.0–8.2 ukończone, 8.3–8.6 częściowo wdrożone, 8.7 (odbiór) otwarty.
-- **Baza audytu:** `main` po scaleniu PR #35, commit `ecaf3d59347915a94878b9086bf364ddc0491b6e`.
-- **Bieżąca gałąź:** `codex/stage-8-runtime-table-query` — serwerowe stronicowanie tabel, commit `e03d0cd`, wypchnięte; testy lokalne przeszły. PR i CI oczekują na ręczne utworzenie przez użytkownika, bo integracja GitHub zwraca 403 przy tworzeniu PR.
+- **Podetap:** 8.4 — ergonomia tabel Runtime. PR #28–#37 są scalone; 8.0–8.2 ukończone, 8.3–8.6 częściowo wdrożone, 8.7 (odbiór) otwarty.
+- **Baza audytu:** `main` po scaleniu PR #37, commit `06ff9effbc1c707d0172a207d4480ffb7ae7d392`.
+- **Bieżąca gałąź:** `codex/stage-8-table-ux` jest wypchnięta i rozwijana. Zawiera sortowanie nagłówkami, opóźnione wyszukiwanie, podsumowanie zakresu wyników oraz wyszukiwany, stronicowany wybór relacji Runtime. GitHub nie pokazuje PR dla tej gałęzi; CI PR nie uruchomił się.
+- **PR #37:** scalony 2026-12-08. CI #132 oraz PostgreSQL integration #27 przeszły.
 - **PR #36:** zamknięty przez użytkownika 2026-12-08; SEC-08 jest już w scalonym PR #35. PR #36 zawierał wyłącznie nieaktualne dokumenty i miał konflikt w `docs/PROJECT_STATUS.md`; nie scalać.
 - **Roadmap źródłowy:** [MASTER_ROADMAP.md](MASTER_ROADMAP.md) — śledzona w repozytorium kopia zatwierdzonego planu etapów 8–15.
 - **Zakres zatwierdzony przez użytkownika:** realizacja etapów 8–15 etapami.
@@ -69,14 +70,14 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 - Testy obejmują etykiety i typy pól, domyślne powiązania przy zmianie encji, czyszczenie starych powiązań, błędne metadane katalogu, walidację wykresów/agregatów i mapowanie właściwości do sekcji Inspectora.
 - Ręczny odbiór UI, E2E oraz test wdrożenia pozostają niewykonane. Nie użyto przeglądarki.
 
-## Bieżące zmiany — projektant stron i menu
+## Historia PR #32–#34 — projektant stron i menu
 
 - Gałąź `codex/stage-8-page-navigation` opiera się na scalonym PR #31.
 - Builder pozwala zmieniać etykietę strony w menu, ukryć ją w menu oraz przesuwać strony wyżej i niżej. Kolejność Blueprintu jest zachowywana przez Runtime.
 - Widoczność w menu nie zmienia uprawnień. API Runtime nadal filtruje Blueprint według roli; narzędzie Uprawnienia pozostaje miejscem konfiguracji dostępu.
 - Usunięcie strony czyści jej ID z jawnych list stron ról, by nie zostawić błędnego odwołania w Blueprint.
 - Lokalnie: Vitest **114 passed**; TypeScript czterech projektów oraz buildy Vite Buildera i Runtime UI — zaliczone. Testy wykonano bezpośrednio przez Node z istniejącego `node_modules`, ponieważ `npm` nie jest zainstalowany, a `pnpm` blokuje się na utworzeniu symlinka workspace.
-- Gałąź została wypchnięta. PR i GitHub Actions dla bieżących zmian jeszcze nie istnieją; integracja GitHub odrzuciła próbę utworzenia PR kodem 403, więc użytkownik otworzy draft PR z podanego linku. Nie wykonano ręcznego odbioru wizualnego zgodnie z instrukcją użytkownika.
+- Routing i obsługa menu zostały później scalone przez PR #32–#34. Nie wykonano ręcznego odbioru wizualnego zgodnie z instrukcją użytkownika.
 
 ## Postęp 8.3
 
@@ -136,10 +137,10 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 6. Brakuje rejestru modułów i biblioteki szablonów. To zakres Etapu 9, nie bieżącej implementacji Etapu 8.
 7. Nie ma testów E2E przeglądarki ani konfiguracji Playwright/Cypress. Istnieją testy jednostkowe i integracyjne.
 
-## Postęp po scaleniu PR #32 — nawigacja i routing stron
+## Historia PR #32–#34 — nawigacja i routing stron
 
 - PR #32 został scalony przez użytkownika do `main` (merge commit `919f123330bad62a53966fa8e456e7ab9050413e`). Pięć kontroli GitHub Actions — `backend-postgres`, `frontend`, `backend`, `security-scan` i `runtime-image` — przeszło.
-- Bieżąca gałąź `codex/stage-8-menu-routing` dodaje do Blueprintu opcjonalne `menu_parent_id` i ograniczone `menu_icon`. Starsze Blueprinty zachowują dotychczasowe zachowanie.
+- Gałąź, z której powstały PR #33–#34 (`codex/stage-8-menu-routing`), dodała do Blueprintu opcjonalne `menu_parent_id` i ograniczone `menu_icon`. Starsze Blueprinty zachowują dotychczasowe zachowanie.
 - Builder pozwala konfigurować ścieżkę strony, rodzica menu, ikonę i widoczność pozycji. Ścieżki są unikalne, statyczne i ograniczone do bezpiecznego formatu; edycja zapobiega cyklom menu.
 - Trasy nie mogą kolidować z endpointami `/api`, `/healthz`, `/docs` ani `/redoc`; Builder blokuje je przed zapisem, a backend ponownie waliduje Blueprint.
 - Ukrycie strony nadrzędnej w Builderze odłącza jej bezpośrednie dzieci od menu nadrzędnego jako jedna operacja historii; dla odziedziczonego lub ręcznie zmienionego Blueprintu walidator nadal pokazuje ostrzeżenie.
@@ -149,14 +150,18 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 - Izolowany test procesu Live Preview sprawdza także tworzenie, odczyt, aktualizację i usunięcie syntetycznego rekordu CRM przez chronione API Runtime.
 - Lokalne wyniki bieżącej gałęzi: backend **205 passed, 5 skipped**; frontend **124 passed**; TypeScript czterech projektów, buildy Vite Buildera i Runtime UI oraz Ruff — zaliczone. Pięć pominiętych testów wymaga PostgreSQL przez `TEST_DATABASE_URL`.
 - Dwie pozostałe uwagi testów to ostrzeżenia deprecacyjne z OpenTelemetry i Starlette/httpx.
-- Bieżąca gałąź nie ma jeszcze PR ani wyników CI. Ręcznego odbioru w przeglądarce nie wykonano zgodnie z prośbą użytkownika. Symbole ikon są obecnie ograniczonym zestawem znaków; dopracowanie ich wizualnej spójności i testy użytkowe pozostają otwarte.
+- PR #33–#34 scaliły routing i test izolowanego CRUD. Ręcznego odbioru w przeglądarce nie wykonano zgodnie z prośbą użytkownika. Symbole ikon są obecnie ograniczonym zestawem znaków; dopracowanie ich wizualnej spójności i testy użytkowe pozostają otwarte.
 - Ograniczenie: ścieżki są statyczne; parametryzowane trasy stron nie są jeszcze obsługiwane.
 
-## Postęp po scaleniu PR #35
+## Postęp po scaleniu PR #35 i PR #37
 
 - PR #35 scalił SEC-08: walidacja widoczności celów relacji działa wspólnie w `RecordStore.create/update`, więc obejmuje API CRUD i kroki workflow. Dwa testy regresji chronią create/update workflow; lokalna pełna regresja tej gałęzi przeszła.
-- Kandydat `codex/stage-8-runtime-table-query` dodaje serwerową stronę tabeli z wyszukiwaniem, filtrem, sortowaniem i liczbą wyników. Odpowiedź listy API pozostaje zgodna; całkowita liczba jest w `X-Total-Count`.
-- Pełna lokalna weryfikacja przed ostatnią zmianą anulowania żądań: backend **211 passed, 5 skipped**; frontend **126 passed**; Ruff, cztery TypeScript projekty, buildy Vite Buildera/Runtime UI i `git diff --check` — zaliczone. Pięć testów wymaga PostgreSQL; CI PR #35 ma zielony job PostgreSQL.
+- PR #37 scalił serwerową paginację Runtime tabel, wyszukiwanie, filtr, sortowanie i `X-Total-Count` przy zachowaniu odpowiedzi API jako tablicy. CI run #132 i PostgreSQL integration run #27 przeszły.
+- Kandydat `codex/stage-8-table-ux` dodaje sortowanie tabeli po kliknięciu nagłówka, debouncing wyszukiwania 250 ms i limit 200 znaków zgodny z API.
+- Uzupełnienie lokalne: tabela pokazuje teraz zakres widocznych wierszy i całkowitą liczbę wyników, także stan „0 rekordów”; status jest ogłaszany technologiom asystującym. Vitest **129 passed**, TypeScript czterech projektów i buildy Vite Buildera/Runtime UI — zaliczone. Zmiany są wypchnięte na gałąź; ręczny odbiór UI pozostaje otwarty.
+- Formularz relacyjny w Runtime wyszukuje po polu wyświetlanym i stronicuje rekordy przez `DataSource.queryPage` (25 na stronę); role i zakres `own` nadal egzekwuje Runtime API. Lokalna regresja frontendu po zmianie: Vitest **132 passed**, TypeScript czterech projektów i oba buildy Vite — zaliczone. Odbiór UI pozostaje otwarty.
+- Weryfikacja PR #37: backend **211 passed, 5 skipped**; Vitest **126 passed**; Ruff, cztery TypeScript projekty, buildy Vite Buildera/Runtime UI i `git diff --check` — zaliczone. Pięć testów lokalnych pominięto, a PostgreSQL CI potwierdził testy na bazie produkcyjnej.
+- Kandydat UI: Vitest **129 passed**; TypeScript wszystkich czterech projektów, buildy Vite obu aplikacji, Ruff i `git diff --check` — zaliczone po zmianie podsumowania tabeli. Push nie wyzwolił CI; wymagany jest draft PR.
 - Nie wykonano testu wizualnego w przeglądarce ani na Raspberry Pi. Użytkownik wykonuje ręczny odbiór UI.
 
 ## Ryzyka i ograniczenia
@@ -169,4 +174,4 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Użytkownik powinien utworzyć draft PR z `codex/stage-8-runtime-table-query`, a następnie sprawdzić CI/PostgreSQL. Integracja GitHub nie ma uprawnień do tworzenia PR (403). Po scaleniu kontynuować odbiór 8.7: test E2E i checklistę ręczną, którą klika użytkownik, oraz bezpieczny test publikacji/wdrożenia. Deployment Manager nie jest włączony w Compose urządzenia testowego; nie montować Docker socketu jako obejścia. Nie wykonano testu wizualnego w przeglądarce ani testu Raspberry Pi.
+Ukończyć i zweryfikować gałąź `codex/stage-8-table-ux`, utworzyć draft PR, a po scaleniu przejść odbiór 8.7: użytkownik sprawdza widok tabeli w Preview, sortowanie, filtrowanie, wyszukiwanie i mini CRM. Przygotować checklistę publikacji/testowego wdrożenia. Deployment Manager nie jest włączony w Compose urządzenia testowego; nie montować Docker socketu jako obejścia. Nie wykonano testu wizualnego w przeglądarce ani testu Raspberry Pi.

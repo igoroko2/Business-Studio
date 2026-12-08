@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Entity } from "./blueprint";
-import { aggregate, groupSum, queryTableRecords, SampleDataSource } from "./data";
+import { aggregate, groupSum, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, SampleDataSource } from "./data";
 
 const entities: Entity[] = [
   {
@@ -101,5 +101,30 @@ describe("queryTableRecords", () => {
     const config = { columns: ["name"], sortField: "score", sortOrder: "asc" as const };
     expect(queryTableRecords(rows, config).map((row) => row.score)).toEqual([4, 8, 12]);
     expect(queryTableRecords(rows, { ...config, sortOrder: "desc" }).map((row) => row.score)).toEqual([12, 8, 4]);
+  });
+});
+
+describe("nextTableSort", () => {
+  it("starts a new column in ascending order and toggles the active column", () => {
+    expect(nextTableSort({ field: "id", order: "asc" }, "name")).toEqual({ field: "name", order: "asc" });
+    expect(nextTableSort({ field: "name", order: "asc" }, "name")).toEqual({ field: "name", order: "desc" });
+    expect(nextTableSort({ field: "name", order: "desc" }, "name")).toEqual({ field: "name", order: "asc" });
+  });
+});
+
+describe("relationLookupQuery", () => {
+  it("searches the display field and requests a bounded page", () => {
+    expect(relationLookupQuery("name", "  Żuraw  ", 2)).toEqual({
+      columns: ["name"],
+      search: "Żuraw",
+      limit: RELATION_LOOKUP_PAGE_SIZE,
+      offset: 50,
+    });
+  });
+
+  it("keeps search disabled when the related entity has no display field", () => {
+    expect(relationLookupQuery(undefined, "ignored", -1)).toEqual({
+      columns: [], search: "", limit: 25, offset: 0,
+    });
   });
 });

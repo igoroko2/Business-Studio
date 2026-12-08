@@ -2250,6 +2250,12 @@ fieldset.bs-prop {
   border-radius: 6px;
 }
 
+.bs-table-summary {
+  padding-top: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .bs-table-pagination {
   display: flex;
   justify-content: flex-end;
