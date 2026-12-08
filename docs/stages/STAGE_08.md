@@ -1,6 +1,6 @@
 # Etap 8 — Professional Builder & UI/UX
 
-**Status:** PR #28–#44 są scalone do `main`. PR #44 zabezpiecza usuwanie encji i pól używanych przez Blueprint. Bieżąca gałąź `codex/stage-8-binding-completion` dodaje binding tekstowych wyników workflow do pól enum formularza i wymaga push/PR/CI. Lokalna weryfikacja tej gałęzi: backend **235 passed, 5 skipped**, Vitest **197 passed** w 26 plikach, Ruff, TypeScript czterech projektów, oba buildy Vite oraz `git diff --check` — zaliczone. Pięć testów wymaga PostgreSQL przez `TEST_DATABASE_URL`; dwa ostrzeżenia deprecacyjne pozostają. Brak ręcznego odbioru UI i testu na fizycznym Raspberry Pi. 8.8, odbiór 8.7 i cały Etap 8 pozostają otwarte.
+**Status:** PR #28–#44 są scalone do `main`. PR #44 zabezpiecza usuwanie encji i pól używanych przez Blueprint. Gałąź `codex/stage-8-binding-completion` (commit `cf1521c`) jest wypchnięta; lokalne testy przechodzą, ale draft PR i CI są do uruchomienia z linku https://github.com/igoroko2/Business-Studio/pull/new/codex/stage-8-binding-completion (integracja GitHub odmówiła utworzenia PR: 403). Gałąź obsługuje teraz workflow defaults dla pól enum. Weryfikacja: backend **235 passed, 5 skipped**, Vitest **197 passed**, Ruff, TypeScript czterech projektów, buildy Vite obu UI oraz `git diff --check` — zaliczone. Pięć testów wymaga PostgreSQL przez `TEST_DATABASE_URL`; dwa ostrzeżenia deprecacyjne pozostają. Brak ręcznego odbioru UI i testu na fizycznym Raspberry Pi. 8.8, odbiór 8.7 i cały Etap 8 pozostają otwarte.
 
 ## 1. Cel i granice
 

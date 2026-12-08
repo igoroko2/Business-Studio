@@ -5,7 +5,7 @@
 - **Etap:** 8 — Professional Builder & UI/UX.
 - **Podetap:** 8.8 — Data Binding Designer, częściowo wdrożony. PR #28–#44 są scalone; odbiór 8.7 i cały Etap 8 pozostają otwarte.
 - **Baza audytu:** `origin/main` na merge commicie PR #44 (`13ac34c2e7fe42e7ddeb7e2925f3d7ca1852a998`).
-- **Bieżąca gałąź:** `codex/stage-8-binding-completion`, oparta na `origin/main`. Zawiera lokalną kontynuację wiązania tekstowych wyników workflow z polami enum formularza; zmiany są przetestowane, ale nie zostały jeszcze wypchnięte ani objęte PR.
+- **Bieżąca gałąź:** `codex/stage-8-binding-completion`, commit `cf1521c`, wypchnięta na GitHuba. Dodaje bezpieczne wiązanie tekstowych wyników workflow z polami enum formularza i objaśnienie w Inspectorze. Testy lokalne przechodzą; draft PR nie został utworzony, bo integracja GitHub zwraca 403, a lokalne `gh` nie jest zalogowane. Link do ręcznego utworzenia: https://github.com/igoroko2/Business-Studio/pull/new/codex/stage-8-binding-completion.
 - **PR #43:** scalony do `main` merge commitem `11008df`; dodaje agregacje wykresów i renderowanie liniowe/kołowe we wspólnym rendererze.
 - **PR #42:** scalony do `main` merge commitem `e4bbff1`; obsługuje daty ISO jako wyniki workflow i wartości początkowe pól formularza.
 - **PR #41:** scalony do `main`; GitHub Actions CI `48168099603` oraz PostgreSQL integration `48168099650` zakończyły się sukcesem.
@@ -183,7 +183,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Wypchnąć i zweryfikować PR dla bieżącej kontynuacji bindingów enum. Potem uzupełniać pozostałe wymagane wiązania 8.8 oraz przygotować syntetyczny scenariusz CRM do akceptacji 8.7. Odbiór użytkowy interfejsu nadal wymaga użytkownika; przeglądarki nie używam zgodnie z jego instrukcją. Test publikacji/deploymentu wymaga bezpiecznego środowiska; nie montować Docker socketu jako obejścia. Test na fizycznym Raspberry Pi pozostaje niewykonany.
+Utworzyć draft PR z linku powyżej, aby uruchomić GitHub CI. Równolegle kontynuować pozostałe wiązania 8.8 i przygotować syntetyczny scenariusz CRM do akceptacji 8.7. Odbiór użytkowy interfejsu nadal wymaga użytkownika; przeglądarki nie używam zgodnie z jego instrukcją. Test publikacji/deploymentu wymaga bezpiecznego środowiska; nie montować Docker socketu jako obejścia. Test na fizycznym Raspberry Pi pozostaje niewykonany.
 
 ## Postęp po scaleniu PR #39 — Inspector i spójność modelu
 
