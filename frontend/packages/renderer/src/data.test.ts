@@ -97,6 +97,23 @@ describe("queryTableRecords", () => {
     expect(rows.map((row) => row.id)).toEqual([1, 2, 3]);
   });
 
+  it("compares numeric equality filters as numbers, like the Runtime API", () => {
+    const records = [{ id: 1, amount: 1 }, { id: 2, amount: 1.25 }, { id: 3, amount: 2 }];
+
+    expect(queryTableRecords(records, {
+      columns: ["amount"],
+      filterField: "amount",
+      filterOperator: "equals",
+      filterValue: "1.00",
+    }).map((record) => record.id)).toEqual([1]);
+    expect(queryTableRecords(records, {
+      columns: ["amount"],
+      filterField: "amount",
+      filterOperator: "equals",
+      filterValue: "not-a-number",
+    })).toEqual([]);
+  });
+
   it("sorts numeric values in ascending or descending order", () => {
     const config = { columns: ["name"], sortField: "score", sortOrder: "asc" as const };
     expect(queryTableRecords(rows, config).map((row) => row.score)).toEqual([4, 8, 12]);

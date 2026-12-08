@@ -7,7 +7,7 @@
 import type { ComponentRegistry, PropDefinition } from "@business-studio/components";
 import type { Blueprint, EntityField, ResponsiveLayout, ResponsiveSettings, ViewNode } from "@business-studio/renderer";
 import { useId, useState } from "react";
-import { clearedEntityBindings, fieldOptionLabel, getEntityBindingDefaults } from "./bindings";
+import { clearedEntityBindings, fieldOptionLabel, getEntityBindingDefaults, tableFilterFieldDefaults, tableFilterSupportsContains } from "./bindings";
 import { findAvailableFields, moveSelectedField, searchEntityFields, toggleSelectedField } from "./fieldList";
 import { buildInspectorSections, INSPECTOR_SECTIONS, nextInspectorSection, type InspectorSectionId } from "./inspectorSections";
 import type { BuilderViewport } from "./preferences";
@@ -66,6 +66,30 @@ function PropEditor({
           <option value="none">Brak akcji</option>
           <option value="run_workflow">Uruchom workflow ręczny</option>
         </select>
+      </label>
+    );
+  }
+
+  if (node.type === "table" && name === "filter_value") {
+    const field = fieldOptions(blueprint, node.props?.entity).find((candidate) => candidate.name === node.props?.filter_field);
+    return <TableFilterValueEditor id={id} field={field} value={shownValue} onChange={(next) => onChange(name, next)} />;
+  }
+
+  if (node.type === "table" && name === "filter_operator") {
+    const field = fieldOptions(blueprint, node.props?.entity).find((candidate) => candidate.name === node.props?.filter_field);
+    const supportsContains = tableFilterSupportsContains(field);
+    const current = String(shownValue ?? "contains");
+    const invalidForField = !supportsContains && current === "contains";
+    return (
+      <label htmlFor={id} className="bs-prop">
+        <span>{def.label}</span>
+        <select id={id} value={current} onChange={(event) => onChange(name, event.target.value)}>
+          {supportsContains
+            ? <option value="contains">Zawiera</option>
+            : invalidForField && <option value="contains" disabled>Zawiera · nieobsługiwane dla tego pola</option>}
+          <option value="equals">Równa się</option>
+        </select>
+        {invalidForField && <small role="status">To pole wymaga warunku „Równa się”. Zmień warunek, aby filtr działał zgodnie z typem danych.</small>}
       </label>
     );
   }
@@ -130,7 +154,14 @@ function PropEditor({
               def.field_types ?? (node.type === "stat" && name === "value_field" ? ["integer", "decimal"] : undefined),
             )}
             value={typeof shownValue === "string" ? shownValue : ""}
-            onChange={(next) => onChange(name, next || undefined)}
+            onChange={(next) => {
+              if (node.type === "table" && name === "filter_field") {
+                const field = fieldOptions(blueprint, node.props?.entity).find((candidate) => candidate.name === next);
+                onChangeMany(tableFilterFieldDefaults(field));
+              } else {
+                onChange(name, next || undefined);
+              }
+            }}
           />
         );
       }
@@ -187,6 +218,75 @@ function PropEditor({
         </label>
       );
   }
+}
+
+function TableFilterValueEditor({ id, field, value, onChange }: {
+  id: string;
+  field: EntityField | undefined;
+  value: unknown;
+  onChange: (value: string) => void;
+}) {
+  const current = String(value ?? "");
+  if (!field) {
+    return (
+      <label htmlFor={id} className="bs-prop">
+        <span>Wartość filtra</span>
+        <input id={id} type="text" value={current} disabled />
+        <small>Najpierw wybierz istniejące pole filtra.</small>
+      </label>
+    );
+  }
+
+  if (field.type === "enum" && (field.options?.length ?? 0) > 0) {
+    const options = field.options ?? [];
+    const stale = current !== "" && !options.includes(current);
+    return (
+      <label htmlFor={id} className="bs-prop">
+        <span>Wartość filtra · {field.label}</span>
+        <select id={id} value={current} onChange={(event) => onChange(event.target.value)}>
+          <option value="">Dowolna wartość</option>
+          {stale && <option value={current}>{current} · wartość spoza modelu</option>}
+          {options.map((option) => <option key={option} value={option}>{option}</option>)}
+        </select>
+        {stale && <small role="status">Zapisana wartość nie występuje już na liście opcji.</small>}
+      </label>
+    );
+  }
+
+  if (field.type === "boolean") {
+    const stale = current !== "" && current !== "true" && current !== "false";
+    return (
+      <label htmlFor={id} className="bs-prop">
+        <span>Wartość filtra · {field.label}</span>
+        <select id={id} value={current} onChange={(event) => onChange(event.target.value)}>
+          <option value="">Dowolna wartość</option>
+          {stale && <option value={current}>{current} · nieprawidłowa wartość</option>}
+          <option value="true">Tak</option>
+          <option value="false">Nie</option>
+        </select>
+        {stale && <small role="status">Wybierz „Tak” albo „Nie”, aby filtr zadziałał.</small>}
+      </label>
+    );
+  }
+
+  const inputType = field.type === "integer" || field.type === "decimal" ? "number" : field.type === "date" ? "date" : "text";
+  return (
+    <label htmlFor={id} className="bs-prop">
+      <span>Wartość filtra · {field.label}</span>
+      <input
+        id={id}
+        type={inputType}
+        min={inputType === "number" ? field.min ?? undefined : undefined}
+        max={inputType === "number" ? field.max ?? undefined : undefined}
+        step={field.type === "integer" ? 1 : field.type === "decimal" ? "any" : undefined}
+        maxLength={inputType === "text" ? field.max_length ?? 2000 : undefined}
+        placeholder={field.type === "relation" ? "Identyfikator rekordu docelowego" : undefined}
+        value={current}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      {field.type === "relation" && <small>Filtr relacji porównuje identyfikator rekordu wskazanego przez encję docelową.</small>}
+    </label>
+  );
 }
 
 function SearchableFieldBinding({

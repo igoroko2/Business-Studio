@@ -74,7 +74,13 @@ export function queryTableRecords(
       String(record[column] ?? "").toLocaleLowerCase("pl-PL").includes(searchTerm),
     )) return false;
     if (filterValue && config.filterField) {
-      const actual = String(record[config.filterField] ?? "").toLocaleLowerCase("pl-PL");
+      const rawActual = record[config.filterField];
+      if (config.filterOperator === "equals" && typeof rawActual === "number") {
+        const numericFilter = Number(filterValue);
+        if (!Number.isFinite(numericFilter) || rawActual !== numericFilter) return false;
+        return true;
+      }
+      const actual = String(rawActual ?? "").toLocaleLowerCase("pl-PL");
       if (config.filterOperator === "equals" ? actual !== filterValue : !actual.includes(filterValue)) return false;
     }
     return true;

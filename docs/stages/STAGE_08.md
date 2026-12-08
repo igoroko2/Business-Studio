@@ -208,7 +208,7 @@ Business Studio jest wewnętrznym narzędziem firmy wdrożeniowej, nie publiczny
 - Dodatkowo tabela podaje zakres widocznych wierszy i całkowitą liczbę wyników, z osobnym stanem pustym oraz `role=status` dla technologii asystujących. Po tej zmianie: Vitest **129 passed**, TypeScript czterech projektów i buildy Vite obu aplikacji — zaliczone. Zmiana jest wypchnięta na gałąź; wizualny odbiór ręczny pozostaje niewykonany.
 - Formularz relacyjny w Runtime pobiera rekordy przez istniejący paginowany endpoint, umożliwia wyszukiwanie po polu wyświetlanym i pokazuje nawigację po 25 pozycji. Żądania są anulowane po zmianie strony/zapytania; UI nie omija uprawnień API. Test dodaje kontrolę dostępnych kontrolek i stanu ładowania, a test jednostkowy sprawdza ograniczone parametry strony i wyszukiwania. Vitest **132 passed**, TypeScript czterech pakietów i buildy obu UI — zaliczone.
 - PR #39 przeniósł edycję i usuwanie rekordów do `main`; backend egzekwuje uprawnienia, a usuwanie wymaga potwierdzenia. GitHub Actions i PostgreSQL integration: **5/5 kontroli zaliczonych**.
-- Kandydat 8.4 na `codex/stage-8-field-picker` dodaje wyszukiwany wybór pól, widoczną kolejność, ostrzeżenia o brakujących polach wymaganych, zakładki ARIA z obsługą klawiatury i dialog historii stronicowanej po 25 wersji. Przywracanie zapisuje niezapisany szkic jako rewizję, potem wczytuje wskazaną treść przez API z `expected_revision`; odtworzona treść staje się nową wersją, nie nadpisuje historii. Runtime wyłącza przyciski bez skonfigurowanego workflow. Weryfikacja lokalna: backend **213 passed, 5 skipped** (testy PostgreSQL wymagają `TEST_DATABASE_URL`), Vitest **148 passed**, cztery TypeScript, oba buildy Vite, Ruff. Test endpointu potwierdza kursor `before_revision`, limit i `has_more`; TestClient działa poza sandboxem. CI PR i ręczny odbiór UI pozostają otwarte.
+- Kandydat 8.4 na `codex/stage-8-field-picker` dodaje wyszukiwany wybór pól, widoczną kolejność, ostrzeżenia o brakujących polach wymaganych, zakładki ARIA z obsługą klawiatury i dialog historii stronicowanej po 25 wersji. Przywracanie zapisuje niezapisany szkic jako rewizję, potem wczytuje wskazaną treść przez API z `expected_revision`; odtworzona treść staje się nową wersją, nie nadpisuje historii. Runtime wyłącza przyciski bez skonfigurowanego workflow. Weryfikacja lokalna po dalszych poprawkach: backend **213 passed, 5 skipped** (testy PostgreSQL wymagają `TEST_DATABASE_URL`), Vitest **153 passed**, cztery TypeScript, oba buildy Vite, Ruff. Test endpointu potwierdza kursor `before_revision`, limit i `has_more`; TestClient działa poza sandboxem. CI PR i ręczny odbiór UI pozostają otwarte.
 - Nie wykonano testów wizualnych; użytkownik obsługuje przeglądarkę sam.
 
 ### Stan SEC-08 po PR #35
@@ -224,6 +224,14 @@ Business Studio jest wewnętrznym narzędziem firmy wdrożeniowej, nie publiczny
 - Edycja modelu i powiązań workflow jest jednym wpisem historii Undo/Redo.
 - Regresja sprawdza też strony, role i cele relacji. Pełny frontend: Vitest **148 passed**, cztery projekty TypeScript, buildy Vite Buildera/Runtime UI i `git diff --check` — zaliczone.
 - Backend i Ruff nie były uruchamiane ponownie, ponieważ kod backendu nie uległ zmianie. CI GitHub, ręczny odbiór przeglądarkowy i test fizycznego Raspberry Pi czekają.
+
+### Edytor filtrów zależny od typu pola
+
+- Wartości filtrów tabeli używają list dla enum i boolean, pola liczbowego dla liczb, pola daty dla dat oraz tekstu dla pozostałych typów.
+- Zmiana pola filtra czyści poprzednią wartość i dobiera `contains` tylko dla typów tekstowych; pozostałe typy dostają `equals`. Starszy Blueprint z niezgodnym operatorem pokazuje ostrzeżenie zamiast ukrywać problem.
+- Porównanie równości wartości liczbowej na Canvas normalizuje wpisany tekst do liczby, zgodnie z konwersją w Runtime API.
+- Wartość relacji porównuje identyfikator rekordu encji docelowej; w tej wersji Builder informuje o tym i nadal nie ma wizualnego selektora rekordu relacyjnego.
+- Weryfikacja: Vitest **153 passed**; TypeScript dla komponentów, renderera, Buildera i Runtime UI; buildy Vite obu UI; `git diff --check` — zaliczone. Backend bez zmian. CI i ręczny odbiór UI pozostają otwarte.
 
 ## 7. Kryteria akceptacji Etapu 8
 

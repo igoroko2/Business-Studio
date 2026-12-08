@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Entity } from "@business-studio/renderer";
-import { clearedEntityBindings, fieldOptionLabel, getEntityBindingDefaults } from "./bindings";
+import { clearedEntityBindings, fieldOptionLabel, getEntityBindingDefaults, tableFilterFieldDefaults, tableFilterSupportsContains } from "./bindings";
 
 const entity: Entity = {
   name: "klient",
@@ -26,6 +26,7 @@ describe("powiązania danych", () => {
       entity: "klient",
       columns: ["nazwa", "status", "wartosc", "opiekun", "notatki"],
       filter_field: "nazwa",
+      filter_operator: "contains",
       filter_value: "",
     });
     expect(getEntityBindingDefaults("form", entity)).toMatchObject({
@@ -56,5 +57,29 @@ describe("powiązania danych", () => {
       group_by: undefined,
       value_field: undefined,
     });
+  });
+
+  it("resetuje wartość filtra i dopasowuje operator do typu pola", () => {
+    expect(tableFilterFieldDefaults(entity.fields[0])).toEqual({
+      filter_field: "nazwa",
+      filter_operator: "contains",
+      filter_value: "",
+    });
+    expect(tableFilterFieldDefaults(entity.fields[2])).toEqual({
+      filter_field: "wartosc",
+      filter_operator: "equals",
+      filter_value: "",
+    });
+    expect(tableFilterFieldDefaults(undefined)).toEqual({
+      filter_field: undefined,
+      filter_operator: "contains",
+      filter_value: "",
+    });
+  });
+
+  it("pozwala używać contains dla pól tekstowych", () => {
+    expect(tableFilterSupportsContains(entity.fields[0])).toBe(true);
+    expect(tableFilterSupportsContains(entity.fields[2])).toBe(false);
+    expect(tableFilterSupportsContains(undefined)).toBe(true);
   });
 });
