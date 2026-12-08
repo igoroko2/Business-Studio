@@ -1,6 +1,6 @@
 """Offline Ed25519 license verification (format v2) and expiry policy for Runtime.
 
-Licenses are signed by the Business Studio issuer tool (``tools/license_issuer``), which runs
+Licenses are signed by the separate Business Studio issuer tool (kept under ``tools/``), which runs
 only on the issuer's own machine. Runtime holds a *trust store* of public keys and can verify
 licenses without any network connection. A public key cannot create new valid licenses.
 """
