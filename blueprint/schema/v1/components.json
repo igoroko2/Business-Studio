@@ -132,6 +132,13 @@
           "default": "bar",
           "options": ["bar", "line", "pie"]
         },
+        "aggregate": {
+          "type": "enum",
+          "label": "Agregacja",
+          "group": "Dane",
+          "default": "sum",
+          "options": ["count", "sum", "avg", "min", "max"]
+        },
         "group_by": {
           "type": "field",
           "label": "Grupuj po",

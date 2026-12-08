@@ -160,6 +160,33 @@ describe("PropertiesPanel field picker", () => {
     expect(markup).not.toContain('id="prop-aggregate"');
   });
 
+  it("configures chart aggregation and explains when a value field is not needed", () => {
+    const blueprint = emptyBlueprint();
+    blueprint.entities = [entity];
+    const markup = renderToStaticMarkup(
+      <PropertiesPanel
+        registry={createBuiltinRegistry()}
+        blueprint={blueprint}
+        node={{
+          id: "chart-klientow",
+          type: "chart",
+          props: { entity: "klient", group_by: "status" },
+          children: [],
+        }}
+        responsiveViewport="desktop"
+        onResponsiveChange={() => undefined}
+        onChange={() => undefined}
+        onChangeMany={() => undefined}
+      />,
+    );
+
+    expect(markup).toContain('id="prop-aggregate"');
+    expect(markup).toContain('<option value="count" selected="">count</option>');
+    expect(markup).toContain('<option value="avg">avg</option>');
+    expect(markup).toContain("Liczba rekordów w każdej grupie nie wymaga pola wartości.");
+    expect(markup).not.toContain('id="prop-value_field-search"');
+  });
+
   it("presents the entity as a data source with a field and relation summary", () => {
     const blueprint = emptyBlueprint();
     blueprint.entities = [entity];

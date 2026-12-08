@@ -39,7 +39,7 @@ export {
   setProp,
 } from "./tree-ops";
 
-export { aggregate, buildRelationLookupRequests, groupSum, nextTableSort, SampleDataSource, tableFilterConfig } from "./data";
+export { aggregate, buildRelationLookupRequests, groupAggregate, groupSum, nextTableSort, SampleDataSource, tableFilterConfig } from "./data";
 export type { Aggregate, DataPage, DataRecord, DataSource, RelationLookupRequest, TableQuery, TableQueryConfig, TableSort } from "./data";
 
 export { formFieldWorkflowOutputs, formWorkflowValueIsCompatible, mergeUntouchedFormValues, outputTypeForFormField, resolveFormWorkflowDefaults, retainFormWorkflowDefaults } from "./formBindings";

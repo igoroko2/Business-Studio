@@ -65,7 +65,14 @@ function PropEditor({
   onChangeMany: (values: Record<string, unknown>) => void;
 }) {
   const id = `prop-${name}`;
-  const shownValue = value === undefined ? def.default : value;
+  const chartAggregate = node.type === "chart"
+    ? node.props?.aggregate ?? (node.props?.value_field ? "sum" : "count")
+    : undefined;
+  const shownValue = value === undefined
+    ? node.type === "chart" && name === "aggregate"
+      ? chartAggregate
+      : def.default
+    : value;
 
   if ((node.type === "text" || node.type === "stat") && name === "workflow_id") {
     const requiredOutputType = node.type === "stat" ? "number" : undefined;
@@ -185,6 +192,26 @@ function PropEditor({
     );
   }
 
+  if (node.type === "chart" && name === "value_field") {
+    if (chartAggregate === "count") {
+      return (
+        <div className="bs-prop" role="status">
+          <span>{def.label}</span>
+          <small>Liczba rekordów w każdej grupie nie wymaga pola wartości.</small>
+        </div>
+      );
+    }
+    const numericFields = fieldOptions(blueprint, node.props?.entity, ["integer", "decimal"]);
+    if (numericFields.length === 0) {
+      return (
+        <div className="bs-prop" role="status">
+          <span>{def.label}</span>
+          <small>Dodaj do encji pole liczbowe albo wybierz agregację „Liczba rekordów”.</small>
+        </div>
+      );
+    }
+  }
+
   switch (def.type) {
     case "boolean":
       return (
@@ -274,6 +301,14 @@ function PropEditor({
                   ...(entity ? getEntityBindingDefaults(node.type, entity) : clearedEntityBindings(node.type)),
                   ...(node.type === "form" ? { workflow_defaults: {} } : {}),
                 });
+              } else if (node.type === "chart" && name === "aggregate") {
+                if (nextValue === "count") {
+                  onChangeMany({ aggregate: nextValue, value_field: undefined });
+                } else {
+                  const numericFields = fieldOptions(blueprint, node.props?.entity, ["integer", "decimal"]);
+                  const currentField = numericFields.find((field) => field.name === node.props?.value_field);
+                  onChangeMany({ aggregate: nextValue, ...(!currentField ? { value_field: numericFields[0]?.name } : {}) });
+                }
               } else {
                 onChange(name, nextValue || undefined);
               }

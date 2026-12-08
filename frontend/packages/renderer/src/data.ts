@@ -227,18 +227,47 @@ export function aggregate(records: DataRecord[], kind: Aggregate, field?: string
   }
 }
 
-/** Grupuje rekordy po polu i sumuje wartość (lub liczy rekordy, gdy brak pola wartości). */
+/** Grupuje rekordy i oblicza wybraną agregację dla wartości liczbowych. */
+export function groupAggregate(
+  records: DataRecord[],
+  groupBy: string,
+  kind: Aggregate,
+  valueField?: string,
+): { key: string; value: number }[] {
+  const groups = new Map<string, { count: number; numericCount: number; sum: number; min: number; max: number }>();
+  for (const record of records) {
+    const key = String(record[groupBy] ?? "—");
+    let group = groups.get(key);
+    if (!group) {
+      group = { count: 0, numericCount: 0, sum: 0, min: Number.POSITIVE_INFINITY, max: Number.NEGATIVE_INFINITY };
+      groups.set(key, group);
+    }
+    group.count += 1;
+    if (kind === "count") continue;
+    const raw = valueField ? record[valueField] : undefined;
+    if (typeof raw !== "number" || !Number.isFinite(raw)) continue;
+    group.numericCount += 1;
+    group.sum += raw;
+    group.min = Math.min(group.min, raw);
+    group.max = Math.max(group.max, raw);
+  }
+  return [...groups.entries()].map(([key, group]) => {
+    if (kind === "count") return { key, value: group.count };
+    if (group.numericCount === 0) return { key, value: 0 };
+    switch (kind) {
+      case "sum": return { key, value: group.sum };
+      case "avg": return { key, value: group.sum / group.numericCount };
+      case "min": return { key, value: group.min };
+      case "max": return { key, value: group.max };
+    }
+  });
+}
+
+/** Zgodność wsteczna: brak pola wartości oznacza liczenie rekordów, w innym razie sumę. */
 export function groupSum(
   records: DataRecord[],
   groupBy: string,
   valueField?: string,
 ): { key: string; value: number }[] {
-  const groups = new Map<string, number>();
-  for (const record of records) {
-    const key = String(record[groupBy] ?? "—");
-    const raw = valueField ? record[valueField] : 1;
-    const value = typeof raw === "number" && Number.isFinite(raw) ? raw : 0;
-    groups.set(key, (groups.get(key) ?? 0) + value);
-  }
-  return [...groups.entries()].map(([key, value]) => ({ key, value }));
+  return groupAggregate(records, groupBy, valueField ? "sum" : "count", valueField);
 }
