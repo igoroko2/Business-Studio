@@ -242,6 +242,24 @@ def test_record_validation_matches_database_column_limits():
         validate_record(entity, {"price": "100000000000000"})
 
 
+def test_pattern_is_not_run_on_very_long_text():
+    from runtime.records import RecordValidationError, validate_record
+
+    entity = Entity(
+        name="item",
+        label="Pozycja",
+        fields=[
+            EntityField(
+                name="notes", label="Notatki", type=FieldType.LONG_TEXT, pattern=r"a*"
+            ),
+        ],
+    )
+
+    assert validate_record(entity, {"notes": "a" * 1000})["notes"] == "a" * 1000
+    with pytest.raises(RecordValidationError, match="zbyt długie"):
+        validate_record(entity, {"notes": "a" * 1001})
+
+
 def test_runtime_crud_enforces_own_scope(blueprint, engine):
     apply_schema(engine, blueprint)
     owner = RuntimePrincipal(role="owner", user_id="u-1")
@@ -435,6 +453,64 @@ def test_manual_workflow_endpoint_is_admin_only_and_logs_runs(blueprint, engine)
     )
     assert reader.post("/api/runtime/workflows/admin_job/run").status_code == 403
     assert reader.get("/api/runtime/workflows/runs").status_code == 403
+
+
+def test_workflow_event_limit_does_not_turn_saved_record_into_500(blueprint, engine):
+    from core.blueprint import CreateRecordStep
+
+    # kazde utworzenie klienta tworzy kolejnego, wiec kolejka zdarzen przekracza limit
+    blueprint.workflows = [
+        Workflow(
+            id="loop",
+            name="Petla",
+            trigger=WorkflowTrigger(event="record.created", entity="customer"),
+            steps=[
+                CreateRecordStep(type="create_record", entity="customer", values={"name": "Loop"})
+            ],
+        )
+    ]
+    apply_schema(engine, blueprint)
+    admin = TestClient(
+        create_app(
+            RuntimeConfig(
+                blueprint,
+                engine,
+                principal_dependency=lambda: RuntimePrincipal("admin", "u-admin"),
+                migrate_on_startup=False,
+            )
+        )
+    )
+
+    response = admin.post("/api/runtime/customer", json={"name": "Start"})
+
+    assert response.status_code == 201
+    assert response.json()["name"] == "Start"
+    assert admin.get("/api/runtime/customer/1").status_code == 200
+
+
+def test_workflow_dispatch_reports_event_limit_in_result(blueprint, engine):
+    from core.blueprint import CreateRecordStep
+
+    blueprint.workflows = [
+        Workflow(
+            id="loop",
+            name="Petla",
+            trigger=WorkflowTrigger(event="record.created", entity="customer"),
+            steps=[
+                CreateRecordStep(type="create_record", entity="customer", values={"name": "Loop"})
+            ],
+        )
+    ]
+    apply_schema(engine, blueprint)
+    admin = RuntimePrincipal(role="admin", user_id="u-admin")
+    created = RecordStore(blueprint, engine).create("customer", {"name": "Start"}, admin)
+
+    result = WorkflowExecutor(blueprint, engine).dispatch(
+        "record.created", "customer", created, admin
+    )
+
+    assert result[-1]["status"] == "failed"
+    assert "limit zdarzeń" in result[-1]["error"]
 
 
 def test_workflow_validation_rejects_missing_trigger_field(blueprint):

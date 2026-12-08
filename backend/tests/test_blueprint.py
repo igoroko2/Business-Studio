@@ -230,6 +230,20 @@ def test_all_scope_delete_on_cascading_target_is_allowed(doc):
     assert not any("cudze rekordy" in m for m in messages(doc))
 
 
+def test_pattern_with_nested_quantifier_is_rejected(doc):
+    doc["entities"][0]["fields"].append(
+        {"name": "kod", "label": "Kod", "type": "text", "pattern": "(a+)+$"}
+    )
+    assert any("zagnieżdżone kwantyfikatory" in m for m in messages(doc))
+
+
+def test_simple_pattern_is_allowed(doc):
+    doc["entities"][0]["fields"].append(
+        {"name": "kod", "label": "Kod", "type": "text", "pattern": r"[A-Z]{2}-\d+"}
+    )
+    assert not any("zagnieżdżone" in m for m in messages(doc))
+
+
 def test_warning_when_no_admin_role(doc):
     doc["roles"][0]["admin"] = False
     result = load_document(doc)

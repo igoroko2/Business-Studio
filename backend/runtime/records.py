@@ -29,6 +29,8 @@ INTEGER_MIN = -(2**31)
 INTEGER_MAX = 2**31 - 1
 DECIMAL_MAX_ABS = Decimal(10) ** 14  # Numeric(18, 4): 14 cyfr przed przecinkiem
 
+PATTERN_MATCH_MAX_LENGTH = 1000
+
 
 def _validate_value(field: EntityField, value: Any) -> Any:
     if value is None:
@@ -60,8 +62,15 @@ def _validate_value(field: EntityField, value: Any) -> Any:
                 raise RecordValidationError(
                     f"Pole {field.name!r} nie jest poprawnym adresem e-mail."
                 )
-            if field.pattern and re.fullmatch(field.pattern, value) is None:
-                raise RecordValidationError(f"Pole {field.name!r} ma niepoprawny format.")
+            if field.pattern:
+                # Ochrona przed ReDoS: wzorzec nie jest uruchamiany na bardzo długim tekście.
+                if len(value) > PATTERN_MATCH_MAX_LENGTH:
+                    raise RecordValidationError(
+                        f"Pole {field.name!r} jest zbyt długie, by sprawdzić jego format "
+                        f"(maks. {PATTERN_MATCH_MAX_LENGTH} znaków)."
+                    )
+                if re.fullmatch(field.pattern, value) is None:
+                    raise RecordValidationError(f"Pole {field.name!r} ma niepoprawny format.")
             return value
         case FieldType.INTEGER | FieldType.RELATION:
             if isinstance(value, bool) or not isinstance(value, int):
