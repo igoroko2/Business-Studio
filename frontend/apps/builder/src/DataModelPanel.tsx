@@ -184,14 +184,6 @@ export function DataModelPanel({ blueprint, baselineEntities, onChange }: Props)
     });
   }
 
-  function removeField(index: number) {
-    if (selectedIndex === null || !selected || selected.fields.length === 1) return;
-    replaceEntity(selectedIndex, {
-      ...selected,
-      fields: selected.fields.filter((_, current) => current !== index),
-    });
-  }
-
   return (
     <section className="bs-data-model" aria-label="Model danych">
       <aside className="bs-data-entities">

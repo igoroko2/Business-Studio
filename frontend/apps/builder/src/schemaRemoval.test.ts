@@ -110,6 +110,32 @@ describe("schema removal safeguards", () => {
     expect(plan.references).toContain("Workflow Aktualizacja klienta · kroki[1].values → trigger.record.nazwa");
   });
 
+  it("blocks field removal when a table uses it for filtering or sorting", () => {
+    const tableConsumers: Pick<Blueprint, "pages" | "roles" | "workflows"> = {
+      pages: [{
+        id: "orders",
+        title: "Zlecenia",
+        path: "/zlecenia",
+        root: {
+          id: "orders-root",
+          type: "page",
+          children: [{
+            id: "orders-table",
+            type: "table",
+            props: { entity: "klient", filter_field: "email", sort_field: "email" },
+          }],
+        },
+      }],
+      roles: [],
+      workflows: [],
+    };
+    const plan = planFieldRemoval("klient", 1, [client], [client], tableConsumers);
+
+    expect(plan.canConfirm).toBe(false);
+    expect(plan.references).toContain("Strona Zlecenia · table (orders-table) · filter_field");
+    expect(plan.references).toContain("Strona Zlecenia · table (orders-table) · sort_field");
+  });
+
   it("follows query and loop variables to find workflow field references", () => {
     const plan = planFieldRemoval("klient", 0, [client, order], [client, order], queryLoopConsumers);
     expect(plan.canConfirm).toBe(false);

@@ -1,3 +1,5 @@
+import { createBuiltinRegistry } from "@business-studio/components";
+
 import type {
   Blueprint,
   Entity,
@@ -21,8 +23,7 @@ export interface SchemaRemovalPlan {
 type BlueprintReferences = Pick<Blueprint, "pages" | "roles" | "workflows">;
 
 const EMPTY_REFERENCES: BlueprintReferences = { pages: [], roles: [], workflows: [] };
-const FIELD_PROPS = ["field", "value_field", "group_by"] as const;
-const FIELD_LIST_PROPS = ["fields", "columns"] as const;
+const COMPONENTS = createBuiltinRegistry();
 
 function uniqueReferences(references: string[]): string[] {
   return [...new Set(references)];
@@ -106,14 +107,13 @@ function nodeFieldReferences(
 ): string[] {
   const references: string[] = [];
   if (node.props?.entity === entityName) {
-    for (const key of FIELD_PROPS) {
-      if (node.props[key] === fieldName) {
+    const definition = COMPONENTS.get(node.type);
+    for (const [key, prop] of Object.entries(definition?.props ?? {})) {
+      const value = node.props[key];
+      if (prop.type === "field" && value === fieldName) {
         references.push(`${pageTitle} · ${node.type} (${node.id}) · ${key}`);
       }
-    }
-    for (const key of FIELD_LIST_PROPS) {
-      const value = node.props[key];
-      if (Array.isArray(value) && value.includes(fieldName)) {
+      if (prop.type === "field_list" && Array.isArray(value) && value.includes(fieldName)) {
         references.push(`${pageTitle} · ${node.type} (${node.id}) · ${key}`);
       }
     }

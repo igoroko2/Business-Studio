@@ -3,9 +3,12 @@
 ## Aktualny etap
 
 - **Etap:** 8 — Professional Builder & UI/UX.
-- **Podetap:** 8.8 — Data Binding Designer, częściowo wdrożony. PR #28–#41 są scalone; Etap 8 i odbiór 8.7 pozostają otwarte.
-- **Baza audytu:** `origin/main` po PR #41, merge commit `21bfd9a2f06bb8dc0b6f5158f029f7a795ede69e`.
-- **Bieżąca gałąź:** `codex/stage-8-date-output-binding`, oparta na `origin/main`. Dodaje typowane daty ISO jako wyniki workflow i wartości początkowe pól daty w formularzach. Lokalnie: backend **231 passed, 5 skipped**, Vitest **180 passed** w 24 plikach, TypeScript czterech projektów, buildy Vite Buildera i Runtime UI, Ruff oraz `git diff --check` — zaliczone. Pięć testów wymaga `TEST_DATABASE_URL` dla PostgreSQL; pozostały dwa ostrzeżenia deprecacyjne zależności. Gałąź nie została jeszcze wypchnięta i nie ma PR.
+- **Podetap:** 8.8 — Data Binding Designer, częściowo wdrożony. PR #28–#43 są scalone; odbiór 8.7 i cały Etap 8 pozostają otwarte.
+- **Baza audytu:** `origin/main` na `568a1f4d6e3aa92ee2121f2140644f65f0e48179`. Drzewo plików jest identyczne z merge PR #43 (`11008dfd8dd523a2a2533f7bfa729fd630f2484c`); późniejszy commit nie wnosi zmian plików.
+- **Bieżąca gałąź:** `codex/stage-8-schema-deletion-guard-pr`, oparta na aktualnym `origin/main`. Dialog blokuje usuwanie encji/pól z referencjami w stronach, rolach, relacjach i workflow; rozpoznawanie pól komponentu korzysta z typów w rejestrze. Testy: Vitest **197 passed** w 26 plikach, TypeScript czterech projektów, buildy Vite obu UI i `git diff --check` — zaliczone. Backend i Ruff nie były uruchamiane, bo zmiana dotyczy Buildera. Gałąź wymaga wypchnięcia i PR/CI.
+- **PR #43:** scalony do `main` merge commitem `11008df`; dodaje agregacje wykresów i renderowanie liniowe/kołowe we wspólnym rendererze.
+- **PR #42:** scalony do `main` merge commitem `e4bbff1`; obsługuje daty ISO jako wyniki workflow i wartości początkowe pól formularza.
+- **PR #41:** scalony do `main`; GitHub Actions CI `48168099603` oraz PostgreSQL integration `48168099650` zakończyły się sukcesem.
 - **PR #41:** scalony do `main`; GitHub Actions CI `48168099603` oraz PostgreSQL integration `48168099650` zakończyły się sukcesem.
 - **PR #37:** scalony 2026-12-08. CI #132 oraz PostgreSQL integration #27 przeszły.
 - **PR #38:** scalony 2026-12-08; commit `813c42d` jest przodkiem `origin/main`. CI run `48109534088` oraz PostgreSQL integration run `48109534147` przeszły.
@@ -179,7 +182,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Po zakończeniu testów wypchnąć gałąź `codex/stage-8-date-output-binding`; użytkownik tworzy draft PR i sprawdza CI. Po scaleniu kontynuować pozostałe wiązania danych w 8.8 oraz odbiór 8.7 na syntetycznym mini CRM. Przygotować checklistę publikacji i testowego wdrożenia. Deployment Manager nie jest włączony w Compose urządzenia testowego; nie montować Docker socketu jako obejścia. Nie wykonano testu wizualnego w przeglądarce ani testu Raspberry Pi.
+Wypchnąć `codex/stage-8-schema-deletion-guard-pr` i przygotować draft PR; po sprawdzeniu CI użytkownik wykonuje merge. Następnie kontynuować pozostałe wiązania danych w 8.8 i odbiór 8.7 na syntetycznym mini CRM. Przygotować checklistę publikacji/testowego wdrożenia. Deployment Manager nie jest włączony w Compose urządzenia testowego; nie montować Docker socketu jako obejścia. Ręczny odbiór w przeglądarce i test na fizycznym Raspberry Pi pozostają niewykonane.
 
 ## Postęp po scaleniu PR #39 — Inspector i spójność modelu
 
@@ -199,3 +202,11 @@ Po zakończeniu testów wypchnąć gałąź `codex/stage-8-date-output-binding`;
 - Preview przekazuje wejście do izolowanego Runtime. Historia nie zapisuje payloadu parametrów, a wartości są maskowane w komunikacie błędu, gdy provider zwróci je bezpośrednio. Inne, przekształcone szczegóły zwrócone przez zewnętrzny provider nie są pod kontrolą tego maskowania. Ograniczenie manualnego uruchomienia do administratora pozostaje bez zmian.
 - Pełna lokalna weryfikacja: backend **215 passed, 5 skipped**, Vitest **157 passed** w 22 plikach, TypeScript czterech projektów, buildy obu UI, Ruff i `git diff --check` — zaliczone. Testy API/Preview wymagają lokalnych socketów, a pięć testów PostgreSQL pominięto bez `TEST_DATABASE_URL`.
 - Bieżące zmiany nie mają PR ani CI, a ręczny odbiór UI nie został wykonany. Wizualny projektant źródeł encji/relacji, wiązanie komponentów UI z rekordami i wynikami workflow oraz selektor rekordu relacji pozostają otwarte; Etap 8.8 jest częściowy.
+
+## Postęp 8.8 — ochrona przed usuwaniem używanych pól i encji
+
+- Gałąź `codex/stage-8-schema-deletion-guard-pr` przenosi ochronę z nieopublikowanej gałęzi na aktualny `origin/main`, zachowując oryginalną gałąź.
+- Dialog wymienia zależności Blueprintu i blokuje usunięcie encji użytej przez relacje, strony, role lub workflow. Usuwanie pola blokuje listy pól i referencje workflow, a komponenty sprawdza według `field`/`field_list` w katalogu zamiast utrzymywać ręczną listę nazw właściwości.
+- Rozpoznaje pola filtrów i sortowania tabel. Analiza workflow śledzi referencje `trigger.record.*` i zmienne rekordów przekazywane przez `query_records`, `set_variable` oraz `for_each`; gałęzie i try/catch uwzględniają przepływ zmiennych.
+- Usunięcie definicji nie kasuje danych z bazy. Ostatniego pola nie można usunąć, a po usunięciu pola wyświetlania wybierane jest prawidłowe pole zastępcze. Migrację nadal waliduje Runtime.
+- Weryfikacja po poprawce: Vitest **197 passed** w 26 plikach, TypeScript czterech projektów, buildy Vite Buildera/Runtime UI i `git diff --check` zaliczone. Brak zmian backendu; nie uruchamiano testów backendowych ani Ruff. Push/PR/CI oraz odbiór wizualny pozostają do wykonania.
