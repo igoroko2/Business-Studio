@@ -7,6 +7,7 @@ validated by RecordStore and checked against the active Blueprint role.
 from __future__ import annotations
 
 import json
+import logging
 from collections import deque
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
@@ -53,6 +54,11 @@ SCHEDULE_TABLE_NAME = "business_studio_workflow_schedules"
 MAX_QUEUED_EVENTS = 100
 MAX_EXECUTED_STEPS = 500
 MAX_BRANCH_DEPTH = 8
+LOG_RETENTION_DAYS = 30
+LOG_MAX_ROWS = 10_000
+LOG_PRUNE_INTERVAL_SECONDS = 3600
+
+logger = logging.getLogger(__name__)
 
 _logs_meta = MetaData()
 _workflow_runs = Table(
@@ -96,6 +102,7 @@ class WorkflowExecutor:
         self.engine = engine
         self.records = RecordStore(blueprint, engine)
         self.integrations = integrations or {}
+        self._last_prune: datetime | None = None
         ensure_workflow_log_table(engine)
         self._synchronize_schedules()
 
@@ -391,6 +398,45 @@ class WorkflowExecutor:
                 result.append(item)
             return result
 
+    def prune_runs(
+        self,
+        *,
+        now: datetime | None = None,
+        retention_days: int = LOG_RETENTION_DAYS,
+        max_rows: int = LOG_MAX_ROWS,
+    ) -> int:
+        """Delete run log rows older than the retention window or beyond the row limit."""
+        current = now or datetime.now(UTC)
+        if current.tzinfo is None:
+            current = current.replace(tzinfo=UTC)
+        cutoff = current - timedelta(days=retention_days)
+        with self.engine.begin() as connection:
+            deleted = connection.execute(
+                delete(_workflow_runs).where(_workflow_runs.c.finished_at < cutoff)
+            ).rowcount
+            overflow_id = connection.execute(
+                select(_workflow_runs.c.id)
+                .order_by(_workflow_runs.c.id.desc())
+                .offset(max_rows)
+                .limit(1)
+            ).scalar()
+            if overflow_id is not None:
+                deleted += connection.execute(
+                    delete(_workflow_runs).where(_workflow_runs.c.id <= overflow_id)
+                ).rowcount
+        return deleted
+
+    def _prune_if_due(self, current: datetime) -> None:
+        """Run log retention at most once per interval; never block the scheduler."""
+        interval = timedelta(seconds=LOG_PRUNE_INTERVAL_SECONDS)
+        if self._last_prune is not None and current - self._last_prune < interval:
+            return
+        self._last_prune = current
+        try:
+            self.prune_runs(now=current)
+        except Exception:
+            logger.exception("Nie udało się wyczyścić starego logu uruchomień workflow.")
+
     def _synchronize_schedules(self) -> None:
         configured = {
             workflow.id: workflow
@@ -466,4 +512,5 @@ class WorkflowExecutor:
             results.extend(
                 self.dispatch("scheduled", None, None, principal, workflow_id=workflow_id)
             )
+        self._prune_if_due(current)
         return results
