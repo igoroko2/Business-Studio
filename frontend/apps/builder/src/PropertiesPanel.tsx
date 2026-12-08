@@ -379,6 +379,9 @@ function PropEditor({
             return (
               <div className="bs-form-workflow-default-row" key={field.name}>
                 <strong>{field.label || field.name}</strong>
+                {field.type === "enum" && (
+                  <small>Wartość tekstowa zostanie użyta tylko wtedy, gdy dokładnie odpowiada jednej z opcji pola.</small>
+                )}
                 {workflows.length === 0 ? (
                   <small role="status">Brak aktywnego workflow ręcznego z wynikiem zgodnym z typem {field.type}.</small>
                 ) : (
