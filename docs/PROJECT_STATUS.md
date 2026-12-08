@@ -73,7 +73,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 - Widoczność w menu nie zmienia uprawnień. API Runtime nadal filtruje Blueprint według roli; narzędzie Uprawnienia pozostaje miejscem konfiguracji dostępu.
 - Usunięcie strony czyści jej ID z jawnych list stron ról, by nie zostawić błędnego odwołania w Blueprint.
 - Lokalnie: Vitest **114 passed**; TypeScript czterech projektów oraz buildy Vite Buildera i Runtime UI — zaliczone. Testy wykonano bezpośrednio przez Node z istniejącego `node_modules`, ponieważ `npm` nie jest zainstalowany, a `pnpm` blokuje się na utworzeniu symlinka workspace.
-- PR i GitHub Actions dla bieżących zmian nie istnieją jeszcze. Nie wykonano ręcznego odbioru wizualnego zgodnie z instrukcją użytkownika.
+- Gałąź została wypchnięta. PR i GitHub Actions dla bieżących zmian jeszcze nie istnieją; integracja GitHub odrzuciła próbę utworzenia PR kodem 403, więc użytkownik otworzy draft PR z podanego linku. Nie wykonano ręcznego odbioru wizualnego zgodnie z instrukcją użytkownika.
 
 ## Postęp 8.3
 
@@ -143,4 +143,4 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Dokończyć przegląd zmian projektanta menu, wypchnąć gałąź i przygotować draft PR do ręcznego sprawdzenia przez użytkownika. Po zielonym CI kontynuować projektowanie nawigacji (hierarchia, parametry i routing), a następnie przygotować checklistę odbioru Buildera oraz bezpieczny test publikacji/wdrożenia. Deployment Manager nie jest włączony w Compose urządzenia testowego; nie montować Docker socketu jako obejścia. Nie wykonano testu wizualnego w przeglądarce ani testu Raspberry Pi.
+Utworzyć draft PR dla wypchniętej gałęzi i sprawdzić jego CI. Po zielonym CI kontynuować projektowanie nawigacji (hierarchia, parametry i routing), a następnie przygotować checklistę odbioru Buildera oraz bezpieczny test publikacji/wdrożenia. Deployment Manager nie jest włączony w Compose urządzenia testowego; nie montować Docker socketu jako obejścia. Nie wykonano testu wizualnego w przeglądarce ani testu Raspberry Pi.

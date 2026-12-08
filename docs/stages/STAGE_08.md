@@ -1,6 +1,6 @@
 # Etap 8 — Professional Builder & UI/UX
 
-**Status:** PR #28–#31 są scalone do `main` (commit `90f708cdd1a0c8dc40a91bc4119c39caceafa0b8`); wszystkie checki PR #31 przeszły. Bieżący projektant stron i menu jest na gałęzi `codex/stage-8-page-navigation`; lokalne testy, typecheck i buildy przeszły. Etap 8 pozostaje otwarty do dalszej nawigacji, ręcznego odbioru oraz bezpiecznego testu publikacji i wdrożenia.
+**Status:** PR #28–#31 są scalone do `main` (commit `90f708cdd1a0c8dc40a91bc4119c39caceafa0b8`); wszystkie checki PR #31 przeszły. Bieżący projektant stron i menu jest wypchnięty na gałąź `codex/stage-8-page-navigation`; lokalne testy, typecheck i buildy przeszły. Draft PR oczekuje na utworzenie ręczne, ponieważ integracja GitHub odrzuciła żądanie API kodem 403. Etap 8 pozostaje otwarty do dalszej nawigacji, ręcznego odbioru oraz bezpiecznego testu publikacji i wdrożenia.
 
 ## 1. Cel i granice
 
@@ -173,7 +173,7 @@ Business Studio jest wewnętrznym narzędziem firmy wdrożeniowej, nie publiczny
 - Reducer czyści odniesienia do usuniętej strony w jawnych listach dostępu ról.
 - Do dalszej realizacji pozostają grupy i podmenu, ikony, routing i parametry stron oraz role konfigurowane bezpośrednio w projektancie menu.
 - Weryfikacja bieżącej gałęzi: **114 testów frontendowych passed**; TypeScript czterech projektów oraz produkcyjne buildy obu aplikacji — zaliczone. `npm` nie ma w środowisku, a `pnpm` blokuje się przy tworzeniu symlinka workspace; komendy uruchomiono bezpośrednio przez Node i lokalne zależności.
-- Ręczny odbiór w przeglądarce pominięto na prośbę użytkownika. Bieżące zmiany oczekują na PR i GitHub Actions.
+- Ręczny odbiór w przeglądarce pominięto na prośbę użytkownika. Gałąź jest wypchnięta; oczekuje na ręczne utworzenie PR i GitHub Actions.
 
 ### 8.7 — Testy użytkowe i odbiór Etapu 8
 
