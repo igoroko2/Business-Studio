@@ -3,9 +3,11 @@
 ## Aktualny etap
 
 - **Etap:** 8 — Professional Builder & UI/UX.
-- **Podetap:** 8.8 — Data Binding Designer, częściowo wdrożony. PR #28–#40 są scalone. Etap 8 i odbiór 8.7 pozostają otwarte.
-- **Baza audytu:** `origin/main` po PR #40, commit `99b3d61a07b44dac51f5ccd1db8306f6735e45cf`; commit PR #39 `c6dbc59` również jest przodkiem tej bazy.
-- **Bieżąca gałąź:** `codex/stage-8-form-output-binding`, oparta na aktualnym `origin/main`, wypchnięta do `origin` commitem `1f66b58`. Zmiana wiąże zgodne, jawnie zadeklarowane skalarne wyniki ręcznego workflow z początkowymi wartościami pól formularza. Czeka na draft PR utworzony przez użytkownika; GitHub CI jeszcze nie wystartowało. Lokalnie: backend **228 passed, 5 skipped**, Vitest **180 passed** w 24 plikach, cztery projekty TypeScript, buildy Vite Buildera i Runtime UI, Ruff oraz `git diff --check` — zaliczone. Pięć testów wymaga PostgreSQL przez `TEST_DATABASE_URL`.
+- **Podetap:** 8.8 — Data Binding Designer, częściowo wdrożony. PR #28–#41 są scalone. Etap 8 i odbiór 8.7 pozostają otwarte.
+- **Baza audytu:** `origin/main` po PR #41, merge commit `21bfd9a2f06bb8dc0b6f5158f029f7a795ede69e`.
+- **Bieżąca gałąź:** `codex/stage-8-chart-aggregation`, oparta na `origin/main`. Dodaje do wykresów wybór agregacji `count`, `sum`, `avg`, `min`, `max`, walidację pola liczbowego i obliczenia w Rendererze. Lokalnie: backend **230 passed, 5 skipped**, Vitest **185 passed** w 24 plikach, TypeScript czterech projektów, buildy Vite Buildera i Runtime UI, Ruff oraz `git diff --check` — zaliczone. Pięć testów wymaga PostgreSQL przez `TEST_DATABASE_URL`; pozostały dwa ostrzeżenia deprecacyjne zależności. Gałąź nie jest jeszcze wypchnięta i nie ma PR.
+- **Oddzielna gałąź oczekująca:** `codex/stage-8-date-output-binding`, commit `d313003`, została wypchnięta; wyszukiwanie GitHub nie wykazało dla niej PR. Dodaje obsługę typowanych dat w początkowych wartościach formularzy.
+- **PR #41:** scalony do `main`; GitHub Actions CI `48168099603` oraz PostgreSQL integration `48168099650` zakończyły się sukcesem.
 - **PR #37:** scalony 2026-12-08. CI #132 oraz PostgreSQL integration #27 przeszły.
 - **PR #38:** scalony 2026-12-08; commit `813c42d` jest przodkiem `origin/main`. CI run `48109534088` oraz PostgreSQL integration run `48109534147` przeszły.
 - **PR #39:** scalony 2026-12-08 do `c6dbc59`. CI run `48112753427` oraz PostgreSQL integration run `48112753418` przeszły; 5/5 kontroli zakończonych sukcesem.
@@ -178,7 +180,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Użytkownik tworzy draft PR z wypchniętej gałęzi `codex/stage-8-form-output-binding` i sprawdza CI. Po scaleniu kontynuować brakujące części 8.8 oraz odbiór 8.7 na syntetycznym mini CRM. Przygotować checklistę publikacji i testowego wdrożenia. Deployment Manager nie jest włączony w Compose urządzenia testowego; nie montować Docker socketu jako obejścia. Nie wykonano testu wizualnego w przeglądarce ani testu Raspberry Pi.
+Wypchnąć sprawdzoną gałąź `codex/stage-8-chart-aggregation`; użytkownik tworzy draft PR-y dla tej gałęzi i oczekującej `codex/stage-8-date-output-binding`, a następnie sprawdza CI. Po scaleniu kontynuować pozostałe wiązania danych 8.8 oraz odbiór 8.7 na syntetycznym mini CRM. Przygotować checklistę publikacji i testowego wdrożenia. Deployment Manager nie jest włączony w Compose urządzenia testowego; nie montować Docker socketu jako obejścia. Nie wykonano testu wizualnego w przeglądarce ani testu Raspberry Pi.
 
 ## Postęp po scaleniu PR #39 — Inspector i spójność modelu
 

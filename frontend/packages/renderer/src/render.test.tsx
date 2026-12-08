@@ -62,6 +62,32 @@ describe("layout rendered from Blueprint", () => {
     expect(html).toContain("Suma zamówień");
   });
 
+  it("renders the selected chart aggregation from the configured entity fields", () => {
+    const root: ViewNode = {
+      id: "average-chart",
+      type: "chart",
+      props: { entity: "orders", group_by: "status", value_field: "amount", aggregate: "avg" },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{
+          data: { list: () => [
+            { id: 1, status: "open", amount: 10 },
+            { id: 2, status: "open", amount: 30 },
+            { id: 3, status: "closed", amount: 4 },
+          ] },
+          entities: [],
+        }}
+      />,
+    );
+
+    expect(html).toContain('<span class="bs-chart-key">open</span>');
+    expect(html).toContain('<span class="bs-chart-value">20</span>');
+    expect(html).toContain('<span class="bs-chart-value">4</span>');
+  });
+
   it("uses compatible workflow outputs as initial form values", () => {
     const root: ViewNode = {
       id: "client-form",

@@ -55,6 +55,7 @@ export function getEntityBindingDefaults(nodeType: string, entity: Entity): Reco
         entity: entity.name,
         group_by: fields.find((field) => field.type !== "long_text")?.name,
         value_field: numericField?.name,
+        aggregate: numericField ? "sum" : "count",
       };
     case "stat":
       return { entity: entity.name, value_field: numericField?.name };
@@ -79,7 +80,7 @@ export function clearedEntityBindings(nodeType: ViewNode["type"]): Record<string
       cleared.fields = undefined;
       break;
     case "chart":
-      Object.assign(cleared, { group_by: undefined, value_field: undefined });
+      Object.assign(cleared, { group_by: undefined, value_field: undefined, aggregate: undefined });
       break;
     case "stat":
       cleared.value_field = undefined;

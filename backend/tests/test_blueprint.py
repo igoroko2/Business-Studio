@@ -306,6 +306,22 @@ def test_chart_group_by_rejects_long_text_field(doc):
     assert any("musi mieć jeden z typów" in m for m in messages(doc))
 
 
+def test_chart_numeric_aggregations_require_a_numeric_value_field(doc):
+    chart = doc["pages"][0]["root"]["children"][1]["children"][0]
+    chart["props"].update({"aggregate": "avg", "value_field": "wartosc"})
+    assert messages(doc) == []
+
+    chart["props"].pop("value_field")
+    assert any("wymaga pola value_field" in message for message in messages(doc))
+
+
+def test_chart_count_aggregation_does_not_require_a_value_field(doc):
+    chart = doc["pages"][0]["root"]["children"][1]["children"][0]
+    chart["props"].update({"aggregate": "count"})
+    chart["props"].pop("value_field")
+    assert messages(doc) == []
+
+
 @pytest.mark.parametrize("aggregate", ["sum", "avg", "min", "max"])
 def test_stat_aggregates_require_numeric_fields(doc, aggregate):
     stat = doc["pages"][0]["root"]["children"][0]["children"][1]

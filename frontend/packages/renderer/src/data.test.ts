@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Entity } from "./blueprint";
-import { aggregate, buildRelationLookupRequests, groupSum, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, SampleDataSource, tableFilterConfig } from "./data";
+import { aggregate, buildRelationLookupRequests, groupAggregate, groupSum, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, SampleDataSource, tableFilterConfig } from "./data";
 
 const entities: Entity[] = [
   {
@@ -132,6 +132,35 @@ describe("groupSum", () => {
 
   it("brakującą wartość grupuje jako kreskę", () => {
     expect(groupSum([{ id: 1 }], "stan")).toEqual([{ key: "—", value: 1 }]);
+  });
+});
+
+describe("groupAggregate", () => {
+  const rows = [
+    { id: 1, status: "open", amount: 10 },
+    { id: 2, status: "open", amount: 20 },
+    { id: 3, status: "closed", amount: 4 },
+    { id: 4, status: "closed", amount: Number.NaN },
+  ];
+
+  it("calculates count, average, minimum and maximum by group", () => {
+    expect(groupAggregate(rows, "status", "count", "amount")).toEqual([
+      { key: "open", value: 2 }, { key: "closed", value: 2 },
+    ]);
+    expect(groupAggregate(rows, "status", "avg", "amount")).toEqual([
+      { key: "open", value: 15 }, { key: "closed", value: 4 },
+    ]);
+    expect(groupAggregate(rows, "status", "min", "amount")).toEqual([
+      { key: "open", value: 10 }, { key: "closed", value: 4 },
+    ]);
+    expect(groupAggregate(rows, "status", "max", "amount")).toEqual([
+      { key: "open", value: 20 }, { key: "closed", value: 4 },
+    ]);
+  });
+
+  it("returns zero when a numeric aggregation has no finite values", () => {
+    expect(groupAggregate([{ id: 1, status: "open", amount: Number.POSITIVE_INFINITY }], "status", "sum", "amount"))
+      .toEqual([{ key: "open", value: 0 }]);
   });
 });
 

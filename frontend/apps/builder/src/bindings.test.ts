@@ -38,11 +38,20 @@ describe("powiązania danych", () => {
       entity: "klient",
       group_by: "nazwa",
       value_field: "wartosc",
+      aggregate: "sum",
     });
     expect(getEntityBindingDefaults("stat", entity)).toMatchObject({
       entity: "klient",
       value_field: "wartosc",
     });
+  });
+
+  it("ustawia liczenie rekordów, gdy encja nie ma pól liczbowych", () => {
+    expect(getEntityBindingDefaults("chart", {
+      name: "statusy",
+      label: "Statusy",
+      fields: [{ name: "status", label: "Status", type: "text" }],
+    })).toMatchObject({ aggregate: "count", value_field: undefined });
   });
 
   it("czyści wszystkie powiązania zależne od usuniętej encji", () => {
@@ -58,6 +67,7 @@ describe("powiązania danych", () => {
       entity: undefined,
       group_by: undefined,
       value_field: undefined,
+      aggregate: undefined,
     });
   });
 

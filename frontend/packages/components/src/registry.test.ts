@@ -98,5 +98,6 @@ describe("wbudowany katalog", () => {
     expect(registry.get("form")?.props["workflow_defaults"]?.type).toBe("workflow_defaults");
     expect(registry.get("table")?.props["filter_field"]?.group).toBe("Dane");
     expect(registry.get("chart")?.props["value_field"]?.field_types).toEqual(["integer", "decimal"]);
+    expect(registry.get("chart")?.props["aggregate"]?.options).toEqual(["count", "sum", "avg", "min", "max"]);
   });
 });

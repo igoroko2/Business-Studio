@@ -631,6 +631,14 @@ class Validator:
                 elif entity is not None and aggregate in NUMERIC_AGGREGATES:
                     self._check_numeric_field(node, entity, "value_field", where)
 
+        if node.type == "chart":
+            aggregate = node.props.get("aggregate")
+            if aggregate is not None and aggregate != "count":
+                if not node.props.get("value_field"):
+                    self._error(where, f"Agregat wykresu {aggregate!r} wymaga pola value_field.")
+                elif entity is not None and aggregate in NUMERIC_AGGREGATES:
+                    self._check_numeric_field(node, entity, "value_field", where)
+
     def _check_numeric_field(
         self, node: ViewNode, entity: Entity, prop_name: str, where: str
     ) -> None:

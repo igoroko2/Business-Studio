@@ -9,7 +9,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 import type { Entity, EntityField, ResponsiveLayout, ViewNode, Workflow, WorkflowOutputValue, WorkflowParameter } from "./blueprint";
-import { aggregate, buildRelationLookupRequests, groupSum, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, tableFilterConfig, type Aggregate, type DataPage, type DataRecord, type DataSource } from "./data";
+import { aggregate, buildRelationLookupRequests, groupAggregate, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, tableFilterConfig, type Aggregate, type DataPage, type DataRecord, type DataSource } from "./data";
 import { mergeUntouchedFormValues, resolveFormWorkflowDefaults } from "./formBindings";
 
 const EMPTY_COLUMNS: string[] = [];
@@ -1006,7 +1006,8 @@ function ChartView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   const entity = prop(node, "entity", "");
   const groupBy = prop(node, "group_by", "");
   const valueField = prop<string | undefined>(node, "value_field", undefined);
-  const groups = groupBy ? groupSum(ctx.data.list(entity), groupBy, valueField) : [];
+  const aggregateKind = prop<Aggregate>(node, "aggregate", valueField ? "sum" : "count");
+  const groups = groupBy ? groupAggregate(ctx.data.list(entity), groupBy, aggregateKind, valueField) : [];
   const max = Math.max(1, ...groups.map((g) => g.value));
   return (
     <div className="bs-chart" role="img" aria-label={`Wykres: ${prop(node, "kind", "bar")}`}>
