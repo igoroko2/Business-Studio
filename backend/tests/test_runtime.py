@@ -824,3 +824,101 @@ def test_scheduled_runtime_starts_and_stops_poller(blueprint, engine):
         assert not task.done()
 
     assert task.cancelled()
+
+
+def _relation_client(blueprint, engine, principal):
+    config = RuntimeConfig(
+        blueprint,
+        engine,
+        principal_dependency=lambda: principal,
+        migrate_on_startup=False,
+    )
+    return TestClient(create_app(config))
+
+
+def _grant_customer_read(blueprint, scope):
+    owner_role = next(role for role in blueprint.roles if role.name == "owner")
+    owner_role.permissions.append(
+        Permission(entity="customer", actions=[Action.READ], scope=scope)
+    )
+
+
+def test_relation_without_read_access_to_target_gives_same_response(blueprint, engine):
+    apply_schema(engine, blueprint)
+    admin = RuntimePrincipal(role="admin", user_id="u-admin")
+    owner = RuntimePrincipal(role="owner", user_id="u-1")
+    foreign = RecordStore(blueprint, engine).create("customer", {"name": "Cudzy"}, admin)
+    client = _relation_client(blueprint, engine, owner)
+
+    missing = client.post("/api/runtime/task", json={"title": "A", "customer_id": 999})
+    existing = client.post(
+        "/api/runtime/task", json={"title": "B", "customer_id": foreign["id"]}
+    )
+
+    assert missing.status_code == existing.status_code == 422
+    assert missing.json() == existing.json()
+    assert client.get("/api/runtime/task").json() == []
+
+
+def test_own_scope_relation_target_must_belong_to_user(blueprint, engine):
+    _grant_customer_read(blueprint, Scope.OWN)
+    apply_schema(engine, blueprint)
+    admin = RuntimePrincipal(role="admin", user_id="u-admin")
+    owner = RuntimePrincipal(role="owner", user_id="u-1")
+    store = RecordStore(blueprint, engine)
+    foreign = store.create("customer", {"name": "Cudzy"}, admin)
+    mine = store.create("customer", {"name": "Mój"}, owner)
+    client = _relation_client(blueprint, engine, owner)
+
+    created = client.post("/api/runtime/task", json={"title": "A", "customer_id": mine["id"]})
+    assert created.status_code == 201
+    assert created.json()["customer_id"] == mine["id"]
+    assert client.post("/api/runtime/task", json={"title": "Bez relacji"}).status_code == 201
+
+    foreign_response = client.post(
+        "/api/runtime/task", json={"title": "B", "customer_id": foreign["id"]}
+    )
+    missing_response = client.post("/api/runtime/task", json={"title": "C", "customer_id": 999})
+    assert foreign_response.status_code == missing_response.status_code == 422
+    assert foreign_response.json() == missing_response.json()
+    assert len(client.get("/api/runtime/task").json()) == 2
+
+
+def test_own_scope_relation_update_rejects_foreign_and_missing_target_alike(blueprint, engine):
+    _grant_customer_read(blueprint, Scope.OWN)
+    apply_schema(engine, blueprint)
+    admin = RuntimePrincipal(role="admin", user_id="u-admin")
+    owner = RuntimePrincipal(role="owner", user_id="u-1")
+    store = RecordStore(blueprint, engine)
+    foreign = store.create("customer", {"name": "Cudzy"}, admin)
+    mine = store.create("customer", {"name": "Mój"}, owner)
+    client = _relation_client(blueprint, engine, owner)
+    task_id = client.post(
+        "/api/runtime/task", json={"title": "A", "customer_id": mine["id"]}
+    ).json()["id"]
+    url = f"/api/runtime/task/{task_id}"
+
+    foreign_response = client.patch(url, json={"customer_id": foreign["id"]})
+    missing_response = client.patch(url, json={"customer_id": 999})
+    assert foreign_response.status_code == missing_response.status_code == 422
+    assert foreign_response.json() == missing_response.json()
+    assert client.get(url).json()["customer_id"] == mine["id"]
+
+    assert client.patch(url, json={"title": "Nowy tytuł"}).status_code == 200
+    assert client.patch(url, json={"customer_id": mine["id"]}).status_code == 200
+    assert client.patch(url, json={"customer_id": None}).json()["customer_id"] is None
+
+
+def test_admin_can_link_any_existing_record_but_not_missing_one(blueprint, engine):
+    apply_schema(engine, blueprint)
+    admin = RuntimePrincipal(role="admin", user_id="u-admin")
+    owner = RuntimePrincipal(role="owner", user_id="u-1")
+    other = RecordStore(blueprint, engine).create("customer", {"name": "Klient"}, owner)
+    client = _relation_client(blueprint, engine, admin)
+
+    linked = client.post("/api/runtime/task", json={"title": "A", "customer_id": other["id"]})
+    missing = client.post("/api/runtime/task", json={"title": "B", "customer_id": 999})
+
+    assert linked.status_code == 201
+    assert linked.json()["customer_id"] == other["id"]
+    assert missing.status_code == 422

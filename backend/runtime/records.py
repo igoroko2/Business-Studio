@@ -10,13 +10,22 @@ from typing import Any
 from sqlalchemy import delete, insert, select, update
 from sqlalchemy.engine import Engine
 
-from core.blueprint import Blueprint, Entity, EntityField, FieldType, Scope
-from runtime.permissions import RuntimePrincipal, assert_record_owner
+from core.blueprint import Action, Blueprint, Entity, EntityField, FieldType, Scope
+from runtime.permissions import (
+    PermissionDenied,
+    RuntimePrincipal,
+    assert_record_owner,
+    authorize,
+)
 from runtime.schema import build_metadata
 
 
 class RecordValidationError(ValueError):
     """Record payload does not match the entity definition."""
+
+
+class RelationTargetUnavailable(RecordValidationError):
+    """Relation points to a record that is missing or outside the caller's scope."""
 
 
 class RecordNotFound(LookupError):
@@ -169,6 +178,47 @@ class RecordStore:
         if entity is None:
             raise KeyError(entity_name)
         return entity
+
+    def _relation_target_visible(
+        self, target: str, record_id: int, principal: RuntimePrincipal
+    ) -> bool:
+        try:
+            scope = authorize(self.blueprint, principal, target, Action.READ)
+        except PermissionDenied:
+            return False
+        table = self.metadata.tables[target]
+        statement = select(table.c.id).where(table.c.id == record_id)
+        if scope is Scope.OWN:
+            if principal.user_id is None:
+                return False
+            statement = statement.where(table.c.created_by == principal.user_id)
+        with self.engine.connect() as connection:
+            return connection.execute(statement).first() is not None
+
+    def assert_relation_targets(
+        self,
+        entity_name: str,
+        payload: dict[str, Any],
+        principal: RuntimePrincipal,
+        *,
+        partial: bool = False,
+    ) -> None:
+        """Odrzuca relacje do rekordów, których użytkownik nie może odczytać.
+
+        Brak rekordu i rekord poza zakresem użytkownika dają identyczny błąd,
+        więc odpowiedź API nie ujawnia istnienia cudzych rekordów (SEC-07).
+        """
+        entity = self._entity(entity_name)
+        values = validate_record(entity, payload, partial=partial)
+        for field in entity.fields:
+            value = values.get(field.name)
+            if field.type is not FieldType.RELATION or not field.target or value is None:
+                continue
+            if not self._relation_target_visible(field.target, value, principal):
+                raise RelationTargetUnavailable(
+                    f"Pole {field.name!r} wskazuje rekord, który nie istnieje "
+                    "lub jest niedostępny."
+                )
 
     def list(
         self,
