@@ -100,12 +100,12 @@ jobs:
               f.write(out)
           PY
 
-      - name: npm audit (raportowanie, poziom high)
+      - name: npm audit (raportowanie, wszystkie poziomy)
         run: |
-          # Brak package-lock.json: lockfile generowany tylko na runnerze, bez skryptow, wylacznie na potrzeby audytu.
+          # Wstepny lockfile zostanie zastapiony plikiem package-lock.json sprawdzonym w repozytorium.
           npm install --package-lock-only --ignore-scripts --no-audit --no-fund
           set +e
-          npm audit --audit-level=high --json > npm-audit.json 2> npm-audit.err
+          npm audit --json > npm-audit.json 2> npm-audit.err
           rc=$?
           set -e
           cat npm-audit.err
@@ -120,14 +120,24 @@ jobs:
               print(f'BLAD NARZEDZIA npm audit (kod wyjscia {rc}): {exc}')
               sys.exit(2)
           vulns = data.get('vulnerabilities', {})
-          lines = ['## npm audit (--audit-level=high)', '',
-                   f"Podsumowanie: {json.dumps(meta)} (kod wyjscia skanera: {rc})", '']
-          rows = [(n, v.get('severity'), v.get('range'), v.get('fixAvailable')) for n, v in vulns.items()
-                  if v.get('severity') in ('high', 'critical')]
-          if rows:
-              lines += ['| Pakiet | Waga | Zakres | Dostepna poprawka |', '|---|---|---|---|']
-              for n, s, r, fx in rows:
-                  lines.append(f'| {n} | {s} | {r} | {fx} |')
+          lines = ['## npm audit (wszystkie poziomy, raportowanie)', '',
+                   f"Podsumowanie: {json.dumps(meta, sort_keys=True)} (kod skanera: {rc})", '']
+          if vulns:
+              lines += ['| Pakiet | Waga | Zakres | Poprawka |', '|---|---|---|---|']
+              for name, vuln in sorted(vulns.items()):
+                  fix = vuln.get('fixAvailable')
+                  if isinstance(fix, dict):
+                      fix = f"{fix.get('name', name)}@{fix.get('version', '?')}"
+                  lines.append(f"| {name} | {vuln.get('severity', '?')} | {vuln.get('range', '-')} | {fix or '-'} |")
+                  for advisory in vuln.get('via', []):
+                      if not isinstance(advisory, dict):
+                          continue
+                      url = advisory.get('url', '')
+                      identifier = url.rstrip('/').rsplit('/', 1)[-1] if url else 'npm advisory'
+                      title = advisory.get('title', 'bez tytułu').replace('|', '\\|')
+                      lines.append(f"- **{name}** — {advisory.get('severity', '?')} [{identifier}]({url}): {title} (zakres `{advisory.get('range', '-')}`).")
+          else:
+              lines.append('Brak podatności w skanowanych zależnościach.')
           out = '\n'.join(lines) + '\n'
           print(out)
           with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as f:
@@ -144,5 +154,6 @@ jobs:
             pip-audit.err
             npm-audit.json
             npm-audit.err
+            package-lock.json
           if-no-files-found: warn
           retention-days: 30
