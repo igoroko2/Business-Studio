@@ -59,6 +59,23 @@ describe("ComponentRegistry", () => {
       props: { size: { type: "number", label: "Rozmiar", min: 1, max: 4, default: 5 } },
     })).toThrow("wartość domyślna jest poza zakresem");
   });
+
+  it("sprawdza ograniczenia typów pól i odrzuca błędne metadane", () => {
+    const registry = new ComponentRegistry();
+    registry.register({
+      type: "chart",
+      label: "Wykres",
+      container: false,
+      props: { value_field: { type: "field", label: "Wartość", field_types: ["integer", "decimal"] } },
+    });
+    expect(registry.get("chart")?.props.value_field?.field_types).toEqual(["integer", "decimal"]);
+    expect(() => registry.register({
+      type: "bad",
+      label: "Błędny",
+      container: false,
+      props: { value_field: { type: "field", label: "Wartość", field_types: [{ invalid: true }] as unknown as string[] } },
+    })).toThrow("field_types");
+  });
 });
 
 describe("wbudowany katalog", () => {
@@ -79,5 +96,6 @@ describe("wbudowany katalog", () => {
     const registry = createBuiltinRegistry();
     expect(registry.get("button")?.props["workflow_id"]?.type).toBe("workflow");
     expect(registry.get("table")?.props["filter_field"]?.group).toBe("Dane");
+    expect(registry.get("chart")?.props["value_field"]?.field_types).toEqual(["integer", "decimal"]);
   });
 });

@@ -1,0 +1,60 @@
+import { describe, expect, it } from "vitest";
+
+import type { Entity } from "@business-studio/renderer";
+import { clearedEntityBindings, fieldOptionLabel, getEntityBindingDefaults } from "./bindings";
+
+const entity: Entity = {
+  name: "klient",
+  label: "Klient",
+  fields: [
+    { name: "nazwa", label: "Nazwa", type: "text" },
+    { name: "status", label: "Status", type: "enum" },
+    { name: "wartosc", label: "Wartość", type: "decimal" },
+    { name: "opiekun", label: "Opiekun", type: "relation", target: "uzytkownik" },
+    { name: "notatki", label: "Notatki", type: "long_text" },
+    { name: "aktywny", label: "Aktywny", type: "boolean" },
+  ],
+};
+
+describe("powiązania danych", () => {
+  it("pokazuje etykietę, nazwę techniczną, typ i cel relacji", () => {
+    expect(fieldOptionLabel(entity.fields[3]!)).toBe("Opiekun · opiekun · Relacja → uzytkownik");
+  });
+
+  it("ustawia domyślne pola tabeli, formularza, wykresu i wskaźnika", () => {
+    expect(getEntityBindingDefaults("table", entity)).toMatchObject({
+      entity: "klient",
+      columns: ["nazwa", "status", "wartosc", "opiekun", "notatki"],
+      filter_field: "nazwa",
+      filter_value: "",
+    });
+    expect(getEntityBindingDefaults("form", entity)).toMatchObject({
+      entity: "klient",
+      fields: entity.fields.map((field) => field.name),
+    });
+    expect(getEntityBindingDefaults("chart", entity)).toMatchObject({
+      entity: "klient",
+      group_by: "nazwa",
+      value_field: "wartosc",
+    });
+    expect(getEntityBindingDefaults("stat", entity)).toMatchObject({
+      entity: "klient",
+      value_field: "wartosc",
+    });
+  });
+
+  it("czyści wszystkie powiązania zależne od usuniętej encji", () => {
+    expect(clearedEntityBindings("table")).toEqual({
+      entity: undefined,
+      columns: undefined,
+      filter_field: undefined,
+      filter_value: undefined,
+      sort_field: undefined,
+    });
+    expect(clearedEntityBindings("chart")).toMatchObject({
+      entity: undefined,
+      group_by: undefined,
+      value_field: undefined,
+    });
+  });
+});

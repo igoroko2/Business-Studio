@@ -127,8 +127,12 @@
           "default": "bar",
           "options": ["bar", "line", "pie"]
         },
-        "group_by": { "type": "field", "label": "Grupuj po" },
-        "value_field": { "type": "field", "label": "Pole wartości" }
+        "group_by": {
+          "type": "field",
+          "label": "Grupuj po",
+          "field_types": ["text", "integer", "decimal", "boolean", "date", "datetime", "email", "phone", "enum", "relation"]
+        },
+        "value_field": { "type": "field", "label": "Pole wartości", "field_types": ["integer", "decimal"] }
       }
     },
     {

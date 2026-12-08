@@ -819,6 +819,11 @@ export function Builder({ initial }: { initial?: Blueprint }) {
                 !isNodeLocked(state.selectedId) &&
                 dispatch({ type: "setProp", nodeId: state.selectedId, name, value })
               }
+              onChangeMany={(values) =>
+                state.selectedId &&
+                !isNodeLocked(state.selectedId) &&
+                dispatch({ type: "setProps", nodeId: state.selectedId, values })
+              }
               onResponsiveChange={(responsive) =>
                 state.selectedId &&
                 !isNodeLocked(state.selectedId) &&

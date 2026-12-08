@@ -148,6 +148,7 @@ def test_catalog_exposes_workflow_action_and_property_groups():
     catalog = load_catalog()
     assert catalog.get("button").props["workflow_id"].type == "workflow"
     assert catalog.get("table").props["filter_field"].group == "Dane"
+    assert catalog.get("chart").props["value_field"].field_types == ("integer", "decimal")
 
 
 def test_catalog_rejects_invalid_numeric_range():
@@ -161,6 +162,24 @@ def test_catalog_rejects_invalid_numeric_range():
         }],
     }
     with pytest.raises(ValueError, match="min nie może być większe"):
+        parse_catalog(raw)
+
+
+@pytest.mark.parametrize(
+    "field_types",
+    [["integer", "integer"], ["unsupported"], [{"bad": "type"}], "integer"],
+)
+def test_catalog_rejects_invalid_field_type_metadata(field_types):
+    raw = {
+        "catalog_version": 1,
+        "components": [{
+            "type": "x",
+            "label": "X",
+            "container": False,
+            "props": {"field": {"type": "field", "label": "Pole", "field_types": field_types}},
+        }],
+    }
+    with pytest.raises(ValueError, match="field_types"):
         parse_catalog(raw)
 
 
@@ -263,6 +282,20 @@ def test_number_prop_rejects_boolean(doc):
 
 def test_chart_value_field_must_be_numeric(doc):
     doc["pages"][0]["root"]["children"][1]["children"][0]["props"]["value_field"] = "numer"
+    assert any("pole liczbowe" in m for m in messages(doc))
+
+
+def test_chart_group_by_rejects_long_text_field(doc):
+    chart = doc["pages"][0]["root"]["children"][1]["children"][0]
+    chart["props"].update({"entity": "klient", "group_by": "notatki"})
+    del chart["props"]["value_field"]
+    assert any("musi mieć jeden z typów" in m for m in messages(doc))
+
+
+@pytest.mark.parametrize("aggregate", ["sum", "avg", "min", "max"])
+def test_stat_aggregates_require_numeric_fields(doc, aggregate):
+    stat = doc["pages"][0]["root"]["children"][0]["children"][1]
+    stat["props"].update({"aggregate": aggregate, "value_field": "numer"})
     assert any("pole liczbowe" in m for m in messages(doc))
 
 

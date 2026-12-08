@@ -3,8 +3,8 @@
 ## Aktualny etap
 
 - **Etap:** 8 — Professional Builder & UI/UX.
-- **Podetap:** 8.7 — testy użytkowe i odbiór. Implementacja 8.1–8.6 znajduje się w otwartym draft PR #29; pełny odbiór przez użytkownika i test wdrożeniowy pozostają otwarte.
-- **Baza audytu:** `main` po scaleniu PR #27, commit `45327e6b397e6d773f8076d47be77b55fc888b64`.
+- **Podetap:** 8.4 — Inspector i powiązania danych. PR #28 i #29 są scalone; dopracowanie wyboru pól i czyszczenia zależnych powiązań jest na gałęzi `codex/stage-8-data-binding` i oczekuje na CI oraz przegląd użytkownika.
+- **Baza audytu:** `main` po scaleniu PR #29, commit `092b30f56b649c59cb07f4ed78904ffad1de842d`.
 - **Zakres zatwierdzony przez użytkownika:** realizacja etapów 8–15 etapami.
 
 Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audyt potwierdził działanie podstawowego Runtime, Blueprintu, workflow backendowego, licencji, Live Preview i API Deployment Managera w zakresie objętym istniejącymi testami. Nie oznacza to jeszcze, że wszystkie te możliwości mają kompletny interfejs Buildera ani że wszystkie scenariusze produkcyjne zostały odebrane.
@@ -57,6 +57,13 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 - `npm` nie jest zainstalowany. Testy, typecheck i buildy frontendu uruchomiono bezpośrednio z `node_modules/.bin`; `pnpm` nie wykonał testów z powodu EPERM podczas próby utworzenia symlinka workspace w sandboxie.
 - Nie wykonano ręcznego odbioru Buildera, testów E2E ani testu na Raspberry Pi; użytkownik prosił, by nie używać przeglądarki.
 
+## Weryfikacja po scaleniu PR #28 i #29 oraz zmianach powiązań danych
+
+- PR #28 i #29 scalono do `main`; aktualna baza to commit `092b30f56b649c59cb07f4ed78904ffad1de842d`.
+- Na gałęzi `codex/stage-8-data-binding`: backend **194 passed, 5 skipped**; frontend **108 passed**; TypeScript dla components, renderer, Buildera i Runtime UI; oba buildy Vite; Ruff — zaliczone.
+- Dodatkowe testy obejmują etykiety i typy pól, domyślne powiązania przy zmianie encji, czyszczenie starych powiązań, błędne metadane katalogu i walidację wykresów/agregatów.
+- Ręczny odbiór UI, E2E oraz test wdrożenia pozostają niewykonane. Nie użyto przeglądarki.
+
 ## Postęp 8.3
 
 - Biblioteka komponentów ma wyszukiwanie, kategorie, ikony, opisy i szybkie dodawanie. Działa na 9 wpisach aktywnego katalogu (w tym węzeł strony).
@@ -94,7 +101,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 - Ostatniego administratora nie można usunąć ani wyłączyć; roli używanej przez workflow harmonogramu nie można usunąć bez wcześniejszego odłączenia.
 - Theme Designer edytuje opcjonalny, wersjonowany obiekt Blueprintu; backend ogranicza kolor do HEX, a typografię/nawigację/zaokrąglenia do jawnych wartości. Runtime i Builder Canvas dostają bezpieczne zmienne stylów, bez arbitralnego CSS i z kontrastowym tekstem akcji.
 - Nadpisania Tablet/Mobile przechowują ograniczone wymiary i układ w opcjonalnym polu `responsive` węzła Blueprintu. Renderer używa tych samych reguł w Canvas i Runtime; Builder pozwala przełączać szerokość urządzenia i edytować nadpisania w Inspectorze.
-- Testy backendu obejmują wartości dozwolone oraz odrzucanie zakresów spoza schematu. TypeScript wszystkich pakietów nie zgłasza błędów; pełny backend i Ruff przeszły. Aktualne Vitest/buildy Vite pozostają niewykonane z powodu braku Node/npm w środowisku.
+- Weryfikacja bieżącej gałęzi obejmuje backend 194 passed/5 skipped, frontend 108 passed, TypeScript czterech pakietów, buildy Vite obu aplikacji i Ruff. Pięć testów wymaga PostgreSQL przez `TEST_DATABASE_URL`.
 
 ## Wyniki i zakres 8.1
 
@@ -125,4 +132,4 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Dokończyć kodowy przegląd kryteriów Etapu 8, przygotować testowe wdrożenie i checklistę ręcznego odbioru dla użytkownika. Po jego kliknięciu poprawić wykryte problemy. Nie wykonano testu wizualnego w przeglądarce ani testu Raspberry Pi; lokalne Vitest i buildy Vite zostały już uruchomione i zaliczone.
+Przejrzeć i zmergować poprawkę 8.4 po zielonym CI. Następnie przygotować checklistę ręcznego odbioru Buildera oraz bezpieczny test publikacji/wdrożenia. Deployment Manager nie jest włączony w Compose urządzenia testowego; nie montować Docker socketu jako obejścia. Nie wykonano testu wizualnego w przeglądarce ani testu Raspberry Pi.

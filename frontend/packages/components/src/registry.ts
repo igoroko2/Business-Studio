@@ -43,7 +43,14 @@ export interface PropDefinition {
   max?: number;
   /** Dozwolone wartości, tylko dla typu "enum". */
   options?: readonly string[];
+  /** Ogranicza wybór pola do wymienionych typów danych. */
+  field_types?: readonly string[];
 }
+
+const FIELD_TYPES = new Set([
+  "text", "long_text", "integer", "decimal", "boolean", "date", "datetime",
+  "email", "phone", "enum", "relation",
+]);
 
 export interface ComponentDefinition {
   /** Unikalny identyfikator typu, np. "table" albo "form". */
@@ -84,6 +91,15 @@ export class ComponentRegistry {
       }
       if (prop.type === "enum" && (!prop.options || prop.options.length === 0)) {
         throw new Error(`${definition.type}.${name}: właściwość enum wymaga listy options.`);
+      }
+      if (prop.field_types !== undefined) {
+        if (
+          prop.type !== "field" || !Array.isArray(prop.field_types) || prop.field_types.length === 0 ||
+          prop.field_types.some((fieldType) => typeof fieldType !== "string" || !FIELD_TYPES.has(fieldType)) ||
+          new Set(prop.field_types).size !== prop.field_types.length
+        ) {
+          throw new Error(`${definition.type}.${name}: field_types zawiera nieprawidłowe typy pól.`);
+        }
       }
       if ((prop.min !== undefined || prop.max !== undefined) && prop.type !== "number") {
         throw new Error(`${definition.type}.${name}: zakres min/max dotyczy tylko liczb.`);
