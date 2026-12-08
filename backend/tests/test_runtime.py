@@ -289,6 +289,79 @@ def test_apply_schema_adds_missing_indexes_to_existing_tables(blueprint, engine)
     assert ("created_by",) in _indexed_columns(engine, table_name)
 
 
+def _insert_run_log(engine, finished_at):
+    from sqlalchemy import insert
+
+    from runtime.workflows import _workflow_runs
+
+    with engine.begin() as connection:
+        connection.execute(
+            insert(_workflow_runs).values(
+                workflow_id="old_check",
+                event="manual",
+                entity=None,
+                status="success",
+                started_at=finished_at,
+                finished_at=finished_at,
+                detail="{}",
+            )
+        )
+
+
+def test_prune_runs_removes_entries_older_than_retention(blueprint, engine):
+    from datetime import UTC, datetime, timedelta
+
+    blueprint.workflows = []
+    apply_schema(engine, blueprint)
+    executor = WorkflowExecutor(blueprint, engine)
+    now = datetime.now(UTC)
+    _insert_run_log(engine, now - timedelta(days=45))
+    _insert_run_log(engine, now - timedelta(days=29))
+    _insert_run_log(engine, now)
+
+    assert executor.prune_runs(now=now) == 1
+    assert len(executor.list_runs()) == 2
+
+
+def test_prune_runs_keeps_only_newest_rows_within_limit(blueprint, engine):
+    from datetime import UTC, datetime
+
+    blueprint.workflows = []
+    apply_schema(engine, blueprint)
+    executor = WorkflowExecutor(blueprint, engine)
+    now = datetime.now(UTC)
+    for _ in range(5):
+        _insert_run_log(engine, now)
+    newest_ids = [row["id"] for row in executor.list_runs()][:3]
+
+    assert executor.prune_runs(now=now, max_rows=3) == 2
+    assert [row["id"] for row in executor.list_runs()] == newest_ids
+
+
+def test_scheduler_prunes_old_run_log_once_per_interval(blueprint, engine):
+    from datetime import UTC, datetime, timedelta
+
+    from runtime.workflows import LOG_PRUNE_INTERVAL_SECONDS
+
+    blueprint.workflows = []
+    apply_schema(engine, blueprint)
+    executor = WorkflowExecutor(blueprint, engine)
+    now = datetime.now(UTC)
+    old = now - timedelta(days=60)
+    _insert_run_log(engine, old)
+
+    assert executor.run_due_schedules(now=now) == []
+    assert executor.list_runs() == []
+
+    _insert_run_log(engine, old)
+    assert executor.run_due_schedules(now=now) == []
+    assert len(executor.list_runs()) == 1
+
+    later = now + timedelta(seconds=LOG_PRUNE_INTERVAL_SECONDS)
+    assert executor.run_due_schedules(now=later) == []
+    assert executor.list_runs() == []
+
+
 def test_runtime_crud_enforces_own_scope(blueprint, engine):
     apply_schema(engine, blueprint)
     owner = RuntimePrincipal(role="owner", user_id="u-1")
