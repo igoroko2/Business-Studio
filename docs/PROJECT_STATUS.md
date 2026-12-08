@@ -3,7 +3,7 @@
 ## Aktualny etap
 
 - **Etap:** 8 — Professional Builder & UI/UX.
-- **Podetap:** 8.4 — Inspector i powiązania danych. PR #28–#30 są scalone. Dalsze zakładki Inspectora są w lokalnym diffie gałęzi `codex/stage-8-inspector-tabs`; testy lokalne przechodzą, PR i CI dla tego diffu jeszcze nie istnieją.
+- **Podetap:** 8.4 — Inspector i powiązania danych. PR #28–#30 są scalone. Zakładki Inspectora i konfiguracja klucza Preview bez natywnego promptu są w lokalnym diffie gałęzi `codex/stage-8-inspector-tabs`; testy lokalne przechodzą, PR i CI dla tego diffu jeszcze nie istnieją.
 - **Baza audytu:** `main` po scaleniu PR #30, commit `8dcf26058ae24563bae1117e0f46a5482b6a83a9`.
 - **Zakres zatwierdzony przez użytkownika:** realizacja etapów 8–15 etapami.
 
@@ -61,7 +61,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 - PR #28–#30 scalono do `main`; aktualna baza to commit `8dcf26058ae24563bae1117e0f46a5482b6a83a9`. CI PR #30 zakończyło się powodzeniem w workflow `CI` i `PostgreSQL integration`.
 - Commit PR #30: backend **194 passed, 5 skipped**; frontend **108 passed**; TypeScript dla components, renderer, Buildera i Runtime UI; oba buildy Vite; Ruff — zaliczone.
-- Lokalny diff dodający zakładki Inspectora ma **110 passed** w Vitest; TypeScript czterech projektów i oba buildy Vite są zaliczone. Backend bez zmian od testowanego commita PR #30.
+- Lokalny diff dodaje zakładki Inspectora i zamaskowane pole klucza Preview, które działa wyłącznie w pamięci bieżącej sesji. Ma **110 passed** w Vitest; TypeScript czterech projektów i oba buildy Vite są zaliczone. Backend bez zmian od testowanego commita PR #30.
 - Testy obejmują etykiety i typy pól, domyślne powiązania przy zmianie encji, czyszczenie starych powiązań, błędne metadane katalogu, walidację wykresów/agregatów i mapowanie właściwości do sekcji Inspectora.
 - Ręczny odbiór UI, E2E oraz test wdrożenia pozostają niewykonane. Nie użyto przeglądarki.
 

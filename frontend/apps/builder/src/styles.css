@@ -108,6 +108,23 @@ body {
   z-index: 2;
 }
 
+.bs-preview-key-input {
+  width: 164px;
+  min-width: 112px;
+  padding: 7px 8px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-size: 12px;
+}
+
+.bs-preview-key-input:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
 .bs-zoom-control {
   display: flex;
   align-items: center;
