@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Body, HTTPException, Request
 
@@ -65,6 +66,8 @@ class PreviewManager:
         root: Path | None = None,
         bind_host: str = "127.0.0.1",
         public_host: str | None = None,
+        public_url: str | None = None,
+        preview_port: int | None = None,
         runtime_ui_dir: Path | None = None,
         idle_timeout: timedelta = timedelta(minutes=30),
         startup_timeout: float = 10,
@@ -76,6 +79,32 @@ class PreviewManager:
             raise ValueError("Niepoprawny adres nasłuchiwania podglądu.")
         if public_host and any(char in public_host for char in "/\\?#@\r\n"):
             raise ValueError("Podaj sam host podglądu, bez schematu ani ścieżki URL.")
+        if preview_port is not None and not 1 <= preview_port <= 65535:
+            raise ValueError("Port Live Preview musi należeć do zakresu 1–65535.")
+        if public_url:
+            parsed_url = urlsplit(public_url)
+            try:
+                parsed_port = parsed_url.port
+            except ValueError as error:
+                raise ValueError(
+                    "Publiczny URL podglądu musi zawierać tylko origin http(s)."
+                ) from error
+            if parsed_port == 0:
+                raise ValueError("Publiczny URL podglądu musi zawierać tylko origin http(s).")
+            if (
+                parsed_url.scheme not in {"http", "https"}
+                or not parsed_url.netloc
+                or not parsed_url.hostname
+                or any(char.isspace() for char in parsed_url.netloc)
+                or parsed_url.username is not None
+                or parsed_url.password is not None
+                or parsed_url.path not in {"", "/"}
+                or parsed_url.query
+                or parsed_url.fragment
+                or "?" in public_url
+                or "#" in public_url
+            ):
+                raise ValueError("Publiczny URL podglądu musi zawierać tylko origin http(s).")
         if idle_timeout <= timedelta(0) or startup_timeout <= 0 or max_previews < 1:
             raise ValueError("Limity Live Preview muszą być dodatnie.")
         self._access_key = access_key
@@ -83,10 +112,12 @@ class PreviewManager:
         self.bind_host = bind_host
         local_host = bind_host in {"127.0.0.1", "localhost"}
         self.public_host = public_host or ("127.0.0.1" if local_host else bind_host)
+        self.public_url = public_url.rstrip("/") if public_url else None
+        self.preview_port = preview_port
         self.runtime_ui_dir = runtime_ui_dir
         self.idle_timeout = idle_timeout
         self.startup_timeout = startup_timeout
-        self.max_previews = max_previews
+        self.max_previews = min(max_previews, 1) if preview_port is not None else max_previews
         self._sessions: dict[str, PreviewSession] = {}
         self._lock = threading.RLock()
         self._start_lock = threading.Lock()
@@ -209,7 +240,8 @@ class PreviewManager:
         backend_dir = Path(__file__).resolve().parents[1]
         safe_env = self._worker_environment(config_path, runtime_ui, backend_dir)
         launch_error: str | None = None
-        for _attempt in range(5):
+        attempts = 1 if self.preview_port is not None else 5
+        for _attempt in range(attempts):
             port = self._free_port()
             with log_path.open("ab") as log:
                 try:
@@ -288,6 +320,8 @@ class PreviewManager:
         return {"start_new_session": True}
 
     def _free_port(self) -> int:
+        if self.preview_port is not None:
+            return self.preview_port
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
             listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             listener.bind((self.bind_host, 0))
@@ -386,6 +420,8 @@ class PreviewManager:
         }
 
     def _preview_url(self, port: int, token: str) -> str:
+        if self.public_url:
+            return f"{self.public_url}/#token={token}"
         host = self.public_host
         if ":" in host and not host.startswith("["):
             host = f"[{host}]"

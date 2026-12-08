@@ -1,0 +1,21 @@
+services:
+  studio:
+    build:
+      context: ../..
+      dockerfile: deploy/studio/Dockerfile
+    container_name: business-studio
+    network_mode: host
+    user: "10001:10001"
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      BUSINESS_STUDIO_PREVIEW_KEY: ${BUSINESS_STUDIO_PREVIEW_KEY:?Set BUSINESS_STUDIO_PREVIEW_KEY in deploy/studio/.env}
+      BUSINESS_STUDIO_PREVIEW_PUBLIC_URL: ${BUSINESS_STUDIO_PREVIEW_PUBLIC_URL:?Set BUSINESS_STUDIO_PREVIEW_PUBLIC_URL in deploy/studio/.env}
+      BUSINESS_STUDIO_PREVIEW_BIND_HOST: 127.0.0.1
+      BUSINESS_STUDIO_PREVIEW_PORT: "8790"
+      BUSINESS_STUDIO_PREVIEW_ROOT: /var/lib/business-studio/previews
+      BUSINESS_STUDIO_BUILDER_UI_DIR: /app/frontend/apps/builder/dist
+      BUSINESS_STUDIO_RUNTIME_UI_DIR: /app/frontend/apps/runtime-ui/dist
+    volumes:
+      - /var/lib/business-studio/previews:/var/lib/business-studio/previews

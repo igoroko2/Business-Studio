@@ -24,6 +24,19 @@ def test_healthz(client):
     assert response.json() == {"status": "ok"}
 
 
+def test_studio_serves_built_builder_ui(tmp_path):
+    (tmp_path / "index.html").write_text("<main>Business Studio Builder</main>", encoding="utf-8")
+    (tmp_path / "app.js").write_text("window.studio = true", encoding="utf-8")
+    with TestClient(create_app(builder_ui_dir=tmp_path)) as builder_client:
+        page = builder_client.get("/")
+        asset = builder_client.get("/app.js")
+
+    assert page.status_code == 200
+    assert "Business Studio Builder" in page.text
+    assert asset.status_code == 200
+    assert asset.text == "window.studio = true"
+
+
 def test_info_reports_blueprint_format_version(client):
     response = client.get("/api/info")
     assert response.status_code == 200

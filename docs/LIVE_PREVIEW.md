@@ -21,6 +21,8 @@ Set these variables in the Business Studio process environment:
 | `BUSINESS_STUDIO_PREVIEW_KEY` | disabled | API key with at least 32 characters for starting, listing, refreshing, and stopping previews |
 | `BUSINESS_STUDIO_PREVIEW_BIND_HOST` | `127.0.0.1` | Interface used by preview workers |
 | `BUSINESS_STUDIO_PREVIEW_PUBLIC_HOST` | same as bind host | Host name or IP included in the returned preview URL; do not include a scheme or path |
+| `BUSINESS_STUDIO_PREVIEW_PORT` | dynamically assigned | Fixed worker port; only one preview can run when configured |
+| `BUSINESS_STUDIO_PREVIEW_PUBLIC_URL` | host and worker port | Stable external HTTP(S) origin used for preview links, for example a Tailscale Serve URL |
 | `BUSINESS_STUDIO_PREVIEW_ROOT` | system temp directory | Parent directory for isolated preview files |
 | `BUSINESS_STUDIO_RUNTIME_UI_DIR` | `frontend/apps/runtime-ui/dist` | Directory containing the built Runtime UI `index.html` |
 
@@ -28,6 +30,12 @@ Build the frontends with `npm run build` before starting a preview. The default 
 address is loopback. To use a Pi over Tailscale, bind to the Pi's Tailscale interface
 address and set the public host to the address reachable from the Builder. Keep preview
 ports on a private network and configure the host firewall accordingly.
+
+For a fixed reverse-proxy route, set `BUSINESS_STUDIO_PREVIEW_BIND_HOST` to `127.0.0.1`,
+set `BUSINESS_STUDIO_PREVIEW_PORT` to the local worker port, and set
+`BUSINESS_STUDIO_PREVIEW_PUBLIC_URL` to the HTTPS origin that proxies to that port. This
+mode permits one active preview at a time. The Raspberry Pi test package uses port 8790
+for the worker and Tailscale Serve port 8445 for the public URL.
 
 ## Lifecycle and limits
 
