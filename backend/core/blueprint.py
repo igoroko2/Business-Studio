@@ -24,6 +24,10 @@ FORMAT_VERSION = 1
 IDENTIFIER = r"^[a-z][a-z0-9_]{0,62}$"
 PAGE_PATH = r"^/([a-z0-9][a-z0-9-]*(/[a-z0-9][a-z0-9-]*)*)?$"
 
+# Prefiks tabel pomocniczych Runtime (log workflow, harmonogram, migracje).
+# Encja użytkownika z takim prefiksem zderzyłaby się z tymi tabelami.
+RESERVED_ENTITY_PREFIX = "business_studio_"
+
 # Kolumny dodawane automatycznie przez Runtime do każdej tabeli.
 RESERVED_FIELD_NAMES = frozenset({"id", "created_at", "updated_at", "created_by"})
 

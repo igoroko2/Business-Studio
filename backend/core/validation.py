@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from core.blueprint import (
+    RESERVED_ENTITY_PREFIX,
     RESERVED_FIELD_NAMES,
     Action,
     Blueprint,
@@ -135,6 +136,12 @@ class Validator:
             if entity.name in seen:
                 self._error(where, f"Encja {entity.name!r} jest zdefiniowana dwa razy.")
             seen.add(entity.name)
+            if entity.name.startswith(RESERVED_ENTITY_PREFIX):
+                self._error(
+                    where,
+                    f"Nazwa encji {entity.name!r} jest zarezerwowana — prefiks "
+                    f"{RESERVED_ENTITY_PREFIX!r} zajmują tabele pomocnicze Runtime.",
+                )
             self._check_entity_fields(entity, where)
             self._check_display_field(entity, where)
 
@@ -496,12 +503,13 @@ class Validator:
                     self._check_workflow_reference(
                         step.record_id.ref, trigger_entity, f"{step_where}.record_id"
                     )
-            elif isinstance(step, DeleteRecordStep) and isinstance(
-                step.record_id, WorkflowValueReference
-            ):
-                self._check_workflow_reference(
-                    step.record_id.ref, trigger_entity, f"{step_where}.record_id"
-                )
+            elif isinstance(step, DeleteRecordStep):
+                if self.bp.entity(step.entity) is None:
+                    self._error(step_where, f"Nieistniejąca encja {step.entity!r}.")
+                if isinstance(step.record_id, WorkflowValueReference):
+                    self._check_workflow_reference(
+                        step.record_id.ref, trigger_entity, f"{step_where}.record_id"
+                    )
             elif isinstance(step, SetVariableStep) and isinstance(
                 step.value, WorkflowValueReference
             ):
@@ -527,6 +535,13 @@ class Validator:
                     step.catch_steps, trigger_entity, f"{step_where}.catch_steps", depth + 1
                 )
             elif isinstance(step, IntegrationCallStep):
+                # Blueprint nie deklaruje integracji, a walidator nie zna rejestru hosta,
+                # więc nie może potwierdzić istnienia — krok zakończy się błędem w Runtime.
+                self._warn(
+                    step_where,
+                    f"Integracja {step.integration!r} musi być skonfigurowana przez hosta "
+                    "Runtime. Jeśli jej nie ma, krok zakończy się błędem podczas wykonania.",
+                )
                 for value in step.payload.values():
                     if isinstance(value, WorkflowValueReference):
                         self._check_workflow_reference(
