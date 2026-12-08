@@ -275,8 +275,11 @@ export function Builder({ initial }: { initial?: Blueprint }) {
   }
 
   async function startPreview() {
-    const key = previewKey || window.prompt("Wklej klucz API Live Preview:") || "";
-    if (!key) return;
+    const key = previewKey.trim();
+    if (!key) {
+      setPreviewMessage("Wprowadź klucz API Live Preview.");
+      return;
+    }
     const snapshot = JSON.stringify(state.blueprint);
     setPreviewKey(key);
     setPreviewBusy(true);
@@ -498,6 +501,11 @@ export function Builder({ initial }: { initial?: Blueprint }) {
         onCanvasZoom={(canvasZoom) => updatePreferences({ canvasZoom: Math.max(50, Math.min(150, canvasZoom)) })}
         onToggleSnap={() => updatePreferences({ snapToGrid: !preferences.snapToGrid })}
         onStartPreview={startPreview}
+        previewKey={previewKey}
+        onPreviewKeyChange={(value) => {
+          setPreviewKey(value);
+          if (value.trim()) setPreviewMessage(null);
+        }}
         onRefreshPreview={refreshPreview}
         onStopPreview={stopPreview}
         preview={preview}
@@ -864,6 +872,8 @@ function Toolbar({
   onCanvasZoom,
   onToggleSnap,
   onStartPreview,
+  previewKey,
+  onPreviewKeyChange,
   onRefreshPreview,
   onStopPreview,
   preview,
@@ -894,6 +904,8 @@ function Toolbar({
   onCanvasZoom: (zoom: number) => void;
   onToggleSnap: () => void;
   onStartPreview: () => void;
+  previewKey: string;
+  onPreviewKeyChange: (value: string) => void;
   onRefreshPreview: () => void;
   onStopPreview: () => void;
   preview: { id: string; url: string } | null;
@@ -991,6 +1003,20 @@ function Toolbar({
       <button type="button" onClick={onCheck} disabled={checking}>
         {checking ? "Sprawdzam…" : "Sprawdź Blueprint"}
       </button>
+      {!preview && (
+        <input
+          className="bs-preview-key-input"
+          type="password"
+          value={previewKey}
+          onChange={(event) => onPreviewKeyChange(event.target.value)}
+          placeholder="Klucz Live Preview"
+          aria-label="Klucz API Live Preview"
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          disabled={previewBusy}
+        />
+      )}
       {preview ? (
         <>
           <a href={preview.url} target="_blank" rel="noreferrer">Otwórz podgląd</a>

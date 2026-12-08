@@ -108,6 +108,23 @@ body {
   z-index: 2;
 }
 
+.bs-preview-key-input {
+  width: 164px;
+  min-width: 112px;
+  padding: 7px 8px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-size: 12px;
+}
+
+.bs-preview-key-input:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
 .bs-zoom-control {
   display: flex;
   align-items: center;
@@ -2139,6 +2156,44 @@ fieldset.bs-prop {
   display: grid;
   gap: 10px;
   padding: 2px 0 12px;
+}
+
+.bs-inspector-tabs {
+  display: flex;
+  gap: 3px;
+  margin: 0 0 12px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+  scrollbar-width: thin;
+}
+
+.bs-inspector-tabs button {
+  flex: 0 0 auto;
+  padding: 7px 9px;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 5px 5px 0 0;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.bs-inspector-tabs button:hover {
+  color: var(--text);
+  background: var(--panel-muted);
+}
+
+.bs-inspector-tabs button[aria-pressed="true"] {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+  font-weight: 600;
+}
+
+.bs-inspector-tabs button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .bs-table th,

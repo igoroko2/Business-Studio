@@ -6,7 +6,9 @@
 
 import type { ComponentRegistry, PropDefinition } from "@business-studio/components";
 import type { Blueprint, EntityField, ResponsiveLayout, ResponsiveSettings, ViewNode } from "@business-studio/renderer";
+import { useState } from "react";
 import { clearedEntityBindings, fieldOptionLabel, getEntityBindingDefaults } from "./bindings";
+import { buildInspectorSections, INSPECTOR_SECTIONS, type InspectorSectionId } from "./inspectorSections";
 import type { BuilderViewport } from "./preferences";
 
 interface Props {
@@ -189,6 +191,7 @@ export function PropertiesPanel({
   onChangeMany,
   readOnly = false,
 }: Props) {
+  const [activeSection, setActiveSection] = useState<InspectorSectionId>("general");
   if (!node) {
     return <p className="bs-empty">Zaznacz komponent, aby zobaczyć jego właściwości.</p>;
   }
@@ -211,15 +214,14 @@ export function PropertiesPanel({
     if (Object.keys(nextBreakpoint).length === 0) delete next[breakpoint];
     onResponsiveChange(Object.keys(next).length > 0 ? next : undefined);
   };
-  const grouped = new Map<string, [string, PropDefinition][]>();
-  for (const [name, def] of entries) {
-    const group = def.group ?? (
-      ["entity", "field", "field_list", "columns", "filter_field", "sort_field", "page_size", "searchable"].includes(name)
-        ? "Dane"
-        : "Ogólne"
-    );
-    grouped.set(group, [...(grouped.get(group) ?? []), [name, def]]);
-  }
+  const sections = buildInspectorSections(entries);
+  const availableSections = INSPECTOR_SECTIONS.filter(
+    (section) => section.id === "responsive" || sections.has(section.id),
+  );
+  const selectedSection = availableSections.some((section) => section.id === activeSection)
+    ? activeSection
+    : availableSections[0]?.id ?? "responsive";
+  const selectedProperties = sections.get(selectedSection) ?? [];
   return (
     <div className="bs-properties">
       <header>
@@ -233,77 +235,89 @@ export function PropertiesPanel({
         </p>
       )}
       {entries.length === 0 && <small>Ten komponent nie ma właściwości.</small>}
-      <fieldset className="bs-inspector-fields" disabled={readOnly}>
-        {[...grouped].map(([group, props], index) => (
-          <details key={group} className="bs-prop-group" open={index === 0}>
-            <summary>{group}</summary>
-            <div className="bs-prop-group-content">
-              {props.map(([name, def]) => (
-                <PropEditor
-                  key={name}
-                  name={name}
-                  def={def}
-                  value={node.props?.[name]}
-                  blueprint={blueprint}
-                  node={node}
-                  onChange={onChange}
-                  onChangeMany={onChangeMany}
-                />
-              ))}
-            </div>
-          </details>
+      <nav className="bs-inspector-tabs" aria-label="Sekcje właściwości">
+        {availableSections.map((section) => (
+          <button
+            key={section.id}
+            type="button"
+            aria-pressed={selectedSection === section.id}
+            onClick={() => setActiveSection(section.id)}
+          >
+            {section.label}
+          </button>
         ))}
-      </fieldset>
-      <details className="bs-prop-group bs-responsive-group" open>
-        <summary>Responsywność</summary>
-        <div className="bs-prop-group-content">
-          {breakpoint === null ? (
-            <p className="bs-feature-note" role="status">Wybierz Tablet lub Telefon w pasku nad Canvas, aby ustawić nadpisania dla danego widoku.</p>
-          ) : (
-            <>
-              <p className="bs-feature-note">Nadpisania dotyczą tylko widoku: {breakpoint === "tablet" ? "tablet" : "telefon"}. Pozostałe wartości dziedziczą ustawienia bazowe.</p>
-              <fieldset className="bs-inspector-fields" disabled={readOnly}>
-                <ResponsiveNumber
-                  label="Szerokość (%)"
-                  value={responsiveValue.width_percent}
-                  min={10}
-                  max={100}
-                  onChange={(value) => updateResponsive("width_percent", value)}
-                />
-                <ResponsiveNumber
-                  label="Minimalna wysokość (px)"
-                  value={responsiveValue.min_height}
-                  min={0}
-                  max={2000}
-                  onChange={(value) => updateResponsive("min_height", value)}
-                />
-                {definition.container && (
-                  <>
-                    <ResponsiveSelect label="Układ" value={responsiveValue.layout} options={[["block", "Blokowy"], ["flex", "Flex"], ["grid", "Siatka"]]} onChange={(value) => updateResponsive("layout", value as ResponsiveLayout["layout"] | undefined)} />
-                    <ResponsiveSelect label="Kierunek" value={responsiveValue.direction} options={[["column", "Kolumna"], ["row", "Wiersz"]]} onChange={(value) => updateResponsive("direction", value as ResponsiveLayout["direction"] | undefined)} />
-                    <ResponsiveNumber label="Kolumny siatki" value={responsiveValue.columns} min={1} max={12} onChange={(value) => updateResponsive("columns", value)} />
-                    <ResponsiveNumber label="Odstęp (px)" value={responsiveValue.gap} min={0} max={64} onChange={(value) => updateResponsive("gap", value)} />
-                    <ResponsiveNumber label="Wypełnienie (px)" value={responsiveValue.padding} min={0} max={64} onChange={(value) => updateResponsive("padding", value)} />
-                    <ResponsiveSelect label="Wyrównanie" value={responsiveValue.align} options={[["stretch", "Rozciągnij"], ["start", "Początek"], ["center", "Środek"], ["end", "Koniec"]]} onChange={(value) => updateResponsive("align", value as ResponsiveLayout["align"] | undefined)} />
-                    <ResponsiveSelect label="Rozmieszczenie" value={responsiveValue.justify} options={[["start", "Początek"], ["center", "Środek"], ["end", "Koniec"], ["space_between", "Równe odstępy"]]} onChange={(value) => updateResponsive("justify", value as ResponsiveLayout["justify"] | undefined)} />
-                  </>
-                )}
-              </fieldset>
-              <button
-                type="button"
-                disabled={readOnly || !node.responsive?.[breakpoint]}
-                onClick={() => {
-                  const next = { ...node.responsive };
-                  delete next[breakpoint];
-                  onResponsiveChange(Object.keys(next).length ? next : undefined);
-                }}
-              >
-                Wyczyść ustawienia dla {breakpoint === "tablet" ? "tabletu" : "telefonu"}
-              </button>
-            </>
-          )}
-        </div>
-      </details>
+      </nav>
+      {selectedSection === "responsive" ? (
+        <details className="bs-prop-group bs-responsive-group" open>
+          <summary>Układ dla urządzenia</summary>
+          <div className="bs-prop-group-content">
+            {breakpoint === null ? (
+              <p className="bs-feature-note" role="status">
+                Wybierz Tablet lub Telefon w pasku nad Canvas, aby ustawić nadpisania dla danego widoku.
+              </p>
+            ) : (
+              <>
+                <p className="bs-feature-note">
+                  Nadpisania dotyczą tylko widoku: {breakpoint === "tablet" ? "tablet" : "telefon"}. Pozostałe wartości dziedziczą ustawienia bazowe.
+                </p>
+                <fieldset className="bs-inspector-fields" disabled={readOnly}>
+                  <ResponsiveNumber
+                    label="Szerokość (%)"
+                    value={responsiveValue.width_percent}
+                    min={10}
+                    max={100}
+                    onChange={(value) => updateResponsive("width_percent", value)}
+                  />
+                  <ResponsiveNumber
+                    label="Minimalna wysokość (px)"
+                    value={responsiveValue.min_height}
+                    min={0}
+                    max={2000}
+                    onChange={(value) => updateResponsive("min_height", value)}
+                  />
+                  {definition.container && (
+                    <>
+                      <ResponsiveSelect label="Układ" value={responsiveValue.layout} options={[["block", "Blokowy"], ["flex", "Flex"], ["grid", "Siatka"]]} onChange={(value) => updateResponsive("layout", value as ResponsiveLayout["layout"] | undefined)} />
+                      <ResponsiveSelect label="Kierunek" value={responsiveValue.direction} options={[["column", "Kolumna"], ["row", "Wiersz"]]} onChange={(value) => updateResponsive("direction", value as ResponsiveLayout["direction"] | undefined)} />
+                      <ResponsiveNumber label="Kolumny siatki" value={responsiveValue.columns} min={1} max={12} onChange={(value) => updateResponsive("columns", value)} />
+                      <ResponsiveNumber label="Odstęp (px)" value={responsiveValue.gap} min={0} max={64} onChange={(value) => updateResponsive("gap", value)} />
+                      <ResponsiveNumber label="Wypełnienie (px)" value={responsiveValue.padding} min={0} max={64} onChange={(value) => updateResponsive("padding", value)} />
+                      <ResponsiveSelect label="Wyrównanie" value={responsiveValue.align} options={[["stretch", "Rozciągnij"], ["start", "Początek"], ["center", "Środek"], ["end", "Koniec"]]} onChange={(value) => updateResponsive("align", value as ResponsiveLayout["align"] | undefined)} />
+                      <ResponsiveSelect label="Rozmieszczenie" value={responsiveValue.justify} options={[["start", "Początek"], ["center", "Środek"], ["end", "Koniec"], ["space_between", "Równe odstępy"]]} onChange={(value) => updateResponsive("justify", value as ResponsiveLayout["justify"] | undefined)} />
+                    </>
+                  )}
+                </fieldset>
+                <button
+                  type="button"
+                  disabled={readOnly || !node.responsive?.[breakpoint]}
+                  onClick={() => {
+                    const next = { ...node.responsive };
+                    delete next[breakpoint];
+                    onResponsiveChange(Object.keys(next).length ? next : undefined);
+                  }}
+                >
+                  Wyczyść ustawienia dla {breakpoint === "tablet" ? "tabletu" : "telefonu"}
+                </button>
+              </>
+            )}
+          </div>
+        </details>
+      ) : (
+        <fieldset className="bs-inspector-fields" disabled={readOnly}>
+          {selectedProperties.map(([name, def]) => (
+            <PropEditor
+              key={name}
+              name={name}
+              def={def}
+              value={node.props?.[name]}
+              blueprint={blueprint}
+              node={node}
+              onChange={onChange}
+              onChangeMany={onChangeMany}
+            />
+          ))}
+        </fieldset>
+      )}
     </div>
   );
 }
