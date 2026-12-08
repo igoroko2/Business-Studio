@@ -206,6 +206,24 @@ def test_record_validation_checks_required_enum_and_email(blueprint):
         validate_record(task, {"title": "A", "status": "blocked"})
 
 
+def test_pattern_is_not_run_on_very_long_text():
+    from runtime.records import RecordValidationError, validate_record
+
+    entity = Entity(
+        name="item",
+        label="Pozycja",
+        fields=[
+            EntityField(
+                name="notes", label="Notatki", type=FieldType.LONG_TEXT, pattern=r"a*"
+            ),
+        ],
+    )
+
+    assert validate_record(entity, {"notes": "a" * 1000})["notes"] == "a" * 1000
+    with pytest.raises(RecordValidationError, match="zbyt długie"):
+        validate_record(entity, {"notes": "a" * 1001})
+
+
 def test_runtime_crud_enforces_own_scope(blueprint, engine):
     apply_schema(engine, blueprint)
     owner = RuntimePrincipal(role="owner", user_id="u-1")
