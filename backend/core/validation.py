@@ -195,6 +195,12 @@ class Validator:
             self._error(where, f"Identyfikator węzła {node.id!r} powtarza się na tej stronie.")
         seen_ids.add(node.id)
 
+        if node.component_version != 1:
+            self._error(
+                where,
+                f"Wersja komponentu {node.type!r} ({node.component_version}) nie jest obsługiwana.",
+            )
+
         definition = self.catalog.get(node.type)
         if definition is None:
             self._error(where, f"Nieznany komponent {node.type!r}.")

@@ -61,8 +61,8 @@ Każdy etap to osobny Pull Request — kompletny i gotowy do rozbudowy.
 | 3 | Builder UI i wizualny edytor | gotowe (PR #3) |
 | 4 | Data Model Builder, Runtime Engine, uprawnienia | gotowe (PR #4) |
 | 5 | Workflow Engine | gotowe (PR #5) |
-| 6 | Live Preview i licencjonowanie | w PR #6 |
-| 7 | Deployment Manager, wersjonowanie, kopie zapasowe | — |
+| 6 | Live Preview i licencjonowanie | gotowe (PR #6) |
+| 7 | Deployment Manager, wersjonowanie, kopie zapasowe | w PR #7 |
 
 ## Workflow Engine
 
@@ -90,14 +90,18 @@ npm run build
 | Zestaw | Wynik |
 |---|---|
 | Ruff | zaliczony |
-| backend (`backend/tests/`) | 76 zaliczonych |
+| backend (`backend/tests/`) | 82 zaliczone |
 | frontend (`frontend/**/*.test.ts`) | 57 zaliczonych |
 | TypeScript | zaliczony dla wszystkich pakietów |
 | build Builder i Runtime UI | zaliczony |
 
+Obraz `deploy/Dockerfile.runtime` jest budowany przez job `runtime-image` w GitHub Actions.
+Na lokalnym komputerze Docker nie jest zainstalowany.
+
 ## Dokumentacja
 
 - [Architektura](docs/ARCHITEKTURA.md)
+- [Wdrożenia, wersjonowanie i backupy](deploy/README.md)
 - [Workflow Engine](docs/WORKFLOWS.md)
 - [Live Preview](docs/LIVE_PREVIEW.md)
 - [Licencjonowanie Runtime](docs/LICENCJE.md)
