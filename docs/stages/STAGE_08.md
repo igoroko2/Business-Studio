@@ -1,6 +1,6 @@
 # Etap 8 — Professional Builder & UI/UX
 
-**Status:** PR #28–#32 są scalone do `main` (merge commit `919f123330bad62a53966fa8e456e7ab9050413e`); pięć checków PR #32 przeszło. Zagnieżdżone menu i routing stron są w toku na gałęzi `codex/stage-8-menu-routing`; lokalne testy, typecheck, Ruff i buildy przeszły. Bieżąca gałąź nie ma jeszcze PR ani CI. Etap 8 pozostaje otwarty do dalszej ergonomii, testów użytkowych, ręcznego odbioru i bezpiecznego testu publikacji oraz wdrożenia.
+**Status:** PR #28–#34 są scalone do `main`; PR #33 i #34 mają zielone CI oraz testy PostgreSQL. 8.0–8.2 są ukończone, zakresy 8.3–8.6 częściowo wdrożone, a 8.7 (odbiór) pozostaje otwarty. Doświadczenie wizualne wymaga ręcznego kliknięcia przez użytkownika; agent nie używa przeglądarki.
 
 ## 1. Cel i granice
 
@@ -166,13 +166,13 @@ Business Studio jest wewnętrznym narzędziem firmy wdrożeniowej, nie publiczny
 - W Blueprint v1 dodano ograniczone nadpisania `tablet` i `mobile` dla szerokości, wysokości minimalnej i układu kontenerów. Inspector edytuje nadpisania, Toolbar przełącza rozmiar Canvas, a współdzielony Renderer stosuje je jednakowo w Builderze i Runtime. Ustawienia desktopowe pozostają bazowe.
 - Weryfikacja: backend 119 testów, w tym 51 testów Blueprint; Ruff bez uwag; TypeScript dla czterech pakietów bez diagnostyk. Vitest/Vite nie uruchomiono, ponieważ brakuje lokalnych `node`/`npm`; ręczny odbiór wizualny pozostaje po stronie użytkownika.
 
-### Bieżące uzupełnienie — projektant stron i menu
+### Uzupełnienie po scaleniu PR #32–#34 — projektant stron, menu i Preview
 
 - Lista stron pozwala zmieniać kolejność, etykietę menu i widoczność pozycji w menu Runtime. Zmiany treści trafiają do Blueprintu i obsługują Undo/Redo.
 - UI rozdziela widoczność pozycji menu od uprawnień roli. Runtime API nadal zwraca wyłącznie strony dozwolone dla aktywnej roli.
 - Reducer czyści odniesienia do usuniętej strony w jawnych listach dostępu ról.
 - PR #32 włączył do `main` edycję nazwy i widoczności strony, kolejności menu oraz czyszczenie list uprawnień po usunięciu strony.
-- Aktualna gałąź rozszerza to o statyczne ścieżki URL, hierarchię i ograniczony zestaw ikon menu. Zmiany w rodzicu, ścieżce i ikonie należą do wersjonowanego Blueprintu i Undo/Redo.
+- PR #33 dodał statyczne ścieżki URL, hierarchię i ograniczony zestaw ikon menu. Zmiany w rodzicu, ścieżce i ikonie należą do wersjonowanego Blueprintu i Undo/Redo.
 - Ukrycie rodzica w Builderze automatycznie odłącza jego bezpośrednie dzieci od tego rodzica w jednej operacji Undo; ukryty rodzic nie tworzy niewidocznego poziomu menu.
 - Walidacja wykrywa nieistniejącego rodzica, samoodwołanie i cykl; ukryty rodzic zgłasza ostrzeżenie. Runtime zwraca wyłącznie strony dozwolone dla roli oraz promuje dziecko do menu głównego, gdy rodzic jest niedostępny.
 - Builder i backend odrzucają ścieżki kolidujące z endpointami `/api`, `/healthz`, `/docs` i `/redoc`, aby Studio/Runtime nie przechwytywały routingu strony.
@@ -180,8 +180,9 @@ Business Studio jest wewnętrznym narzędziem firmy wdrożeniowej, nie publiczny
 - Test integracyjny uruchamia osobny proces Live Preview i sprawdza odpowiedź aplikacji pod bezpośrednim adresem `/klienci`.
 - Ten sam test wykonuje tworzenie, odczyt, aktualizację i usunięcie syntetycznego rekordu CRM przez chronione API Runtime, w bazie izolowanej dla Preview.
 - Ograniczenia: trasy są statyczne, parametry URL dla stron nie są obsługiwane, a ikony są znakami z whitelisty. Role nadal edytuje oddzielne narzędzie Uprawnienia, nie projektant menu.
-- Weryfikacja bieżącej gałęzi: backend **205 passed, 5 skipped**; Vitest **124 passed**; TypeScript czterech projektów, dwa buildy Vite i Ruff — zaliczone. Testy PostgreSQL wymagają `TEST_DATABASE_URL`; pozostały dwa ostrzeżenia deprecacyjne.
-- PR i GitHub Actions dla tej gałęzi jeszcze nie istnieją. Ręcznego odbioru w przeglądarce nie wykonano na prośbę użytkownika.
+- PR #34 dodał sprawdzenie pełnego CRUD na syntetycznym kliencie w bazie izolowanej dla Live Preview.
+- Weryfikacja lokalna gałęzi PR #34: backend **205 passed, 5 skipped**; Vitest **124 passed**; TypeScript czterech projektów, dwa buildy Vite i Ruff — zaliczone. Job PostgreSQL przeszedł w CI; pozostały dwa ostrzeżenia deprecacyjne.
+- Kontrole GitHub Actions i joby PostgreSQL PR #33 i #34 zakończyły się powodzeniem. Ręcznego odbioru w przeglądarce nie wykonano na prośbę użytkownika.
 
 ### 8.7 — Testy użytkowe i odbiór Etapu 8
 

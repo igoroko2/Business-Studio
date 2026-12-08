@@ -3,8 +3,9 @@
 ## Aktualny etap
 
 - **Etap:** 8 — Professional Builder & UI/UX.
-- **Podetap:** 8 — Professional Builder & UI/UX. PR #28–#32 są scalone; bieżący zakres to zagnieżdżone menu i routing stron na gałęzi `codex/stage-8-menu-routing`.
-- **Baza audytu:** `main` po scaleniu PR #32, commit `919f123330bad62a53966fa8e456e7ab9050413e`.
+- **Podetap:** 8 — Professional Builder & UI/UX. PR #28–#34 są scalone. Zostały odbiór 8.7 i dopracowanie zakresów 8.3–8.6.
+- **Baza audytu:** `main` po scaleniu PR #34, commit `48dbc0b75eba0f653ccf95ae2f32842e18c687ae`.
+- **Bieżąca poprawka:** SEC-08 na `codex/fix-workflow-relation-security`, oparta na aktualnym `main`; lokalnie backend 207 passed/5 skipped. [Utwórz draft PR do `main`](https://github.com/igoroko2/Business-Studio/pull/new/codex/fix-workflow-relation-security); CI uruchomi się po utworzeniu PR.
 - **Roadmap źródłowy:** [MASTER_ROADMAP.md](MASTER_ROADMAP.md) — śledzona w repozytorium kopia zatwierdzonego planu etapów 8–15.
 - **Zakres zatwierdzony przez użytkownika:** realizacja etapów 8–15 etapami.
 
@@ -16,7 +17,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 - Tailscale na Raspberry Pi kieruje port `8444` do Buildera (`8770`), a `8445` do Preview (`8790`).
 - Builder, Runtime i backend korzystają z App Blueprint; ten sam renderer obsługuje Canvas i Runtime.
 - Backend ma testy modeli danych, workflow, licencjonowania, Preview i Deployment Managera.
-- Wszystkie pięć checków GitHub Actions PR #31 (security-scan, frontend, backend, backend-postgres, runtime-image) zakończyło się powodzeniem.
+- GitHub Actions PR #33 i #34 oraz ich joby PostgreSQL zakończyły się powodzeniem; szczegóły w sekcji postępu etapu 8.
 
 ## Wyniki audytu bazowego
 
@@ -67,14 +68,14 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 - Testy obejmują etykiety i typy pól, domyślne powiązania przy zmianie encji, czyszczenie starych powiązań, błędne metadane katalogu, walidację wykresów/agregatów i mapowanie właściwości do sekcji Inspectora.
 - Ręczny odbiór UI, E2E oraz test wdrożenia pozostają niewykonane. Nie użyto przeglądarki.
 
-## Bieżące zmiany — projektant stron i menu
+## Historia PR #32 — ustawienia strony i menu
 
-- Gałąź `codex/stage-8-page-navigation` opiera się na scalonym PR #31.
+- PR #32 został scalony do `main`; jego ustawienia strony poprzedziły routing i menu z PR #33.
 - Builder pozwala zmieniać etykietę strony w menu, ukryć ją w menu oraz przesuwać strony wyżej i niżej. Kolejność Blueprintu jest zachowywana przez Runtime.
 - Widoczność w menu nie zmienia uprawnień. API Runtime nadal filtruje Blueprint według roli; narzędzie Uprawnienia pozostaje miejscem konfiguracji dostępu.
 - Usunięcie strony czyści jej ID z jawnych list stron ról, by nie zostawić błędnego odwołania w Blueprint.
-- Lokalnie: Vitest **114 passed**; TypeScript czterech projektów oraz buildy Vite Buildera i Runtime UI — zaliczone. Testy wykonano bezpośrednio przez Node z istniejącego `node_modules`, ponieważ `npm` nie jest zainstalowany, a `pnpm` blokuje się na utworzeniu symlinka workspace.
-- Gałąź została wypchnięta. PR i GitHub Actions dla bieżących zmian jeszcze nie istnieją; integracja GitHub odrzuciła próbę utworzenia PR kodem 403, więc użytkownik otworzy draft PR z podanego linku. Nie wykonano ręcznego odbioru wizualnego zgodnie z instrukcją użytkownika.
+- Lokalna weryfikacja historycznej gałęzi: Vitest **114 passed**; TypeScript czterech projektów oraz buildy Vite Buildera i Runtime UI — zaliczone. Testy uruchomiono bezpośrednio z istniejącego `node_modules`.
+- Routing i test CRUD Live Preview są scalone osobno w PR #33 i #34; ich aktualny status jest w sekcji poniżej. Ręcznego odbioru wizualnego nie wykonano zgodnie z instrukcją użytkownika.
 
 ## Postęp 8.3
 
@@ -134,10 +135,11 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 6. Brakuje rejestru modułów i biblioteki szablonów. To zakres Etapu 9, nie bieżącej implementacji Etapu 8.
 7. Nie ma testów E2E przeglądarki ani konfiguracji Playwright/Cypress. Istnieją testy jednostkowe i integracyjne.
 
-## Postęp po scaleniu PR #32 — nawigacja i routing stron
+## Postęp po scaleniu PR #33–#34 — routing i Live Preview
 
-- PR #32 został scalony przez użytkownika do `main` (merge commit `919f123330bad62a53966fa8e456e7ab9050413e`). Pięć kontroli GitHub Actions — `backend-postgres`, `frontend`, `backend`, `security-scan` i `runtime-image` — przeszło.
-- Bieżąca gałąź `codex/stage-8-menu-routing` dodaje do Blueprintu opcjonalne `menu_parent_id` i ograniczone `menu_icon`. Starsze Blueprinty zachowują dotychczasowe zachowanie.
+- Użytkownik scalił PR #33 (merge `5899da1f9e5f9c271aa6298e33a9789000b812e4`) i PR #34 (merge `48dbc0b75eba0f653ccf95ae2f32842e18c687ae`). CI i PostgreSQL integration dla obu PR zakończyły się sukcesem.
+- PR #33 dodał do Blueprintu opcjonalne `menu_parent_id`, ograniczone `menu_icon` oraz statyczne ścieżki stron. Starsze Blueprinty zachowują dotychczasowe zachowanie.
+- PR #34 dodał test procesu Live Preview, który wykonuje create/read/update/delete syntetycznego rekordu CRM przez chronione API Runtime.
 - Builder pozwala konfigurować ścieżkę strony, rodzica menu, ikonę i widoczność pozycji. Ścieżki są unikalne, statyczne i ograniczone do bezpiecznego formatu; edycja zapobiega cyklom menu.
 - Trasy nie mogą kolidować z endpointami `/api`, `/healthz`, `/docs` ani `/redoc`; Builder blokuje je przed zapisem, a backend ponownie waliduje Blueprint.
 - Ukrycie strony nadrzędnej w Builderze odłącza jej bezpośrednie dzieci od menu nadrzędnego jako jedna operacja historii; dla odziedziczonego lub ręcznie zmienionego Blueprintu walidator nadal pokazuje ostrzeżenie.
@@ -145,9 +147,9 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 - Runtime filtruje strony według roli przed wysłaniem Blueprintu. Jeśli rola nie widzi rodzica, dziecko jest zwracane jako pozycja główna; dostęp do strony nie zastępuje uprawnień API.
 - Runtime Preview i wdrożony Runtime zwracają aplikację SPA dla bezpośrednio otwartych ścieżek stron. Brakujący plik statyczny z rozszerzeniem nadal zwraca 404.
 - Izolowany test procesu Live Preview sprawdza także tworzenie, odczyt, aktualizację i usunięcie syntetycznego rekordu CRM przez chronione API Runtime.
-- Lokalne wyniki bieżącej gałęzi: backend **205 passed, 5 skipped**; frontend **124 passed**; TypeScript czterech projektów, buildy Vite Buildera i Runtime UI oraz Ruff — zaliczone. Pięć pominiętych testów wymaga PostgreSQL przez `TEST_DATABASE_URL`.
+- Lokalna weryfikacja gałęzi PR #34: backend **205 passed, 5 skipped**; frontend **124 passed**; TypeScript czterech projektów, buildy Vite Buildera i Runtime UI oraz Ruff — zaliczone. Pięć pominiętych testów lokalnych wymaga `TEST_DATABASE_URL`; job PostgreSQL w CI przeszedł.
 - Dwie pozostałe uwagi testów to ostrzeżenia deprecacyjne z OpenTelemetry i Starlette/httpx.
-- Bieżąca gałąź nie ma jeszcze PR ani wyników CI. Ręcznego odbioru w przeglądarce nie wykonano zgodnie z prośbą użytkownika. Symbole ikon są obecnie ograniczonym zestawem znaków; dopracowanie ich wizualnej spójności i testy użytkowe pozostają otwarte.
+- Routing i test Preview są scalone. Ręcznego odbioru w przeglądarce nie wykonano zgodnie z prośbą użytkownika. Symbole ikon są ograniczonym zestawem znaków; dopracowanie wizualne i testy użytkowe pozostają otwarte.
 - Ograniczenie: ścieżki są statyczne; parametryzowane trasy stron nie są jeszcze obsługiwane.
 
 ## Ryzyka i ograniczenia
@@ -160,4 +162,4 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Utworzyć draft PR dla wypchniętej gałęzi i sprawdzić jego CI. Po zielonym CI kontynuować projektowanie nawigacji (hierarchia, parametry i routing), a następnie przygotować checklistę odbioru Buildera oraz bezpieczny test publikacji/wdrożenia. Deployment Manager nie jest włączony w Compose urządzenia testowego; nie montować Docker socketu jako obejścia. Nie wykonano testu wizualnego w przeglądarce ani testu Raspberry Pi.
+Utworzyć draft PR dla wypchniętej gałęzi SEC-08 (`codex/fix-workflow-relation-security`) i sprawdzić CI. Następnie kontynuować odbiór 8.7: testy E2E bez przejmowania sesji przeglądarkowej użytkownika, checklistę ręczną do kliknięcia przez użytkownika oraz bezpieczny test publikacji/wdrożenia. Deployment Manager nie jest włączony w Compose urządzenia testowego; nie montować Docker socketu jako obejścia. Nie wykonano ręcznego testu wizualnego ani testu Raspberry Pi.

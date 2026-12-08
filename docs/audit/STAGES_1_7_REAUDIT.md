@@ -110,10 +110,10 @@ Nie ma Module Registry, modułów CRM/Sales/Projects/Inventory/Documents/Invoice
 - **Etap 9:** nie zaczynać deklarowania kompletnych modułów, zanim Builder nie potrafi utrwalić projektu i połączyć danych z Runtime.
 - **Pierwszy klient produkcyjny:** **niegotowy** do czasu wdrożenia indywidualnych tożsamości i sesji (SEC-02), naprawy SEC-08, ograniczenia tras Studio/Deployment, sprawdzenia backupu poza urządzeniem, utwardzenia kontenerów oraz testu wdrożenia i odtworzenia w docelowym środowisku.
 
-## Aktualizacja po PR #28–#32 i poprawce SEC-08 w toku
+## Aktualizacja po PR #28–#34 i poprawce SEC-08 w toku
 
-Ten dodatek odróżnia pierwotny audyt `main` po PR #27 od późniejszego stanu. PR #28–#32
-zostały scalone; PR #32 ma pięć zielonych kontroli GitHub Actions.
+Ten dodatek odróżnia pierwotny audyt `main` po PR #27 od późniejszego stanu. PR #28–#34
+zostały scalone. CI i joby PostgreSQL PR #33 i #34 zakończyły się powodzeniem.
 
 - **BUILDER-01:** częściowo rozwiązane. Builder ma trwałe projekty, autosave, rewizje,
   przywracanie i archiwizację. Publikowanie i wdrażanie nie są jeszcze w pełni połączone

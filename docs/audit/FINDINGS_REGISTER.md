@@ -3,7 +3,7 @@
 Baza przeglądu: main po PR #27, commit 45327e6b397e6d773f8076d47be77b55fc888b64 (2026-12-08).
 Pełne uzasadnienie, zakres i testy: [STAGES_1_7_REAUDIT.md](STAGES_1_7_REAUDIT.md).
 
-Status funkcjonalny zaktualizowano po PR #28–#32 na `main` (merge PR #32: `919f123`).
+Status funkcjonalny zaktualizowano po PR #28–#34 na `main` (merge PR #34: `48dbc0b`).
 SEC-08 ma poprawkę na wypchniętej gałęzi `codex/fix-workflow-relation-security`; pozostaje
 otwarte do PR, zielonego CI i scalenia.
 
@@ -43,7 +43,7 @@ Status PR-ów: OPS-01/#25, OPS-02/#26 i OPS-03/#27 scalone. Wszystkie trzy zesta
 | PERF-03 | P3 | 5 | **Otwarte — etap 10:** eventowe workflow wykonują się synchronicznie w request po zapisie CRUD; ciężkie wykonanie blokuje żądanie, skutki wcześniejszych kroków pozostają. |
 | PERF-04 | P3 | 7 | **Niezweryfikowana hipoteza:** zużycie pamięci przy wielu aplikacjach Compose nie zostało zmierzone na Pi 5. |
 | OPS-03 | P3 | 1 | **Częściowo zrealizowane PR #27:** pinowane akcje, timeouty, minimalne uprawnienia, npm lockfile/npm ci, pip/npm audit raportują. Skany sekretów i obrazów oraz blokowanie nowych HIGH/CRITICAL nie są wdrożone. |
-| BUILDER-01 | P1 | 3 | **Częściowo zamknięte:** PR #28–#32 dodały trwałe projekty, autosave, rewizje, przywracanie i archiwizację. Publikowanie/wdrożenie nie jest jeszcze połączone z Builderem, a pełny odbiór pozostaje otwarty. |
+| BUILDER-01 | P1 | 3 | **Częściowo zamknięte:** PR #28–#34 dodały trwałe projekty, autosave, rewizje, przywracanie i archiwizację. Publikowanie/wdrożenie nie jest jeszcze połączone z Builderem, a pełny odbiór pozostaje otwarty. |
 | RUNTIME-01 | P1 | 4 | **Częściowo zamknięte:** Runtime ma wyszukiwanie, konfigurowany filtr/sortowanie i lokalne stronicowanie wczytanego zbioru; przycisk może uruchomić ręczny workflow admina. Lista API nadal pobiera domyślnie najwyżej 100 rekordów, więc brak stronicowania serwerowego; Runtime UI nie ma edycji ani usuwania rekordów. |
 | DOC-01 | P2 | 6 | **Zamknięte:** `docs/LICENCJE.md` opisuje format v2 i TrustStore zgodnie z bieżącym Runtime; testy formatu i walidacji licencji są w `backend/tests/test_licensing.py`. |
 
