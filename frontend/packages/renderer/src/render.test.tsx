@@ -83,9 +83,114 @@ describe("layout rendered from Blueprint", () => {
       />,
     );
 
-    expect(html).toContain('<span class="bs-chart-key">open</span>');
+    expect(html).toContain('<span class="bs-chart-key" title="open">open</span>');
     expect(html).toContain('<span class="bs-chart-value">20</span>');
     expect(html).toContain('<span class="bs-chart-value">4</span>');
+  });
+
+  it("renders line charts as an SVG plot with axes, points, and category labels", () => {
+    const root: ViewNode = {
+      id: "monthly-chart",
+      type: "chart",
+      props: { entity: "orders", kind: "line", group_by: "month", value_field: "amount", aggregate: "sum" },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{
+          data: { list: () => [
+            { id: 1, month: "Sty", amount: 10 },
+            { id: 2, month: "Lut", amount: 20 },
+          ] },
+          entities: [],
+        }}
+      />,
+    );
+
+    expect(html).toContain('data-chart-kind="line"');
+    expect(html).toContain('class="bs-chart-svg bs-chart-line-svg"');
+    expect(html).toContain('class="bs-chart-line"');
+    expect(html).toContain('class="bs-chart-point"');
+    expect(html).toContain("Sty");
+    expect(html).toContain("Lut: 20");
+  });
+
+  it("renders pie charts with proportional slices and a value legend", () => {
+    const root: ViewNode = {
+      id: "status-chart",
+      type: "chart",
+      props: { entity: "orders", kind: "pie", group_by: "status", value_field: "amount", aggregate: "sum" },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{
+          data: { list: () => [
+            { id: 1, status: "open", amount: 30 },
+            { id: 2, status: "closed", amount: 70 },
+          ] },
+          entities: [],
+        }}
+      />,
+    );
+
+    expect(html).toContain('data-chart-kind="pie"');
+    expect(html).toContain('class="bs-chart-svg bs-chart-pie-svg"');
+    expect(html.match(/class="bs-chart-pie-slice"/g)).toHaveLength(2);
+    expect(html).toContain("open");
+    expect(html).toContain("closed");
+    expect(html).toContain('<span class="bs-chart-value">70</span>');
+  });
+
+  it("explains why pie charts cannot display negative values", () => {
+    const root: ViewNode = {
+      id: "profit-chart",
+      type: "chart",
+      props: { entity: "orders", kind: "pie", group_by: "status", value_field: "amount", aggregate: "sum" },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{
+          data: { list: () => [
+            { id: 1, status: "profit", amount: 10 },
+            { id: 2, status: "loss", amount: -4 },
+          ] },
+          entities: [],
+        }}
+      />,
+    );
+
+    expect(html).toContain("Wykres kołowy wymaga wartości nieujemnych");
+    expect(html).not.toContain("bs-chart-pie-slice");
+  });
+
+  it("renders negative bars from the shared zero baseline", () => {
+    const root: ViewNode = {
+      id: "balance-chart",
+      type: "chart",
+      props: { entity: "accounts", kind: "bar", group_by: "name", value_field: "balance", aggregate: "sum" },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{
+          data: { list: () => [
+            { id: 1, name: "Plus", balance: 12 },
+            { id: 2, name: "Minus", balance: -4 },
+          ] },
+          entities: [],
+        }}
+      />,
+    );
+
+    expect(html).toContain('class="bs-chart-track"');
+    expect(html).toContain('style="left:25%"');
+    expect(html).toContain('style="left:25%;width:75%"');
   });
 
   it("uses compatible workflow outputs as initial form values", () => {

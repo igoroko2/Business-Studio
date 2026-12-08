@@ -1002,22 +1002,176 @@ function StatView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
   );
 }
 
+type ChartKind = "bar" | "line" | "pie";
+type ChartGroup = { key: string; value: number };
+
+const PIE_CHART_COLORS = [
+  "var(--app-primary, #4f46e5)",
+  "#0f766e",
+  "#d97706",
+  "#0284c7",
+  "#be185d",
+  "#65a30d",
+  "#7c3aed",
+  "#b45309",
+];
+
+function chartColor(index: number): string {
+  return PIE_CHART_COLORS[index % PIE_CHART_COLORS.length] ?? "var(--app-primary, #4f46e5)";
+}
+
+function formatChartValue(value: number): string {
+  return Number.isInteger(value) ? String(value) : String(Number(value.toFixed(2)));
+}
+
+function ChartEmptyState({ children }: { children: string }): ReactNode {
+  return <p className="bs-chart-empty">{children}</p>;
+}
+
+function BarChart({ groups }: { groups: ChartGroup[] }): ReactNode {
+  const minimum = Math.min(0, ...groups.map((group) => group.value));
+  const maximum = Math.max(0, ...groups.map((group) => group.value));
+  const range = maximum - minimum || 1;
+  const zeroPosition = (-minimum / range) * 100;
+
+  return (
+    <div className="bs-chart-bars">
+      {groups.map((group) => {
+        const valuePosition = ((group.value - minimum) / range) * 100;
+        const left = group.value < 0 ? valuePosition : zeroPosition;
+        const width = (Math.abs(group.value) / range) * 100;
+        return (
+          <div key={group.key} className="bs-chart-row">
+            <span className="bs-chart-key" title={group.key}>{group.key}</span>
+            <span className="bs-chart-track" aria-hidden="true">
+              <span className="bs-chart-zero" style={{ left: `${zeroPosition}%` }} />
+              <span className="bs-chart-bar" style={{ left: `${left}%`, width: `${width}%` }} />
+            </span>
+            <span className="bs-chart-value">{formatChartValue(group.value)}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function LineChart({ groups }: { groups: ChartGroup[] }): ReactNode {
+  const width = 640;
+  const height = 260;
+  const left = 54;
+  const right = 624;
+  const top = 18;
+  const bottom = 216;
+  const minimum = Math.min(0, ...groups.map((group) => group.value));
+  const maximum = Math.max(0, ...groups.map((group) => group.value));
+  const range = maximum - minimum || 1;
+  const points = groups.map((group, index) => ({
+    ...group,
+    x: groups.length === 1 ? (left + right) / 2 : left + (index / (groups.length - 1)) * (right - left),
+    y: top + ((maximum - group.value) / range) * (bottom - top),
+  }));
+  const labelStep = Math.max(1, Math.ceil(groups.length / 6));
+
+  return (
+    <svg className="bs-chart-svg bs-chart-line-svg" viewBox={`0 0 ${width} ${height}`} role="presentation" aria-hidden="true">
+      {[0, 1, 2, 3, 4].map((tick) => {
+        const y = top + (tick / 4) * (bottom - top);
+        const value = maximum - (tick / 4) * range;
+        return (
+          <g key={tick} className="bs-chart-gridline">
+            <line x1={left} x2={right} y1={y} y2={y} />
+            <text x={left - 8} y={y + 4} textAnchor="end">{formatChartValue(value)}</text>
+          </g>
+        );
+      })}
+      <polyline className="bs-chart-line" points={points.map((point) => `${point.x},${point.y}`).join(" ")} />
+      {points.map((point) => (
+        <circle key={point.key} className="bs-chart-point" cx={point.x} cy={point.y} r="4">
+          <title>{`${point.key}: ${formatChartValue(point.value)}`}</title>
+        </circle>
+      ))}
+      {points.map((point, index) => (
+        (index === 0 || index === points.length - 1 || index % labelStep === 0) && (
+          <text key={`label-${point.key}`} className="bs-chart-axis-label" x={point.x} y={height - 10} textAnchor="middle">
+            <title>{point.key}</title>{point.key.length > 16 ? `${point.key.slice(0, 15)}…` : point.key}
+          </text>
+        )
+      ))}
+    </svg>
+  );
+}
+
+function polarPoint(angle: number, radius = 96): { x: number; y: number } {
+  return { x: 120 + radius * Math.cos(angle), y: 120 + radius * Math.sin(angle) };
+}
+
+function pieSlicePath(start: number, end: number): string {
+  const startPoint = polarPoint(start);
+  const endPoint = polarPoint(end);
+  if (end - start >= Math.PI * 2 - 0.000001) {
+    const midpoint = polarPoint(start + Math.PI);
+    return `M 120 120 L ${startPoint.x} ${startPoint.y} A 96 96 0 1 1 ${midpoint.x} ${midpoint.y} A 96 96 0 1 1 ${startPoint.x} ${startPoint.y} Z`;
+  }
+  const largeArc = end - start > Math.PI ? 1 : 0;
+  return `M 120 120 L ${startPoint.x} ${startPoint.y} A 96 96 0 ${largeArc} 1 ${endPoint.x} ${endPoint.y} Z`;
+}
+
+function PieChart({ groups }: { groups: ChartGroup[] }): ReactNode {
+  const slices = groups.filter((group) => group.value > 0);
+  const total = slices.reduce((sum, group) => sum + group.value, 0);
+  let angle = -Math.PI / 2;
+
+  return (
+    <div className="bs-chart-pie-layout">
+      <svg className="bs-chart-svg bs-chart-pie-svg" viewBox="0 0 240 240" role="presentation" aria-hidden="true">
+        {slices.map((group, index) => {
+          const start = angle;
+          angle += (group.value / total) * Math.PI * 2;
+          return (
+            <path key={group.key} className="bs-chart-pie-slice" d={pieSlicePath(start, angle)} fill={chartColor(index)}>
+              <title>{`${group.key}: ${formatChartValue(group.value)}`}</title>
+            </path>
+          );
+        })}
+      </svg>
+      <ul className="bs-chart-legend">
+        {groups.map((group) => {
+          const colorIndex = slices.findIndex((slice) => slice.key === group.key);
+          return (
+            <li key={group.key} className="bs-chart-legend-item">
+              <span className="bs-chart-legend-swatch" style={{ backgroundColor: colorIndex < 0 ? "transparent" : chartColor(colorIndex) }} aria-hidden="true" />
+              <span className="bs-chart-key" title={group.key}>{group.key}</span>
+              <span className="bs-chart-value">{formatChartValue(group.value)}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 function ChartView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactNode {
   const entity = prop(node, "entity", "");
   const groupBy = prop(node, "group_by", "");
   const valueField = prop<string | undefined>(node, "value_field", undefined);
   const aggregateKind = prop<Aggregate>(node, "aggregate", valueField ? "sum" : "count");
+  const configuredKind = prop<string>(node, "kind", "bar");
+  const kind: ChartKind = configuredKind === "line" || configuredKind === "pie" ? configuredKind : "bar";
   const groups = groupBy ? groupAggregate(ctx.data.list(entity), groupBy, aggregateKind, valueField) : [];
-  const max = Math.max(1, ...groups.map((g) => g.value));
+  const label = kind === "line" ? "liniowy" : kind === "pie" ? "kołowy" : "słupkowy";
+  const hasNegativePieValue = kind === "pie" && groups.some((group) => group.value < 0);
+  const hasPositivePieValue = groups.some((group) => group.value > 0);
+  let emptyMessage = "";
+  if (!groupBy || groups.length === 0) emptyMessage = "Brak danych do wyświetlenia.";
+  else if (hasNegativePieValue) emptyMessage = "Wykres kołowy wymaga wartości nieujemnych; wybierz wykres słupkowy lub liniowy dla danych ujemnych.";
+  else if (kind === "pie" && !hasPositivePieValue) emptyMessage = "Brak dodatnich wartości do wyświetlenia.";
+
   return (
-    <div className="bs-chart" role="img" aria-label={`Wykres: ${prop(node, "kind", "bar")}`}>
-      {groups.map((g) => (
-        <div key={g.key} className="bs-chart-row">
-          <span className="bs-chart-key">{g.key}</span>
-          <span className="bs-chart-bar" style={{ width: `${(g.value / max) * 100}%` }} />
-          <span className="bs-chart-value">{g.value}</span>
-        </div>
-      ))}
+    <div className={`bs-chart bs-chart-${kind}`} data-chart-kind={kind}>
+      {emptyMessage ? <ChartEmptyState>{emptyMessage}</ChartEmptyState> : kind === "line" ? <LineChart groups={groups} /> : kind === "pie" ? <PieChart groups={groups} /> : <BarChart groups={groups} />}
+      <ul className="bs-chart-sr-only" aria-label={`Dane wykresu ${label}`}>
+        {groups.map((group) => <li key={group.key}>{`${group.key}: ${formatChartValue(group.value)}`}</li>)}
+      </ul>
     </div>
   );
 }

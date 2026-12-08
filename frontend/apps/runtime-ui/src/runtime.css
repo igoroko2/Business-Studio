@@ -108,8 +108,32 @@ button:disabled { opacity: .6; cursor: default; }
 .bs-relation-pagination button:disabled { opacity: .55; cursor: not-allowed; }
 .bs-stat-value { font-size: 28px; font-weight: 600; }
 .bs-stat-label { color: var(--app-muted, #64748b); }
-.bs-chart-row { display: grid; grid-template-columns: 120px minmax(40px, 1fr) 60px; gap: 8px; align-items: center; margin: 4px 0; }
-.bs-chart-bar { height: 14px; background: var(--app-primary, #4f46e5); border-radius: var(--app-radius, 3px); }
+.bs-chart { display: grid; gap: 12px; min-width: 0; color: var(--app-text, #172033); }
+.bs-chart-bars { display: grid; gap: 6px; min-width: 0; }
+.bs-chart-row { display: grid; grid-template-columns: minmax(5rem, 120px) minmax(0, 1fr) minmax(3rem, 60px); gap: 8px; align-items: center; min-width: 0; }
+.bs-chart-key { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bs-chart-value { text-align: right; font-variant-numeric: tabular-nums; }
+.bs-chart-track { position: relative; display: block; min-width: 0; height: 18px; overflow: hidden; border-radius: 999px; background: color-mix(in srgb, var(--app-primary, #4f46e5) 10%, transparent); }
+.bs-chart-zero { position: absolute; z-index: 1; top: 0; bottom: 0; width: 1px; background: var(--app-border, #cbd5e1); }
+.bs-chart-bar { position: absolute; top: 3px; bottom: 3px; border-radius: 999px; background: var(--app-primary, #4f46e5); }
+.bs-chart-empty { margin: 0; padding: 18px; color: var(--app-muted, #64748b); text-align: center; }
+.bs-chart-svg { display: block; width: 100%; }
+.bs-chart-line-svg { height: 240px; color: var(--app-muted, #64748b); }
+.bs-chart-gridline line { stroke: var(--app-border, #cbd5e1); stroke-width: 1; }
+.bs-chart-gridline text, .bs-chart-axis-label { fill: currentColor; font-size: 10px; }
+.bs-chart-line { fill: none; stroke: var(--app-primary, #4f46e5); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.bs-chart-point { fill: var(--app-primary, #4f46e5); stroke: var(--app-surface, #fff); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.bs-chart-pie-layout { display: grid; grid-template-columns: minmax(120px, 240px) minmax(0, 1fr); gap: 16px; align-items: center; min-width: 0; }
+.bs-chart-pie-svg { max-width: 240px; }
+.bs-chart-pie-slice { stroke: var(--app-surface, #fff); stroke-width: 2; }
+.bs-chart-legend { display: grid; gap: 8px; max-height: 240px; overflow: auto; margin: 0; padding: 0; list-style: none; }
+.bs-chart-legend-item { display: grid; grid-template-columns: 12px minmax(0, 1fr) minmax(3rem, auto); gap: 8px; align-items: center; min-width: 0; }
+.bs-chart-legend-swatch { width: 10px; height: 10px; border-radius: 50%; }
+.bs-chart-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+@media (max-width: 480px) {
+  .bs-chart-pie-layout { grid-template-columns: minmax(0, 1fr); }
+  .bs-chart-pie-svg { width: min(100%, 180px); margin: 0 auto; }
+}
 .runtime-app .bs-form button[type="submit"],
 .runtime-app .bs-node > button {
   color: var(--app-primary-foreground, #fff);
