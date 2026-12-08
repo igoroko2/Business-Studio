@@ -5,7 +5,7 @@
 - **Etap:** 8 — Professional Builder & UI/UX.
 - **Podetap:** 8.4 — ergonomia tabel Runtime. PR #28–#37 są scalone; 8.0–8.2 ukończone, 8.3–8.6 częściowo wdrożone, 8.7 (odbiór) otwarty.
 - **Baza audytu:** `main` po scaleniu PR #37, commit `06ff9effbc1c707d0172a207d4480ffb7ae7d392`.
-- **Bieżąca gałąź:** `codex/stage-8-table-ux` — interaktywne sortowanie nagłówkami i opóźnione wyszukiwanie; prace lokalne.
+- **Bieżąca gałąź:** `codex/stage-8-table-ux`, commit `15c9331`, wypchnięta. Dodaje interaktywne sortowanie nagłówkami i opóźnione wyszukiwanie. PR wymaga ręcznego utworzenia; CI nie uruchamia się dla push na tę gałąź.
 - **PR #37:** scalony 2026-12-08. CI #132 oraz PostgreSQL integration #27 przeszły.
 - **PR #36:** zamknięty przez użytkownika 2026-12-08; SEC-08 jest już w scalonym PR #35. PR #36 zawierał wyłącznie nieaktualne dokumenty i miał konflikt w `docs/PROJECT_STATUS.md`; nie scalać.
 - **Roadmap źródłowy:** [MASTER_ROADMAP.md](MASTER_ROADMAP.md) — śledzona w repozytorium kopia zatwierdzonego planu etapów 8–15.
@@ -159,7 +159,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 - PR #37 scalił serwerową paginację Runtime tabel, wyszukiwanie, filtr, sortowanie i `X-Total-Count` przy zachowaniu odpowiedzi API jako tablicy. CI run #132 i PostgreSQL integration run #27 przeszły.
 - Kandydat `codex/stage-8-table-ux` dodaje sortowanie tabeli po kliknięciu nagłówka, debouncing wyszukiwania 250 ms i limit 200 znaków zgodny z API.
 - Weryfikacja PR #37: backend **211 passed, 5 skipped**; Vitest **126 passed**; Ruff, cztery TypeScript projekty, buildy Vite Buildera/Runtime UI i `git diff --check` — zaliczone. Pięć testów lokalnych pominięto, a PostgreSQL CI potwierdził testy na bazie produkcyjnej.
-- Kandydat UI: Vitest **127 passed**; TypeScript wszystkich czterech projektów, buildy Vite obu aplikacji, Ruff i `git diff --check` — zaliczone po końcowym sprawdzeniu limitu pola wyszukiwania.
+- Kandydat UI: Vitest **127 passed**; TypeScript wszystkich czterech projektów, buildy Vite obu aplikacji, Ruff i `git diff --check` — zaliczone po końcowym sprawdzeniu limitu pola wyszukiwania. Push nie wyzwolił CI; wymagany jest draft PR.
 - Nie wykonano testu wizualnego w przeglądarce ani na Raspberry Pi. Użytkownik wykonuje ręczny odbiór UI.
 
 ## Ryzyka i ograniczenia

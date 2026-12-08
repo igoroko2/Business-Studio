@@ -1,6 +1,6 @@
 # Etap 8 — Professional Builder & UI/UX
 
-**Status:** PR #28–#37 są scalone do `main` (merge #37: `06ff9effbc1c707d0172a207d4480ffb7ae7d392`). PR #37 dodał serwerową paginację tabel; CI #132 i PostgreSQL integration #27 przeszły. Gałąź `codex/stage-8-table-ux` rozwija ergonomię tabel; lokalne testy frontendu, TypeScript i buildy przechodzą. 8.0–8.2 ukończone, 8.3–8.6 częściowo wdrożone, a odbiór 8.7 pozostaje otwarty.
+**Status:** PR #28–#37 są scalone do `main` (merge #37: `06ff9effbc1c707d0172a207d4480ffb7ae7d392`). PR #37 dodał serwerową paginację tabel; CI #132 i PostgreSQL integration #27 przeszły. Wypchnięta gałąź `codex/stage-8-table-ux` (commit `15c9331`) rozwija ergonomię tabel; lokalne testy frontendu, TypeScript i buildy przechodzą. Draft PR jeszcze nie istnieje, a push nie uruchomił CI. 8.0–8.2 ukończone, 8.3–8.6 częściowo wdrożone, a odbiór 8.7 pozostaje otwarty.
 
 ## 1. Cel i granice
 
@@ -204,7 +204,7 @@ Business Studio jest wewnętrznym narzędziem firmy wdrożeniowej, nie publiczny
 - PR #37 scalił serwerowe wyszukiwanie po wybranych kolumnach, `contains`/`equals`, sortowanie i stronicowanie; nazwy pól są sprawdzane z definicją encji, a zapytania nadal respektują uprawnienia `all`/`own`.
 - Żądania tabeli są anulowane po zmianie wyszukiwania lub strony, aby odrzucić przestarzałe wyniki.
 - Weryfikacja PR #37: backend **211 passed, 5 skipped**; frontend **126 passed**; Ruff, TypeScript, buildy Vite obu aplikacji, CI #132 i PostgreSQL integration #27 — zaliczone.
-- Gałąź `codex/stage-8-table-ux` dodaje klikane sortowanie nagłówkami, 250 ms debouncing wyszukiwania oraz limit długości zgodny z Runtime API. Lokalnie: Vitest **127 passed**, TypeScript czterech projektów, buildy Vite obu aplikacji, Ruff i `git diff --check` — zaliczone.
+- Gałąź `codex/stage-8-table-ux` dodaje klikane sortowanie nagłówkami, 250 ms debouncing wyszukiwania oraz limit długości zgodny z Runtime API. Lokalnie: Vitest **127 passed**, TypeScript czterech projektów, buildy Vite obu aplikacji, Ruff i `git diff --check` — zaliczone. PR nie został utworzony przez integrację GitHub (403); użytkownik tworzy draft PR z linku GitHub.
 - Nie wykonano testów wizualnych; użytkownik obsługuje przeglądarkę sam.
 
 ### Stan SEC-08 po PR #35
