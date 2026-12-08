@@ -1,6 +1,6 @@
 # Etap 8 — Professional Builder & UI/UX
 
-**Status:** PR #28 i #29 zostały scalone do `main` (commit `092b30f56b649c59cb07f4ed78904ffad1de842d`). Uzupełnienie 8.4 dla wyboru i walidacji powiązań danych jest na gałęzi `codex/stage-8-data-binding`; jego CI i przegląd pozostają do wykonania. Etap 8 pozostaje otwarty do ręcznego odbioru oraz testu publikacji i wdrożenia.
+**Status:** PR #28–#30 zostały scalone do `main` (commit `8dcf26058ae24563bae1117e0f46a5482b6a83a9`). CI PR #30 (CI i PostgreSQL integration) przeszło. Dalsze zakładki Inspectora są lokalnym, jeszcze nieopublikowanym diffem gałęzi `codex/stage-8-inspector-tabs`. Etap 8 pozostaje otwarty do ręcznego odbioru oraz testu publikacji i wdrożenia.
 
 ## 1. Cel i granice
 
@@ -174,9 +174,10 @@ Business Studio jest wewnętrznym narzędziem firmy wdrożeniowej, nie publiczny
 - Zrzuty przed/po wykonywać bez otwierania przeglądarki przez agenta, chyba że użytkownik później zmieni tę instrukcję; można użyć lokalnych artefaktów testów, o ile nie przejmują jego sesji przeglądarki.
 - Kryterium: kryteria 8.15 są spełnione albo każde ograniczenie jest jawnie udokumentowane i uzgodnione.
 
-### Aktualizacja po scaleniu PR #28 i #29
+### Aktualizacja po scaleniu PR #28–#30
 
-- PR #28 i #29 są scalone; dalsze zmiany Etapu 8 powstają na osobnej gałęzi od aktualnego `main`.
+- PR #28–#30 są scalone; CI PR #30 przeszło. Lokalny diff dalszych zakładek Inspectora jest oparty na scalonym commicie #30.
+- Dla lokalnych zakładek Inspectora: 110 testów Vitest, TypeScript czterech projektów oraz buildy obu aplikacji Vite — zaliczone; diff nie był jeszcze wypchnięty ani sprawdzony przez GitHub Actions.
 - Kodowe testy nie zastępują ręcznego sprawdzenia procesu w UI. Browser pozostaje nieużywany na prośbę użytkownika; odbiór wizualny wykonuje użytkownik.
 - Test wdrożeniowy jest zablokowany bez bezpiecznego planu dostępu Deployment Managera. Compose na urządzeniu testowym nie udostępnia Deployment Managera ani Docker socketu; nie należy włączać socketu hosta jako skrótu.
 
