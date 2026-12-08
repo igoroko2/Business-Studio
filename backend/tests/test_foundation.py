@@ -1,7 +1,4 @@
-"""Testy Studio API: zdrowie usługi, katalog, schemat i walidacja Blueprintu.
-
-Uwaga: te testy nie zostały jeszcze uruchomione (brak limitu GitHub Actions).
-"""
+"""Testy Studio API: zdrowie usługi, katalog, schemat i walidacja Blueprintu."""
 
 import json
 from pathlib import Path

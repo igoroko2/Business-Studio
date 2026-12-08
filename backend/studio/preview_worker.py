@@ -1,0 +1,110 @@
+"""ASGI factory for one isolated Runtime preview instance."""
+
+from __future__ import annotations
+
+import hmac
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+from fastapi import HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse
+from sqlalchemy import create_engine, event
+
+from core.loader import load_document
+from runtime.api import RuntimeConfig
+from runtime.permissions import RuntimePrincipal
+from studio.app import create_app
+
+
+def create_preview_app():
+    """Load only the server-generated config and serve the fixed Runtime Engine."""
+    config_path_value = os.environ.get("BUSINESS_STUDIO_PREVIEW_CONFIG")
+    if not config_path_value:
+        raise RuntimeError("Brakuje konfiguracji procesu Live Preview.")
+    config_path = Path(config_path_value).resolve()
+    workdir = config_path.parent
+    try:
+        config: dict[str, Any] = json.loads(config_path.read_text(encoding="utf-8"))
+        document = config["blueprint"]
+        token = config["token"]
+        database_path = Path(config["database_path"]).resolve()
+        activity_path = Path(config["activity_path"]).resolve()
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise RuntimeError("Nie można odczytać konfiguracji procesu Live Preview.") from error
+    if database_path.parent != workdir or activity_path.parent != workdir:
+        raise RuntimeError(
+            "Pliki Live Preview muszą znajdować się w katalogu izolowanej instancji."
+        )
+    if not isinstance(token, str) or len(token) < 32 or not isinstance(document, dict):
+        raise RuntimeError("Konfiguracja Live Preview jest nieprawidłowa.")
+
+    loaded = load_document(document)
+    if not loaded.ok or loaded.blueprint is None:
+        raise RuntimeError("Blueprint Preview nie przeszedł walidacji.")
+    blueprint = loaded.blueprint
+    engine = create_engine(
+        f"sqlite+pysqlite:///{database_path.as_posix()}",
+        future=True,
+        connect_args={"check_same_thread": False},
+    )
+
+    @event.listens_for(engine, "connect")
+    def enable_sqlite_foreign_keys(connection, _record) -> None:
+        cursor = connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
+    def preview_principal(request: Request) -> RuntimePrincipal:
+        role_name = request.headers.get("X-Preview-Role") or (
+            blueprint.roles[0].name if blueprint.roles else ""
+        )
+        role = next((item for item in blueprint.roles if item.name == role_name), None)
+        if role is None:
+            raise HTTPException(status_code=403, detail="Wybierz rolę zdefiniowaną w Blueprincie.")
+        return RuntimePrincipal(role=role.name, user_id="preview-user")
+
+    app = create_app(
+        RuntimeConfig(
+            blueprint=blueprint,
+            engine=engine,
+            principal_dependency=preview_principal,
+            migrate_on_startup=True,
+        )
+    )
+
+    @app.middleware("http")
+    async def protect_preview(request: Request, call_next):
+        try:
+            activity_path.touch(exist_ok=True)
+        except OSError:
+            pass
+        if request.url.path.startswith("/api/runtime"):
+            supplied = request.headers.get("X-Preview-Token", "")
+            if not hmac.compare_digest(token, supplied):
+                return JSONResponse(
+                    status_code=401,
+                    content={"detail": "Dostęp do podglądu wymaga tokenu instancji."},
+                )
+        return await call_next(request)
+
+    ui_path = Path(os.environ.get("BUSINESS_STUDIO_RUNTIME_UI_DIR", "")).resolve()
+    if ui_path.is_dir() and (ui_path / "index.html").is_file():
+        from fastapi.staticfiles import StaticFiles
+
+        app.mount("/", StaticFiles(directory=ui_path, html=True), name="runtime-ui")
+    else:
+
+        @app.get("/", response_class=HTMLResponse)
+        def runtime_ui_not_built() -> HTMLResponse:
+            return HTMLResponse(
+                """<!doctype html><html lang="pl"><meta charset="utf-8">
+                <title>Brak zbudowanego Runtime UI</title><body>
+                <h1>Podgląd Runtime nie jest gotowy</h1>
+                <p>Najpierw zbuduj interfejs poleceniem <code>npm run build</code>,
+                a następnie uruchom podgląd ponownie.</p></body></html>""",
+                status_code=503,
+            )
+
+    return app

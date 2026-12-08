@@ -60,7 +60,7 @@ Studio działa na Raspberry Pi (ARM64), dostęp z komputera przez LAN i Tailscal
 
 Z tego wynika ważne ograniczenie: **na Pi nie działa serwer deweloperski Node.** Builder jest budowany do plików statycznych i wystawiany przez backend Studia. Budowanie frontendu odbywa się na komputerze albo w CI.
 
-Live Preview na Pi nie dostaje bezpośredniego dostępu do Dockera. Builder woła lokalną usługę pomocniczą, która zarządza kontenerami podglądu (wzorzec sprawdzony w CCRM).
+Live Preview nie udostępnia Builderowi dostępu do Dockera. Backend uruchamia stały moduł Runtime w osobnym procesie, na osobnym porcie i z osobną bazą SQLite. Proces dostaje tylko konfigurację testową, nie dostaje sekretów produkcyjnych ani integracji. Szczegóły konfiguracji i ograniczeń opisuje [Live Preview](LIVE_PREVIEW.md).
 
 ## 7. Wzorce przejęte z istniejących systemów
 

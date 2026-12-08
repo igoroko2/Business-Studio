@@ -8,24 +8,52 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import Body, FastAPI
+from fastapi import Body, FastAPI, Request
+from fastapi.responses import JSONResponse
 
 from core.blueprint import FORMAT_VERSION, blueprint_json_schema
 from core.components import load_catalog
 from core.loader import load_document
 from core.validation import is_publishable
 from runtime.api import RuntimeConfig, create_runtime_router, prepare_runtime
+from runtime.licensing import LicenseManager
 from runtime.workflows import WorkflowExecutor
+from studio.previews import PreviewManager, create_preview_router
 
 VERSION = "0.2.0"
 logger = logging.getLogger(__name__)
 
 
-def create_app(runtime: RuntimeConfig | None = None) -> FastAPI:
+def create_app(
+    runtime: RuntimeConfig | None = None,
+    preview_manager: PreviewManager | None = None,
+) -> FastAPI:
     """Fabryka aplikacji FastAPI (wzorzec create_app ze Smart Home Registry)."""
+
+    if preview_manager is None:
+        access_key = os.environ.get("BUSINESS_STUDIO_PREVIEW_KEY")
+        if access_key:
+            preview_manager = PreviewManager(
+                access_key,
+                root=Path(
+                    os.environ.get(
+                        "BUSINESS_STUDIO_PREVIEW_ROOT",
+                        str(Path(os.getenv("TEMP", "/tmp")) / "business-studio-previews"),
+                    )
+                ),
+                bind_host=os.environ.get("BUSINESS_STUDIO_PREVIEW_BIND_HOST", "127.0.0.1"),
+                public_host=os.environ.get("BUSINESS_STUDIO_PREVIEW_PUBLIC_HOST"),
+                runtime_ui_dir=(
+                    Path(os.environ["BUSINESS_STUDIO_RUNTIME_UI_DIR"])
+                    if os.environ.get("BUSINESS_STUDIO_RUNTIME_UI_DIR")
+                    else None
+                ),
+            )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -37,7 +65,9 @@ def create_app(runtime: RuntimeConfig | None = None) -> FastAPI:
             workflow.trigger.event == "scheduled" for workflow in runtime.blueprint.workflows
         ):
             executor = WorkflowExecutor(runtime.blueprint, runtime.engine, runtime.integrations)
-            scheduler = asyncio.create_task(_workflow_scheduler_loop(executor))
+            scheduler = asyncio.create_task(
+                _workflow_scheduler_loop(executor, runtime.license_manager)
+            )
             app.state.workflow_scheduler = scheduler
         try:
             yield
@@ -48,8 +78,31 @@ def create_app(runtime: RuntimeConfig | None = None) -> FastAPI:
                     await scheduler
                 except asyncio.CancelledError:
                     pass
+            if preview_manager is not None:
+                preview_manager.close()
 
     app = FastAPI(title="Business Studio", version=VERSION, lifespan=lifespan)
+    app.include_router(create_preview_router(preview_manager))
+
+    if runtime is not None and runtime.license_manager is not None:
+
+        @app.middleware("http")
+        async def enforce_license_read_only(request: Request, call_next):
+            if request.url.path.startswith("/api/runtime") and request.method.upper() not in {
+                "GET",
+                "HEAD",
+                "OPTIONS",
+            } and request.url.path != "/api/runtime/license":
+                license_status = runtime.license_manager.current_status()
+                if license_status.read_only:
+                    return JSONResponse(
+                        status_code=423,
+                        content={
+                            "detail": license_status.message or "Licencja blokuje zapis.",
+                            "license": license_status.to_dict(),
+                        },
+                    )
+            return await call_next(request)
 
     if runtime is not None:
         app.include_router(create_runtime_router(runtime))
@@ -91,11 +144,15 @@ def create_app(runtime: RuntimeConfig | None = None) -> FastAPI:
     return app
 
 
-async def _workflow_scheduler_loop(executor: WorkflowExecutor) -> None:
+async def _workflow_scheduler_loop(
+    executor: WorkflowExecutor,
+    license_manager: LicenseManager | None = None,
+) -> None:
     """Poll durable schedule rows without blocking the ASGI event loop."""
     while True:
         try:
-            await asyncio.to_thread(executor.run_due_schedules)
+            if license_manager is None or not license_manager.current_status().read_only:
+                await asyncio.to_thread(executor.run_due_schedules)
         except Exception:
             logger.exception("Błąd workera harmonogramu workflow.")
         await asyncio.sleep(10)

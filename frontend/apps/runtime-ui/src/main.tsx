@@ -9,6 +9,22 @@ interface RuntimeState {
   records: Record<string, DataRecord[]>;
 }
 
+interface RuntimeLicenseStatus {
+  status?: string;
+  read_only?: boolean;
+  message?: string | null;
+}
+
+const previewToken = new URLSearchParams(window.location.hash.slice(1)).get("token");
+const requestedPreviewRole = new URLSearchParams(window.location.search).get("role");
+
+function requestHeaders(role?: string): Record<string, string> {
+  return {
+    ...(previewToken ? { "X-Preview-Token": previewToken } : {}),
+    ...(role ? { "X-Preview-Role": role } : {}),
+  };
+}
+
 class RuntimeDataSource implements DataSource {
   constructor(private readonly records: Record<string, DataRecord[]>) {}
 
@@ -34,22 +50,35 @@ function RuntimeApp() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [previewRole, setPreviewRole] = useState(requestedPreviewRole ?? "");
+  const [license, setLicense] = useState<RuntimeLicenseStatus | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (requestedRole = previewRole) => {
     setLoading(true);
     try {
-      const blueprintResponse = await fetch("/api/runtime/blueprint", { credentials: "same-origin" });
+      const blueprintResponse = await fetch("/api/runtime/blueprint", {
+        credentials: "same-origin",
+        headers: requestHeaders(requestedRole),
+      });
       if (!blueprintResponse.ok) throw await responseError(blueprintResponse);
       const blueprint = await blueprintResponse.json() as Blueprint;
+      const activeRole = requestedRole || blueprint.roles[0]?.name || "";
+      if (!requestedRole && activeRole) setPreviewRole(activeRole);
       const records = await Promise.all(blueprint.entities.map(async (entity) => {
         const response = await fetch(`/api/runtime/${encodeURIComponent(entity.name)}`, {
           credentials: "same-origin",
+          headers: requestHeaders(activeRole),
         });
         if (response.status === 403) return [entity.name, []] as const;
         if (!response.ok) throw await responseError(response);
         return [entity.name, await response.json() as DataRecord[]] as const;
       }));
       setRuntime({ blueprint, records: Object.fromEntries(records) });
+      const licenseResponse = await fetch("/api/runtime/license", {
+        credentials: "same-origin",
+        headers: requestHeaders(activeRole),
+      });
+      setLicense(licenseResponse.ok ? await licenseResponse.json() as RuntimeLicenseStatus : null);
       setPageId((current) =>
         blueprint.pages.some((page) => page.id === current) ? current : blueprint.pages[0]?.id ?? null,
       );
@@ -59,7 +88,7 @@ function RuntimeApp() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [previewRole]);
 
   useEffect(() => {
     void load();
@@ -75,7 +104,7 @@ function RuntimeApp() {
     const response = await fetch(`/api/runtime/${encodeURIComponent(entity)}`, {
       method: "POST",
       credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...requestHeaders(previewRole) },
       body: JSON.stringify(payload),
     });
     if (!response.ok) throw await responseError(response);
@@ -99,10 +128,31 @@ function RuntimeApp() {
     <div className="runtime-app">
       <header className="runtime-header">
         <strong>{runtime.blueprint.meta.name}</strong>
+        {previewToken && (
+          <label>
+            Testuj jako{" "}
+            <select
+              value={previewRole}
+              onChange={(event) => {
+                setPreviewRole(event.target.value);
+              }}
+            >
+              {runtime.blueprint.roles.map((role) => (
+                <option key={role.name} value={role.name}>{role.name}</option>
+              ))}
+            </select>
+          </label>
+        )}
         <button type="button" onClick={() => void load()} disabled={loading}>
           {loading ? "Odświeżam…" : "Odśwież dane"}
         </button>
       </header>
+      {previewToken && <p className="runtime-notice" role="status">Podgląd używa odizolowanych danych testowych.</p>}
+      {license?.message && (
+        <p className={license.read_only ? "runtime-error" : "runtime-notice"} role="status">
+          {license.message}
+        </p>
+      )}
       <div className="runtime-layout">
         <nav className="runtime-nav" aria-label="Nawigacja aplikacji">
           {runtime.blueprint.pages.filter((item) => item.in_menu).map((item) => (
