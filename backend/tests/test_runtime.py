@@ -18,9 +18,11 @@ from core.blueprint import (
     Entity,
     EntityField,
     FieldType,
+    Page,
     Permission,
     Role,
     Scope,
+    ViewNode,
     Workflow,
     WorkflowCondition,
     WorkflowTrigger,
@@ -463,6 +465,48 @@ def test_blueprint_endpoint_filters_hidden_pages(blueprint, engine):
         )
     )
     assert client.get("/api/runtime/blueprint").json()["pages"] == []
+
+
+def test_blueprint_endpoint_promotes_child_when_parent_is_not_allowed(blueprint, engine):
+    apply_schema(engine, blueprint)
+    document = blueprint.model_copy(deep=True)
+    document.pages = [
+        Page(
+            id="customers",
+            title="Klienci",
+            path="/customers",
+            root=ViewNode(id="customers_root", type="page"),
+        ),
+        Page(
+            id="customer_records",
+            title="Rekordy klientów",
+            path="/customer-records",
+            menu_parent_id="customers",
+            root=ViewNode(id="customer_records_root", type="page"),
+        ),
+    ]
+    document.roles = [
+        role.model_copy(update={"pages": ["customer_records"]}) if role.name == "owner" else role
+        for role in document.roles
+    ]
+    principal = RuntimePrincipal(role="owner", user_id="u-1")
+    client = TestClient(
+        create_app(
+            RuntimeConfig(
+                document,
+                engine,
+                principal_dependency=lambda: principal,
+                migrate_on_startup=False,
+            )
+        )
+    )
+
+    response = client.get("/api/runtime/blueprint")
+
+    assert response.status_code == 200
+    pages = response.json()["pages"]
+    assert [page["id"] for page in pages] == ["customer_records"]
+    assert pages[0]["menu_parent_id"] is None
 
 
 def test_record_created_workflow_runs_branch_and_updates_record(blueprint, engine):

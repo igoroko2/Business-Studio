@@ -1,7 +1,16 @@
-import { applicationThemeStyle, RenderView, type Blueprint, type DataRecord, type DataSource } from "@business-studio/renderer";
+import {
+  applicationThemeStyle,
+  PAGE_MENU_ICONS,
+  RenderView,
+  type Blueprint,
+  type DataRecord,
+  type DataSource,
+  type Page,
+} from "@business-studio/renderer";
 import { StrictMode, useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 
+import { buildNavigationTree, findPageForPath, type NavigationNode } from "./navigation";
 import "../../../packages/renderer/src/responsive.css";
 import "./runtime.css";
 
@@ -47,6 +56,38 @@ async function responseError(response: Response): Promise<Error> {
   return new Error(detail);
 }
 
+function NavigationItems({
+  nodes,
+  pageId,
+  onNavigate,
+}: {
+  nodes: NavigationNode[];
+  pageId: string | null;
+  onNavigate: (page: Page) => void;
+}) {
+  return (
+    <ul>
+      {nodes.map(({ page, children }) => {
+        const icon = PAGE_MENU_ICONS.find((item) => item.id === page.menu_icon);
+        return (
+          <li key={page.id}>
+            <button
+              type="button"
+              className={page.id === pageId ? "runtime-nav-active" : ""}
+              aria-current={page.id === pageId ? "page" : undefined}
+              onClick={() => onNavigate(page)}
+            >
+              {icon && <span className="runtime-nav-icon" aria-hidden="true">{icon.glyph}</span>}
+              {page.title}
+            </button>
+            {children.length > 0 && <NavigationItems nodes={children} pageId={pageId} onNavigate={onNavigate} />}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 function RuntimeApp() {
   const [runtime, setRuntime] = useState<RuntimeState | null>(null);
   const [pageId, setPageId] = useState<string | null>(null);
@@ -82,9 +123,14 @@ function RuntimeApp() {
         headers: requestHeaders(activeRole),
       });
       setLicense(licenseResponse.ok ? await licenseResponse.json() as RuntimeLicenseStatus : null);
-      setPageId((current) =>
-        blueprint.pages.some((page) => page.id === current) ? current : blueprint.pages[0]?.id ?? null,
-      );
+      const activePage = findPageForPath(blueprint.pages, window.location.pathname)
+        ?? blueprint.pages[0];
+      setPageId(activePage?.id ?? null);
+      if (activePage && window.location.pathname !== activePage.path) {
+        const fallbackUrl = new URL(window.location.href);
+        fallbackUrl.pathname = activePage.path;
+        window.history.replaceState({ pageId: activePage.id }, "", `${fallbackUrl.pathname}${fallbackUrl.search}${fallbackUrl.hash}`);
+      }
       setError(null);
       return true;
     } catch (reason) {
@@ -99,8 +145,35 @@ function RuntimeApp() {
     void load();
   }, [load]);
 
+  useEffect(() => {
+    if (!runtime) return;
+    const syncRoute = () => {
+      const nextPage = findPageForPath(runtime.blueprint.pages, window.location.pathname)
+        ?? runtime.blueprint.pages[0];
+      setPageId(nextPage?.id ?? null);
+      if (nextPage && window.location.pathname !== nextPage.path) {
+        const fallbackUrl = new URL(window.location.href);
+        fallbackUrl.pathname = nextPage.path;
+        window.history.replaceState({ pageId: nextPage.id }, "", `${fallbackUrl.pathname}${fallbackUrl.search}${fallbackUrl.hash}`);
+      }
+    };
+    window.addEventListener("popstate", syncRoute);
+    return () => window.removeEventListener("popstate", syncRoute);
+  }, [runtime]);
+
   const data = useMemo(() => new RuntimeDataSource(runtime?.records ?? {}), [runtime?.records]);
   const page = runtime?.blueprint.pages.find((item) => item.id === pageId);
+  const navigationTree = useMemo(() => buildNavigationTree(runtime?.blueprint.pages ?? []), [runtime?.blueprint.pages]);
+
+  function navigateToPage(nextPage: Page) {
+    const nextUrl = new URL(window.location.href);
+    nextUrl.pathname = nextPage.path;
+    const url = `${nextUrl.pathname}${nextUrl.search}${nextUrl.hash}`;
+    const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (url !== currentUrl) window.history.pushState({ pageId: nextPage.id }, "", url);
+    setPageId(nextPage.id);
+    setNotice(null);
+  }
 
   async function submit(entity: string, values: Record<string, unknown>) {
     const payload = Object.fromEntries(
@@ -175,16 +248,7 @@ function RuntimeApp() {
       )}
       <div className="runtime-layout" data-navigation={theme?.navigation ?? "sidebar"}>
         <nav className="runtime-nav" aria-label="Nawigacja aplikacji">
-          {runtime.blueprint.pages.filter((item) => item.in_menu).map((item) => (
-            <button
-              type="button"
-              key={item.id}
-              className={item.id === pageId ? "runtime-nav-active" : ""}
-              onClick={() => { setPageId(item.id); setNotice(null); }}
-            >
-              {item.title}
-            </button>
-          ))}
+          <NavigationItems nodes={navigationTree} pageId={pageId} onNavigate={navigateToPage} />
         </nav>
         <main className="runtime-content">
           {error && <p className="runtime-error" role="alert">{error}</p>}

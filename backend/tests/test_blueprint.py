@@ -343,6 +343,33 @@ def test_duplicate_page_path(doc):
     assert any("Ścieżka" in m for m in messages(doc))
 
 
+def test_page_menu_rejects_missing_parent(doc):
+    doc["pages"][1]["menu_parent_id"] = "brak"
+    assert any("nieistniejącej strony nadrzędnej" in m for m in messages(doc))
+
+
+def test_page_menu_rejects_self_parent(doc):
+    doc["pages"][1]["menu_parent_id"] = doc["pages"][1]["id"]
+    assert any("własną stroną nadrzędną" in m for m in messages(doc))
+
+
+def test_page_menu_rejects_cycles(doc):
+    doc["pages"][1]["menu_parent_id"] = doc["pages"][2]["id"]
+    doc["pages"][2]["menu_parent_id"] = doc["pages"][1]["id"]
+    assert any("zawiera cykl" in m for m in messages(doc))
+
+
+def test_page_menu_warns_when_parent_is_hidden(doc):
+    doc["pages"][1]["menu_parent_id"] = doc["pages"][0]["id"]
+    doc["pages"][0]["in_menu"] = False
+    result = load_document(doc)
+    assert result.ok
+    assert any(
+        problem.severity == "warning" and "jest ukryta w menu" in problem.message
+        for problem in result.problems
+    )
+
+
 def test_duplicate_node_id_on_page(doc):
     doc["pages"][1]["root"]["children"][0]["id"] = "k1"
     assert any("powtarza się" in m for m in messages(doc))

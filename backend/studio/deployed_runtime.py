@@ -12,13 +12,13 @@ from typing import Any
 from fastapi import HTTPException, Request, status
 from fastapi.responses import JSONResponse
 from sqlalchemy import create_engine
-from starlette.staticfiles import StaticFiles
 
 from core.loader import load_document
 from runtime.api import RuntimeConfig
 from runtime.licensing import LicenseManager, TrustStore
 from runtime.permissions import RuntimePrincipal
 from studio.app import create_app
+from studio.runtime_ui import RuntimeUIFiles
 
 
 def create_deployed_runtime():
@@ -106,7 +106,7 @@ def create_deployed_runtime():
     ui_path = Path(os.environ.get("BUSINESS_STUDIO_RUNTIME_UI_DIR", "/app/runtime-ui"))
     if not (ui_path / "index.html").is_file():
         raise RuntimeError("Obraz Runtime nie zawiera zbudowanego interfejsu.")
-    app.mount("/", StaticFiles(directory=ui_path, html=True), name="runtime-ui")
+    app.mount("/", RuntimeUIFiles(directory=ui_path, html=True), name="runtime-ui")
     return app
 
 

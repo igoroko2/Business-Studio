@@ -4,7 +4,7 @@ import { defineConfig } from "vite";
 // Interfejs aplikacji klienta — pliki statyczne wystawiane przez Runtime Engine.
 export default defineConfig({
   plugins: [react()],
-  base: "./",
+  base: "/",
   build: {
     outDir: "dist",
     emptyOutDir: true,

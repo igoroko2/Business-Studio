@@ -36,6 +36,30 @@ describe("strony", () => {
     expect(reducer(state, { type: "undo" }).blueprint.pages[0]).toMatchObject({ title: "Klienci", in_menu: true });
   });
 
+  it("edytuje trasę, ikonę i hierarchię menu dla strony", () => {
+    let state = withPage();
+    state = reducer(state, { type: "addPage", title: "Oferty" });
+    state = reducer(state, {
+      type: "updatePage",
+      pageId: "oferty",
+      changes: { path: "/sprzedaz/oferty", menu_parent_id: "klienci", menu_icon: "file" },
+    });
+    expect(state.blueprint.pages[1]).toMatchObject({
+      path: "/sprzedaz/oferty",
+      menu_parent_id: "klienci",
+      menu_icon: "file",
+    });
+  });
+
+  it("odrzuca nieprawidłowe, powielone ścieżki oraz cykliczne menu", () => {
+    let state = withPage();
+    state = reducer(state, { type: "addPage", title: "Oferty" });
+    expect(reducer(state, { type: "updatePage", pageId: "oferty", changes: { path: "/" } })).toBe(state);
+    expect(reducer(state, { type: "updatePage", pageId: "oferty", changes: { path: "/oferty/" } })).toBe(state);
+    state = reducer(state, { type: "updatePage", pageId: "klienci", changes: { menu_parent_id: "oferty" } });
+    expect(reducer(state, { type: "updatePage", pageId: "oferty", changes: { menu_parent_id: "klienci" } })).toBe(state);
+  });
+
   it("odrzuca pustą nazwę strony", () => {
     const state = withPage();
     expect(reducer(state, { type: "updatePage", pageId: "klienci", changes: { title: "  " } })).toBe(state);
@@ -65,6 +89,22 @@ describe("strony", () => {
     });
     state = reducer(state, { type: "removePage", pageId: "oferty" });
     expect(state.blueprint.roles[0]?.pages).toEqual(["klienci"]);
+  });
+
+  it("usuwa nadrzędną stronę z hierarchii jej podstron", () => {
+    let state = withPage();
+    state = reducer(state, { type: "addPage", title: "Oferty" });
+    state = reducer(state, { type: "updatePage", pageId: "oferty", changes: { menu_parent_id: "klienci" } });
+    state = reducer(state, { type: "removePage", pageId: "klienci" });
+    expect(state.blueprint.pages[0]?.menu_parent_id).toBeNull();
+  });
+
+  it("awansuje podstrony do menu głównego po ukryciu rodzica", () => {
+    let state = withPage();
+    state = reducer(state, { type: "addPage", title: "Oferty" });
+    state = reducer(state, { type: "updatePage", pageId: "oferty", changes: { menu_parent_id: "klienci" } });
+    state = reducer(state, { type: "updatePage", pageId: "klienci", changes: { in_menu: false } });
+    expect(state.blueprint.pages[1]?.menu_parent_id).toBeNull();
   });
 });
 

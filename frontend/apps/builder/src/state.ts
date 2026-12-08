@@ -15,6 +15,7 @@ import {
   moveSibling,
   nextId,
   removeNode,
+  PAGE_MENU_ICONS,
   setProp,
   setResponsive,
   type Blueprint,
@@ -24,6 +25,8 @@ import {
 } from "@business-studio/renderer";
 
 const HISTORY_LIMIT = 100;
+const PAGE_PATH_PATTERN = /^\/(?:[a-z0-9][a-z0-9-]*(?:\/[a-z0-9][a-z0-9-]*)*)?$/;
+const PAGE_MENU_ICON_IDS = new Set<string>(PAGE_MENU_ICONS.map((icon) => icon.id));
 
 export interface BuilderState {
   blueprint: Blueprint;
@@ -43,7 +46,11 @@ export type BuilderAction =
   | { type: "selectPage"; pageId: string }
   | { type: "select"; nodeId: string | null; additive?: boolean }
   | { type: "addPage"; title: string }
-  | { type: "updatePage"; pageId: string; changes: Partial<Pick<Page, "title" | "in_menu">> }
+  | {
+      type: "updatePage";
+      pageId: string;
+      changes: Partial<Pick<Page, "title" | "path" | "in_menu" | "menu_parent_id" | "menu_icon">>;
+    }
   | { type: "movePage"; pageId: string; delta: -1 | 1 }
   | { type: "removePage"; pageId: string }
   | { type: "setEntities"; entities: Blueprint["entities"] }
@@ -81,6 +88,23 @@ export function initialState(blueprint: Blueprint): BuilderState {
 
 export function currentPage(state: BuilderState): Page | undefined {
   return state.blueprint.pages.find((p) => p.id === state.pageId);
+}
+
+export function canSetPageMenuParent(pages: Page[], pageId: string, parentId: string | null): boolean {
+  if (parentId === null) return true;
+  if (parentId === pageId || !pages.some((page) => page.id === parentId)) return false;
+  const visited = new Set<string>();
+  let currentId: string | null = parentId;
+  while (currentId) {
+    if (currentId === pageId || visited.has(currentId)) return false;
+    visited.add(currentId);
+    currentId = pages.find((page) => page.id === currentId)?.menu_parent_id ?? null;
+  }
+  return true;
+}
+
+export function isValidPagePath(path: string): boolean {
+  return PAGE_PATH_PATTERN.test(path);
 }
 
 /** Zastępuje Blueprint, zapamiętując poprzedni w historii. */
@@ -282,6 +306,8 @@ export function createReducer(registry: ComponentRegistry) {
           title: action.title || "Nowa strona",
           path: state.blueprint.pages.length === 0 ? "/" : `/${id.replace(/_/g, "-")}`,
           in_menu: true,
+          menu_parent_id: null,
+          menu_icon: null,
           root: {
             id: "root",
             type: "page",
@@ -305,10 +331,27 @@ export function createReducer(registry: ComponentRegistry) {
           changes.title = changes.title.trim();
           if (!changes.title) return state;
         }
+        if (typeof changes.path === "string") {
+          changes.path = changes.path.trim();
+          if (!isValidPagePath(changes.path)) return state;
+          if (state.blueprint.pages.some((item) => item.id !== page.id && item.path === changes.path)) return state;
+        }
+        if ("menu_parent_id" in changes && !canSetPageMenuParent(
+          state.blueprint.pages,
+          page.id,
+          changes.menu_parent_id ?? null,
+        )) return state;
+        if (changes.menu_icon !== undefined && changes.menu_icon !== null && !PAGE_MENU_ICON_IDS.has(changes.menu_icon)) {
+          return state;
+        }
         if (Object.entries(changes).every(([key, value]) => page[key as keyof Page] === value)) return state;
-        const pages = state.blueprint.pages.map((item) =>
-          item.id === action.pageId ? { ...item, ...changes } : item,
-        );
+        const pages = state.blueprint.pages.map((item) => {
+          if (item.id === action.pageId) return { ...item, ...changes };
+          if (changes.in_menu === false && item.menu_parent_id === action.pageId) {
+            return { ...item, menu_parent_id: null };
+          }
+          return item;
+        });
         return commit(state, { ...state.blueprint, pages });
       }
 
@@ -324,10 +367,13 @@ export function createReducer(registry: ComponentRegistry) {
       case "removePage": {
         const pages = state.blueprint.pages.filter((p) => p.id !== action.pageId);
         const pageId = state.pageId === action.pageId ? (pages[0]?.id ?? null) : state.pageId;
+        const pagesWithoutDeletedParent = pages.map((page) =>
+          page.menu_parent_id === action.pageId ? { ...page, menu_parent_id: null } : page,
+        );
         const roles = state.blueprint.roles.map((role) =>
           role.pages ? { ...role, pages: role.pages.filter((id) => id !== action.pageId) } : role,
         );
-        return commit(state, { ...state.blueprint, pages, roles }, { pageId, selectedId: null, selectedIds: [] });
+        return commit(state, { ...state.blueprint, pages: pagesWithoutDeletedParent, roles }, { pageId, selectedId: null, selectedIds: [] });
       }
 
       case "addComponent": {

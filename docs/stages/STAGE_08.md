@@ -1,6 +1,6 @@
 # Etap 8 — Professional Builder & UI/UX
 
-**Status:** PR #28–#31 są scalone do `main` (commit `90f708cdd1a0c8dc40a91bc4119c39caceafa0b8`); wszystkie checki PR #31 przeszły. Bieżący projektant stron i menu jest wypchnięty na gałąź `codex/stage-8-page-navigation`; lokalne testy, typecheck i buildy przeszły. Draft PR oczekuje na utworzenie ręczne, ponieważ integracja GitHub odrzuciła żądanie API kodem 403. Etap 8 pozostaje otwarty do dalszej nawigacji, ręcznego odbioru oraz bezpiecznego testu publikacji i wdrożenia.
+**Status:** PR #28–#32 są scalone do `main` (merge commit `919f123330bad62a53966fa8e456e7ab9050413e`); pięć checków PR #32 przeszło. Zagnieżdżone menu i routing stron są w toku na gałęzi `codex/stage-8-menu-routing`; lokalne testy, typecheck, Ruff i buildy przeszły. Bieżąca gałąź nie ma jeszcze PR ani CI. Etap 8 pozostaje otwarty do dalszej ergonomii, testów użytkowych, ręcznego odbioru i bezpiecznego testu publikacji oraz wdrożenia.
 
 ## 1. Cel i granice
 
@@ -171,9 +171,14 @@ Business Studio jest wewnętrznym narzędziem firmy wdrożeniowej, nie publiczny
 - Lista stron pozwala zmieniać kolejność, etykietę menu i widoczność pozycji w menu Runtime. Zmiany treści trafiają do Blueprintu i obsługują Undo/Redo.
 - UI rozdziela widoczność pozycji menu od uprawnień roli. Runtime API nadal zwraca wyłącznie strony dozwolone dla aktywnej roli.
 - Reducer czyści odniesienia do usuniętej strony w jawnych listach dostępu ról.
-- Do dalszej realizacji pozostają grupy i podmenu, ikony, routing i parametry stron oraz role konfigurowane bezpośrednio w projektancie menu.
-- Weryfikacja bieżącej gałęzi: **114 testów frontendowych passed**; TypeScript czterech projektów oraz produkcyjne buildy obu aplikacji — zaliczone. `npm` nie ma w środowisku, a `pnpm` blokuje się przy tworzeniu symlinka workspace; komendy uruchomiono bezpośrednio przez Node i lokalne zależności.
-- Ręczny odbiór w przeglądarce pominięto na prośbę użytkownika. Gałąź jest wypchnięta; oczekuje na ręczne utworzenie PR i GitHub Actions.
+- PR #32 włączył do `main` edycję nazwy i widoczności strony, kolejności menu oraz czyszczenie list uprawnień po usunięciu strony.
+- Aktualna gałąź rozszerza to o statyczne ścieżki URL, hierarchię i ograniczony zestaw ikon menu. Zmiany w rodzicu, ścieżce i ikonie należą do wersjonowanego Blueprintu i Undo/Redo.
+- Ukrycie rodzica w Builderze automatycznie odłącza jego bezpośrednie dzieci od tego rodzica w jednej operacji Undo; ukryty rodzic nie tworzy niewidocznego poziomu menu.
+- Walidacja wykrywa nieistniejącego rodzica, samoodwołanie i cykl; ukryty rodzic zgłasza ostrzeżenie. Runtime zwraca wyłącznie strony dozwolone dla roli oraz promuje dziecko do menu głównego, gdy rodzic jest niedostępny.
+- Oba Runtime UI (Preview i instalacja wdrożona) obsługują bezpośrednie odświeżenie ścieżki strony przez bezpieczny SPA fallback; brakujące assety nie są zamieniane na `index.html`.
+- Ograniczenia: trasy są statyczne, parametry URL dla stron nie są obsługiwane, a ikony są znakami z whitelisty. Role nadal edytuje oddzielne narzędzie Uprawnienia, nie projektant menu.
+- Weryfikacja bieżącej gałęzi: backend **200 passed, 5 skipped**; Vitest **123 passed**; TypeScript czterech projektów, dwa buildy Vite i Ruff — zaliczone. Testy PostgreSQL wymagają `TEST_DATABASE_URL`; pozostały dwa ostrzeżenia deprecacyjne.
+- PR i GitHub Actions dla tej gałęzi jeszcze nie istnieją. Ręcznego odbioru w przeglądarce nie wykonano na prośbę użytkownika.
 
 ### 8.7 — Testy użytkowe i odbiór Etapu 8
 

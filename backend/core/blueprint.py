@@ -116,6 +116,10 @@ class Page(StrictModel):
     title: str = Field(min_length=1, max_length=120)
     path: str = Field(pattern=PAGE_PATH)
     in_menu: bool = True
+    menu_parent_id: str | None = Field(default=None, pattern=IDENTIFIER)
+    menu_icon: Literal[
+        "home", "users", "briefcase", "file", "chart", "calendar", "inventory", "settings"
+    ] | None = None
     root: ViewNode
 
 
