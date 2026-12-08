@@ -244,6 +244,66 @@ def test_simple_pattern_is_allowed(doc):
     assert not any("zagnieżdżone" in m for m in messages(doc))
 
 
+def _manual_workflow(steps: list[dict]) -> dict:
+    return {
+        "id": "przeplyw",
+        "name": "Przepływ testowy",
+        "trigger": {"event": "manual"},
+        "steps": steps,
+    }
+
+
+def test_reserved_entity_prefix_is_rejected(doc):
+    for name in ("business_studio_workflow_runs", "business_studio_schema_migrations"):
+        document = copy.deepcopy(doc)
+        document["entities"].append(
+            {
+                "name": name,
+                "label": "Zarezerwowana",
+                "fields": [{"name": "nazwa", "label": "Nazwa", "type": "text"}],
+            }
+        )
+        assert any("zarezerwowana" in m and name in m for m in messages(document))
+
+
+def test_entity_name_similar_to_reserved_prefix_is_allowed(doc):
+    doc["entities"].append(
+        {
+            "name": "business_studio",
+            "label": "Podobna nazwa",
+            "fields": [{"name": "nazwa", "label": "Nazwa", "type": "text"}],
+        }
+    )
+    assert not any("zarezerwowana" in m for m in messages(doc))
+
+
+def test_delete_record_for_missing_entity_is_rejected(doc):
+    doc["workflows"] = [
+        _manual_workflow([{"type": "delete_record", "entity": "nie_ma", "record_id": "1"}])
+    ]
+    assert any("Nieistniejąca encja" in m and "nie_ma" in m for m in messages(doc))
+
+
+def test_delete_record_for_existing_entity_is_allowed(doc):
+    doc["workflows"] = [
+        _manual_workflow([{"type": "delete_record", "entity": "klient", "record_id": "1"}])
+    ]
+    assert messages(doc) == []
+
+
+def test_integration_call_is_reported_as_warning(doc):
+    doc["workflows"] = [
+        _manual_workflow([{"type": "integration_call", "integration": "powiadom"}])
+    ]
+    result = load_document(doc)
+    assert result.ok  # ostrzeżenie nie blokuje
+    assert any(
+        p.severity == "warning" and "powiadom" in p.message and "hosta" in p.message
+        for p in result.problems
+    )
+    assert not any("powiadom" in m for m in messages(doc))
+
+
 def test_warning_when_no_admin_role(doc):
     doc["roles"][0]["admin"] = False
     result = load_document(doc)
