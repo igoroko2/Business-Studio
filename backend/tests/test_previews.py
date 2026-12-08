@@ -74,6 +74,10 @@ def test_preview_starts_fixed_runtime_with_isolated_database_and_token(
         ui_response = connection.getresponse()
         assert ui_response.status == 200
         assert b'id="root"' in ui_response.read()
+        connection.request("GET", "/klienci")
+        direct_page_response = connection.getresponse()
+        assert direct_page_response.status == 200
+        assert b'id="root"' in direct_page_response.read()
         instance_dirs = list(root.glob("preview-*"))
         assert len(instance_dirs) == 1
         assert (instance_dirs[0] / "preview.sqlite3").is_file()
