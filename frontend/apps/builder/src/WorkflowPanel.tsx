@@ -3,15 +3,93 @@ import type {
   EntityField,
   Workflow,
   WorkflowCondition,
+  WorkflowOutput,
   WorkflowParameter,
   WorkflowStep,
   WorkflowTrigger,
   WorkflowValue,
 } from "@business-studio/renderer";
 import { useEffect, useState, type FormEvent } from "react";
-import { variableNamesFromReferences, workflowReferencesForStep, workflowTriggerReferences } from "./workflowReferences";
+import {
+  collectWorkflowScalarOutputNames,
+  variableNamesFromReferences,
+  workflowReferencesForStep,
+  workflowTriggerReferences,
+} from "./workflowReferences";
 
 type Role = { name: string; label: string };
+
+function WorkflowOutputsEditor({
+  workflow,
+  onChange,
+}: {
+  workflow: Workflow;
+  onChange: (outputs: WorkflowOutput[]) => void;
+}) {
+  const outputs = workflow.outputs ?? [];
+  const variables = collectWorkflowScalarOutputNames(workflow.steps);
+  const isManual = workflow.trigger.event === "manual";
+
+  function addOutput() {
+    const available = variables.find((name) => !outputs.some((output) => output.name === name));
+    if (!available || outputs.length >= 25 || !isManual) return;
+    onChange([...outputs, { name: available, label: `Wynik ${outputs.length + 1}` }]);
+  }
+
+  return (
+    <section className="bs-workflow-outputs" aria-label={`Wyniki workflow ${workflow.name}`}>
+      <h3>Wyniki workflow</h3>
+      <p>Wybierz zmienne dostępne po zakończeniu. W Runtime wyświetlane są tylko wartości skalarne; wyniki nie trafiają do historii wykonań.</p>
+      {!isManual && outputs.length > 0 && (
+        <p className="bs-error" role="alert">Wyniki są dostępne tylko dla workflow ręcznych. Usuń je albo zmień wyzwalacz.</p>
+      )}
+      {outputs.map((output, index) => {
+        const valid = variables.includes(output.name);
+        const usedByOthers = new Set(outputs.filter((_, itemIndex) => itemIndex !== index).map((item) => item.name));
+        const choices = variables.filter((name) => name === output.name || !usedByOthers.has(name));
+        return (
+          <div className="bs-workflow-output-row" key={index}>
+            <label>
+              Etykieta
+              <input
+                value={output.label}
+                maxLength={120}
+                onChange={(event) => onChange(outputs.map((item, itemIndex) =>
+                  itemIndex === index ? { ...item, label: event.target.value } : item,
+                ))}
+              />
+            </label>
+            <label>
+              Zmienna końcowa
+              <select
+                aria-label={`Zmienna wyniku ${index + 1}`}
+                aria-invalid={!valid}
+                value={output.name}
+                onChange={(event) => onChange(outputs.map((item, itemIndex) =>
+                  itemIndex === index ? { ...item, name: event.target.value } : item,
+                ))}
+              >
+                {!valid && <option value={output.name} disabled>{output.name} — nie jest bezpieczną zmienną skalarną końcową</option>}
+                {choices.map((name) => <option key={name} value={name}>{name}</option>)}
+              </select>
+            </label>
+            <button type="button" className="bs-danger" aria-label={`Usuń wynik ${output.label}`} onClick={() =>
+              onChange(outputs.filter((_, itemIndex) => itemIndex !== index))
+            }>
+              Usuń
+            </button>
+          </div>
+        );
+      })}
+      {variables.length === 0 && (
+        <p className="bs-feature-note">Ustaw zmienną tekstową, liczbową lub logiczną poza pętlą. Wynik musi być dostępny po każdej ścieżce.</p>
+      )}
+      <button type="button" onClick={addOutput} disabled={!isManual || outputs.length >= 25 || variables.every((name) => outputs.some((output) => output.name === name))}>
+        + Dodaj wynik
+      </button>
+    </section>
+  );
+}
 
 export function WorkflowPanel({
   workflows,
@@ -240,6 +318,10 @@ export function WorkflowPanel({
             triggerParameters={workflow.trigger.parameters ?? []}
             triggerLabel={workflowTriggerLabel(workflow.trigger, entities)}
             onChange={(steps) => update(index, { steps })}
+          />
+          <WorkflowOutputsEditor
+            workflow={workflow}
+            onChange={(outputs) => update(index, { outputs })}
           />
           {workflow.trigger.event === "manual" && (
             <section className="bs-workflow-test" aria-label={`Test workflow ${workflow.name}`}>

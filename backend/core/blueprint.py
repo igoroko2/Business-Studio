@@ -201,6 +201,13 @@ class WorkflowParameter(StrictModel):
     required: bool = True
 
 
+class WorkflowOutput(StrictModel):
+    """Explicit, response-only scalar exposed by an administrator-run workflow."""
+
+    name: str = Field(pattern=IDENTIFIER)
+    label: str = Field(min_length=1, max_length=120)
+
+
 class WorkflowTrigger(StrictModel):
     event: Literal["manual", "scheduled", "record.created", "record.updated", "record.deleted"]
     entity: str | None = Field(default=None, pattern=IDENTIFIER)
@@ -314,6 +321,7 @@ class Workflow(StrictModel):
     run_as_role: str | None = Field(default=None, pattern=IDENTIFIER)
     condition: WorkflowCondition | None = None
     steps: list[WorkflowStep] = Field(min_length=1, max_length=100)
+    outputs: list[WorkflowOutput] = Field(default_factory=list, max_length=25)
 
 
 # ---------------------------------------------------------------- dokument

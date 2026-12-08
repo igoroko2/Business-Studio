@@ -58,6 +58,52 @@ function PropEditor({
   const id = `prop-${name}`;
   const shownValue = value === undefined ? def.default : value;
 
+  if (node.type === "text" && name === "workflow_id") {
+    const workflows = (blueprint.workflows ?? []).filter((workflow) =>
+      workflow.enabled !== false &&
+      workflow.trigger.event === "manual" &&
+      (workflow.outputs?.length ?? 0) > 0,
+    );
+    return (
+      <label htmlFor={id} className="bs-prop">
+        <span>{def.label}</span>
+        <select
+          id={id}
+          value={typeof shownValue === "string" ? shownValue : ""}
+          onChange={(event) => {
+            const workflow = workflows.find((item) => item.id === event.target.value);
+            onChangeMany({
+              workflow_id: event.target.value || undefined,
+              workflow_output: workflow?.outputs?.[0]?.name,
+            });
+          }}
+        >
+          <option value="">— wybierz workflow —</option>
+          {workflows.map((workflow) => <option key={workflow.id} value={workflow.id}>{workflow.name}</option>)}
+        </select>
+      </label>
+    );
+  }
+
+  if (node.type === "text" && name === "workflow_output") {
+    const workflow = blueprint.workflows?.find((item) => item.id === node.props?.workflow_id);
+    const outputs = workflow?.outputs ?? [];
+    return (
+      <label htmlFor={id} className="bs-prop">
+        <span>{def.label}</span>
+        <select
+          id={id}
+          value={typeof shownValue === "string" ? shownValue : ""}
+          disabled={outputs.length === 0}
+          onChange={(event) => onChange(name, event.target.value || undefined)}
+        >
+          <option value="">— wybierz wynik —</option>
+          {outputs.map((output) => <option key={output.name} value={output.name}>{output.label} · {output.name}</option>)}
+        </select>
+      </label>
+    );
+  }
+
   if (node.type === "button" && name === "action") {
     return (
       <label htmlFor={id} className="bs-prop">
@@ -168,7 +214,11 @@ function PropEditor({
                   def.field_types ?? (node.type === "stat" && name === "value_field" ? ["integer", "decimal"] : undefined),
                 ).map((field) => ({ value: field.name, label: fieldOptionLabel(field) }))
               : (blueprint.workflows ?? [])
-                  .filter((workflow) => workflow.enabled !== false && workflow.trigger.event === "manual")
+                  .filter((workflow) =>
+                    workflow.enabled !== false &&
+                    workflow.trigger.event === "manual" &&
+                    (node.type !== "text" || (workflow.outputs?.length ?? 0) > 0),
+                  )
                   .map((workflow) => ({ value: workflow.id, label: workflow.name }));
       if (def.type === "field") {
         return (
@@ -505,7 +555,15 @@ export function PropertiesPanel({
   const entries = Object.entries(definition.props).filter(
     ([name]) =>
       name !== "entity" &&
-      (name !== "workflow_id" || node.props?.action === "run_workflow") &&
+      (name !== "workflow_id" || node.props?.action === "run_workflow" || (
+        node.type === "text" && node.props?.content_source === "workflow_output"
+      )) &&
+      (name !== "workflow_output" || (
+        node.type === "text" && node.props?.content_source === "workflow_output"
+      )) &&
+      (name !== "content" || (
+        node.type !== "text" || node.props?.content_source !== "workflow_output"
+      )) &&
       (name !== "filter_interactive" || (
         node.type === "table" &&
         fieldOptions(blueprint, node.props?.entity).some((field) =>

@@ -6,6 +6,34 @@ import { RenderView, snapCanvasDimension } from "./render";
 import type { ViewNode } from "./blueprint";
 
 describe("layout rendered from Blueprint", () => {
+  it("renders a declared workflow output as escaped text", () => {
+    const root: ViewNode = {
+      id: "result",
+      type: "text",
+      props: {
+        content: "fallback",
+        content_source: "workflow_output",
+        workflow_id: "save_result",
+        workflow_output: "message",
+      },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{
+          data: new SampleDataSource([]),
+          entities: [],
+          mode: "runtime",
+          workflowOutputs: { save_result: { message: "<b>Gotowe</b>" } },
+        }}
+      />,
+    );
+
+    expect(html).toContain("&lt;b&gt;Gotowe&lt;/b&gt;");
+    expect(html).not.toContain("<b>Gotowe</b>");
+  });
+
   it("snaps Canvas dimensions to the configured grid and respects limits", () => {
     expect(snapCanvasDimension(38, 5, 10, 100, true)).toBe(40);
     expect(snapCanvasDimension(107, 8, 0, 2000, true)).toBe(104);

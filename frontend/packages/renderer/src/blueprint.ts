@@ -148,6 +148,13 @@ export interface WorkflowParameter {
   required?: boolean;
 }
 
+export interface WorkflowOutput {
+  name: string;
+  label: string;
+}
+
+export type WorkflowOutputValue = string | number | boolean | null;
+
 export type WorkflowStep =
   | { type: "set_variable"; name: string; value: WorkflowValue }
   | { type: "create_record"; entity: string; values: Record<string, WorkflowValue> }
@@ -167,6 +174,7 @@ export interface Workflow {
   run_as_role?: string | null;
   condition?: WorkflowCondition | null;
   steps: WorkflowStep[];
+  outputs?: WorkflowOutput[];
 }
 
 export interface Blueprint {

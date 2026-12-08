@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import type { WorkflowStep, WorkflowTrigger } from "@business-studio/renderer";
-import { collectWorkflowVariableNames, variableNamesFromReferences, workflowReferencesForStep } from "./workflowReferences";
+import {
+  collectWorkflowScalarOutputNames,
+  collectWorkflowVariableNames,
+  variableNamesFromReferences,
+  workflowReferencesForStep,
+} from "./workflowReferences";
 
 const trigger: WorkflowTrigger = { event: "record.created", entity: "customer" };
 const entities = [{ name: "customer", label: "Klient", fields: [{ name: "name", label: "Nazwa", type: "text" as const }] }];
@@ -50,5 +55,17 @@ describe("workflow reference options", () => {
     expect(collectWorkflowVariableNames(nested)).toEqual([]);
     expect(workflowReferencesForStep({ event: "manual" }, entities, [], ["customer"]).at(-1)).toBe("variables.customer");
     expect(variableNamesFromReferences(["variables.customer.name", "variables.customer", "trigger.event"])).toEqual(["customer"]);
+  });
+
+  it("offers scalar outputs while excluding record collections and integration responses", () => {
+    const steps: WorkflowStep[] = [
+      { type: "query_records", entity: "customer", variable: "customers", limit: 10 },
+      { type: "set_variable", name: "customers_copy", value: { ref: "variables.customers" } },
+      { type: "integration_call", integration: "sync", result_variable: "response" },
+      { type: "set_variable", name: "response_copy", value: { ref: "variables.response" } },
+      { type: "set_variable", name: "message", value: "Gotowe" },
+    ];
+
+    expect(collectWorkflowScalarOutputNames(steps)).toEqual(["message"]);
   });
 });

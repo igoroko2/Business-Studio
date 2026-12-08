@@ -702,6 +702,7 @@ def test_manual_workflow_endpoint_is_admin_only_and_logs_runs(blueprint, engine)
             name="Zadanie administratora",
             trigger=WorkflowTrigger(event="manual"),
             steps=[{"type": "set_variable", "name": "done", "value": True}],
+            outputs=[{"name": "done", "label": "Gotowe"}],
         )
     ]
     apply_schema(engine, blueprint)
@@ -715,8 +716,11 @@ def test_manual_workflow_endpoint_is_admin_only_and_logs_runs(blueprint, engine)
             )
         )
     )
-    assert admin.post("/api/runtime/workflows/admin_job/run").json()["status"] == "success"
+    result = admin.post("/api/runtime/workflows/admin_job/run").json()
+    assert result["status"] == "success"
+    assert result["outputs"] == {"done": True}
     assert admin.get("/api/runtime/workflows/runs").json()[0]["workflow_id"] == "admin_job"
+    assert '"outputs"' not in admin.get("/api/runtime/workflows/runs").text
 
     reader = TestClient(
         create_app(
@@ -730,6 +734,30 @@ def test_manual_workflow_endpoint_is_admin_only_and_logs_runs(blueprint, engine)
     )
     assert reader.post("/api/runtime/workflows/admin_job/run").status_code == 403
     assert reader.get("/api/runtime/workflows/runs").status_code == 403
+
+
+def test_manual_workflow_outputs_are_bounded_and_exclude_structured_values():
+    from core.blueprint import WorkflowOutput
+    from runtime.workflows import WorkflowExecutor
+
+    workflow = Workflow(
+        id="scalar_outputs",
+        name="Wyniki skalarne",
+        trigger=WorkflowTrigger(event="manual"),
+        steps=[{"type": "set_variable", "name": "result", "value": "ok"}],
+        outputs=[
+            WorkflowOutput(name="message", label="Komunikat"),
+            WorkflowOutput(name="records", label="Rekordy"),
+            WorkflowOutput(name="large", label="Długi tekst"),
+        ],
+    )
+
+    result = WorkflowExecutor._safe_manual_outputs(
+        workflow,
+        {"message": "Gotowe", "records": [{"id": 1}], "large": "x" * 5_001},
+    )
+
+    assert result == {"message": "Gotowe", "large": "x" * 5_000}
 
 
 def test_manual_workflow_parameters_are_validated_and_not_written_to_run_logs(blueprint, engine):

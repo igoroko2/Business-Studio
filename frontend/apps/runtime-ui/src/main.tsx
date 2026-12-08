@@ -5,12 +5,14 @@ import {
   type Blueprint,
   type DataRecord,
   type Page,
+  type WorkflowOutputValue,
 } from "@business-studio/renderer";
-import { StrictMode, useCallback, useEffect, useMemo, useState } from "react";
+import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import { buildNavigationTree, findPageForPath, type NavigationNode } from "./navigation";
 import { RuntimeDataSource } from "./runtime-data";
+import { parseWorkflowOutputs } from "./workflow-outputs";
 import "../../../packages/renderer/src/responsive.css";
 import "./runtime.css";
 
@@ -87,6 +89,8 @@ function RuntimeApp() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [previewRole, setPreviewRole] = useState(requestedPreviewRole ?? "");
+  const [workflowOutputs, setWorkflowOutputs] = useState<Record<string, Record<string, WorkflowOutputValue>>>({});
+  const activeRoleRef = useRef(previewRole);
   const [license, setLicense] = useState<RuntimeLicenseStatus | null>(null);
 
   const load = useCallback(async (requestedRole = previewRole) => {
@@ -99,7 +103,10 @@ function RuntimeApp() {
       if (!blueprintResponse.ok) throw await responseError(blueprintResponse);
       const blueprint = await blueprintResponse.json() as Blueprint;
       const activeRole = requestedRole || blueprint.roles[0]?.name || "";
-      if (!requestedRole && activeRole) setPreviewRole(activeRole);
+      if (!requestedRole && activeRole) {
+        activeRoleRef.current = activeRole;
+        setPreviewRole(activeRole);
+      }
       const records = await Promise.all(blueprint.entities.map(async (entity) => {
         const response = await fetch(`/api/runtime/${encodeURIComponent(entity.name)}`, {
           credentials: "same-origin",
@@ -207,6 +214,12 @@ function RuntimeApp() {
   }
 
   async function runManualWorkflow(workflowId: string, parameters?: Record<string, unknown>) {
+    const requestedRole = previewRole;
+    setWorkflowOutputs((current) => {
+      const next = { ...current };
+      delete next[workflowId];
+      return next;
+    });
     const response = await fetch(`/api/runtime/workflows/${encodeURIComponent(workflowId)}/run`, {
       method: "POST",
       credentials: "same-origin",
@@ -217,7 +230,13 @@ function RuntimeApp() {
       ...(parameters === undefined ? {} : { body: JSON.stringify({ parameters }) }),
     });
     if (!response.ok) throw await responseError(response);
-    if (await load(previewRole)) setNotice("Workflow został uruchomiony.");
+    const body = await response.json() as { outputs?: unknown };
+    if (activeRoleRef.current !== requestedRole) return;
+    setWorkflowOutputs((current) => ({
+      ...current,
+      [workflowId]: parseWorkflowOutputs(body.outputs),
+    }));
+    if (await load(requestedRole)) setNotice("Workflow został uruchomiony.");
   }
 
   if (loading && !runtime) return <main className="runtime-message">Ładowanie aplikacji…</main>;
@@ -247,7 +266,10 @@ function RuntimeApp() {
             <select
               value={previewRole}
               onChange={(event) => {
-                setPreviewRole(event.target.value);
+                const nextRole = event.target.value;
+                activeRoleRef.current = nextRole;
+                setWorkflowOutputs({});
+                setPreviewRole(nextRole);
               }}
             >
               {runtime.blueprint.roles.map((role) => (
@@ -280,6 +302,7 @@ function RuntimeApp() {
                 data,
                 entities: runtime.blueprint.entities,
                 workflows: runtime.blueprint.workflows ?? [],
+                workflowOutputs,
                 mode: "runtime",
                 onSubmit: submit,
                 onUpdate: updateRecord,

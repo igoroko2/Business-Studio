@@ -13,6 +13,31 @@ const entities = [{
 }];
 
 describe("WorkflowPanel visual configuration", () => {
+  it("lets administrators declare final workflow outputs without editing JSON", () => {
+    const markup = renderToStaticMarkup(
+      <WorkflowPanel
+        workflows={[{
+          id: "save_result",
+          name: "Zapisz wynik",
+          trigger: { event: "manual" },
+          steps: [{ type: "set_variable", name: "message", value: "Gotowe" }],
+          outputs: [{ name: "message", label: "Komunikat" }],
+        }]}
+        entities={entities}
+        roles={[]}
+        previewId={null}
+        previewKey=""
+        previewCurrent={false}
+        onChange={() => undefined}
+      />,
+    );
+
+    expect(markup).toContain("Wyniki workflow");
+    expect(markup).toContain('aria-label="Zmienna wyniku 1"');
+    expect(markup).toContain("message");
+    expect(markup).toContain("nie trafiają do historii wykonań");
+  });
+
   it("renders common data and branch steps as forms instead of raw JSON", () => {
     const markup = renderToStaticMarkup(
       <WorkflowPanel

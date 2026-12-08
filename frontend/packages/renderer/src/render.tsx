@@ -8,7 +8,7 @@
 
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
-import type { Entity, EntityField, ResponsiveLayout, ViewNode, Workflow, WorkflowParameter } from "./blueprint";
+import type { Entity, EntityField, ResponsiveLayout, ViewNode, Workflow, WorkflowOutputValue, WorkflowParameter } from "./blueprint";
 import { aggregate, buildRelationLookupRequests, groupSum, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, tableFilterConfig, type Aggregate, type DataPage, type DataRecord, type DataSource } from "./data";
 
 const EMPTY_COLUMNS: string[] = [];
@@ -18,6 +18,8 @@ export interface RenderContext {
   data: DataSource;
   entities: Entity[];
   workflows?: Workflow[];
+  /** Response-only values from explicit admin-run workflow outputs; never loaded from run history. */
+  workflowOutputs?: Record<string, Record<string, WorkflowOutputValue>>;
   /** Tryb edycji: węzły można zaznaczać (Canvas). W aplikacji klienta wyłączony. */
   editing?: boolean;
   /** Runtime udostępnia interakcje i zapis; Canvas pozostaje podglądem projektu. */
@@ -65,7 +67,17 @@ function renderLeaf(node: ViewNode, ctx: RenderContext): ReactNode {
   switch (node.type) {
     case "text": {
       const variant = prop<string>(node, "variant", "body");
-      const content = prop(node, "content", "");
+      let content = prop(node, "content", "");
+      if (prop<string>(node, "content_source", "static") === "workflow_output") {
+        const workflowId = node.props?.workflow_id;
+        const outputName = node.props?.workflow_output;
+        const output = typeof workflowId === "string" && typeof outputName === "string"
+          ? ctx.workflowOutputs?.[workflowId]?.[outputName]
+          : undefined;
+        content = output === undefined || output === null
+          ? (ctx.mode === "builder" ? "Wynik pojawi się po uruchomieniu workflow." : "—")
+          : String(output);
+      }
       if (variant === "heading") return <h2>{content}</h2>;
       if (variant === "caption") return <small>{content}</small>;
       return <p>{content}</p>;

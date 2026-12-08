@@ -1107,6 +1107,37 @@ body {
   background: var(--panel-muted);
 }
 
+.bs-workflow-outputs {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--panel-muted);
+}
+.bs-workflow-outputs h3 { margin: 0; font-size: 14px; }
+.bs-workflow-outputs > p { margin: 0; color: var(--muted); font-size: 12px; }
+.bs-workflow-output-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 1fr) minmax(160px, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+}
+.bs-workflow-output-row label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.bs-workflow-output-row input,
+.bs-workflow-output-row select {
+  min-width: 0;
+  padding: 7px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+@media (max-width: 680px) {
+  .bs-workflow-output-row { grid-template-columns: 1fr; }
+}
+
 .bs-workflow-test-actions {
   display: flex;
   align-items: center;

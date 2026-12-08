@@ -63,6 +63,9 @@
       "container": false,
       "props": {
         "content": { "type": "string", "label": "Treść", "group": "Ogólne", "default": "" },
+        "content_source": { "type": "enum", "label": "Źródło treści", "group": "Dane", "default": "static", "options": ["static", "workflow_output"] },
+        "workflow_id": { "type": "string", "label": "Workflow ręczny", "group": "Dane" },
+        "workflow_output": { "type": "string", "label": "Wynik workflow", "group": "Dane" },
         "variant": {
           "type": "enum",
           "label": "Styl",

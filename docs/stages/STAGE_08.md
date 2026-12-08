@@ -1,6 +1,6 @@
 # Etap 8 — Professional Builder & UI/UX
 
-**Status:** PR #28–#39 są scalone do `main`; użytkownik potwierdził scalanie PR #39. Bieżąca gałąź `codex/stage-8-field-picker` rozwija Inspector i Data Binding Designer. Manualne workflow mają typowane parametry wejściowe, formularz testu w Builderze i formularz uruchomienia w Runtime; backend sprawdza zakres, wymagane pola i typy, a logi pomijają wartości wejściowe. Lokalnie: backend 215 passed, 5 skipped; Vitest 157, TypeScript czterech projektów, buildy Vite obu UI, Ruff i `git diff --check` — zaliczone. Pięć testów PostgreSQL pominięto bez `TEST_DATABASE_URL`. Bieżące poprawki nie mają PR ani CI; odbiór UI pozostaje otwarty. Etap 8.8 jest w toku, Etap 8 nie jest ukończony.
+**Status:** PR #28–#39 są scalone do `main`; użytkownik potwierdził scalanie PR #39. Bieżąca gałąź `codex/stage-8-field-picker` rozwija Inspector i Data Binding Designer. Komponent Tekst może wyświetlić jawnie zadeklarowany wynik aktywnego manualnego workflow; backend waliduje dostępność zmiennej na każdej ścieżce, ogranicza odpowiedź do wartości skalarnych i nie zapisuje jej w historii. Alias zmiennej z wyniku zapytania lub integracji jest traktowany jako potencjalna struktura i nie jest proponowany jako wyjście skalarne. Lokalnie: backend 222 passed, 5 skipped; Vitest 171 w 23 plikach; TypeScript czterech projektów, buildy Vite obu UI, Ruff i `git diff --check` — zaliczone. Pięć testów PostgreSQL pominięto bez `TEST_DATABASE_URL`. Bieżące poprawki nie mają PR ani CI; odbiór UI pozostaje otwarty. Etap 8.8 jest w toku, Etap 8 nie jest ukończony.
 
 ## 1. Cel i granice
 
@@ -244,6 +244,17 @@ Business Studio jest wewnętrznym narzędziem firmy wdrożeniowej, nie publiczny
 - Preview przekazuje parametry do odizolowanego Runtime. Zachowano obecne wymaganie roli administratora dla ręcznego uruchomienia.
 - Pełna lokalna weryfikacja po tej zmianie: backend **215 passed, 5 skipped**; Vitest **157 passed** w 22 plikach; TypeScript czterech projektów, buildy Vite obu UI, Ruff i `git diff --check` — zaliczone. Testy API i Preview wymagały lokalnych socketów; pięć testów PostgreSQL pominięto bez `TEST_DATABASE_URL`.
 - Pozostają: wizualny projektant źródeł encji/relacji, powiązanie komponentów UI z rekordami i wynikami workflow, wybór konkretnego rekordu relacji, CI, E2E i ręczny odbiór. Z tego powodu 8.8 pozostaje częściowy.
+
+### Wyniki manualnych workflow w komponencie Tekst
+
+- Workflow ręczny może jawnie zadeklarować do 25 nazwanych wyników. Builder pozwala wybrać zmienną końcową i etykietę bez edycji JSON.
+- Walidator wymaga, aby wskazana zmienna była ustawiona na każdej ścieżce. Rozgałęzienia i obsługa błędów używają przecięcia ścieżek; zmienne wyłącznie z pętli nie są uznawane za końcowe.
+- Inspektor komponentu Tekst pozwala wybrać statyczną treść albo zadeklarowany wynik aktywnego workflow ręcznego. Runtime wyświetla wartość jako tekst React, bez interpretowania HTML.
+- Endpoint zwraca jedynie zadeklarowane wartości skalarne po udanym ręcznym uruchomieniu administratora. Teksty są ograniczone do 5000 znaków; obiekty i listy są pomijane. Wyniki pozostają w pamięci bieżącej sesji przeglądarki, są czyszczone przy zmianie testowanej roli i nie są zapisywane w historii workflow.
+- Weryfikacja: backendowe testy walidacji i endpointu sprawdzają uprawnienie administratora, niezapisywanie wyników do historii oraz limity skalarów; testy frontendu obejmują selektory Inspector, wizualny wybór wyjść i escapowanie tekstu w Rendererze.
+- Builder i walidator przenoszą ograniczenie struktur na aliasy zmiennych pośrednich z zapytań i integracji, aby edytor nie oferował wyników, które Runtime musi pominąć.
+- Pełna lokalna weryfikacja: backend **222 passed, 5 skipped**; Vitest **171 passed** w 23 plikach; cztery projekty TypeScript, buildy Vite Buildera i Runtime UI, Ruff i `git diff --check` — zaliczone. Pięć pominiętych testów wymaga PostgreSQL przez `TEST_DATABASE_URL`; pozostały dwa ostrzeżenia deprecacyjne bibliotek.
+- Ograniczenie: to pierwsze wiązanie wyniku workflow obsługuje komponent Tekst i wartości skalarne. Powiązania formularzy, tabel, wykresów, agregatów i relacji wymagają dalszej pracy; 8.8 pozostaje częściowy.
 
 ## 7. Kryteria akceptacji Etapu 8
 

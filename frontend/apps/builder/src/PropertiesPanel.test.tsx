@@ -17,6 +17,39 @@ const entity: Entity = {
 };
 
 describe("PropertiesPanel field picker", () => {
+  it("shows declared manual workflow outputs for text bindings", () => {
+    const blueprint = emptyBlueprint();
+    blueprint.workflows = [{
+      id: "save_result",
+      name: "Zapisz wynik",
+      trigger: { event: "manual" },
+      steps: [{ type: "set_variable", name: "message", value: "Gotowe" }],
+      outputs: [{ name: "message", label: "Komunikat" }],
+    }];
+    const markup = renderToStaticMarkup(
+      <PropertiesPanel
+        registry={createBuiltinRegistry()}
+        blueprint={blueprint}
+        node={{
+          id: "result-text",
+          type: "text",
+          props: { content_source: "workflow_output", workflow_id: "save_result", workflow_output: "message" },
+          children: [],
+        }}
+        responsiveViewport="desktop"
+        onResponsiveChange={() => undefined}
+        onChange={() => undefined}
+        onChangeMany={() => undefined}
+      />,
+    );
+
+    expect(markup).toContain('id="prop-workflow_id"');
+    expect(markup).toContain('id="prop-workflow_output"');
+    expect(markup).toContain("Zapisz wynik");
+    expect(markup).toContain("Komunikat · message");
+    expect(markup).not.toContain('id="prop-content"');
+  });
+
   it("presents the entity as a data source with a field and relation summary", () => {
     const blueprint = emptyBlueprint();
     blueprint.entities = [entity];

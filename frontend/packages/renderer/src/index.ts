@@ -14,6 +14,8 @@ export type {
   Workflow,
   WorkflowCondition,
   WorkflowParameter,
+  WorkflowOutput,
+  WorkflowOutputValue,
   WorkflowStep,
   WorkflowTrigger,
   WorkflowValue,

@@ -351,6 +351,91 @@ def test_button_workflow_action_requires_workflow_id(doc):
     assert any("wymaga wskazania workflow_id" in message for message in messages(doc))
 
 
+def test_text_can_bind_a_declared_manual_workflow_output(doc):
+    doc["workflows"] = [{
+        "id": "set_status",
+        "name": "Ustaw status",
+        "trigger": {"event": "manual"},
+        "steps": [{"type": "set_variable", "name": "status", "value": "Gotowe"}],
+        "outputs": [{"name": "status", "label": "Status"}],
+    }]
+    doc["pages"][0]["root"]["children"].append({
+        "id": "workflow_status",
+        "type": "text",
+        "props": {
+            "content_source": "workflow_output",
+            "workflow_id": "set_status",
+            "workflow_output": "status",
+        },
+    })
+
+    assert messages(doc) == []
+
+
+def test_static_text_ignores_saved_workflow_binding(doc):
+    doc["pages"][0]["root"]["children"].append({
+        "id": "static_text",
+        "type": "text",
+        "props": {
+            "content": "Treść statyczna",
+            "content_source": "static",
+            "workflow_id": "removed_workflow",
+            "workflow_output": "removed_output",
+        },
+    })
+
+    assert messages(doc) == []
+
+
+def test_workflow_output_must_be_guaranteed_and_unique(doc):
+    doc["workflows"] = [{
+        "id": "conditional",
+        "name": "Warunkowy wynik",
+        "trigger": {"event": "manual"},
+        "steps": [{
+            "type": "branch",
+            "condition": {"ref": "trigger.event", "operator": "is_set"},
+            "then_steps": [{"type": "set_variable", "name": "status", "value": "Gotowe"}],
+            "else_steps": [],
+        }],
+        "outputs": [
+            {"name": "status", "label": "Status"},
+            {"name": "status", "label": "Duplikat"},
+        ],
+    }]
+
+    result = load_document(doc)
+    problems = errors(result.problems)
+    assert any("nie jest ustawiana na każdej ścieżce" in problem.message for problem in problems)
+    assert any("zadeklarowany dwa razy" in problem.message for problem in problems)
+
+
+def test_workflow_output_rejects_record_collection(doc):
+    doc["workflows"] = [{
+        "id": "load_customers",
+        "name": "Pobierz klientów",
+        "trigger": {"event": "manual"},
+        "steps": [{
+            "type": "query_records",
+            "entity": "klient",
+            "variable": "customers",
+            "limit": 10,
+        }, {
+            "type": "set_variable",
+            "name": "customers_copy",
+            "value": {"ref": "variables.customers"},
+        }],
+        "outputs": [
+            {"name": "customers", "label": "Klienci"},
+            {"name": "customers_copy", "label": "Kopia klientów"},
+        ],
+    }]
+
+    result = load_document(doc)
+
+    assert any("może zawierać kolekcję" in problem.message for problem in errors(result.problems))
+
+
 def test_duplicate_page_path(doc):
     doc["pages"][2]["path"] = "/klienci"
     assert any("Ścieżka" in m for m in messages(doc))

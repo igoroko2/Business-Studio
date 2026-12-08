@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 from collections import deque
 from collections.abc import Callable, Mapping
@@ -58,6 +59,7 @@ MAX_BRANCH_DEPTH = 8
 LOG_RETENTION_DAYS = 30
 LOG_MAX_ROWS = 10_000
 LOG_PRUNE_INTERVAL_SECONDS = 3600
+MAX_WORKFLOW_OUTPUT_STRING_CHARS = 5_000
 
 logger = logging.getLogger(__name__)
 
@@ -227,7 +229,30 @@ class WorkflowExecutor:
                 )
             )
             run_id = result.inserted_primary_key[0]
-        return {"id": run_id, "workflow_id": workflow.id, "status": status, **detail}
+        response = {"id": run_id, "workflow_id": workflow.id, "status": status, **detail}
+        if event == "manual":
+            response["outputs"] = (
+                self._safe_manual_outputs(workflow, variables) if status == "success" else {}
+            )
+        return response
+
+    @staticmethod
+    def _safe_manual_outputs(workflow: Workflow, variables: Mapping[str, Any]) -> dict[str, Any]:
+        """Expose explicitly declared, bounded JSON scalars; never store them in run detail."""
+        outputs: dict[str, Any] = {}
+        for output in workflow.outputs:
+            value = variables.get(output.name)
+            if value is None or isinstance(value, bool):
+                outputs[output.name] = value
+            elif isinstance(value, str):
+                outputs[output.name] = value[:MAX_WORKFLOW_OUTPUT_STRING_CHARS]
+            elif isinstance(value, int):
+                outputs[output.name] = (
+                    value if abs(value) <= 9_007_199_254_740_991 else str(value)
+                )
+            elif isinstance(value, float) and math.isfinite(value):
+                outputs[output.name] = value
+        return outputs
 
     @staticmethod
     def _redact_parameters(message: str, parameters: Mapping[str, Any] | None) -> str:

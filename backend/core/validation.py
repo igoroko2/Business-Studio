@@ -80,6 +80,67 @@ def has_nested_quantifier(pattern: str) -> bool:
     return walk(parsed, False)
 
 
+def _guaranteed_workflow_variables(steps: list[WorkflowStep]) -> set[str]:
+    """Return variables assigned on every path after this sequence completes."""
+    guaranteed: set[str] = set()
+    for step in steps:
+        if isinstance(step, SetVariableStep):
+            guaranteed.add(step.name)
+        elif isinstance(step, QueryRecordsStep):
+            guaranteed.add(step.variable)
+        elif isinstance(step, IntegrationCallStep) and step.result_variable:
+            guaranteed.add(step.result_variable)
+        elif isinstance(step, BranchStep):
+            guaranteed.update(
+                _guaranteed_workflow_variables(step.then_steps)
+                & _guaranteed_workflow_variables(step.else_steps)
+            )
+        elif isinstance(step, TryCatchStep):
+            guaranteed.update(
+                _guaranteed_workflow_variables(step.try_steps)
+                & _guaranteed_workflow_variables(step.catch_steps)
+            )
+        # A loop may run zero times, so variables assigned inside it are not guaranteed.
+    return guaranteed
+
+
+def _workflow_non_scalar_variables(
+    steps: list[WorkflowStep], *, inside_loop: bool = False
+) -> set[str]:
+    """Return outputs known to be collections/unknown integration data or loop-local."""
+    non_scalar: set[str] = set()
+    for step in steps:
+        if isinstance(step, QueryRecordsStep):
+            non_scalar.add(step.variable)
+        elif isinstance(step, IntegrationCallStep) and step.result_variable:
+            non_scalar.add(step.result_variable)
+        elif isinstance(step, SetVariableStep):
+            if inside_loop or (
+                isinstance(step.value, WorkflowValueReference)
+                and step.value.ref.startswith("variables.")
+                and step.value.ref.split(".", 2)[1] in non_scalar
+            ):
+                non_scalar.add(step.name)
+        elif isinstance(step, ForEachStep):
+            non_scalar.add(step.item_variable)
+            non_scalar.update(_workflow_non_scalar_variables(step.steps, inside_loop=True))
+        elif isinstance(step, BranchStep):
+            non_scalar.update(
+                _workflow_non_scalar_variables(step.then_steps, inside_loop=inside_loop)
+            )
+            non_scalar.update(
+                _workflow_non_scalar_variables(step.else_steps, inside_loop=inside_loop)
+            )
+        elif isinstance(step, TryCatchStep):
+            non_scalar.update(
+                _workflow_non_scalar_variables(step.try_steps, inside_loop=inside_loop)
+            )
+            non_scalar.update(
+                _workflow_non_scalar_variables(step.catch_steps, inside_loop=inside_loop)
+            )
+    return non_scalar
+
+
 Severity = Literal["error", "warning"]
 
 # Agregaty, które wymagają pola liczbowego ("count" działa bez pola).
@@ -436,6 +497,25 @@ class Validator:
         if node.type in {"table", "form", "chart"} and "entity" not in node.props:
             self._error(where, f"Komponent {node.type!r} wymaga wskazania encji.")
 
+        if node.type == "text" and node.props.get("content_source") == "workflow_output":
+            workflow_id = node.props.get("workflow_id")
+            output_name = node.props.get("workflow_output")
+            workflow = next(
+                (item for item in self.bp.workflows if item.id == workflow_id), None
+            ) if isinstance(workflow_id, str) else None
+            if workflow is None or not workflow.enabled or workflow.trigger.event != "manual":
+                self._error(
+                    f"{where}.workflow_id",
+                    "Wskaż aktywny workflow ręczny z zadeklarowanym wynikiem.",
+                )
+            elif not isinstance(output_name, str) or not any(
+                output.name == output_name for output in workflow.outputs
+            ):
+                self._error(
+                    f"{where}.workflow_output",
+                    "Wybierz wynik zadeklarowany w wybranym workflow.",
+                )
+
         if node.type == "button" and node.props.get("action") == "run_workflow":
             if not node.props.get("workflow_id"):
                 self._error(where, "Akcja przycisku wymaga wskazania workflow_id.")
@@ -549,6 +629,32 @@ class Validator:
                 self._error(
                     f"{where}.trigger.parameters", "Nazwy parametrów workflow muszą być unikalne."
                 )
+            if workflow.outputs:
+                if workflow.trigger.event != "manual":
+                    self._error(where, "Wyniki są dostępne tylko dla workflow manual.")
+                guaranteed = _guaranteed_workflow_variables(workflow.steps)
+                non_scalar = _workflow_non_scalar_variables(workflow.steps)
+                output_names: set[str] = set()
+                for output_index, output in enumerate(workflow.outputs):
+                    output_where = f"{where}.outputs[{output_index}]"
+                    if output.name in output_names:
+                        self._error(
+                            output_where,
+                            f"Wynik {output.name!r} jest zadeklarowany dwa razy.",
+                        )
+                    output_names.add(output.name)
+                    if output.name not in guaranteed:
+                        self._error(
+                            f"{output_where}.name",
+                            f"Zmienna {output.name!r} nie jest ustawiana na każdej ścieżce "
+                            "workflow.",
+                        )
+                    elif output.name in non_scalar:
+                        self._error(
+                            f"{output_where}.name",
+                            f"Zmienna {output.name!r} może zawierać kolekcję, dane integracji lub "
+                            "wartość z pętli; wybierz zmienną skalarną.",
+                        )
             if workflow.trigger.event == "manual":
                 if trigger_entity is not None or workflow.trigger.interval_seconds is not None:
                     self._error(

@@ -51,6 +51,50 @@ export function collectWorkflowVariableNames(steps: WorkflowStep[]): string[] {
   return [...collectFromSequence(steps)];
 }
 
+function collectNonScalarOutputNames(steps: WorkflowStep[], insideLoop = false): Set<string> {
+  const names = new Set<string>();
+  for (const step of steps) {
+    switch (step.type) {
+      case "query_records":
+        names.add(step.variable);
+        break;
+      case "integration_call":
+        if (step.result_variable) names.add(step.result_variable);
+        break;
+      case "set_variable":
+        if (insideLoop) {
+          names.add(step.name);
+        } else if (typeof step.value === "object" && step.value !== null && "ref" in step.value) {
+          const sourceVariable = /^variables\.([a-z][a-z0-9_]*)/.exec(step.value.ref)?.[1];
+          if (sourceVariable && names.has(sourceVariable)) names.add(step.name);
+        }
+        break;
+      case "for_each":
+        names.add(step.item_variable);
+        collectNonScalarOutputNames(step.steps, true).forEach((name) => names.add(name));
+        break;
+      case "branch":
+        collectNonScalarOutputNames(step.then_steps, insideLoop).forEach((name) => names.add(name));
+        collectNonScalarOutputNames(step.else_steps, insideLoop).forEach((name) => names.add(name));
+        break;
+      case "try_catch":
+        collectNonScalarOutputNames(step.try_steps, insideLoop).forEach((name) => names.add(name));
+        collectNonScalarOutputNames(step.catch_steps, insideLoop).forEach((name) => names.add(name));
+        break;
+      case "create_record":
+      case "update_record":
+      case "delete_record":
+        break;
+    }
+  }
+  return names;
+}
+
+export function collectWorkflowScalarOutputNames(steps: WorkflowStep[]): string[] {
+  const nonScalar = collectNonScalarOutputNames(steps);
+  return collectWorkflowVariableNames(steps).filter((name) => !nonScalar.has(name));
+}
+
 export function workflowTriggerReferences(trigger: WorkflowTrigger, entities: Entity[]): string[] {
   const references = ["trigger.event"];
   if (trigger.event === "manual") {
