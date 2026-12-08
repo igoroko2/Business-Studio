@@ -218,6 +218,18 @@ def test_role_page_must_exist(doc):
     assert any("nieistniejącej strony" in m for m in messages(doc))
 
 
+def test_own_delete_on_cascading_target_is_rejected(doc):
+    # zadanie.klient ma on_delete=set_null, więc usunięcie klienta zmienia cudze zadania
+    doc["roles"][1]["permissions"][0]["actions"].append("delete")
+    doc["roles"][1]["permissions"][0]["scope"] = "own"
+    assert any("zadanie.klient" in m and "cudze rekordy" in m for m in messages(doc))
+
+
+def test_all_scope_delete_on_cascading_target_is_allowed(doc):
+    doc["roles"][1]["permissions"][0]["actions"].append("delete")
+    assert not any("cudze rekordy" in m for m in messages(doc))
+
+
 def test_warning_when_no_admin_role(doc):
     doc["roles"][0]["admin"] = False
     result = load_document(doc)
