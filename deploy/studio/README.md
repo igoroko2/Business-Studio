@@ -52,7 +52,35 @@ Wartość `BUSINESS_STUDIO_PREVIEW_PUBLIC_URL` ustaw na adres MagicDNS tego Rasp
 na przykład `https://raspberrypi.twoja-siec.ts.net:8445`. Plik `.env` jest ignorowany
 przez Git i nie należy go commitować.
 
-Zbuduj i uruchom Studio:
+## Backup i odinstalowanie panelu CCRM
+
+Port 8444 prowadzi do całego Centrum Wydawcy. Najpierw wykonaj jego zaszyfrowany eksport
+i zapisz obecne przekierowania Tailscale Serve:
+
+```bash
+sudo mkdir -p /root/ccrm-backup
+sudo ccrm-centrum eksport /root/ccrm-backup/centrum-before-business-studio.ccrm-kopia
+sudo chmod 600 /root/ccrm-backup/centrum-before-business-studio.ccrm-kopia
+sudo tailscale serve status
+```
+
+Po potwierdzeniu, że kopia istnieje, zatrzymaj usługi starego centrum, konfiguratora i
+podglądu, usuń ich jednostki systemd oraz skrót:
+
+```bash
+sudo systemctl disable --now ccrm-konfigurator.service ccrm-podglad.service ccrm-centrum.service
+sudo rm -f /etc/systemd/system/ccrm-konfigurator.service /etc/systemd/system/ccrm-podglad.service /etc/systemd/system/ccrm-centrum.service /usr/local/bin/ccrm-centrum
+sudo systemctl daemon-reload
+```
+
+To usuwa aktywne usługi całego panelu wydawcy CCRM oraz jego konfiguratora i podglądu.
+Nie kasuje `/opt/ccrm` ani `/var/lib/ccrm-wydawca`; mogą tam być potrzebne pliki źródłowe,
+klucze i dane obsługi klientów. Produkcyjne CRM-y na portach 443/8443 nie są zatrzymywane
+ani modyfikowane.
+
+## Uruchomienie Business Studio
+
+Po zwolnieniu portów 8770 i 8790 zbuduj i uruchom Studio:
 
 ```bash
 sudo install -d -o 10001 -g 10001 /var/lib/business-studio/previews
@@ -69,13 +97,9 @@ sudo docker compose --env-file deploy/studio/.env -f deploy/studio/compose.yaml 
 
 ## Przełączenie adresów Tailscale
 
-Przed zmianą sprawdź obecne przekierowania:
-
-```bash
-sudo tailscale serve status
-```
-
-Po zatrzymaniu starych usług opisanym niżej skieruj porty do Studio i jego podglądu:
+Ogranicz dostęp regułami ACL zgodnie z wymaganiami powyżej, a następnie skieruj porty
+8444 i 8445 do nowych usług. Pozostałe przekierowania, w tym produkcyjny CRM na 443,
+pozostaw bez zmian:
 
 ```bash
 sudo tailscale serve --bg --https=8444 http://127.0.0.1:8770
@@ -87,29 +111,23 @@ Otwórz `https://<MagicDNS-tego-Pi>:8444`. Przycisk **Uruchom Live Preview** otw
 podgląd na `https://<MagicDNS-tego-Pi>:8445`. Działa jeden aktywny podgląd naraz;
 odświeżenie zastępuje jego tymczasową bazę SQLite.
 
-## Zastąpienie usług CCRM
-
-Przed wyłączeniem panelu wydawcy wykonaj jego własny zaszyfrowany eksport i zanotuj
-obecne przekierowania Tailscale Serve:
+## Kolejne aktualizacje
 
 ```bash
-sudo mkdir -p /root/ccrm-backup
-sudo ccrm-centrum eksport /root/ccrm-backup/centrum-before-business-studio.ccrm-kopia
-sudo tailscale serve status
+cd /opt/business-studio
+git fetch origin
+git switch main
+git pull --ff-only origin main
+sudo docker compose --env-file deploy/studio/.env -f deploy/studio/compose.yaml up -d --build
 ```
 
-Po potwierdzeniu, że plik kopii został utworzony, zatrzymaj usługi starego centrum,
-konfiguratora i podglądu:
+Jeśli trzeba wrócić do CCRM, zatrzymaj Studio Compose i odtwórz wcześniej zanotowaną
+konfigurację Tailscale Serve. Kopia wydawcy, źródła i dane CCRM są zachowane. Usługi
+systemd odtworzysz z `/opt/ccrm`, a potem skierujesz Serve na stare porty:
 
 ```bash
-sudo systemctl disable --now ccrm-konfigurator ccrm-podglad ccrm-centrum
+cd /opt/ccrm
+sudo python3 -m ccrm.wydawca instaluj --bez-tailscale
+sudo tailscale serve --bg --https=8444 http://127.0.0.1:8770
+sudo tailscale serve --bg --https=8445 http://127.0.0.1:8790
 ```
-
-To zatrzymuje panel wydawcy CCRM dostępny przez port 8444 oraz jego konfigurator i podgląd
-8445. Produkcyjne CRM-y na portach 443/8443 nie są zatrzymywane ani modyfikowane. Te
-polecenia nie kasują `/opt/ccrm` ani `/var/lib/ccrm-wydawca`; mogą tam być klucze i dane
-potrzebne do zarządzania wdrożeniami klientów. Usuń je osobno dopiero po wykonaniu kopii
-i potwierdzeniu, że nie będą już potrzebne.
-
-Jeśli trzeba wrócić do CCRM, zatrzymaj Studio, ponownie włącz odpowiednie usługi CCRM
-i ustaw Tailscale Serve z powrotem na ich poprzednie adresy. Zanotuj je przed przełączeniem.
