@@ -189,6 +189,31 @@ def test_revision_history_pages_older_revisions_without_duplicates(tmp_path):
     assert [item["revision"] for item in older] == [1]
 
 
+def test_revision_history_api_returns_cursor_pages_and_has_more(project_client):
+    created = create_project(project_client)
+    project_id = created["project"]["id"]
+    for revision in (2, 3):
+        blueprint = created["blueprint"] | {
+            "meta": {"name": f"Wersja {revision}", "description": ""}
+        }
+        response = project_client.put(
+            f"/api/projects/{project_id}",
+            json={"blueprint": blueprint, "expected_revision": revision - 1},
+        )
+        assert response.status_code == 200
+
+    newest = project_client.get(f"/api/projects/{project_id}/revisions?limit=2")
+    older = project_client.get(
+        f"/api/projects/{project_id}/revisions?limit=2&before_revision=2"
+    )
+
+    assert newest.status_code == older.status_code == 200
+    assert [item["revision"] for item in newest.json()["revisions"]] == [3, 2]
+    assert newest.json()["has_more"] is True
+    assert [item["revision"] for item in older.json()["revisions"]] == [1]
+    assert older.json()["has_more"] is False
+
+
 def test_store_raises_typed_conflict_for_stale_revision(tmp_path):
     store = ProjectStore(tmp_path / "projects.sqlite3")
     created = store.create(example_blueprint(), "Utworzenie")
