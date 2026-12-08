@@ -4,8 +4,8 @@ Baza przeglądu: main po PR #27, commit 45327e6b397e6d773f8076d47be77b55fc888b64
 Pełne uzasadnienie, zakres i testy: [STAGES_1_7_REAUDIT.md](STAGES_1_7_REAUDIT.md).
 
 Status funkcjonalny zaktualizowano po PR #28–#32 na `main` (merge PR #32: `919f123`).
-SEC-08 ma poprawkę na osobnej, niewypchniętej jeszcze gałęzi; pozostaje otwarte do PR,
-zielonego CI i scalenia.
+SEC-08 ma poprawkę na wypchniętej gałęzi `codex/fix-workflow-relation-security`; pozostaje
+otwarte do PR, zielonego CI i scalenia.
 
 Status PR-ów: OPS-01/#25, OPS-02/#26 i OPS-03/#27 scalone. Wszystkie trzy zestawy kontroli CI po PR #27 przeszły. Fizyczny Raspberry Pi 5 nie był testowany. SEC-02, ENG-04 i brak skanów sekretów/obrazów pozostają otwarte.
 
