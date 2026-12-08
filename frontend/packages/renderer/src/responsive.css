@@ -1,0 +1,56 @@
+/* Shared by Builder Canvas and Runtime so breakpoint rendering stays identical. */
+.bs-node {
+  width: var(--bs-width-base, auto);
+  min-height: var(--bs-height-base, auto);
+}
+
+.bs-node-children {
+  display: var(--bs-display-base, block);
+  flex-direction: var(--bs-direction-base, column);
+  flex-wrap: var(--bs-wrap-base, nowrap);
+  grid-template-columns: repeat(var(--bs-columns-base, 2), minmax(0, 1fr));
+  gap: var(--bs-gap-base, 0px);
+  padding: var(--bs-padding-base, 0px);
+  align-items: var(--bs-align-base, stretch);
+  justify-content: var(--bs-justify-base, flex-start);
+}
+
+.runtime-app,
+.bs-canvas-device {
+  container-type: inline-size;
+  container-name: bs-app-viewport;
+}
+
+@container bs-app-viewport (min-width: 601px) and (max-width: 1023px) {
+  .bs-node {
+    width: var(--bs-width-tablet, var(--bs-width-base, auto));
+    min-height: var(--bs-height-tablet, var(--bs-height-base, auto));
+  }
+  .bs-node-children {
+    display: var(--bs-display-tablet, var(--bs-display-base, block));
+    flex-direction: var(--bs-direction-tablet, var(--bs-direction-base, column));
+    flex-wrap: var(--bs-wrap-tablet, var(--bs-wrap-base, nowrap));
+    grid-template-columns: repeat(var(--bs-columns-tablet, var(--bs-columns-base, 2)), minmax(0, 1fr));
+    gap: var(--bs-gap-tablet, var(--bs-gap-base, 0px));
+    padding: var(--bs-padding-tablet, var(--bs-padding-base, 0px));
+    align-items: var(--bs-align-tablet, var(--bs-align-base, stretch));
+    justify-content: var(--bs-justify-tablet, var(--bs-justify-base, flex-start));
+  }
+}
+
+@container bs-app-viewport (max-width: 600px) {
+  .bs-node {
+    width: var(--bs-width-mobile, var(--bs-width-base, auto));
+    min-height: var(--bs-height-mobile, var(--bs-height-base, auto));
+  }
+  .bs-node-children {
+    display: var(--bs-display-mobile, var(--bs-display-base, block));
+    flex-direction: var(--bs-direction-mobile, var(--bs-direction-base, column));
+    flex-wrap: var(--bs-wrap-mobile, var(--bs-wrap-base, nowrap));
+    grid-template-columns: repeat(var(--bs-columns-mobile, var(--bs-columns-base, 2)), minmax(0, 1fr));
+    gap: var(--bs-gap-mobile, var(--bs-gap-base, 0px));
+    padding: var(--bs-padding-mobile, var(--bs-padding-base, 0px));
+    align-items: var(--bs-align-mobile, var(--bs-align-base, stretch));
+    justify-content: var(--bs-justify-mobile, var(--bs-justify-base, flex-start));
+  }
+}

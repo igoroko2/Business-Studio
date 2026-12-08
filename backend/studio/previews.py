@@ -22,6 +22,7 @@ from typing import Annotated, Any
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Body, HTTPException, Request
+from fastapi.responses import JSONResponse
 
 from core.loader import load_document
 
@@ -163,6 +164,101 @@ class PreviewManager:
             if session.process.poll() is not None:
                 raise PreviewError("Proces podglądu został nieoczekiwanie zatrzymany.")
             return self._public_record(session)
+
+    def run_workflow(
+        self,
+        preview_id: str,
+        workflow_id: str,
+        role_name: str = "admin",
+    ) -> tuple[int, Any]:
+        """Run one declared manual workflow through the fixed local Runtime API."""
+        session = self._get_admin_session(preview_id, role_name)
+        workflow = next(
+            (
+                item
+                for item in session.blueprint.get("workflows", [])
+                if item.get("id") == workflow_id
+            ),
+            None,
+        )
+        is_manual = workflow and workflow.get("trigger", {}).get("event") == "manual"
+        if workflow is None or workflow.get("enabled") is not True or not is_manual:
+            raise PreviewNotFound("Nie znaleziono aktywnego workflow manual w tym podglądzie.")
+        return self._request_runtime(
+            session,
+            "POST",
+            f"/api/runtime/workflows/{workflow_id}/run",
+            role_name,
+        )
+
+    def workflow_runs(
+        self,
+        preview_id: str,
+        limit: int = 20,
+        role_name: str = "admin",
+    ) -> tuple[int, Any]:
+        """Read bounded execution history from an isolated preview Runtime."""
+        session = self._get_admin_session(preview_id, role_name)
+        bounded_limit = max(1, min(100, int(limit)))
+        return self._request_runtime(
+            session,
+            "GET",
+            f"/api/runtime/workflows/runs?limit={bounded_limit}",
+            role_name,
+        )
+
+    def _get_admin_session(self, preview_id: str, role_name: str) -> PreviewSession:
+        with self._lock:
+            session = self._sessions.get(preview_id)
+            if session is None:
+                raise PreviewNotFound("Nie znaleziono aktywnego podglądu.")
+            if session.process.poll() is not None:
+                raise PreviewError("Proces podglądu został nieoczekiwanie zatrzymany.")
+            role = next(
+                (
+                    item
+                    for item in session.blueprint.get("roles", [])
+                    if item.get("name") == role_name
+                ),
+                None,
+            )
+            if not role or role.get("admin") is not True:
+                raise PreviewError("Testy workflow i ich historia wymagają roli administratora.")
+            return session
+
+    def _request_runtime(
+        self,
+        session: PreviewSession,
+        method: str,
+        path: str,
+        role_name: str,
+    ) -> tuple[int, Any]:
+        host = "127.0.0.1" if self.bind_host in {"0.0.0.0", "::"} else self.bind_host
+        connection = http.client.HTTPConnection(host, session.port, timeout=5)
+        try:
+            connection.request(
+                method,
+                path,
+                body=None,
+                headers={
+                    "Content-Type": "application/json",
+                    "X-Preview-Token": session.token,
+                    "X-Preview-Role": role_name,
+                },
+            )
+            response = connection.getresponse()
+            raw = response.read(1_000_001)
+            if len(raw) > 1_000_000:
+                raise PreviewError("Odpowiedź Runtime przekracza limit podglądu.")
+            try:
+                payload = json.loads(raw.decode("utf-8")) if raw else {}
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                payload = {"detail": "Runtime zwrócił niepoprawną odpowiedź JSON."}
+            return response.status, payload
+        except OSError as error:
+            raise PreviewError("Nie udało się połączyć z izolowanym Runtime podglądu.") from error
+        finally:
+            connection.close()
 
     def list(self) -> list[dict[str, Any]]:
         self.reap_idle()
@@ -480,6 +576,24 @@ def create_preview_router(manager: PreviewManager | None):
         active = authorize(request)
         try:
             return active.get(preview_id)
+        except PreviewError as error:
+            raise translate(error) from error
+
+    @router.post("/{preview_id}/workflows/{workflow_id}/run")
+    def run_preview_workflow(preview_id: str, workflow_id: str, request: Request) -> JSONResponse:
+        active = authorize(request)
+        try:
+            status_code, result = active.run_workflow(preview_id, workflow_id)
+            return JSONResponse(status_code=status_code, content=result)
+        except PreviewError as error:
+            raise translate(error) from error
+
+    @router.get("/{preview_id}/workflow-runs")
+    def preview_workflow_runs(preview_id: str, request: Request, limit: int = 20) -> JSONResponse:
+        active = authorize(request)
+        try:
+            status_code, result = active.workflow_runs(preview_id, limit)
+            return JSONResponse(status_code=status_code, content=result)
         except PreviewError as error:
             raise translate(error) from error
 

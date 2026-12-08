@@ -6,37 +6,258 @@
 import { createBuiltinRegistry } from "@business-studio/components";
 import {
   emptyBlueprint,
+  applicationThemeStyle,
   findNode,
+  findParent,
   RenderView,
   SampleDataSource,
+  type ApplicationTheme,
   type Blueprint,
 } from "@business-studio/renderer";
-import { useMemo, useReducer, useState } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 
 import { validateBlueprint, type ValidationResult } from "./api";
 import { Palette } from "./Palette";
 import { DataModelPanel } from "./DataModelPanel";
 import { WorkflowPanel } from "./WorkflowPanel";
+import { RolesPanel } from "./RolesPanel";
+import { ThemePanel } from "./ThemePanel";
 import { PropertiesPanel } from "./PropertiesPanel";
 import { createReducer, currentPage, initialState, type BuilderState } from "./state";
+import { isLayerLocked, loadLayerState, omitHiddenLayers, saveLayerState } from "./layers";
+import {
+  loadBuilderPreferences,
+  saveBuilderPreferences,
+  type BuilderMode,
+  type BuilderPreferences,
+  type BuilderViewport,
+} from "./preferences";
 import { TreePanel } from "./TreePanel";
+import {
+  createProject as createSavedProject,
+  getProject,
+  listProjects,
+  ProjectRequestError,
+  saveProject,
+  type ProjectSummary,
+} from "./projects";
 
 const registry = createBuiltinRegistry();
 const reducer = createReducer(registry);
 
 export function Builder({ initial }: { initial?: Blueprint }) {
   const [state, dispatch] = useReducer(reducer, initial ?? emptyBlueprint(), initialState);
+  const [baselineEntities, setBaselineEntities] = useState(initial?.entities ?? []);
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [activeProject, setActiveProject] = useState<ProjectSummary | null>(null);
+  const [workspaceLoading, setWorkspaceLoading] = useState(!initial);
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveStatus, setSaveStatus] = useState<"loading" | "saved" | "dirty" | "saving" | "error" | "conflict">(
+    initial ? "saved" : "loading",
+  );
+  const [showCreateProject, setShowCreateProject] = useState(false);
+  const [newProjectName, setNewProjectName] = useState("");
+  const [copyCurrentProject, setCopyCurrentProject] = useState(false);
   const [validation, setValidation] = useState<ValidationResult | null>(null);
   const [checking, setChecking] = useState(false);
-  const [mode, setMode] = useState<"pages" | "data" | "workflows">("pages");
+  const [preferences, setPreferences] = useState<BuilderPreferences>(loadBuilderPreferences);
+  const mode = preferences.mode;
   const [previewKey, setPreviewKey] = useState("");
   const [preview, setPreview] = useState<{ id: string; url: string } | null>(null);
+  const [previewBlueprintSnapshot, setPreviewBlueprintSnapshot] = useState<string | null>(null);
   const [previewBusy, setPreviewBusy] = useState(false);
   const [previewMessage, setPreviewMessage] = useState<string | null>(null);
+  const [canvasMenu, setCanvasMenu] = useState<{ x: number; y: number } | null>(null);
+  const [layerRevision, setLayerRevision] = useState(0);
+  const activeProjectRef = useRef<ProjectSummary | null>(null);
+  const stateRef = useRef(state);
+  const canvasMenuRef = useRef<HTMLDivElement | null>(null);
+  const revisionsRef = useRef(new Map<string, number>());
+  const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
+
+  activeProjectRef.current = activeProject;
+  stateRef.current = state;
 
   const page = currentPage(state);
+  const layerProjectId = activeProject?.id ?? "scratch";
+  const layerState = useMemo(() => {
+    try {
+      return loadLayerState(layerProjectId, page?.id ?? null, typeof window === "undefined" ? undefined : window.localStorage);
+    } catch {
+      return { hiddenIds: [], lockedIds: [] };
+    }
+  }, [layerProjectId, page?.id, layerRevision]);
+  const lockedLayerIds = useMemo(() => new Set(layerState.lockedIds), [layerState.lockedIds]);
+  const hiddenLayerIds = useMemo(() => new Set(layerState.hiddenIds), [layerState.hiddenIds]);
+  const isNodeLocked = (nodeId: string) => Boolean(page && isLayerLocked(page.root, nodeId, lockedLayerIds));
+  const hasLockedSelection = state.selectedIds.some(isNodeLocked);
+  const editorRoot = page ? omitHiddenLayers(page.root, hiddenLayerIds) : null;
+
+  function toggleLayerFlag(kind: "hiddenIds" | "lockedIds", nodeId: string) {
+    const current = layerState[kind];
+    const next = current.includes(nodeId) ? current.filter((id) => id !== nodeId) : [...current, nodeId];
+    const updated = { ...layerState, [kind]: next };
+    saveLayerState(layerProjectId, page?.id ?? null, updated, typeof window === "undefined" ? undefined : window.localStorage);
+    setLayerRevision((revision) => revision + 1);
+  }
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => saveBuilderPreferences(preferences), 200);
+    return () => window.clearTimeout(timer);
+  }, [preferences]);
+
+  function updatePreferences(update: Partial<BuilderPreferences>) {
+    setPreferences((current) => ({ ...current, ...update }));
+  }
+
+  useEffect(() => {
+    if (initial) return;
+    let cancelled = false;
+    setWorkspaceLoading(true);
+    setWorkspaceError(null);
+    void listProjects()
+      .then(async (available) => {
+        if (cancelled) return;
+        setProjects(available);
+        if (available.length === 0) {
+          setWorkspaceLoading(false);
+          setSaveStatus("saved");
+          return;
+        }
+        const project = await getProject(available[0]!.id);
+        if (cancelled) return;
+        revisionsRef.current.set(project.project.id, project.project.revision);
+        activeProjectRef.current = project.project;
+        setActiveProject(project.project);
+        setBaselineEntities(project.blueprint.entities);
+        dispatch({ type: "load", blueprint: project.blueprint });
+        setSaveStatus("saved");
+        setWorkspaceLoading(false);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setWorkspaceError(error instanceof Error ? error.message : String(error));
+        setSaveStatus("error");
+        setWorkspaceLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [initial]);
+
+  function queueSave(projectId: string, snapshot: Blueprint): Promise<void> {
+    const task = saveQueueRef.current.then(async () => {
+      const expectedRevision = revisionsRef.current.get(projectId);
+      if (expectedRevision === undefined) throw new Error("Nie znam aktualnej wersji projektu.");
+      if (activeProjectRef.current?.id === projectId) setSaveStatus("saving");
+      const saved = await saveProject(projectId, snapshot, expectedRevision);
+      revisionsRef.current.set(projectId, saved.project.revision);
+      setProjects((current) =>
+        current.map((project) => (project.id === projectId ? saved.project : project)),
+      );
+      if (activeProjectRef.current?.id === projectId) {
+        activeProjectRef.current = saved.project;
+        setActiveProject(saved.project);
+        if (stateRef.current.blueprint === snapshot) {
+          dispatch({ type: "markSaved", blueprint: snapshot });
+          setSaveError(null);
+          setSaveStatus("saved");
+        } else {
+          setSaveStatus("dirty");
+        }
+      }
+    });
+    saveQueueRef.current = task.then(
+      () => undefined,
+      () => undefined,
+    );
+    return task.catch((error: unknown) => {
+      if (activeProjectRef.current?.id === projectId) {
+        if (error instanceof ProjectRequestError && error.status === 409) {
+          setSaveStatus("conflict");
+          setSaveError(
+            error.currentRevision
+              ? `Projekt ma już wersję ${error.currentRevision}. Twoje zmiany pozostały w edytorze.`
+              : "Projekt zmienił się na serwerze. Twoje zmiany pozostały w edytorze.",
+          );
+        } else {
+          setSaveStatus("error");
+          setSaveError(error instanceof Error ? error.message : String(error));
+        }
+      }
+      throw error;
+    });
+  }
+
+  useEffect(() => {
+    if (!activeProject || !state.dirty) return;
+    const projectId = activeProject.id;
+    const snapshot = state.blueprint;
+    setSaveStatus("dirty");
+    const timer = window.setTimeout(() => {
+      void queueSave(projectId, snapshot).catch(() => undefined);
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [activeProject?.id, state.blueprint, state.dirty]);
+
+  useEffect(() => {
+    if (canvasMenu) canvasMenuRef.current?.querySelector("button")?.focus();
+  }, [canvasMenu]);
+
+  useEffect(() => {
+    if (!canvasMenu) return;
+    const closeOutside = (event: PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Node && !canvasMenuRef.current?.contains(target)) setCanvasMenu(null);
+    };
+    document.addEventListener("pointerdown", closeOutside);
+    return () => document.removeEventListener("pointerdown", closeOutside);
+  }, [canvasMenu]);
+
+  useEffect(() => {
+    function onShortcut(event: KeyboardEvent) {
+      if (event.key === "Escape" && canvasMenu) {
+        event.preventDefault();
+        setCanvasMenu(null);
+        return;
+      }
+      if (!(event.ctrlKey || event.metaKey)) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable='true']")) return;
+      const key = event.key.toLowerCase();
+      if (key === "z" && event.shiftKey || key === "y") {
+        event.preventDefault();
+        if (state.future.length > 0) dispatch({ type: "redo" });
+      } else if (key === "z") {
+        event.preventDefault();
+        if (state.past.length > 0) dispatch({ type: "undo" });
+      } else if (key === "d" && mode === "pages" && state.selectedId && !hasLockedSelection) {
+        event.preventDefault();
+        dispatch({ type: "duplicateSelected" });
+      } else if (key === "c" && mode === "pages" && state.selectedId) {
+        event.preventDefault();
+        dispatch({ type: "copySelected" });
+      } else if (key === "v" && mode === "pages" && state.clipboard) {
+        event.preventDefault();
+        dispatch({ type: "pasteCopied" });
+      } else if ((key === "delete" || key === "backspace") && mode === "pages" && state.selectedId && !hasLockedSelection) {
+        event.preventDefault();
+        dispatch({ type: "removeSelected" });
+      }
+    }
+    window.addEventListener("keydown", onShortcut);
+    return () => window.removeEventListener("keydown", onShortcut);
+  }, [canvasMenu, mode, state.clipboard, state.future.length, state.past.length, state.selectedId, layerRevision, page?.id, hasLockedSelection]);
+
   const selectedNode = page && state.selectedId ? findNode(page.root, state.selectedId) : null;
+  const selectedLocations = page ? state.selectedIds.map((id) => findParent(page.root, id)) : [];
+  const canGroupSelected = selectedLocations.length > 1 && !hasLockedSelection &&
+    selectedLocations.every((location) => location !== undefined) &&
+    new Set(selectedLocations.map((location) => location?.parent.id)).size === 1;
   const data = useMemo(() => new SampleDataSource(state.blueprint.entities), [state.blueprint.entities]);
+  const currentBlueprintSnapshot = useMemo(() => JSON.stringify(state.blueprint), [state.blueprint]);
+  const previewIsCurrent = Boolean(preview && previewBlueprintSnapshot === currentBlueprintSnapshot);
 
   async function check() {
     setChecking(true);
@@ -56,6 +277,7 @@ export function Builder({ initial }: { initial?: Blueprint }) {
   async function startPreview() {
     const key = previewKey || window.prompt("Wklej klucz API Live Preview:") || "";
     if (!key) return;
+    const snapshot = JSON.stringify(state.blueprint);
     setPreviewKey(key);
     setPreviewBusy(true);
     setPreviewMessage(null);
@@ -63,10 +285,11 @@ export function Builder({ initial }: { initial?: Blueprint }) {
       const response = await fetch("/api/previews", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Studio-Preview-Key": key },
-        body: JSON.stringify(state.blueprint),
+        body: snapshot,
       });
       const result = await previewResponse(response);
       setPreview({ id: result.id, url: result.preview_url });
+      setPreviewBlueprintSnapshot(snapshot);
       setPreviewMessage(`Podgląd działa na porcie ${result.port}.`);
     } catch (error) {
       setPreviewMessage(error instanceof Error ? error.message : String(error));
@@ -77,16 +300,18 @@ export function Builder({ initial }: { initial?: Blueprint }) {
 
   async function refreshPreview() {
     if (!preview) return;
+    const snapshot = JSON.stringify(state.blueprint);
     setPreviewBusy(true);
     setPreviewMessage(null);
     try {
       const response = await fetch(`/api/previews/${encodeURIComponent(preview.id)}/refresh`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Studio-Preview-Key": previewKey },
-        body: JSON.stringify(state.blueprint),
+        body: snapshot,
       });
       const result = await previewResponse(response);
       setPreview({ id: result.id, url: result.preview_url });
+      setPreviewBlueprintSnapshot(snapshot);
       setPreviewMessage(`Podgląd odświeżono na porcie ${result.port}.`);
     } catch (error) {
       setPreviewMessage(error instanceof Error ? error.message : String(error));
@@ -106,6 +331,7 @@ export function Builder({ initial }: { initial?: Blueprint }) {
       });
       if (!response.ok) throw new Error(await previewError(response));
       setPreview(null);
+      setPreviewBlueprintSnapshot(null);
       setPreviewMessage("Podgląd został zatrzymany.");
     } catch (error) {
       setPreviewMessage(error instanceof Error ? error.message : String(error));
@@ -114,28 +340,205 @@ export function Builder({ initial }: { initial?: Blueprint }) {
     }
   }
 
+  async function openProject(projectId: string) {
+    if (!projectId || projectId === activeProjectRef.current?.id) return;
+    setWorkspaceError(null);
+    try {
+      const currentProject = activeProjectRef.current;
+      if (currentProject && stateRef.current.dirty) {
+        await queueSave(currentProject.id, stateRef.current.blueprint);
+      }
+      const opened = await getProject(projectId);
+      revisionsRef.current.set(opened.project.id, opened.project.revision);
+      activeProjectRef.current = opened.project;
+      setActiveProject(opened.project);
+      setBaselineEntities(opened.blueprint.entities);
+      dispatch({ type: "load", blueprint: opened.blueprint });
+      setSaveError(null);
+      setSaveStatus("saved");
+    } catch (error) {
+      setWorkspaceError(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  function beginCreateProject(copyCurrent = false) {
+    setCopyCurrentProject(copyCurrent);
+    const baseName = activeProjectRef.current?.name ?? stateRef.current.blueprint.meta.name;
+    setNewProjectName(copyCurrent ? `${baseName} — kopia` : "Nowa aplikacja");
+    setShowCreateProject(true);
+  }
+
+  async function submitCreateProject() {
+    const name = newProjectName.trim();
+    if (!name) return;
+    setWorkspaceError(null);
+    setWorkspaceLoading(true);
+    const source = copyCurrentProject ? stateRef.current.blueprint : emptyBlueprint(name);
+    const blueprint: Blueprint = {
+      ...source,
+      meta: { ...source.meta, name },
+    };
+    try {
+      const created = await createSavedProject(blueprint);
+      revisionsRef.current.set(created.project.id, created.project.revision);
+      activeProjectRef.current = created.project;
+      setProjects((current) => [
+        created.project,
+        ...current.filter((project) => project.id !== created.project.id),
+      ]);
+      setActiveProject(created.project);
+      setBaselineEntities(created.blueprint.entities);
+      dispatch({ type: "load", blueprint: created.blueprint });
+      setSaveError(null);
+      setSaveStatus("saved");
+      setShowCreateProject(false);
+    } catch (error) {
+      setWorkspaceError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setWorkspaceLoading(false);
+    }
+  }
+
+  async function reloadServerVersion() {
+    const currentProject = activeProjectRef.current;
+    if (!currentProject) return;
+    const confirmed = window.confirm(
+      "Odrzucić niezapisane zmiany w edytorze i wczytać najnowszą wersję z serwera?",
+    );
+    if (!confirmed) return;
+    try {
+      const latest = await getProject(currentProject.id);
+      revisionsRef.current.set(latest.project.id, latest.project.revision);
+      activeProjectRef.current = latest.project;
+      setActiveProject(latest.project);
+      setBaselineEntities(latest.blueprint.entities);
+      dispatch({ type: "load", blueprint: latest.blueprint });
+      setSaveError(null);
+      setSaveStatus("saved");
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : String(error));
+      setSaveStatus("error");
+    }
+  }
+
+  async function retryCurrentSave() {
+    const project = activeProjectRef.current;
+    if (!project) return;
+    try {
+      await queueSave(project.id, stateRef.current.blueprint);
+    } catch {
+      // The toolbar keeps the actionable error visible.
+    }
+  }
+
+  if (!initial && workspaceLoading && !activeProject) {
+    return (
+      <div className="bs-project-home" data-theme={preferences.theme} role="status" aria-live="polite">
+        <p>Wczytuję projekty Business Studio…</p>
+      </div>
+    );
+  }
+
+  if (!initial && !activeProject) {
+    return (
+      <div className="bs-project-home" data-theme={preferences.theme}>
+        <main className="bs-project-home-card">
+          <strong className="bs-brand">Business Studio</strong>
+          <h1>Twoje projekty</h1>
+          <p>Utwórz projekt aplikacji. Zmiany będą zapisywane automatycznie.</p>
+          {workspaceError && <p className="bs-error-message" role="alert">{workspaceError}</p>}
+          {projects.length > 0 && (
+            <section aria-labelledby="bs-project-list-title">
+              <h2 id="bs-project-list-title">Ostatnio otwierane</h2>
+              <ul className="bs-project-list">
+                {projects.map((project) => (
+                  <li key={project.id}>
+                    <button type="button" onClick={() => void openProject(project.id)}>
+                      <span>{project.name}</span>
+                      <small>Wersja robocza {project.revision}</small>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          <button type="button" className="bs-primary" onClick={() => beginCreateProject()}>
+            Utwórz projekt
+          </button>
+        </main>
+        {showCreateProject && (
+          <ProjectDialog
+            name={newProjectName}
+            onNameChange={setNewProjectName}
+            onCancel={() => setShowCreateProject(false)}
+            onSubmit={() => void submitCreateProject()}
+            busy={workspaceLoading}
+          />
+        )}
+      </div>
+    );
+  }
+
   return (
-    <div className="bs-builder">
+    <div className="bs-builder" data-theme={preferences.theme}>
+      <a className="bs-skip-link" href="#bs-main-content">Przejdź do edytora</a>
       <Toolbar
         state={state}
         dispatch={dispatch}
         checking={checking}
         onCheck={check}
-        mode={mode}
-        onModeChange={setMode}
+        theme={preferences.theme}
+        onToggleTheme={() => updatePreferences({ theme: preferences.theme === "dark" ? "light" : "dark" })}
+        canvasZoom={preferences.canvasZoom}
+        snapToGrid={preferences.snapToGrid}
+        showZoom={mode === "pages"}
+        viewport={preferences.viewport}
+        showViewport={mode === "pages"}
+        onViewportChange={(viewport) => updatePreferences({ viewport })}
+        onCanvasZoom={(canvasZoom) => updatePreferences({ canvasZoom: Math.max(50, Math.min(150, canvasZoom)) })}
+        onToggleSnap={() => updatePreferences({ snapToGrid: !preferences.snapToGrid })}
         onStartPreview={startPreview}
         onRefreshPreview={refreshPreview}
         onStopPreview={stopPreview}
         preview={preview}
         previewBusy={previewBusy}
         previewMessage={previewMessage}
+        projects={projects}
+        activeProject={activeProject}
+        saveStatus={activeProject ? saveStatus : "saved"}
+        saveError={saveError}
+        onOpenProject={openProject}
+        onCreateProject={() => beginCreateProject()}
+        onCreateCopy={() => beginCreateProject(true)}
+        onReloadServerVersion={() => void reloadServerVersion()}
+        onRetrySave={() => void retryCurrentSave()}
       />
-      <div className="bs-layout">
-        <nav className="bs-sidebar" aria-label="Menu">
+      {workspaceError && <p className="bs-workspace-error" role="alert">{workspaceError}</p>}
+      <div
+        className="bs-layout"
+        style={{
+          "--left-panel-width": `${preferences.leftPanelCollapsed ? 44 : preferences.leftPanelWidth}px`,
+          "--inspector-width": `${preferences.inspectorCollapsed ? 44 : preferences.inspectorWidth}px`,
+        } as React.CSSProperties}
+      >
+        <ToolRail mode={mode} onModeChange={(nextMode) => updatePreferences({ mode: nextMode })} />
+        <aside className={`bs-sidebar${preferences.leftPanelCollapsed ? " is-collapsed" : ""}`} aria-label="Panel narzędzia">
+          <div className="bs-panel-heading">
+            <strong>{mode === "pages" ? "Strony" : mode === "data" ? "Model danych" : mode === "workflows" ? "Workflow" : mode === "permissions" ? "Uprawnienia" : "Motyw"}</strong>
+            <button
+              type="button"
+              aria-label={preferences.leftPanelCollapsed ? "Rozwiń panel narzędzia" : "Zwiń panel narzędzia"}
+              aria-expanded={!preferences.leftPanelCollapsed}
+              onClick={() => updatePreferences({ leftPanelCollapsed: !preferences.leftPanelCollapsed })}
+            >
+              {preferences.leftPanelCollapsed ? "›" : "‹"}
+            </button>
+          </div>
+          {!preferences.leftPanelCollapsed && <div className="bs-sidebar-content">
           {mode === "pages" ? (
             <>
               <Pages state={state} dispatch={dispatch} />
-              <h4>Dodaj komponent</h4>
+              <h4>Biblioteka komponentów</h4>
               <Palette registry={registry} onAdd={(t) => dispatch({ type: "addComponent", componentType: t })} disabled={!page} />
               {page && (
                 <>
@@ -144,8 +547,16 @@ export function Builder({ initial }: { initial?: Blueprint }) {
                     registry={registry}
                     root={page.root}
                     selectedId={state.selectedId}
-                    onSelect={(id) => dispatch({ type: "select", nodeId: id })}
-                    onMove={(id, delta) => dispatch({ type: "moveSibling", nodeId: id, delta })}
+                    selectedIds={state.selectedIds}
+                    layerState={layerState}
+                    isLocked={isNodeLocked}
+                    onToggleHidden={(id) => toggleLayerFlag("hiddenIds", id)}
+                    onToggleLocked={(id) => toggleLayerFlag("lockedIds", id)}
+                    onSelect={(id, additive) => dispatch({ type: "select", nodeId: id, additive })}
+                    onMove={(id, delta) => { if (!isNodeLocked(id)) dispatch({ type: "moveSibling", nodeId: id, delta }); }}
+                    onReparent={(nodeId, parentId, index) => {
+                      if (!isNodeLocked(nodeId) && !isNodeLocked(parentId)) dispatch({ type: "moveNode", nodeId, parentId, index });
+                    }}
                   />
                 </>
               )}
@@ -157,72 +568,277 @@ export function Builder({ initial }: { initial?: Blueprint }) {
               <p>{state.blueprint.entities.reduce((count, entity) => count + entity.fields.length, 0)} pól</p>
               <p>Relacje: {state.blueprint.entities.reduce((count, entity) => count + entity.fields.filter((field) => field.type === "relation").length, 0)}</p>
             </div>
-          ) : (
+          ) : mode === "workflows" ? (
             <div className="bs-model-summary">
               <h4>Workflow</h4>
               <p>{state.blueprint.workflows?.length ?? 0} automatyzacji</p>
               <p>{state.blueprint.workflows?.filter((workflow) => workflow.enabled !== false).length ?? 0} aktywnych</p>
             </div>
+          ) : mode === "permissions" ? (
+            <div className="bs-model-summary">
+              <h4>Role</h4>
+              <p>{state.blueprint.roles.length} ról</p>
+              <p>{state.blueprint.roles.filter((role) => role.admin).length} administratorów</p>
+              <p>{state.blueprint.entities.length} encji z kontrolą dostępu</p>
+            </div>
+          ) : (
+            <div className="bs-model-summary">
+              <h4>Motyw aplikacji</h4>
+              <p>{state.blueprint.theme?.appearance ?? "light"}</p>
+              <p>{state.blueprint.theme?.navigation === "top" ? "Nawigacja górna" : "Nawigacja boczna"}</p>
+              <p>Wersjonowany razem z Blueprintem</p>
+            </div>
           )}
-        </nav>
+          </div>}
+        </aside>
+        <PanelResizer
+          label="Szerokość panelu narzędzia"
+          value={preferences.leftPanelWidth}
+          min={220}
+          max={460}
+          disabled={preferences.leftPanelCollapsed}
+          onResize={(leftPanelWidth) => updatePreferences({ leftPanelWidth })}
+        />
 
         {mode === "data" ? (
-          <main className="bs-model-canvas">
+          <main id="bs-main-content" className="bs-model-canvas" tabIndex={-1}>
             <DataModelPanel
               entities={state.blueprint.entities}
+              baselineEntities={baselineEntities}
               onChange={(entities) => dispatch({ type: "setEntities", entities })}
             />
           </main>
         ) : mode === "workflows" ? (
-          <main className="bs-workflow-canvas">
+          <main id="bs-main-content" className="bs-workflow-canvas" tabIndex={-1}>
             <WorkflowPanel
               workflows={state.blueprint.workflows ?? []}
               entities={state.blueprint.entities}
               roles={state.blueprint.roles}
+              previewId={preview?.id ?? null}
+              previewKey={previewKey}
+              previewCurrent={previewIsCurrent}
               onChange={(workflows) => dispatch({ type: "setWorkflows", workflows })}
             />
           </main>
+        ) : mode === "permissions" ? (
+          <main id="bs-main-content" className="bs-roles-canvas" tabIndex={-1}>
+            <RolesPanel
+              roles={state.blueprint.roles}
+              entities={state.blueprint.entities}
+              pages={state.blueprint.pages}
+              workflows={state.blueprint.workflows ?? []}
+              onChange={(roles) => dispatch({ type: "setRoles", roles })}
+            />
+          </main>
+        ) : mode === "theme" ? (
+          <main id="bs-main-content" className="bs-theme-canvas" tabIndex={-1}>
+            <ThemePanel
+              theme={state.blueprint.theme}
+              onChange={(theme: ApplicationTheme) => dispatch({ type: "setTheme", theme })}
+            />
+          </main>
         ) : (
-          <main className="bs-canvas" aria-label="Canvas" onClick={() => dispatch({ type: "select", nodeId: null })}>
-            {page ? (
-              <RenderView
-                root={page.root}
-                ctx={{
+          <main
+            id="bs-main-content"
+            className={`bs-canvas${preferences.snapToGrid ? " is-snapping" : ""}`}
+            aria-label="Canvas"
+            tabIndex={-1}
+            onClickCapture={() => setCanvasMenu(null)}
+            onClick={() => {
+              setCanvasMenu(null);
+              dispatch({ type: "select", nodeId: null });
+            }}
+            onContextMenu={(event) => {
+              const target = event.target;
+              if (!(target instanceof Element)) return;
+              const node = target.closest<HTMLElement>("[data-node-id]");
+              const nodeId = node?.dataset.nodeId;
+              if (!nodeId || !page || nodeId === page.root.id) return;
+              event.preventDefault();
+              event.stopPropagation();
+              dispatch({ type: "select", nodeId });
+              const bounds = event.currentTarget.getBoundingClientRect();
+              setCanvasMenu({
+                x: Math.min(event.clientX - bounds.left + event.currentTarget.scrollLeft, event.currentTarget.scrollWidth - 180),
+                y: Math.min(event.clientY - bounds.top + event.currentTarget.scrollTop, event.currentTarget.scrollHeight - 164),
+              });
+            }}
+          >
+            {!page ? (
+              <section className="bs-canvas-empty">
+                <span className="bs-empty-step">1</span>
+                <h2>Utwórz pierwszą stronę</h2>
+                <p>Strony tworzą menu aplikacji. Zacznij od strony głównej, a potem dodawaj kolejne widoki.</p>
+                <button
+                  type="button"
+                  className="bs-primary"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    dispatch({ type: "addPage", title: "Pulpit" });
+                  }}
+                >
+                  Utwórz stronę „Pulpit”
+                </button>
+              </section>
+            ) : (page.root.children?.length ?? 0) === 0 ? (
+              <section className="bs-canvas-empty">
+                <span className="bs-empty-step">2</span>
+                <h2>Dodaj pierwszy element</h2>
+                <p>Wybierz komponent z biblioteki po lewej albo zacznij od kontenera, który uporządkuje zawartość.</p>
+                <button
+                  type="button"
+                  className="bs-primary"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    dispatch({ type: "addComponent", componentType: "container" });
+                  }}
+                >
+                  Dodaj kontener
+                </button>
+              </section>
+            ) : (
+              <div className="bs-canvas-zoom" style={{ zoom: preferences.canvasZoom / 100 }}>
+                <div className="bs-canvas-device" data-viewport={preferences.viewport} style={{ width: `${preferences.viewport === "desktop" ? 1440 : preferences.viewport === "tablet" ? 768 : 390}px` }}>
+                  <div
+                    className="bs-client-theme-preview"
+                    data-appearance={state.blueprint.theme?.appearance ?? "light"}
+                    style={applicationThemeStyle(state.blueprint.theme)}
+                  >
+                  <RenderView
+                    root={editorRoot ?? page.root}
+                    ctx={{
                   data,
                   entities: state.blueprint.entities,
                   editing: true,
                   selectedId: state.selectedId ?? undefined,
-                  onSelect: (id) => dispatch({ type: "select", nodeId: id }),
-                }}
-              />
-            ) : (
-              <p className="bs-empty">Dodaj pierwszą stronę, aby zacząć.</p>
+                  selectedIds: state.selectedIds,
+                  snapToGrid: preferences.snapToGrid,
+                  onSelect: (id, additive) => { if (!isNodeLocked(id)) dispatch({ type: "select", nodeId: id, additive }); },
+                  canDropComponent: (parentId) => {
+                    const target = findNode(page.root, parentId);
+                    return Boolean(target && registry.get(target.type)?.container && !isNodeLocked(parentId));
+                  },
+                  onDropComponent: (componentType, parentId) => {
+                    if (componentType !== "page" && registry.has(componentType) && !isNodeLocked(parentId)) {
+                      dispatch({ type: "addComponent", componentType, parentId });
+                    }
+                  },
+                  onResizeNode: (nodeId, widthPercent, minHeight) => {
+                    if (isNodeLocked(nodeId)) return;
+                    dispatch({
+                      type: "setProps",
+                      nodeId,
+                      values: { width_percent: widthPercent, min_height: minHeight },
+                    });
+                  },
+                    }}
+                  />
+                  </div>
+                </div>
+              </div>
+            )}
+            {canvasMenu && state.selectedId && (
+              <div
+                ref={canvasMenuRef}
+                className="bs-canvas-context-menu"
+                style={{ left: Math.max(8, canvasMenu.x), top: Math.max(8, canvasMenu.y) }}
+                aria-label="Menu komponentu"
+                onClick={(event) => event.stopPropagation()}
+              >
+                <button type="button" onClick={() => { dispatch({ type: "copySelected" }); setCanvasMenu(null); }}>Kopiuj <kbd>Ctrl+C</kbd></button>
+                <button type="button" disabled={hasLockedSelection} onClick={() => { dispatch({ type: "duplicateSelected" }); setCanvasMenu(null); }}>Duplikuj <kbd>Ctrl+D</kbd></button>
+                {state.clipboard && <button type="button" onClick={() => { dispatch({ type: "pasteCopied" }); setCanvasMenu(null); }}>Wklej <kbd>Ctrl+V</kbd></button>}
+                <button type="button" className="bs-danger" disabled={hasLockedSelection} onClick={() => { dispatch({ type: "removeSelected" }); setCanvasMenu(null); }}>Usuń <kbd>Del</kbd></button>
+              </div>
             )}
           </main>
         )}
 
-        <aside className="bs-inspector" aria-label="Właściwości">
-          {mode === "pages" && selectedNode ? (
-            <button type="button" className="bs-danger" onClick={() => dispatch({ type: "removeSelected" })}>
-              Usuń zaznaczony komponent
+        <PanelResizer
+          label="Szerokość inspektora"
+          value={preferences.inspectorWidth}
+          min={240}
+          max={460}
+          direction={-1}
+          disabled={preferences.inspectorCollapsed}
+          onResize={(inspectorWidth) => updatePreferences({ inspectorWidth })}
+        />
+        <aside className={`bs-inspector${preferences.inspectorCollapsed ? " is-collapsed" : ""}`} aria-label="Inspektor">
+          <div className="bs-panel-heading">
+            {!preferences.inspectorCollapsed && <strong>Właściwości</strong>}
+            <button
+              type="button"
+              aria-label={preferences.inspectorCollapsed ? "Rozwiń inspektor" : "Zwiń inspektor"}
+              aria-expanded={!preferences.inspectorCollapsed}
+              onClick={() => updatePreferences({ inspectorCollapsed: !preferences.inspectorCollapsed })}
+            >
+              {preferences.inspectorCollapsed ? "‹" : "›"}
             </button>
+          </div>
+          {!preferences.inspectorCollapsed && <div className="bs-inspector-content">
+          {mode === "pages" && state.selectedIds.length > 1 ? (
+            <div className="bs-component-actions">
+              <p>{state.selectedIds.length} elementy zaznaczone</p>
+              <button type="button" disabled={!canGroupSelected} onClick={() => dispatch({ type: "groupSelected" })}>
+                Grupuj elementy
+              </button>
+              <button type="button" onClick={() => dispatch({ type: "copySelected" })}>Kopiuj zaznaczone</button>
+              {state.clipboard && <button type="button" onClick={() => dispatch({ type: "pasteCopied" })}>Wklej</button>}
+              <button type="button" disabled={hasLockedSelection} onClick={() => dispatch({ type: "duplicateSelected" })}>Duplikuj zaznaczone</button>
+              <button type="button" className="bs-danger" disabled={hasLockedSelection} onClick={() => dispatch({ type: "removeSelected" })}>
+                Usuń zaznaczone
+              </button>
+            </div>
+          ) : mode === "pages" && selectedNode && page && selectedNode.id !== page.root.id ? (
+            <div className="bs-component-actions">
+              <button type="button" onClick={() => dispatch({ type: "copySelected" })}>
+                Kopiuj
+              </button>
+              <button type="button" disabled={isNodeLocked(selectedNode.id)} onClick={() => dispatch({ type: "duplicateSelected" })}>
+                Duplikuj
+              </button>
+              {state.clipboard && <button type="button" onClick={() => dispatch({ type: "pasteCopied" })}>Wklej</button>}
+              <button type="button" className="bs-danger" disabled={isNodeLocked(selectedNode.id)} onClick={() => dispatch({ type: "removeSelected" })}>
+                Usuń
+              </button>
+            </div>
           ) : (
-            mode === "data" && <p className="bs-empty">Pola i relacje edytujesz w modelu danych.</p>
+            mode === "data" ? <p className="bs-empty">Pola i relacje edytujesz w modelu danych.</p> :
+              mode === "permissions" ? <p className="bs-empty">Uprawnienia konfiguruje się w narzędziu „Uprawnienia”.</p> :
+                mode === "theme" && <p className="bs-empty">Motyw aplikacji klienta jest częścią Blueprintu. Motyw Buildera zmienia się osobno w górnym pasku.</p>
           )}
-          {mode === "pages" && (
+          {mode === "pages" && state.selectedIds.length <= 1 && (
             <PropertiesPanel
               registry={registry}
               blueprint={state.blueprint}
               node={selectedNode ?? null}
+              responsiveViewport={preferences.viewport}
+              readOnly={Boolean(selectedNode && isNodeLocked(selectedNode.id))}
               onChange={(name, value) =>
                 state.selectedId &&
+                !isNodeLocked(state.selectedId) &&
                 dispatch({ type: "setProp", nodeId: state.selectedId, name, value })
+              }
+              onResponsiveChange={(responsive) =>
+                state.selectedId &&
+                !isNodeLocked(state.selectedId) &&
+                dispatch({ type: "setResponsive", nodeId: state.selectedId, responsive })
               }
             />
           )}
           {validation && <ValidationReport result={validation} />}
+          </div>}
         </aside>
       </div>
+      {showCreateProject && (
+        <ProjectDialog
+          name={newProjectName}
+          onNameChange={setNewProjectName}
+          onCancel={() => setShowCreateProject(false)}
+          onSubmit={() => void submitCreateProject()}
+          busy={workspaceLoading}
+        />
+      )}
     </div>
   );
 }
@@ -232,61 +848,135 @@ function Toolbar({
   dispatch,
   checking,
   onCheck,
-  mode,
-  onModeChange,
+  theme,
+  onToggleTheme,
+  canvasZoom,
+  snapToGrid,
+  showZoom,
+  viewport,
+  showViewport,
+  onViewportChange,
+  onCanvasZoom,
+  onToggleSnap,
   onStartPreview,
   onRefreshPreview,
   onStopPreview,
   preview,
   previewBusy,
   previewMessage,
+  projects,
+  activeProject,
+  saveStatus,
+  saveError,
+  onOpenProject,
+  onCreateProject,
+  onCreateCopy,
+  onReloadServerVersion,
+  onRetrySave,
 }: {
   state: BuilderState;
   dispatch: React.Dispatch<Parameters<ReturnType<typeof createReducer>>[1]>;
   checking: boolean;
   onCheck: () => void;
-  mode: "pages" | "data" | "workflows";
-  onModeChange: (mode: "pages" | "data" | "workflows") => void;
+  theme: "light" | "dark";
+  onToggleTheme: () => void;
+  canvasZoom: number;
+  snapToGrid: boolean;
+  showZoom: boolean;
+  viewport: BuilderViewport;
+  showViewport: boolean;
+  onViewportChange: (viewport: BuilderViewport) => void;
+  onCanvasZoom: (zoom: number) => void;
+  onToggleSnap: () => void;
   onStartPreview: () => void;
   onRefreshPreview: () => void;
   onStopPreview: () => void;
   preview: { id: string; url: string } | null;
   previewBusy: boolean;
   previewMessage: string | null;
+  projects: ProjectSummary[];
+  activeProject: ProjectSummary | null;
+  saveStatus: "loading" | "saved" | "dirty" | "saving" | "error" | "conflict";
+  saveError: string | null;
+  onOpenProject: (projectId: string) => void;
+  onCreateProject: () => void;
+  onCreateCopy: () => void;
+  onReloadServerVersion: () => void;
+  onRetrySave: () => void;
 }) {
+  const saveLabels = {
+    loading: "Ładowanie…",
+    saved: "Zapisano",
+    dirty: "Niezapisane zmiany",
+    saving: "Zapisywanie…",
+    error: "Błąd zapisu",
+    conflict: "Konflikt wersji",
+  };
   return (
     <header className="bs-toolbar">
+      <div className="bs-brand-group" aria-label="Business Studio Builder">
+        <span className="bs-brand-mark" aria-hidden="true">BS</span>
+        <strong>Business Studio</strong>
+      </div>
       <input
         className="bs-app-name"
         value={state.blueprint.meta.name}
         onChange={(e) => dispatch({ type: "rename", name: e.target.value })}
         aria-label="Nazwa aplikacji"
       />
-      <button
-        type="button"
-        className={mode === "pages" ? "bs-mode-active" : ""}
-        aria-pressed={mode === "pages"}
-        onClick={() => onModeChange("pages")}
-      >
-        Strony
-      </button>
-      <button
-        type="button"
-        className={mode === "data" ? "bs-mode-active" : ""}
-        aria-pressed={mode === "data"}
-        onClick={() => onModeChange("data")}
-      >
-        Model danych
-      </button>
-      <button
-        type="button"
-        className={mode === "workflows" ? "bs-mode-active" : ""}
-        aria-pressed={mode === "workflows"}
-        onClick={() => onModeChange("workflows")}
-      >
-        Workflow
-      </button>
+      {activeProject && (
+        <div className="bs-project-picker">
+          <select
+            aria-label="Projekt"
+            value={activeProject.id}
+            onChange={(event) => onOpenProject(event.target.value)}
+          >
+            {projects.map((project) => (
+              <option key={project.id} value={project.id}>
+                {project.name}
+              </option>
+            ))}
+          </select>
+          <button type="button" onClick={onCreateProject} aria-label="Utwórz nowy projekt">
+            + Projekt
+          </button>
+        </div>
+      )}
+      <span className={`bs-save-status bs-save-${saveStatus}`} role="status" aria-live="polite">
+        {saveLabels[saveStatus]}
+      </span>
+      {saveStatus === "error" && <button type="button" onClick={onRetrySave}>Ponów zapis</button>}
+      {saveStatus === "conflict" && (
+        <>
+          <button type="button" onClick={onReloadServerVersion}>Wczytaj wersję serwera</button>
+          <button type="button" onClick={onCreateCopy}>Zapisz lokalną wersję jako projekt</button>
+        </>
+      )}
+      {saveError && <span className="bs-save-error" title={saveError}>{saveError}</span>}
       <span className="bs-spacer" />
+      {showZoom && (
+        <div className="bs-zoom-control" aria-label="Powiększenie Canvas">
+          <button type="button" aria-label="Pomniejsz Canvas" disabled={canvasZoom <= 50} onClick={() => onCanvasZoom(canvasZoom - 10)}>−</button>
+          <output aria-live="polite">{canvasZoom}%</output>
+          <button type="button" aria-label="Powiększ Canvas" disabled={canvasZoom >= 150} onClick={() => onCanvasZoom(canvasZoom + 10)}>+</button>
+        </div>
+      )}
+      {showViewport && (
+        <div className="bs-viewport-picker" role="group" aria-label="Rozmiar podglądu aplikacji">
+          {([
+            ["desktop", "Desktop"],
+            ["tablet", "Tablet"],
+            ["mobile", "Telefon"],
+          ] as const).map(([value, label]) => (
+            <button type="button" key={value} aria-pressed={viewport === value} onClick={() => onViewportChange(value)}>{label}</button>
+          ))}
+        </div>
+      )}
+      {showZoom && (
+        <button type="button" aria-pressed={snapToGrid} onClick={onToggleSnap} title="Przyciąganie wymiarów do siatki">
+          {snapToGrid ? "Siatka włączona" : "Siatka wyłączona"}
+        </button>
+      )}
       <button type="button" disabled={state.past.length === 0} onClick={() => dispatch({ type: "undo" })}>
         Cofnij
       </button>
@@ -312,8 +1002,134 @@ function Toolbar({
         </button>
       )}
       {previewMessage && <span role="status">{previewMessage}</span>}
-      {state.dirty && <span className="bs-dirty" title="Niezapisane zmiany">●</span>}
+      <button type="button" onClick={onToggleTheme} aria-label={`Włącz motyw ${theme === "dark" ? "jasny" : "ciemny"}`}>
+        {theme === "dark" ? "☀" : "☾"}
+      </button>
     </header>
+  );
+}
+
+function ToolRail({
+  mode,
+  onModeChange,
+}: {
+  mode: BuilderMode;
+  onModeChange: (mode: BuilderMode) => void;
+}) {
+  const tools = [
+    { id: "pages" as const, label: "Builder", icon: "▦" },
+    { id: "data" as const, label: "Dane", icon: "◉" },
+    { id: "workflows" as const, label: "Workflow", icon: "⌘" },
+    { id: "permissions" as const, label: "Uprawnienia", icon: "♙" },
+    { id: "theme" as const, label: "Motyw", icon: "◐" },
+  ];
+  return (
+    <nav className="bs-tool-rail" aria-label="Narzędzia projektu">
+      {tools.map((tool) => (
+        <button
+          key={tool.id}
+          type="button"
+          className={mode === tool.id ? "is-active" : ""}
+          aria-pressed={mode === tool.id}
+          onClick={() => onModeChange(tool.id)}
+          title={tool.label}
+        >
+          <span className="bs-tool-icon" aria-hidden="true">{tool.icon}</span>
+          <span>{tool.label}</span>
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+function PanelResizer({
+  label,
+  value,
+  min,
+  max,
+  direction = 1,
+  disabled = false,
+  onResize,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  direction?: 1 | -1;
+  disabled?: boolean;
+  onResize: (width: number) => void;
+}) {
+  const drag = useRef({ x: 0, width: value });
+  return (
+    <div
+      className={`bs-panel-resizer${disabled ? " is-disabled" : ""}`}
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={label}
+      aria-valuemin={min}
+      aria-valuemax={max}
+      aria-valuenow={value}
+      aria-disabled={disabled}
+      tabIndex={0}
+      onPointerDown={(event) => {
+        if (disabled) return;
+        drag.current = { x: event.clientX, width: value };
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }}
+      onPointerMove={(event) => {
+        if (disabled || event.buttons !== 1) return;
+        onResize(Math.round(Math.min(max, Math.max(min, drag.current.width + (event.clientX - drag.current.x) * direction))));
+      }}
+      onKeyDown={(event) => {
+        if (disabled || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
+        event.preventDefault();
+        const delta = event.key === "ArrowRight" ? 16 : -16;
+        onResize(Math.min(max, Math.max(min, value + delta * direction)));
+      }}
+    />
+  );
+}
+
+function ProjectDialog({
+  name,
+  onNameChange,
+  onCancel,
+  onSubmit,
+  busy,
+}: {
+  name: string;
+  onNameChange: (name: string) => void;
+  onCancel: () => void;
+  onSubmit: () => void;
+  busy: boolean;
+}) {
+  return (
+    <div className="bs-dialog-backdrop">
+      <section className="bs-dialog" role="dialog" aria-modal="true" aria-labelledby="bs-project-dialog-title">
+        <h2 id="bs-project-dialog-title">Nowy projekt</h2>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            onSubmit();
+          }}
+        >
+          <label htmlFor="bs-project-name">Nazwa projektu</label>
+          <input
+            id="bs-project-name"
+            autoFocus
+            maxLength={120}
+            value={name}
+            onChange={(event) => onNameChange(event.target.value)}
+          />
+          <div className="bs-dialog-actions">
+            <button type="button" onClick={onCancel} disabled={busy}>Anuluj</button>
+            <button type="submit" className="bs-primary" disabled={busy || !name.trim()}>
+              {busy ? "Tworzę…" : "Utwórz projekt"}
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
   );
 }
 
@@ -354,9 +1170,10 @@ function Pages({
   state: BuilderState;
   dispatch: React.Dispatch<Parameters<ReturnType<typeof createReducer>>[1]>;
 }) {
+  const [addingPage, setAddingPage] = useState(false);
+  const [title, setTitle] = useState("");
   return (
     <div className="bs-pages">
-      <h4>Strony</h4>
       <ul>
         {state.blueprint.pages.map((p) => (
           <li key={p.id}>
@@ -372,13 +1189,33 @@ function Pages({
       </ul>
       <button
         type="button"
-        onClick={() => {
-          const title = window.prompt("Tytuł nowej strony:");
-          if (title) dispatch({ type: "addPage", title });
-        }}
+        onClick={() => setAddingPage((current) => !current)}
+        aria-expanded={addingPage}
       >
-        + Nowa strona
+        {addingPage ? "Anuluj" : "+ Nowa strona"}
       </button>
+      {addingPage && (
+        <form
+          className="bs-new-page-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!title.trim()) return;
+            dispatch({ type: "addPage", title: title.trim() });
+            setTitle("");
+            setAddingPage(false);
+          }}
+        >
+          <label htmlFor="bs-new-page-title">Nazwa strony</label>
+          <input
+            id="bs-new-page-title"
+            autoFocus
+            maxLength={120}
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+          />
+          <button type="submit" className="bs-primary" disabled={!title.trim()}>Dodaj stronę</button>
+        </form>
+      )}
     </div>
   );
 }

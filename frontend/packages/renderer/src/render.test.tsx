@@ -1,0 +1,128 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+
+import { SampleDataSource } from "./data";
+import { RenderView, snapCanvasDimension } from "./render";
+import type { ViewNode } from "./blueprint";
+
+describe("layout rendered from Blueprint", () => {
+  it("snaps Canvas dimensions to the configured grid and respects limits", () => {
+    expect(snapCanvasDimension(38, 5, 10, 100, true)).toBe(40);
+    expect(snapCanvasDimension(107, 8, 0, 2000, true)).toBe(104);
+    expect(snapCanvasDimension(108, 8, 0, 2000, true)).toBe(112);
+    expect(snapCanvasDimension(106, 5, 10, 100, false)).toBe(100);
+    expect(snapCanvasDimension(3, 5, 10, 100, true)).toBe(10);
+  });
+
+  it("uses the same bounded Grid and sizing properties for the Runtime renderer", () => {
+    const root: ViewNode = {
+      id: "root",
+      type: "page",
+      props: { title: "Pulpit", width_percent: 90, layout: "grid", columns: 3, gap: 20, padding: 18 },
+      children: [{ id: "content", type: "container", props: { layout: "flex", direction: "row" }, children: [] }],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView root={root} ctx={{ data: new SampleDataSource([]), entities: [] }} />,
+    );
+    expect(html).toContain("--bs-width-base:90%");
+    expect(html).toContain("--bs-display-base:grid");
+    expect(html).toContain("--bs-columns-base:3");
+    expect(html).toContain("--bs-gap-base:20px");
+    expect(html).toContain("--bs-padding-base:18px");
+  });
+
+  it("renders bounded tablet/mobile overrides from the shared Blueprint", () => {
+    const root: ViewNode = {
+      id: "root",
+      type: "container",
+      props: { layout: "grid", columns: 3, width_percent: 100 },
+      responsive: {
+        tablet: { layout: "grid", columns: 2, gap: 12, width_percent: 100 },
+        mobile: { layout: "grid", columns: 1, gap: 8, padding: 10, width_percent: 100 },
+      },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView root={root} ctx={{ data: new SampleDataSource([]), entities: [] }} />,
+    );
+    expect(html).toContain("--bs-columns-base:3");
+    expect(html).toContain("--bs-columns-tablet:2");
+    expect(html).toContain("--bs-columns-mobile:1");
+    expect(html).toContain("--bs-gap-mobile:8px");
+    expect(html).toContain("--bs-width-base:100%");
+    expect(html).toContain("--bs-width-tablet:100%");
+    expect(html).toContain("--bs-width-mobile:100%");
+  });
+
+  it("renders relation fields as choices with readable record labels", () => {
+    const root: ViewNode = {
+      id: "root",
+      type: "page",
+      props: { title: "Zlecenie" },
+      children: [{
+        id: "form",
+        type: "form",
+        props: { entity: "zlecenie", fields: ["klient_id"] },
+        children: [],
+      }],
+    };
+    const entities = [
+      {
+        name: "klient",
+        label: "Klient",
+        display_field: "nazwa",
+        fields: [{ name: "nazwa", label: "Nazwa", type: "text" as const }],
+      },
+      {
+        name: "zlecenie",
+        label: "Zlecenie",
+        fields: [{ name: "klient_id", label: "Klient", type: "relation" as const, target: "klient" }],
+      },
+    ];
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{
+          data: { list: (entity) => entity === "klient" ? [{ id: 42, nazwa: "Acme" }] : [] },
+          entities,
+          mode: "runtime",
+          onSubmit: () => undefined,
+        }}
+      />,
+    );
+    expect(html).toContain('<option value="42">Acme</option>');
+    expect(html).not.toContain('type="number"');
+  });
+
+  it("keeps layout values within renderer safety bounds", () => {
+    const root: ViewNode = {
+      id: "root",
+      type: "container",
+      props: { layout: "grid", columns: 99, gap: -5, padding: 500, width_percent: 500, min_height: -3 },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView root={root} ctx={{ data: new SampleDataSource([]), entities: [] }} />,
+    );
+    expect(html).toContain("--bs-width-base:100%");
+    expect(html).toContain("--bs-height-base:0px");
+    expect(html).toContain("--bs-columns-base:12");
+    expect(html).toContain("--bs-gap-base:0px");
+    expect(html).toContain("--bs-padding-base:64px");
+  });
+
+  it("preserves legacy Blueprint layout when no new layout properties are present", () => {
+    const root: ViewNode = {
+      id: "root",
+      type: "page",
+      props: { title: "Stary widok" },
+      children: [{ id: "card", type: "card", props: { title: "Karta" }, children: [] }],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView root={root} ctx={{ data: new SampleDataSource([]), entities: [] }} />,
+    );
+    expect(html).not.toContain("display:");
+    expect(html).not.toContain("padding:");
+    expect(html).toContain("Stary widok");
+  });
+});

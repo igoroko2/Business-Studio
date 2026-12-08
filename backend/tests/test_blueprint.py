@@ -1,7 +1,4 @@
-"""Testy etapu 2: model Blueprintu, katalog komponentów, walidacja, migracje formatu.
-
-Uwaga: te testy nie zostały jeszcze uruchomione (brak limitu GitHub Actions).
-"""
+"""Testy modelu Blueprintu, katalogu komponentów, walidacji i migracji formatu."""
 
 import copy
 import json
@@ -39,10 +36,62 @@ def test_example_is_publishable():
     assert result.ok
 
 
+def test_container_layout_values_are_range_checked(doc):
+    doc["pages"][0]["root"]["children"][0]["props"].update({"layout": "grid", "columns": 13})
+    result = load_document(doc)
+    assert any(
+        problem.where.endswith(".columns") and "nie może być większa" in problem.message
+        for problem in result.problems
+    )
+
+
 def test_example_has_expected_structure():
     bp = load_file(EXAMPLE).blueprint
     assert {e.name for e in bp.entities} == {"klient", "oferta", "zadanie"}
     assert [p.path for p in bp.pages] == ["/", "/klienci", "/oferty", "/zadania"]
+
+
+def test_legacy_blueprint_gets_safe_default_theme(doc):
+    doc.pop("theme", None)
+    result = load_document(doc)
+    assert result.ok
+    assert result.blueprint is not None
+    assert result.blueprint.theme.primary_color == "#4F46E5"
+    assert result.blueprint.theme.navigation == "sidebar"
+
+
+def test_theme_rejects_unsafe_colors_and_unknown_options(doc):
+    doc["theme"] = {
+        "primary_color": "red; background:url(javascript:alert(1))",
+        "appearance": "remote",
+    }
+    result = load_document(doc)
+    assert not result.ok
+
+
+def test_responsive_layout_accepts_bounded_device_overrides(doc):
+    node = doc["pages"][0]["root"]["children"][0]
+    node["responsive"] = {
+        "tablet": {"layout": "grid", "columns": 2, "gap": 12},
+        "mobile": {"layout": "block", "direction": "column", "width_percent": 100},
+    }
+    result = load_document(doc)
+    assert result.ok, errors(result.problems)
+    assert result.blueprint is not None
+    assert result.blueprint.pages[0].root.children[0].responsive.mobile.width_percent == 100
+
+
+@pytest.mark.parametrize("override", [
+    {"columns": 13},
+    {"gap": -1},
+    {"padding": 65},
+    {"width_percent": 101},
+    {"min_height": 2001},
+    {"layout": "absolute"},
+])
+def test_responsive_layout_rejects_values_outside_the_safe_schema(doc, override):
+    doc["pages"][0]["root"]["children"][0]["responsive"] = {"mobile": override}
+    assert not load_document(doc).ok
 
 
 # ------------------------------------------------------------------ katalog
@@ -86,6 +135,33 @@ def test_catalog_round_trips_to_dict():
     catalog = load_catalog()
     again = parse_catalog(catalog.to_dict())
     assert again == catalog
+
+
+def test_catalog_exposes_bounded_layout_properties():
+    container = load_catalog().get("container")
+    assert container is not None
+    assert container.props["columns"].minimum == 1
+    assert container.props["columns"].maximum == 12
+
+
+def test_catalog_exposes_workflow_action_and_property_groups():
+    catalog = load_catalog()
+    assert catalog.get("button").props["workflow_id"].type == "workflow"
+    assert catalog.get("table").props["filter_field"].group == "Dane"
+
+
+def test_catalog_rejects_invalid_numeric_range():
+    raw = {
+        "catalog_version": 1,
+        "components": [{
+            "type": "x",
+            "label": "X",
+            "container": False,
+            "props": {"size": {"type": "number", "label": "Rozmiar", "min": 10, "max": 1}},
+        }],
+    }
+    with pytest.raises(ValueError, match="min nie może być większe"):
+        parse_catalog(raw)
 
 
 # ------------------------------------------------------------------ kształt
@@ -193,6 +269,40 @@ def test_chart_value_field_must_be_numeric(doc):
 def test_stat_sum_requires_value_field(doc):
     del doc["pages"][0]["root"]["children"][0]["children"][1]["props"]["value_field"]
     assert any("value_field" in m for m in messages(doc))
+
+
+def test_button_can_reference_only_an_enabled_manual_workflow(doc):
+    doc["workflows"] = [{
+        "id": "recalculate",
+        "name": "Przelicz",
+        "enabled": True,
+        "trigger": {"event": "manual"},
+        "steps": [{"type": "set_variable", "name": "result", "value": "ok"}],
+    }]
+    doc["pages"][0]["root"]["children"].append({
+        "id": "run_recalculate",
+        "type": "button",
+        "props": {"action": "run_workflow", "workflow_id": "recalculate"},
+    })
+    assert messages(doc) == []
+
+
+def test_button_manual_workflow_must_exist_and_be_enabled(doc):
+    doc["pages"][0]["root"]["children"].append({
+        "id": "run_missing",
+        "type": "button",
+        "props": {"action": "run_workflow", "workflow_id": "missing"},
+    })
+    assert any("aktywny workflow z wyzwalaczem ręcznym" in message for message in messages(doc))
+
+
+def test_button_workflow_action_requires_workflow_id(doc):
+    doc["pages"][0]["root"]["children"].append({
+        "id": "run_unset",
+        "type": "button",
+        "props": {"action": "run_workflow"},
+    })
+    assert any("wymaga wskazania workflow_id" in message for message in messages(doc))
 
 
 def test_duplicate_page_path(doc):

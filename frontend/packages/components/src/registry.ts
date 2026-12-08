@@ -20,7 +20,8 @@ export type PropType =
   | "enum"
   | "entity"
   | "field"
-  | "field_list";
+  | "field_list"
+  | "workflow";
 
 export const PROP_TYPES: readonly PropType[] = [
   "string",
@@ -30,12 +31,16 @@ export const PROP_TYPES: readonly PropType[] = [
   "entity",
   "field",
   "field_list",
+  "workflow",
 ];
 
 export interface PropDefinition {
   type: PropType;
   label: string;
+  group?: string;
   default?: string | number | boolean;
+  min?: number;
+  max?: number;
   /** Dozwolone wartości, tylko dla typu "enum". */
   options?: readonly string[];
 }
@@ -74,8 +79,28 @@ export class ComponentRegistry {
       if (!PROP_TYPES.includes(prop.type)) {
         throw new Error(`${definition.type}.${name}: nieznany typ właściwości "${prop.type}".`);
       }
+      if (prop.group !== undefined && (typeof prop.group !== "string" || !prop.group.trim())) {
+        throw new Error(`${definition.type}.${name}: grupa musi być niepustym tekstem.`);
+      }
       if (prop.type === "enum" && (!prop.options || prop.options.length === 0)) {
         throw new Error(`${definition.type}.${name}: właściwość enum wymaga listy options.`);
+      }
+      if ((prop.min !== undefined || prop.max !== undefined) && prop.type !== "number") {
+        throw new Error(`${definition.type}.${name}: zakres min/max dotyczy tylko liczb.`);
+      }
+      if (
+        (prop.min !== undefined && !Number.isFinite(prop.min)) ||
+        (prop.max !== undefined && !Number.isFinite(prop.max)) ||
+        (prop.min !== undefined && prop.max !== undefined && prop.min > prop.max)
+      ) {
+        throw new Error(`${definition.type}.${name}: nieprawidłowy zakres liczbowy.`);
+      }
+      if (
+        prop.type === "number" && typeof prop.default === "number" &&
+        ((prop.min !== undefined && prop.default < prop.min) ||
+          (prop.max !== undefined && prop.default > prop.max))
+      ) {
+        throw new Error(`${definition.type}.${name}: wartość domyślna jest poza zakresem.`);
       }
     }
     this.definitions.set(definition.type, definition);

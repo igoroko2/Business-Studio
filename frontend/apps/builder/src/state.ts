@@ -9,14 +9,17 @@ import type { ComponentRegistry } from "@business-studio/components";
 import {
   findNode,
   findParent,
+  collectIds,
   insertNode,
   moveNode,
   moveSibling,
   nextId,
   removeNode,
   setProp,
+  setResponsive,
   type Blueprint,
   type Page,
+  type ResponsiveSettings,
   type ViewNode,
 } from "@business-studio/renderer";
 
@@ -26,6 +29,9 @@ export interface BuilderState {
   blueprint: Blueprint;
   pageId: string | null;
   selectedId: string | null;
+  selectedIds: string[];
+  /** Schowek elementów Canvas, niezależny od historii zmian Blueprintu. */
+  clipboard: { sourcePageId: string | null; sourceParentId: string | null; sourceIndexes: number[]; nodes: ViewNode[] } | null;
   past: Blueprint[];
   future: Blueprint[];
   /** Czy są zmiany niezapisane od ostatniego zapisu. */
@@ -35,26 +41,36 @@ export interface BuilderState {
 export type BuilderAction =
   | { type: "load"; blueprint: Blueprint }
   | { type: "selectPage"; pageId: string }
-  | { type: "select"; nodeId: string | null }
+  | { type: "select"; nodeId: string | null; additive?: boolean }
   | { type: "addPage"; title: string }
   | { type: "removePage"; pageId: string }
   | { type: "setEntities"; entities: Blueprint["entities"] }
+  | { type: "setRoles"; roles: Blueprint["roles"] }
+  | { type: "setTheme"; theme: NonNullable<Blueprint["theme"]> }
+  | { type: "setResponsive"; nodeId: string; responsive: ResponsiveSettings | undefined }
   | { type: "setWorkflows"; workflows: NonNullable<Blueprint["workflows"]> }
   | { type: "addComponent"; componentType: string; parentId?: string }
   | { type: "removeSelected" }
+  | { type: "duplicateSelected" }
+  | { type: "copySelected" }
+  | { type: "pasteCopied" }
+  | { type: "groupSelected" }
   | { type: "setProp"; nodeId: string; name: string; value: unknown }
+  | { type: "setProps"; nodeId: string; values: Record<string, unknown> }
   | { type: "moveSibling"; nodeId: string; delta: -1 | 1 }
   | { type: "moveNode"; nodeId: string; parentId: string; index?: number }
   | { type: "rename"; name: string }
   | { type: "undo" }
   | { type: "redo" }
-  | { type: "markSaved" };
+  | { type: "markSaved"; blueprint?: Blueprint };
 
 export function initialState(blueprint: Blueprint): BuilderState {
   return {
     blueprint,
     pageId: blueprint.pages[0]?.id ?? null,
     selectedId: null,
+    selectedIds: [],
+    clipboard: null,
     past: [],
     future: [],
     dirty: false,
@@ -199,6 +215,24 @@ function targetParent(registry: ComponentRegistry, root: ViewNode, selectedId: s
   return findParent(root, selectedId)?.parent.id ?? root.id;
 }
 
+function cloneSubtreeWithFreshIds(root: ViewNode, source: ViewNode): ViewNode {
+  const usedIds = collectIds(root);
+  const createId = (type: string) => {
+    const prefix = type.replace(/[^a-z0-9]/gi, "").toLowerCase() || "node";
+    let index = 1;
+    while (usedIds.has(`${prefix}_copy_${index}`)) index += 1;
+    const id = `${prefix}_copy_${index}`;
+    usedIds.add(id);
+    return id;
+  };
+  const clone = (node: ViewNode): ViewNode => ({
+    ...node,
+    id: createId(node.type),
+    ...(node.children ? { children: node.children.map(clone) } : {}),
+  });
+  return clone(source);
+}
+
 export function createReducer(registry: ComponentRegistry) {
   return function reducer(state: BuilderState, action: BuilderAction): BuilderState {
     switch (action.type) {
@@ -206,10 +240,17 @@ export function createReducer(registry: ComponentRegistry) {
         return initialState(action.blueprint);
 
       case "selectPage":
-        return { ...state, pageId: action.pageId, selectedId: null };
+        return { ...state, pageId: action.pageId, selectedId: null, selectedIds: [] };
 
       case "select":
-        return { ...state, selectedId: action.nodeId };
+        if (!action.nodeId) return { ...state, selectedId: null, selectedIds: [] };
+        if (!action.additive) return { ...state, selectedId: action.nodeId, selectedIds: [action.nodeId] };
+        {
+          const selectedIds = state.selectedIds.includes(action.nodeId)
+            ? state.selectedIds.filter((id) => id !== action.nodeId)
+            : [...state.selectedIds, action.nodeId];
+          return { ...state, selectedId: selectedIds[selectedIds.length - 1] ?? null, selectedIds };
+        }
 
       case "rename":
         return commit(state, {
@@ -219,6 +260,15 @@ export function createReducer(registry: ComponentRegistry) {
 
       case "setEntities":
         return commit(state, reconcileModelReferences(state.blueprint, action.entities));
+
+      case "setRoles":
+        return commit(state, { ...state.blueprint, roles: action.roles });
+
+      case "setTheme":
+        return commit(state, { ...state.blueprint, theme: action.theme });
+
+      case "setResponsive":
+        return updatePageRoot(state, (root) => setResponsive(root, action.nodeId, action.responsive));
 
       case "setWorkflows":
         return commit(state, { ...state.blueprint, workflows: action.workflows });
@@ -234,21 +284,21 @@ export function createReducer(registry: ComponentRegistry) {
             id: "root",
             type: "page",
             component_version: 1,
-            props: { title: action.title },
+            props: { ...registry.defaultProps("page"), title: action.title },
             children: [],
           },
         };
         return commit(
           state,
           { ...state.blueprint, pages: [...state.blueprint.pages, page] },
-          { pageId: id, selectedId: null },
+          { pageId: id, selectedId: null, selectedIds: [] },
         );
       }
 
       case "removePage": {
         const pages = state.blueprint.pages.filter((p) => p.id !== action.pageId);
         const pageId = state.pageId === action.pageId ? (pages[0]?.id ?? null) : state.pageId;
-        return commit(state, { ...state.blueprint, pages }, { pageId, selectedId: null });
+        return commit(state, { ...state.blueprint, pages }, { pageId, selectedId: null, selectedIds: [] });
       }
 
       case "addComponent": {
@@ -265,20 +315,137 @@ export function createReducer(registry: ComponentRegistry) {
         };
         return updatePageRoot(state, (root) => insertNode(root, parentId, node), {
           selectedId: node.id,
+          selectedIds: [node.id],
         });
       }
 
       case "removeSelected": {
         const page = currentPage(state);
         if (!page || !state.selectedId || state.selectedId === page.root.id) return state;
-        const parent = findParent(page.root, state.selectedId)?.parent.id ?? null;
-        const removed = state.selectedId;
-        return updatePageRoot(state, (root) => removeNode(root, removed), { selectedId: parent });
+        const selected = [...new Set(state.selectedIds.length ? state.selectedIds : [state.selectedId])]
+          .filter((id) => id !== page.root.id && findNode(page.root, id));
+        if (selected.length === 0) return state;
+        const parent = findParent(page.root, selected[0]!)?.parent.id ?? page.root.id;
+        const destination = selected.includes(parent) ? page.root.id : parent;
+        return updatePageRoot(state, (root) => selected.reduce((next, id) => removeNode(next, id), root), {
+          selectedId: destination,
+          selectedIds: [destination],
+        });
+      }
+
+      case "duplicateSelected": {
+        const page = currentPage(state);
+        const selectedId = state.selectedId;
+        if (!page || !selectedId || selectedId === page.root.id) return state;
+        const sourceIds = state.selectedIds.length > 1 ? state.selectedIds : [selectedId];
+        let root = page.root;
+        const copies: ViewNode[] = [];
+        for (const sourceId of sourceIds) {
+          const location = findParent(root, sourceId);
+          const source = findNode(root, sourceId);
+          if (!location || !source) continue;
+          const copy = cloneSubtreeWithFreshIds(root, source);
+          root = insertNode(root, location.parent.id, copy, location.index + 1);
+          copies.push(copy);
+        }
+        if (copies.length === 0) return state;
+        return updatePageRoot(state, () => root, {
+          selectedId: copies[copies.length - 1]!.id,
+          selectedIds: copies.map((copy) => copy.id),
+        });
+      }
+
+      case "copySelected": {
+        const page = currentPage(state);
+        if (!page || state.selectedIds.length === 0) return state;
+        const nodes = state.selectedIds
+          .filter((id) => id !== page.root.id)
+          .map((id) => findNode(page.root, id))
+          .filter((node): node is ViewNode => node !== undefined);
+        if (nodes.length === 0) return state;
+        const locations = nodes.map((node) => findParent(page.root, node.id));
+        const parentIds = locations.map((location) => location?.parent.id);
+        const sourceParentId = parentIds.every((id) => id === parentIds[0]) ? parentIds[0] ?? null : null;
+        return {
+          ...state,
+          clipboard: {
+            sourcePageId: state.pageId,
+            sourceParentId,
+            sourceIndexes: locations.map((location) => location?.index ?? -1),
+            nodes,
+          },
+        };
+      }
+
+      case "pasteCopied": {
+        const page = currentPage(state);
+        const clipboard = state.clipboard;
+        if (!page || !clipboard || clipboard.nodes.length === 0) return state;
+        const existingSourceLocations = clipboard.sourcePageId === state.pageId && clipboard.sourceParentId
+          ? clipboard.nodes.map((node) => findParent(page.root, node.id))
+          : [];
+        const canPasteBesideSource = existingSourceLocations.length === clipboard.nodes.length &&
+          existingSourceLocations.every((location) => location?.parent.id === clipboard.sourceParentId);
+        const parentId = canPasteBesideSource
+          ? clipboard.sourceParentId!
+          : targetParent(registry, page.root, state.selectedId);
+        const parent = findNode(page.root, parentId);
+        if (!parent || !registry.get(parent.type)?.container) return state;
+        let root = page.root;
+        const pasted: ViewNode[] = [];
+        const insertionIndex = canPasteBesideSource
+          ? Math.max(...existingSourceLocations.map((location) => location!.index)) + 1
+          : undefined;
+        for (const source of clipboard.nodes) {
+          const copy = cloneSubtreeWithFreshIds(root, source);
+          root = insertNode(root, parentId, copy, insertionIndex === undefined ? undefined : insertionIndex + pasted.length);
+          pasted.push(copy);
+        }
+        return updatePageRoot(state, () => root, {
+          selectedId: pasted[pasted.length - 1]!.id,
+          selectedIds: pasted.map((node) => node.id),
+        });
+      }
+
+      case "groupSelected": {
+        const page = currentPage(state);
+        if (!page) return state;
+        const selectedIds = [...new Set(state.selectedIds)].filter((id) => id !== page.root.id);
+        if (selectedIds.length < 2) return state;
+        const locations = selectedIds.map((id) => findParent(page.root, id));
+        if (locations.some((location) => !location) || new Set(locations.map((location) => location?.parent.id)).size !== 1) return state;
+        const parentId = locations[0]!.parent.id;
+        const parent = findNode(page.root, parentId);
+        if (!parent || !registry.get(parent.type)?.container) return state;
+        const selectedSet = new Set(selectedIds);
+        const siblings = (parent.children ?? []).filter((child) => selectedSet.has(child.id));
+        if (siblings.length < 2) return state;
+        const firstIndex = Math.min(...locations.map((location) => location!.index));
+        const group: ViewNode = {
+          id: nextId(page.root, "container"),
+          type: "container",
+          component_version: 1,
+          props: registry.defaultProps("container"),
+          children: [],
+        };
+        const groupedRoot = siblings.reduce(
+          (root, sibling) => moveNode(root, sibling.id, group.id),
+          insertNode(page.root, parentId, group, firstIndex),
+        );
+        return updatePageRoot(state, () => groupedRoot, { selectedId: group.id, selectedIds: [group.id] });
       }
 
       case "setProp":
         return updatePageRoot(state, (root) =>
           setProp(root, action.nodeId, action.name, action.value),
+        );
+
+      case "setProps":
+        return updatePageRoot(state, (root) =>
+          Object.entries(action.values).reduce(
+            (current, [name, value]) => setProp(current, action.nodeId, name, value),
+            root,
+          ),
         );
 
       case "moveSibling":
@@ -302,6 +469,7 @@ export function createReducer(registry: ComponentRegistry) {
           past: state.past.slice(0, -1),
           future: [state.blueprint, ...state.future],
           selectedId: null,
+          selectedIds: [],
           dirty: true,
         };
       }
@@ -315,11 +483,13 @@ export function createReducer(registry: ComponentRegistry) {
           past: [...state.past, state.blueprint],
           future: state.future.slice(1),
           selectedId: null,
+          selectedIds: [],
           dirty: true,
         };
       }
 
       case "markSaved":
+        if (action.blueprint && state.blueprint !== action.blueprint) return state;
         return { ...state, dirty: false };
     }
   };

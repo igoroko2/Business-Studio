@@ -13,6 +13,43 @@ export interface DataSource {
   list(entity: string): DataRecord[];
 }
 
+export interface TableQueryConfig {
+  columns: string[];
+  filterField?: string;
+  filterOperator?: "contains" | "equals";
+  filterValue?: string;
+  sortField?: string;
+  sortOrder?: "asc" | "desc";
+}
+
+/** Localne filtrowanie i sortowanie bez SQL ani wykonywania kodu z Blueprintu. */
+export function queryTableRecords(
+  records: DataRecord[],
+  config: TableQueryConfig,
+  search = "",
+): DataRecord[] {
+  const searchTerm = search.trim().toLocaleLowerCase("pl-PL");
+  const filterValue = config.filterValue?.trim().toLocaleLowerCase("pl-PL") ?? "";
+  const filtered = records.filter((record) => {
+    if (searchTerm && !config.columns.some((column) =>
+      String(record[column] ?? "").toLocaleLowerCase("pl-PL").includes(searchTerm),
+    )) return false;
+    if (filterValue && config.filterField) {
+      const actual = String(record[config.filterField] ?? "").toLocaleLowerCase("pl-PL");
+      if (config.filterOperator === "equals" ? actual !== filterValue : !actual.includes(filterValue)) return false;
+    }
+    return true;
+  });
+  if (!config.sortField) return filtered;
+  const direction = config.sortOrder === "desc" ? -1 : 1;
+  return [...filtered].sort((left, right) => {
+    const a = left[config.sortField!];
+    const b = right[config.sortField!];
+    if (typeof a === "number" && typeof b === "number") return (a - b) * direction;
+    return String(a ?? "").localeCompare(String(b ?? ""), "pl-PL", { numeric: true, sensitivity: "base" }) * direction;
+  });
+}
+
 const SAMPLE_ROWS = 3;
 
 function sampleValue(field: EntityField, row: number): unknown {

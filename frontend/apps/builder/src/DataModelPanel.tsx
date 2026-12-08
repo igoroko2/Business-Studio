@@ -2,6 +2,8 @@
 
 import type { Entity, EntityField, FieldType } from "@business-studio/renderer";
 import { useState } from "react";
+import { EntityDiagram } from "./EntityDiagram";
+import { compareModelSchemas } from "./schemaChanges";
 
 const FIELD_TYPES: { value: FieldType; label: string }[] = [
   { value: "text", label: "Tekst" },
@@ -22,6 +24,7 @@ const NUMBER_TYPES = new Set<FieldType>(["integer", "decimal"]);
 
 interface Props {
   entities: Entity[];
+  baselineEntities: Entity[];
   onChange: (entities: Entity[]) => void;
 }
 
@@ -99,9 +102,11 @@ function FieldDefault({ field, onChange }: { field: EntityField; onChange: (valu
   );
 }
 
-export function DataModelPanel({ entities, onChange }: Props) {
+export function DataModelPanel({ entities, baselineEntities, onChange }: Props) {
   const [selectedIndex, setSelectedIndex] = useState<number | null>(entities.length ? 0 : null);
+  const [showDiagram, setShowDiagram] = useState(true);
   const selected = selectedIndex === null ? null : entities[selectedIndex] ?? null;
+  const schemaChanges = compareModelSchemas(baselineEntities, entities);
 
   function replaceEntity(index: number, updated: Entity) {
     onChange(entities.map((entity, current) => current === index ? updated : entity));
@@ -168,6 +173,20 @@ export function DataModelPanel({ entities, onChange }: Props) {
       </aside>
 
       <div className="bs-data-fields">
+        {schemaChanges.length > 0 && (
+          <aside className="bs-schema-review" aria-label="Przegląd zmian modelu">
+            <h3>Przegląd zmian od otwarcia projektu</h3>
+            <p>To porównanie Blueprintu, nie odczyt bieżącej bazy danych. Runtime ponownie sprawdza plan migracji i blokuje niebezpieczne zmiany.</p>
+            <ul>
+              {schemaChanges.map((change, index) => (
+                <li className={change.severity === "warning" ? "bs-schema-warning" : "bs-schema-info"} key={`${change.entity}-${index}`}>
+                  <strong>{change.entity}</strong>
+                  <span>{change.message}</span>
+                </li>
+              ))}
+            </ul>
+          </aside>
+        )}
         {!selected || selectedIndex === null ? (
           <p className="bs-empty">Wybierz encję lub utwórz nową.</p>
         ) : (
@@ -222,6 +241,27 @@ export function DataModelPanel({ entities, onChange }: Props) {
                 </select>
               </label>
             </div>
+
+            <section className="bs-erd-section">
+              <button
+                type="button"
+                className="bs-erd-toggle"
+                aria-expanded={showDiagram}
+                onClick={() => setShowDiagram((current) => !current)}
+              >
+                {showDiagram ? "Ukryj diagram relacji" : "Pokaż diagram relacji"}
+                <span aria-hidden="true">{showDiagram ? "⌃" : "⌄"}</span>
+              </button>
+              {showDiagram && (
+                <EntityDiagram
+                  entities={entities}
+                  onSelect={(entityName) => {
+                    const index = entities.findIndex((entity) => entity.name === entityName);
+                    if (index >= 0) setSelectedIndex(index);
+                  }}
+                />
+              )}
+            </section>
 
             <div className="bs-model-fields-header">
               <h3>Pola ({selected.fields.length})</h3>

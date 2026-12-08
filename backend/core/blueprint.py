@@ -108,6 +108,7 @@ class ViewNode(StrictModel):
     component_version: int = Field(default=1, ge=1)
     props: dict[str, Any] = Field(default_factory=dict)
     children: list[ViewNode] = Field(default_factory=list)
+    responsive: ResponsiveSettings | None = None
 
 
 class Page(StrictModel):
@@ -116,6 +117,39 @@ class Page(StrictModel):
     path: str = Field(pattern=PAGE_PATH)
     in_menu: bool = True
     root: ViewNode
+
+
+class ApplicationTheme(StrictModel):
+    """Safe, versioned presentation settings interpreted by the Runtime UI."""
+
+    primary_color: str = Field(default="#4F46E5", pattern=r"^#[0-9A-Fa-f]{6}$")
+    appearance: Literal["light", "dark", "system"] = "light"
+    navigation: Literal["sidebar", "top"] = "sidebar"
+    font_family: Literal["system", "serif", "monospace"] = "system"
+    border_radius: Literal["compact", "comfortable", "rounded"] = "comfortable"
+    logo_text: str = Field(default="", max_length=80)
+
+
+class ResponsiveLayout(StrictModel):
+    """Optional bounded layout overrides for tablet/mobile breakpoints."""
+
+    layout: Literal["block", "flex", "grid"] | None = None
+    direction: Literal["row", "column"] | None = None
+    columns: int | None = Field(default=None, ge=1, le=12)
+    gap: int | None = Field(default=None, ge=0, le=64)
+    padding: int | None = Field(default=None, ge=0, le=64)
+    align: Literal["start", "center", "end", "stretch"] | None = None
+    justify: Literal["start", "center", "end", "space_between"] | None = None
+    width_percent: float | None = Field(default=None, ge=10, le=100)
+    min_height: int | None = Field(default=None, ge=0, le=2000)
+
+
+class ResponsiveSettings(StrictModel):
+    tablet: ResponsiveLayout | None = None
+    mobile: ResponsiveLayout | None = None
+
+
+ViewNode.model_rebuild()
 
 
 # ---------------------------------------------------------------- uprawnienia
@@ -278,6 +312,7 @@ class Blueprint(StrictModel):
     meta: BlueprintMeta
     entities: list[Entity] = Field(default_factory=list)
     pages: list[Page] = Field(default_factory=list)
+    theme: ApplicationTheme = Field(default_factory=ApplicationTheme)
     roles: list[Role] = Field(default_factory=list)
     workflows: list[Workflow] = Field(default_factory=list, max_length=100)
 

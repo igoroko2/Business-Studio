@@ -5,7 +5,7 @@
  * stan Buildera można cofać (historia to po prostu lista poprzednich drzew).
  */
 
-import type { ViewNode } from "./blueprint";
+import type { ResponsiveSettings, ViewNode } from "./blueprint";
 
 export function findNode(root: ViewNode, id: string): ViewNode | undefined {
   if (root.id === id) return root;
@@ -91,6 +91,15 @@ export function setProp(root: ViewNode, id: string, name: string, value: unknown
     if (value === undefined) delete props[name];
     else props[name] = value;
     return { ...node, props };
+  });
+}
+
+/** Replaces device-specific layout overrides without changing desktop props. */
+export function setResponsive(root: ViewNode, id: string, responsive: ResponsiveSettings | undefined): ViewNode {
+  return mapNode(root, id, (node) => {
+    if (responsive && Object.keys(responsive).length > 0) return { ...node, responsive };
+    const { responsive: _removed, ...rest } = node;
+    return rest;
   });
 }
 

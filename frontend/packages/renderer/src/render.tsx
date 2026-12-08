@@ -6,10 +6,10 @@
  * czy węzły są klikalne (tryb edycji).
  */
 
-import { Fragment, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { Fragment, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
-import type { Entity, EntityField, ViewNode } from "./blueprint";
-import { aggregate, groupSum, type Aggregate, type DataSource } from "./data";
+import type { Entity, EntityField, ResponsiveLayout, ViewNode } from "./blueprint";
+import { aggregate, groupSum, queryTableRecords, type Aggregate, type DataRecord, type DataSource } from "./data";
 
 export interface RenderContext {
   data: DataSource;
@@ -19,13 +19,31 @@ export interface RenderContext {
   /** Runtime udostępnia interakcje i zapis; Canvas pozostaje podglądem projektu. */
   mode?: "builder" | "runtime";
   selectedId?: string;
-  onSelect?: (id: string) => void;
+  selectedIds?: string[];
+  snapToGrid?: boolean;
+  onSelect?: (id: string, additive?: boolean) => void;
+  canDropComponent?: (parentId: string) => boolean;
+  onDropComponent?: (componentType: string, parentId: string) => void;
+  onResizeNode?: (nodeId: string, widthPercent: number, minHeight: number) => void;
   onSubmit?: (entity: string, values: Record<string, unknown>) => void | Promise<void>;
+  onAction?: (workflowId: string) => void | Promise<void>;
 }
 
 function prop<T>(node: ViewNode, name: string, fallback: T): T {
   const value = node.props?.[name];
   return (value === undefined ? fallback : value) as T;
+}
+
+function boundedNumber(node: ViewNode, name: string, fallback: number, min: number, max: number): number {
+  const value = node.props?.[name];
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.max(min, Math.min(max, value))
+    : fallback;
+}
+
+export function snapCanvasDimension(value: number, step: number, min: number, max: number, snap: boolean): number {
+  const rounded = snap ? Math.round(value / step) * step : Math.round(value);
+  return Math.max(min, Math.min(max, rounded));
 }
 
 function entityLabel(ctx: RenderContext, name: string): string {
@@ -47,7 +65,7 @@ function renderLeaf(node: ViewNode, ctx: RenderContext): ReactNode {
       return <p>{content}</p>;
     }
     case "button":
-      return <button type="button">{prop(node, "text", "Przycisk")}</button>;
+      return <ButtonView node={node} ctx={ctx} />;
     case "table":
       return <TableView node={node} ctx={ctx} />;
     case "form":
@@ -61,29 +79,92 @@ function renderLeaf(node: ViewNode, ctx: RenderContext): ReactNode {
   }
 }
 
+function ButtonView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactNode {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const enabled = ctx.mode === "runtime" && node.props?.action === "run_workflow";
+
+  async function activate() {
+    if (!enabled) return;
+    const workflowId = node.props?.workflow_id;
+    if (typeof workflowId !== "string" || !workflowId || !ctx.onAction) {
+      setError("Przycisk nie ma prawidłowo skonfigurowanego workflow.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await ctx.onAction(workflowId);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <button type="button" disabled={busy} onClick={() => void activate()}>
+        {busy ? "Uruchamiam…" : prop(node, "text", "Przycisk")}
+      </button>
+      {error && <p className="bs-error" role="alert">{error}</p>}
+    </>
+  );
+}
+
 function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactNode {
   const entity = prop(node, "entity", "");
   const columns = prop<string[]>(node, "columns", []);
-  const rows = ctx.data.list(entity);
+  const [search, setSearch] = useState("");
+  const searchable = prop(node, "searchable", true);
+  const filtered = queryTableRecords(ctx.data.list(entity), {
+    columns,
+    filterField: prop<string | undefined>(node, "filter_field", undefined),
+    filterOperator: prop<"contains" | "equals">(node, "filter_operator", "contains"),
+    filterValue: prop(node, "filter_value", ""),
+    sortField: prop<string | undefined>(node, "sort_field", undefined),
+    sortOrder: prop<"asc" | "desc">(node, "sort_order", "asc"),
+  }, searchable ? search : "");
+  const rawPageSize = prop(node, "page_size", 25);
+  const pageSize = typeof rawPageSize === "number" && Number.isFinite(rawPageSize)
+    ? Math.max(1, Math.min(200, Math.floor(rawPageSize)))
+    : 25;
+  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const [page, setPage] = useState(0);
+  const activePage = Math.min(page, pageCount - 1);
+  const rows = filtered.slice(activePage * pageSize, (activePage + 1) * pageSize);
   return (
-    <table className="bs-table">
-      <thead>
-        <tr>
-          {columns.map((col) => (
-            <th key={col}>{fieldLabel(ctx, entity, col)}</th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row) => (
-          <tr key={String(row.id)}>
-            {columns.map((col) => (
-              <td key={col}>{String(row[col] ?? "")}</td>
-            ))}
+    <div className="bs-table-wrap">
+      {searchable && (
+        <label className="bs-table-search">
+          <span>Szukaj w tabeli</span>
+          <input type="search" value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }} />
+        </label>
+      )}
+      <table className="bs-table">
+        <thead>
+          <tr>
+            {columns.map((col) => <th key={col}>{fieldLabel(ctx, entity, col)}</th>)}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {rows.length > 0
+            ? rows.map((row) => (
+              <tr key={String(row.id)}>
+                {columns.map((col) => <td key={col}>{String(row[col] ?? "")}</td>)}
+              </tr>
+            ))
+            : <tr><td colSpan={Math.max(1, columns.length)}>{filtered.length === 0 ? "Brak pasujących rekordów." : "Brak rekordów."}</td></tr>}
+        </tbody>
+      </table>
+      {pageCount > 1 && (
+        <nav className="bs-table-pagination" aria-label="Stronicowanie tabeli">
+          <button type="button" disabled={activePage === 0} onClick={() => setPage(activePage - 1)}>Poprzednia</button>
+          <span>Strona {activePage + 1} z {pageCount}</span>
+          <button type="button" disabled={activePage + 1 === pageCount} onClick={() => setPage(activePage + 1)}>Następna</button>
+        </nav>
+      )}
+    </div>
   );
 }
 
@@ -130,6 +211,11 @@ function FormView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
               field={field}
               value={values[name]}
               disabled={!runtime || saving}
+              relationRecords={field.target ? ctx.data.list(field.target) : []}
+              relationDisplayField={field.target
+                ? ctx.entities.find((entity) => entity.name === field.target)?.display_field ??
+                  ctx.entities.find((entity) => entity.name === field.target)?.fields.find((item) => item.type !== "relation")?.name
+                : undefined}
               onChange={(value) => setValues((current) => ({ ...current, [name]: value }))}
             />
           </label>
@@ -149,11 +235,15 @@ function FieldInput({
   field,
   value,
   disabled,
+  relationRecords,
+  relationDisplayField,
   onChange,
 }: {
   field: EntityField;
   value: unknown;
   disabled: boolean;
+  relationRecords: DataRecord[];
+  relationDisplayField?: string;
   onChange: (value: unknown) => void;
 }): ReactNode {
   if (field.type === "long_text") {
@@ -182,6 +272,34 @@ function FieldInput({
       </select>
     );
   }
+  if (field.type === "relation") {
+    const records = relationRecords;
+    return (
+      <>
+        <select
+          name={field.name}
+          required={field.required}
+          value={String(value ?? "")}
+          disabled={disabled || records.length === 0}
+          onChange={(event) => {
+            const selected = records.find((record) => String(record.id) === event.target.value);
+            onChange(selected?.id ?? "");
+          }}
+        >
+          <option value="">Wybierz rekord…</option>
+          {records.length === 0 && <option value="" disabled>Brak dostępnych rekordów</option>}
+          {records.map((record) => (
+            <option key={String(record.id)} value={String(record.id)}>
+              {String((relationDisplayField && record[relationDisplayField]) ?? record.id)}
+            </option>
+          ))}
+        </select>
+        {records.length === 0 && (
+          <small role="status">Brak rekordów encji „{field.target ?? "docelowej"}” albo brak uprawnienia do ich odczytu.</small>
+        )}
+      </>
+    );
+  }
   if (field.type === "boolean") {
     return (
       <input
@@ -194,7 +312,7 @@ function FieldInput({
     );
   }
   const type =
-    field.type === "integer" || field.type === "decimal" || field.type === "relation"
+    field.type === "integer" || field.type === "decimal"
       ? "number"
       : field.type === "date"
         ? "date"
@@ -220,7 +338,7 @@ function FieldInput({
       onChange={(event) => {
         const input = event.target.value;
         if (input === "") onChange("");
-        else if (field.type === "integer" || field.type === "relation") onChange(Number(input));
+        else if (field.type === "integer") onChange(Number(input));
         else onChange(input);
       }}
     />
@@ -260,12 +378,175 @@ function ChartView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
 }
 
 function containerStyle(node: ViewNode): CSSProperties {
-  if (node.type !== "container") return {};
-  return {
-    display: "flex",
-    flexDirection: prop<string>(node, "direction", "column") === "row" ? "row" : "column",
-    gap: prop(node, "gap", 16),
+  if (node.type !== "page" && node.type !== "container" && node.type !== "card") return {};
+  const props = node.props ?? {};
+  const vars: Record<string, string> = {};
+  const set = (key: string, value: string | number | undefined, unit = "px") => {
+    if (value !== undefined) vars[`--bs-${key}`] = typeof value === "number" ? `${value}${unit}` : value;
   };
+  const display = props.layout === "grid" ? "grid" :
+    props.layout === "flex" || node.type === "container" ? "flex" : "block";
+  set("display-base", display);
+  set("wrap-base", props.layout === "flex" ? "wrap" : "nowrap");
+  set("direction-base", props.direction === "row" ? "row" : "column");
+  set("columns-base", boundedNumber(node, "columns", 2, 1, 12), "");
+  set("gap-base", props.gap !== undefined || node.type === "container" ? boundedNumber(node, "gap", 16, 0, 64) : undefined);
+  set("padding-base", props.padding !== undefined ? boundedNumber(node, "padding", 16, 0, 64) : undefined);
+  set("align-base", alignValue(props.align));
+  set("justify-base", justifyValue(props.justify));
+  for (const viewport of ["tablet", "mobile"] as const) {
+    const responsive = node.responsive?.[viewport];
+    if (!responsive) continue;
+    set(`display-${viewport}`, responsive.layout);
+    set(`wrap-${viewport}`, responsive.layout === "flex" ? "wrap" : "nowrap");
+    set(`direction-${viewport}`, responsive.direction);
+    set(`columns-${viewport}`, boundedResponsive(responsive.columns, 1, 12), "");
+    set(`gap-${viewport}`, boundedResponsive(responsive.gap, 0, 64));
+    set(`padding-${viewport}`, boundedResponsive(responsive.padding, 0, 64));
+    set(`align-${viewport}`, alignValue(responsive.align));
+    set(`justify-${viewport}`, justifyValue(responsive.justify));
+  }
+  return vars as CSSProperties;
+}
+
+function alignValue(value: unknown): string | undefined {
+  return value === "start" ? "flex-start" : value === "end" ? "flex-end" :
+    value === "center" || value === "stretch" ? value : undefined;
+}
+
+function justifyValue(value: unknown): string | undefined {
+  return value === "start" ? "flex-start" : value === "end" ? "flex-end" :
+    value === "space_between" ? "space-between" :
+      value === "center" ? value : undefined;
+}
+
+function boundedResponsive(value: number | undefined, min: number, max: number): number | undefined {
+  return value === undefined || !Number.isFinite(value) ? undefined : Math.max(min, Math.min(max, value));
+}
+
+function nodeStyle(node: ViewNode): CSSProperties {
+  const vars: Record<string, string> = {};
+  const set = (key: string, value: number | undefined, min: number, max: number, unit: string) => {
+    if (value !== undefined && Number.isFinite(value)) vars[`--bs-${key}`] = `${Math.max(min, Math.min(max, value))}${unit}`;
+  };
+  set("width-base", typeof node.props?.width_percent === "number" ? node.props.width_percent : undefined, 10, 100, "%");
+  set("height-base", typeof node.props?.min_height === "number" ? node.props.min_height : undefined, 0, 2000, "px");
+  for (const viewport of ["tablet", "mobile"] as const) {
+    const responsive: ResponsiveLayout | undefined = node.responsive?.[viewport];
+    set(`width-${viewport}`, responsive?.width_percent, 10, 100, "%");
+    set(`height-${viewport}`, responsive?.min_height, 0, 2000, "px");
+  }
+  return vars as CSSProperties;
+}
+
+interface ResizeStart {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  width: number;
+  height: number;
+  parentWidth: number;
+  wrapper: HTMLElement;
+  originalWidth: string;
+  originalHeight: string;
+}
+
+function CanvasResizeHandle({ node, onResize, snapToGrid }: {
+  node: ViewNode;
+  onResize: RenderContext["onResizeNode"];
+  snapToGrid: boolean;
+}) {
+  const start = useRef<ResizeStart | null>(null);
+
+  function measure(drag: ResizeStart, clientX: number, clientY: number) {
+    return {
+      width: snapCanvasDimension(drag.width + ((clientX - drag.startX) / drag.parentWidth) * 100, 5, 10, 100, snapToGrid),
+      height: snapCanvasDimension(drag.height + clientY - drag.startY, 8, 0, 2000, snapToGrid),
+    };
+  }
+
+  function update(event: ReactPointerEvent<HTMLButtonElement>, commit: boolean) {
+    const drag = start.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const dimensions = measure(drag, event.clientX, event.clientY);
+    drag.wrapper.style.width = `${dimensions.width}%`;
+    drag.wrapper.style.minHeight = `${dimensions.height}px`;
+    if (commit) {
+      drag.wrapper.classList.remove("bs-resizing");
+      start.current = null;
+      onResize?.(node.id, dimensions.width, dimensions.height);
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      className="bs-canvas-resize-handle"
+      aria-label={`Zmień rozmiar: ${node.id}`}
+      title="Przeciągnij, aby zmienić szerokość i wysokość. Użyj strzałek klawiatury, aby zmieniać je krokami."
+      onPointerDown={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const wrapper = event.currentTarget.parentElement;
+        const parent = wrapper?.parentElement;
+        if (!wrapper || !parent) return;
+        const wrapperRect = wrapper.getBoundingClientRect();
+        const parentWidth = Math.max(1, parent.getBoundingClientRect().width);
+        const propWidth = node.props?.width_percent;
+        const propHeight = node.props?.min_height;
+        start.current = {
+          pointerId: event.pointerId,
+          startX: event.clientX,
+          startY: event.clientY,
+          width: typeof propWidth === "number" ? propWidth : (wrapperRect.width / parentWidth) * 100,
+          height: typeof propHeight === "number" ? propHeight : wrapperRect.height,
+          parentWidth,
+          wrapper,
+          originalWidth: wrapper.style.width,
+          originalHeight: wrapper.style.minHeight,
+        };
+        wrapper.classList.add("bs-resizing");
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }}
+      onPointerMove={(event) => update(event, false)}
+      onPointerUp={(event) => update(event, true)}
+      onPointerCancel={(event) => {
+        const drag = start.current;
+        if (!drag || drag.pointerId !== event.pointerId) return;
+        drag.wrapper.style.width = drag.originalWidth;
+        drag.wrapper.style.minHeight = drag.originalHeight;
+        drag.wrapper.classList.remove("bs-resizing");
+        start.current = null;
+      }}
+      onClick={(event) => event.stopPropagation()}
+      onKeyDown={(event) => {
+        if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const wrapper = event.currentTarget.parentElement;
+        const parentWidth = Math.max(1, wrapper?.parentElement?.getBoundingClientRect().width ?? 1);
+        const rect = wrapper?.getBoundingClientRect();
+        const currentWidth = typeof node.props?.width_percent === "number"
+          ? node.props.width_percent
+          : ((rect?.width ?? parentWidth) / parentWidth) * 100;
+        const currentHeight = typeof node.props?.min_height === "number"
+          ? node.props.min_height
+          : rect?.height ?? 0;
+        const horizontal = event.key === "ArrowLeft" || event.key === "ArrowRight";
+        const widthStep = snapToGrid ? 5 : 2;
+        const heightStep = snapToGrid ? 8 : 16;
+        const width = horizontal
+          ? snapCanvasDimension(currentWidth + (event.key === "ArrowRight" ? widthStep : -widthStep), widthStep, 10, 100, snapToGrid)
+          : currentWidth;
+        const height = !horizontal
+          ? snapCanvasDimension(currentHeight + (event.key === "ArrowDown" ? heightStep : -heightStep), heightStep, 0, 2000, snapToGrid)
+          : currentHeight;
+        onResize?.(node.id, width, height);
+      }}
+    >
+      <span aria-hidden="true" />
+    </button>
+  );
 }
 
 /** Renderuje pojedynczy węzeł i jego poddrzewo. */
@@ -275,7 +556,7 @@ export function RenderNode({ node, ctx }: { node: ViewNode; ctx: RenderContext }
     <Fragment>
       {node.type === "page" && <h1>{prop(node, "title", "")}</h1>}
       {node.type === "card" && prop(node, "title", "") ? <h3>{prop(node, "title", "")}</h3> : null}
-      <div style={containerStyle(node)}>
+      <div className="bs-node-children" style={containerStyle(node)}>
         {(node.children ?? []).map((child) => (
           <RenderNode key={child.id} node={child} ctx={ctx} />
         ))}
@@ -286,25 +567,48 @@ export function RenderNode({ node, ctx }: { node: ViewNode; ctx: RenderContext }
   );
 
   if (!ctx.editing) {
-    return <div className={`bs-node bs-${node.type}`}>{inner}</div>;
+    return <div className={`bs-node bs-${node.type}`} style={nodeStyle(node)}>{inner}</div>;
   }
 
-  const selected = ctx.selectedId === node.id;
+  const selected = ctx.selectedId === node.id || ctx.selectedIds?.includes(node.id) === true;
+  const canAcceptComponent = (event: React.DragEvent<HTMLDivElement>) =>
+    Array.from(event.dataTransfer.types).includes("application/x-business-studio-component") &&
+    Boolean(ctx.canDropComponent?.(node.id));
   return (
     <div
       className={`bs-node bs-${node.type}${selected ? " bs-selected" : ""}`}
       data-node-id={node.id}
+      data-bs-editing="true"
       onClick={(e) => {
         e.stopPropagation();
-        ctx.onSelect?.(node.id);
+        ctx.onSelect?.(node.id, e.shiftKey);
+      }}
+      onDragOver={(event) => {
+        if (!canAcceptComponent(event)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.dataTransfer.dropEffect = "copy";
+        event.currentTarget.classList.add("bs-drop-target");
+      }}
+      onDragLeave={(event) => event.currentTarget.classList.remove("bs-drop-target")}
+      onDrop={(event) => {
+        if (!canAcceptComponent(event)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.currentTarget.classList.remove("bs-drop-target");
+        const componentType = event.dataTransfer.getData("application/x-business-studio-component");
+        if (componentType) ctx.onDropComponent?.(componentType, node.id);
       }}
       style={{
-        outline: selected ? "2px solid #2563eb" : "1px dashed #cbd5e1",
+        ...nodeStyle(node),
         padding: 8,
         borderRadius: 6,
       }}
     >
       {inner}
+      {ctx.selectedId === node.id && isContainer && ctx.onResizeNode && (
+        <CanvasResizeHandle node={node} onResize={ctx.onResizeNode} snapToGrid={ctx.snapToGrid !== false} />
+      )}
     </div>
   );
 }

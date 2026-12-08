@@ -39,12 +39,19 @@ Renderer ─────────┤
 
 Dzięki temu podgląd w edytorze nie rozjeżdża się z gotową aplikacją. Komponent dodaje się w jednym miejscu.
 
+Widoki tabletowe i mobilne są ograniczonymi nadpisaniami pól węzła Blueprintu. Builder zmienia szerokość urządzenia w Canvas, a Runtime stosuje te same reguły CSS przez wspólny Renderer; nie zapisujemy osobnego drzewa widoku ani dowolnego CSS.
+
 ## 4. Rejestr komponentów
 
 Każdy komponent zgłasza w rejestrze **schemat swoich właściwości**. Z tego schematu powstaje:
 - panel właściwości w Builderze (automatycznie, bez pisania formularzy),
 - walidacja Blueprintu po stronie backendu,
 - dokumentacja komponentu.
+
+Definicja właściwości może zawierać etykietę grupy oraz bezpieczny typ referencyjny. Przycisk
+może wskazać wyłącznie aktywny workflow z wyzwalaczem ręcznym; Runtime wysyła żądanie do
+istniejącego API, a backend nadal wymaga uprawnienia administratora. Katalog dopuszcza tylko
+deklaratywne wartości Blueprintu — nie wykonuje kodu dostarczonego przez użytkownika.
 
 Dodanie nowego komponentu nie wymaga zmian w Builderze.
 
@@ -53,6 +60,14 @@ Dodanie nowego komponentu nie wymaga zmian w Builderze.
 Dane klientów trafiają do **prawdziwych tabel PostgreSQL** generowanych z modelu danych w Blueprincie. Nie do uniwersalnych tabel z JSONB.
 
 Powód: szybkie zapytania, klucze obce, spójność na poziomie bazy, zwykłe raporty SQL. Koszt to konieczność migracji przy zmianie modelu — i właśnie dlatego migracje są częścią Runtime, a nie czymś ręcznym.
+
+## 5.1. Projekty Buildera
+
+Konfiguracja Studio i szkice Buildera są oddzielone od danych aplikacji klientów. Studio przechowuje projekty, bieżące szkice i ich niezmienną historię rewizji w lokalnym rejestrze SQLite pod `BUSINESS_STUDIO_DATA_ROOT/projects.sqlite3` (domyślnie `~/.business-studio/projects.sqlite3`). W środowisku testowym na Raspberry Pi plik znajduje się na trwałym wolumenie `/var/lib/business-studio`.
+
+SQLite dotyczy wyłącznie małych metadanych i dokumentów Blueprintu Studio; nie zastępuje PostgreSQL dla danych aplikacji klientów. Opublikowane wydania są nadal niezmienne i zarządzane przez Deployment Manager. Zapis szkicu używa numeru rewizji, odrzuca nieaktualne równoległe zapisy i pozwala przywrócić starszy szkic jako nową rewizję. Usunięcie projektu jest zastąpione odwracalną archiwizacją.
+
+Rejestr powstaje leniwie przy użyciu API projektów, więc proces Live Preview z ograniczonym środowiskiem nie potrzebuje katalogu domowego ani dostępu do plików konfiguratora.
 
 ## 6. Środowisko docelowe
 

@@ -1,0 +1,204 @@
+# Etap 8 — Professional Builder & UI/UX
+
+**Status:** Implementacja 8.1–8.6 jest w otwartym draft PR #29; odbiór Etapu 8 pozostaje otwarty. PR bazuje na `main` po scaleniu PR #27. Dostępne są formularze workflow, wizualny przepływ sekwencyjny z gałęziami, Live Preview test/history, Theme Designer i responsywne nadpisania. CI dla PR #29 (backend, PostgreSQL, frontend i obrazy) przeszło. Nadal brakuje odbioru użytkownika w przeglądarce oraz pełnego testu procesu publikacji i wdrożenia.
+
+## 1. Cel i granice
+
+Usprawnić Business Studio Builder tak, aby integrator mógł bez ręcznej edycji JSON tworzyć, zapisywać, testować i przygotowywać aplikację CRM/ERP. Etap obejmuje ergonomię Buildera, pracę z Canvas, inspektor, powiązania danych, nawigację, role, wygląd aplikacji i testowanie.
+
+Ten etap nie implementuje Module Registry, gotowych modułów CRM/HR/Magazyn, Integration Hub, BI ani Client Management Center. Należą one do późniejszych etapów. Etap 8 może przewidzieć dla nich miejsce w App Shell, ale nie może pokazywać przycisków udających gotową funkcjonalność. Kadry i płace oraz księgowość pozostają w backlogu modułów specjalistycznych; nie są pomijane, ale nie blokują pierwszego rejestru modułów i CRM.
+
+## 2. Metoda audytu
+
+- Sprawdzono dokumentację architektury, Blueprintu, workflow, licencji i Live Preview.
+- Przejrzano Builder, Renderer, katalog komponentów, Data Model Panel, Workflow Panel, Runtime UI i backendowe API.
+- Uruchomiono pełne lokalne testy backendu, frontendowe testy, typecheck oraz Ruff.
+- Lokalny TestClient sprawdził statyczny Builder i podstawowe endpointy.
+- Sprawdzono status PR #10 i bieżący `main`; poprawka routingu Preview jest scalona.
+- Zrzuty interfejsu załączone przez użytkownika wykorzystano jako docelowy kierunek wizualny. Są makietami koncepcyjnymi, nie potwierdzeniem działania pokazanych modułów. Nie użyto przeglądarki zgodnie z instrukcją użytkownika.
+
+## 3. Stan rzeczywisty w audycie bazowym
+
+Poniższy opis dokumentuje stan repozytorium przed rozpoczęciem implementacji Etapu 8. Bieżący postęp i nowe funkcje są opisane w sekcjach 8.1–8.7.
+
+### Działające elementy
+
+- App Blueprint v1 opisuje metadane, encje, strony, role i workflow. Backend waliduje strukturę oraz powiązania.
+- Katalog zawiera dziewięć definicji: stronę, kontener, kartę, tekst, przycisk, tabelę, formularz, wykres i wskaźnik.
+- Builder i Runtime korzystają ze wspólnego renderera.
+- Builder ma sekcje Strony, Model danych i Workflow, panel stron, paletę, drzewo warstw oraz panel właściwości.
+- Model danych obsługuje podstawowe typy pól, wartości domyślne, wymagane i unikalne pola oraz relacje.
+- Workflow Engine interpretuje ograniczony zestaw kroków po stronie backendu. W audycie bazowym panel pozwalał dodać kilka typów kroków, ale ich konfiguracja wymagała JSON.
+- Live Preview uruchamia prawdziwy Runtime, pozwala wybrać rolę, ma oddzieloną bazę SQLite i można go odświeżyć lub zatrzymać.
+- Backend zawiera implementacje licencji, Deployment Managera, backupu i rollbacku; w tym audycie sprawdzono ich testy, nie wykonano rzeczywistego wdrożenia ani odtworzenia PostgreSQL.
+
+### Częściowo ukończone lub niedostępne przez Builder UI
+
+- Role i uprawnienia istnieją w Blueprint/Runtime, ale Builder nie ma osobnego edytora ról.
+- Właściwości tabeli, formularza i wykresu pozwalają wybrać encję i pola. Nie ma pełnego projektanta filtrów, sortowania, relacji, parametrów i źródeł wynikowych workflow.
+- Runtime ma podstawowe reguły responsywne, ale Builder nie oferuje przełączania Desktop/Tablet/Mobile ani osobnych układów.
+- Deployment Manager ma API, ale nie jest zintegrowany z ekranami Buildera.
+- W Blueprint nie ma motywu aplikacji, modułów ani integracji jako wersjonowanych sekcji.
+
+### Brakujące lub mylące zachowania
+
+- **Historia szkiców nie ma jeszcze widoku UI.** API przechowuje niezmienne rewizje, ale Builder nie pozwala ich przeglądać ani przywracać z panelu historii.
+- **Akcja przycisku jest atrapą.** Definicja komponentu zawiera `action`, ale renderer wypisuje zwykły `<button>` bez handlera. Przyciski „Zapisz” i „Wczytaj” nie uruchamiają workflow.
+- **Canvas działa częściowo.** Komponenty można dodawać kliknięciem lub przeciągnąć do dozwolonego kontenera. Brakuje bezpośredniego resize, prowadnic/snap, zoomu, wielokrotnego zaznaczania, grupowania i kopiowania.
+- **Workflow nie jest wizualny.** Kroki są listą; warunki i konfiguracje kroków edytuje się jako JSON. Brakuje test run i podglądu historii wykonania w Builderze.
+- **Paleta i Inspektor są w trakcie poprawy.** Paleta ma wyszukiwarkę, kategorie, ikony i opisy; Inspektor nadal jest płaską listą pól. Drzewo pokazuje nazwę właściwości, jeśli jest dostępna, oraz mniejszy identyfikator techniczny.
+- **Panel był sztywny — usprawniono w 8.2.** App Shell pozwala zwijać i zmieniać szerokość paneli, zachowuje preferencje lokalnie i ma układ dla węższych ekranów.
+- **Pusta strona dawała mało wskazówek — usprawniono w 8.2.** Puste stany prowadzą do utworzenia strony lub pierwszego kontenera; formularz dodania strony nie używa już okna `prompt`.
+- **Design System rozpoczęto w 8.2.** Builder ma tokeny, jawny jasny/ciemny motyw i oddzielenie CSS od Runtime. Wersjonowany motyw aplikacji klienta pozostaje do realizacji w 8.6.
+
+## 4. Ocena zrzutów i główne problemy ergonomii
+
+- Pasek górny łączy zmianę trybu, cofanie, walidację, Preview i status w jednej linii.
+- Panel po lewej łączy listę stron, dodawanie komponentów i warstwy.
+- Ramki Canvas są widoczne podczas wskazywania elementu lub dla zaznaczenia, a nie stale.
+- Panel właściwości bez zaznaczenia pokazuje tylko ogólny komunikat.
+- W wielu miejscach interfejs pokazuje identyfikatory techniczne zamiast nazw, które łatwo rozpoznać.
+- W Runtime na zrzucie działa nawigacja, ale ten prosty projekt nie weryfikuje pełnego scenariusza CRM, zapisu danych ani workflow.
+
+## 5. Rekomendowany kierunek produktu
+
+Business Studio jest wewnętrznym narzędziem firmy wdrożeniowej, nie publicznym SaaS. App Shell powinien prowadzić integratora przez konfigurację projektu, a nie naśladować panel użytkownika końcowego. Można wykorzystać sekcyjną nawigację CCRM, ale nie kopiować jego ograniczenia do przełączania nazw i widoczności. Każda sekcja musi edytować rzeczywiste dane Blueprintu lub być jasno oznaczona jako niedostępna.
+
+### Design System
+
+- Centralne tokeny Buildera: powierzchnie, tekst, akcent, stany semantyczne, odstępy, typografia, obramowania i promienie.
+- Jasny i ciemny motyw z jawnym wyborem użytkownika; oddzielne tokeny dla motywu Buildera i motywu projektowanej aplikacji klienta.
+- Wspólne wzorce dla przycisków, formularzy, tabel, kart, zakładek, menu, dialogów, tooltipów, toastów, ładowania, błędów i pustych widoków.
+- Widoczny focus, obsługa klawiatury, poprawne etykiety, stany disabled/loading i kontrast zgodny z WCAG AA.
+- Gęstość informacji dopasowana do profesjonalnego edytora; bez dekoracyjnych gradientów i zbędnych animacji.
+
+### App Shell
+
+- Górny pasek: projekt, status zapisu, cofanie/ponawianie, tryb widoku, Live Preview i publikowanie.
+- Lewy pasek narzędzi: działające sekcje Builder, Dane, Workflow, Uprawnienia i Motyw. Moduły, integracje oraz wydania pojawią się dopiero z działającą obsługą.
+- Panel kontekstowy po lewej zmienia się zależnie od wybranej sekcji.
+- Canvas lub właściwy edytor w środku.
+- Inspector po prawej z możliwością zwijania i zmiany szerokości.
+- Zapamiętywanie szerokości/zwinięcia paneli dla użytkownika.
+
+### Canvas, biblioteka i Inspector
+
+- Zachować jeden Renderer dla edytora i Runtime.
+- Biblioteka komponentów: kategorie, wyszukiwanie, ikony, opisy i szybkie dodanie. Dodawanie kliknięciem pozostaje dostępne dla klawiatury.
+- Najpierw dopracować zaznaczanie, kolejność i miejsce upuszczenia; następnie wdrożyć drag-and-drop oraz bezpieczne zagnieżdżanie. Zmiana układu musi być zapisywana w Blueprint i testowana z tym samym Runtime.
+- Podczas edycji wyraźnie zaznaczać wybrany element; pokazywać ramki pozostałych komponentów dopiero po najechaniu lub w trybie warstw.
+- Inspector grupować według zakładek Ogólne, Wygląd, Layout, Dane, Zdarzenia i Responsywność. Nie wyświetlać pól, których komponent nie obsługuje.
+- Data Binding prowadzić przez wybór encji, pola, relacji, filtru, sortowania i agregacji; typowe zadania nie wymagają JSON ani SQL.
+
+## 6. Plan podetapów Etapu 8
+
+### 8.0 — Audyt bazowy — wykonany
+
+- Weryfikacja kodu, dokumentacji i historii po PR #10.
+- Pełne testy backendu/frontendu, typecheck i Ruff.
+- Rejestr problemów i kryteria akceptacji.
+
+### 8.1 — Zapis projektów i ochrona pracy — implementacja ukończona
+
+- Trwały rejestr projektów i Blueprintów w Studio; zapis nie opiera się na `localStorage`.
+- Autosave po 700 ms bezczynności, czytelny status, tworzenie/otwieranie projektów i przełączanie projektów.
+- Drafty mają historię niezmiennych rewizji. Edycja robocza nie może modyfikować wersji opublikowanej; publikacja i wdrożenie pozostają kontrolowane przez Deployment Manager.
+- Konflikty rozwiązujemy optymistyczną rewizją; nie nadpisujemy nowszego projektu. Archiwizacja jest odwracalna, projekt nie jest kasowany.
+- Backend zwraca `409` wraz z bieżącą rewizją. UI pozwala wczytać wersję z serwera albo zachować lokalną wersję jako osobny projekt.
+- SQLite Studio ma własną wersję schematu oraz trwały wolumen; uprawnienia pliku są ograniczane na systemach POSIX.
+- Weryfikacja: 9 testów API/store i 5 testów frontendu; pełna regresja backendu/frontendu, typecheck, Ruff i buildy Vite przechodzą.
+- Ręczny odbiór wyglądu w przeglądarce pozostaje nieprzeprowadzony zgodnie z wcześniejszą prośbą użytkownika.
+
+### 8.2 — Design System i App Shell — implementacja ukończona
+
+- Ustanowiono tokeny CSS, jawny motyw jasny/ciemny i udokumentowano oddzielenie Buildera od motywu aplikacji Runtime.
+- Przeorganizowano nawigację na działające narzędzia Builder, Dane i Workflow; pozostałych obszarów roadmapy nie przedstawiono jako aktywnych funkcji.
+- Nagłówek zawiera nazwę projektu, status zapisu i dostępne akcje; panele można zwijać i zmieniać ich szerokość myszy/klawiaturą. Preferencje są zapisywane lokalnie.
+- Dodano responsywny układ samego App Shell, link pomijający nawigację i czytelne puste stany; tworzenie strony nie korzysta już z natywnego `prompt`.
+- Weryfikacja w chwili wdrożenia App Shell: 65 testów frontendowych, cztery komendy TypeScript i build Buildera — zaliczone. Ręczna kontrola wizualna w przeglądarce pozostaje nieprzeprowadzona zgodnie z instrukcją użytkownika.
+
+### Aktualna weryfikacja po 8.5–8.6
+
+- Szczegółowe bieżące wyniki backendu, Ruff i TypeScript są w sekcji „8. Testy i ograniczenia audytu”.
+- Poprzedni checkpoint frontendu (98 testów i buildy Vite) poprzedzał aktualne zmiany responsywne; nie należy traktować go jako ich weryfikacji.
+- Nie wykonano interaktywnego odbioru Buildera ani testu na Raspberry Pi; użytkownik prosił, by nie używać przeglądarki.
+
+### 8.3 — Biblioteka, Canvas i warstwy — w toku
+
+- Zinwentaryzowano istniejący rejestr dziewięciu elementów; do dalszych rozszerzeń pozostają uniwersalne pola formularzy, nawigacja, modal/accordion, lista/tabela zaawansowana, kalendarz i komponenty interaktywne. Logika branżowa nie trafia do ogólnego katalogu.
+- Dodano wyszukiwarkę, kategorie, opisy, ikony i szybkie dodawanie na podstawie aktywnego katalogu.
+- Canvas przyjmuje przeciągane komponenty do kontenerów. Drzewo warstw pozwala zwijać gałęzie, zmieniać kolejność, zagnieżdżać i wyjmować elementy; istniejący reducer i wspólny Renderer zachowują Blueprint jako źródło układu.
+- Katalog v1 zawiera ograniczone ustawienia Flex/Grid, kolumny, odstępy, padding i wymiary. Backend waliduje zakresy, a Runtime renderer stosuje te same właściwości. Starsze węzły bez nowych ustawień zachowują dotychczasowe renderowanie.
+- Dodano resize zaznaczonego kontenera przez uchwyt Canvas lub klawiaturę, siatkę, prowadnice podczas resize i zoom 50–150%. Zmiany wymiarów trafiają do Blueprintu jako pojedyncza operacja Undo.
+- Shift zaznacza wiele elementów. Rodzeństwo można grupować; schowek kopiuje/wkleja wiele węzłów i poddrzew z nowymi ID. Dostępne są duplikowanie, usuwanie, menu kontekstowe i skróty.
+- Warstwy można ukrywać i blokować. Ustawienia są lokalne dla projektu i strony w localStorage, nie zmieniają Blueprintu i nie wpływają na Runtime. Blokada ogranicza edycję, resize, przenoszenie, duplikowanie i usuwanie.
+- Flex/Grid nie używa swobodnego pozycjonowania współrzędnych; siatka wspiera obecny model layoutu i resize. Ręczny odbiór Canvas w przeglądarce pominięto zgodnie z prośbą użytkownika.
+- Weryfikacja kodowa: frontend 89 testów, cztery komendy TypeScript i buildy Vite obu aplikacji — zaliczone; backend 109 i Ruff pozostają zielone z poprzedniej pełnej regresji.
+- Implementacja podstawowych kryteriów 8.3 jest gotowa; formalny odbiór wizualny nadal oczekuje na użytkownika.
+
+### 8.4 — Inspector, powiązania danych i akcje — w toku
+
+- Właściwości są grupowane według metadanych wspólnego katalogu; istniejące definicje mają bezpieczne grupowanie domyślne.
+- Tabela obsługuje wyszukiwanie, stronicowanie, filtrowanie po wybranym polu (`contains`/`equals`) i sortowanie bez SQL oraz bez kodu użytkownika.
+- Przycisk może uruchomić aktywny workflow ręczny wybrany z listy. Runtime wywołuje istniejący endpoint; uprawnienia administratora są egzekwowane przez backend.
+- Walidacja sprawdza, czy wybrane workflow istnieje, jest aktywne i ma wyzwalacz ręczny. Błędy z Runtime są pokazywane przy komponencie.
+- Ograniczenia: przycisk nie przekazuje parametrów, a ręczne uruchomienia są admin-only; brak wizualnego projektanta źródeł danych dla zaawansowanych filtrów/parametrów.
+- Weryfikacja po dodaniu Inspector: backend 109, frontend 89, Ruff, cztery TypeScript checks i oba buildy Vite — zaliczone.
+
+### 8.5 — Model danych i Workflow UX — w toku
+
+- Model danych pokazuje diagram encji i relacji oraz listę relacji. Wybór encji przełącza formularz edycji.
+- Przegląd zmian porównuje aktualny model do wersji Blueprintu wczytanej przy otwarciu/utworzeniu projektu. To nie jest odczyt bazy ani plan migracji dla konkretnej instalacji; Runtime pozostaje źródłem kontroli migracji.
+- Typowe warunki i kroki mają formularze (zmienne, CRUD, odczyt rekordów, IF/ELSE, pętle i try/catch). Krok integracji jest jawnie oznaczony jako zaawansowany JSON, bo wymaga rejestru providerów z Etapu 10.
+- Builder uruchamia aktywne workflow ręczne w Runtime Preview i odczytuje ograniczoną historię przez chronione API Studio. Przy niezgodnym Blueprintie przyciski pozostają zablokowane do odświeżenia Preview.
+- Panel pokazuje wyzwalacz, uporządkowane węzły kroków i koniec przepływu. Gałąź IF/ELSE rozdziela się na dwa widoczne tory; kolejność kroków można zmieniać przyciskami góra/dół, a konfigurację węzła zwijać. Testy i historia nadal korzystają z chronionego API bieżącego Preview.
+- Diagram odzwierciedla drzewo kroków z Blueprintu i rzeczywistą kolejność interpretera. Nie obsługuje dowolnego łączenia węzłów ani osobnego modelu krawędzi. `for_each` i `try_catch` mają formularze oraz edytowalne podprzepływy. Wywołania integracji nadal wymagają zaawansowanego JSON, dopóki Etap 10 nie dostarczy rejestru providerów.
+- Blueprint obsługuje relacje wiele-do-jednego; ERD nie deklaruje kardynalności 1:1, N:M ani indeksów, których model/runtime jeszcze nie wspierają.
+
+### 8.6 — Role, motyw i rozmiary ekranów — w toku
+
+- Dodano widok ról: administrator, widoczne strony, uprawnienia CRUD dla encji i zakres `all`/`own`.
+- Zmiany trafiają do Blueprintu, obsługują Undo/Redo i walidację backendową. Ostatniego administratora nie można wyłączyć/usunąć; roli wskazanej w harmonogramie workflow nie można usunąć.
+- Theme Designer zapisuje opcjonalny motyw w Blueprint v1; Runtime i Canvas stosują ograniczone HEX, appearance, układ nawigacji, lokalną whitelistę fontów i zaokrąglenia. Starsze Blueprints dostają domyślne wartości.
+- W Blueprint v1 dodano ograniczone nadpisania `tablet` i `mobile` dla szerokości, wysokości minimalnej i układu kontenerów. Inspector edytuje nadpisania, Toolbar przełącza rozmiar Canvas, a współdzielony Renderer stosuje je jednakowo w Builderze i Runtime. Ustawienia desktopowe pozostają bazowe.
+- Weryfikacja: backend 119 testów, w tym 51 testów Blueprint; Ruff bez uwag; TypeScript dla czterech pakietów bez diagnostyk. Vitest/Vite nie uruchomiono, ponieważ brakuje lokalnych `node`/`npm`; ręczny odbiór wizualny pozostaje po stronie użytkownika.
+
+### 8.7 — Testy użytkowe i odbiór Etapu 8
+
+- Dodać testy E2E głównego procesu tworzenia CRM na danych syntetycznych.
+- Przetestować tworzenie encji klientów, formularz, tabelę, powiązanie danych, workflow, role, motyw, ponowne otwarcie projektu i Live Preview wraz z logami, błędami, zmianą roli, odświeżeniem, zatrzymaniem i sprzątaniem instancji.
+- Zmierzyć czas oraz zbędne kroki w podstawowym scenariuszu CRM. Przetestować walidację, utworzenie niezmiennego wydania i testowe wdrożenie z użyciem Deployment Managera; bez wdrożenia produkcyjnego.
+- Zrzuty przed/po wykonywać bez otwierania przeglądarki przez agenta, chyba że użytkownik później zmieni tę instrukcję; można użyć lokalnych artefaktów testów, o ile nie przejmują jego sesji przeglądarki.
+- Kryterium: kryteria 8.15 są spełnione albo każde ograniczenie jest jawnie udokumentowane i uzgodnione.
+
+## 7. Kryteria akceptacji Etapu 8
+
+Po całym etapie integrator może bez edycji JSON:
+
+1. Utworzyć i ponownie otworzyć projekt bez utraty zmian.
+2. Zbudować menu i strony oraz ułożyć komponenty na Canvas.
+3. Utworzyć encję klientów i powiązać formularz oraz tabelę.
+4. Skonfigurować akcję i workflow oraz zobaczyć wynik lub historię błędu.
+5. Ustawić role, wygląd i układ urządzeń.
+6. Uruchomić rzeczywisty Live Preview z izolowanymi danymi i przełączyć rolę.
+7. Zweryfikować blueprint przed publikacją bez działania niedostępnych lub atrapowych elementów UI.
+8. Opublikować niezmienne wydanie i wykonać testowe wdrożenie, a następnie sprawdzić health check i możliwość powrotu do poprzedniego wydania.
+
+## 8. Testy i ograniczenia audytu
+
+- Audyt bazowy: backend 93 testy, frontend 57 testów, cztery komendy TypeScript, Ruff, TestClient Builder/API oraz GitHub Actions (backend, frontend, obrazy Docker).
+- Bieżący backend: **185 passed, 5 skipped** w `pytest backend/tests`; pominięte testy wymagają `TEST_DATABASE_URL` wskazującego PostgreSQL. Testy wymagające loopback uruchomiono w lokalnym środowisku z dozwolonym dostępem do loopback.
+- Bieżący frontend po edycji Workflow Designer: **104 passed** w Vitest; cztery komendy TypeScript i buildy Vite obu aplikacji przeszły. Uruchomiono lokalne pliki `.cmd` z `node_modules/.bin`, ponieważ `npm` nie jest zainstalowany, a `pnpm` próbuje przygotować link workspace i otrzymuje EPERM w sandboxie.
+- Ruff: `ruff check backend` — zaliczone. Pozostały ostrzeżenia deprecacyjne z OpenTelemetry i Starlette/httpx; nie powodują błędów testów.
+- Zbudowany frontend został sprawdzony produkcyjnym Vite, ale nie uruchomiono go w przeglądarce. Nie wykonano testów E2E, wizualnego odbioru użytkownika ani testu na fizycznym Raspberry Pi.
+- Wymagany odbiór użytkownika: utworzenie i ponowne otwarcie projektu, zmiana rozmiaru/układu, tabela i formularz, workflow, role i motyw, Preview z danymi testowymi, publikacja oraz testowe wdrożenie z health check i rollback. Dostępne zrzuty makiet nie zastępują tego odbioru.
+- Użytkownik dostarczył makiety koncepcyjne; nie są one dowodem działania funkcji widocznych na ekranach.
+
+## 9. Realizacja i ograniczenia
+
+- Użytkownik zatwierdził realizację etapów 8–15; praca przebiega po kolei i nie omija kryteriów odbioru.
+- 8.1 implementuje rejestr szkiców Studio, a nie modyfikuje schematu Runtime ani danych klientów.
+- Osadzone lub osobne okno Preview ma nadal uruchamiać rzeczywisty Runtime, nie imitację Canvas.
+- Makiety pokazują funkcje z kilku etapów. W Etapie 8 mogą być widoczne wyłącznie narzędzia działające lub jawnie oznaczone jako przyszłe.
+- Interaktywny browser pozostaje wyłączony na prośbę użytkownika; ręczne klikanie i odbiór UI wykonuje użytkownik.
+- Następny aktywny podetap: 8.7 — przejście procesu mini CRM, sprawdzenie testowego wdrożenia oraz zebranie odbioru użytkownika. Lokalny brak `npm` nie blokuje już Vitest/Vite, które uruchomiono bezpośrednio z `node_modules/.bin`; testy przeglądarkowe nadal nie zostały wykonane.
