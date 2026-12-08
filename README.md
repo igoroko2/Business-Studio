@@ -61,7 +61,7 @@ Każdy etap to osobny Pull Request — kompletny i gotowy do rozbudowy.
 | 3 | Builder UI i wizualny edytor | gotowe (PR #3) |
 | 4 | Data Model Builder, Runtime Engine, uprawnienia | gotowe (PR #4) |
 | 5 | Workflow Engine | gotowe (PR #5) |
-| 6 | Live Preview i licencjonowanie | w realizacji |
+| 6 | Live Preview i licencjonowanie | w PR #6 |
 | 7 | Deployment Manager, wersjonowanie, kopie zapasowe | — |
 
 ## Workflow Engine
