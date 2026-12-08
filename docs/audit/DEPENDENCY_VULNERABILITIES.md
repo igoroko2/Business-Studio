@@ -44,8 +44,43 @@
 
 ## Remediacja
 
-- Npm wskazał `vite@5.4.21` i `vitest@2.1.9` jako poprawki bez zmiany major version. Te wersje są przyjęte w PR OPS-03; nie stosujemy `npm audit fix` bez przeglądu.
+- Pierwszy raport wskazał `vite@5.4.21` i `vitest@2.1.9`, lecz ponowny skan pokazał dalsze podatności; pełna remediacja wymaga teraz aktualizacji major. Nie stosujemy `npm audit fix` bez przeglądu.
 - Lockfile i skan po aktualizacji są weryfikowane w tym samym PR. Ten rejestr pozostaje bazowym dowodem; po CI dopisz wynik ponownego skanu i zmień status remediacji.
 - Właściciel: utrzymujący Business Studio. Termin: przed scaleniem PR remediacyjnego.
 
 Ta lista zapisuje wszystkie unikalne GHSA z raportu. Podsumowanie npm liczy pięć podatnych pakietów, a nie liczbę advisory IDs.
+
+## Rewalidacja po pierwszej aktualizacji
+
+- CI run `48062486202` ponownie przeskanował wersje `vite` 5.4.21 i `vitest` 2.1.9. Ta aktualizacja nie rozwiązała wszystkich znalezisk: npm zgłosił nadal podatne pakiety.
+- Wynik: 6 podatnych pakietów (2 critical, 1 high, 3 moderate, 0 low). Nie oznaczam ich jako naprawione.
+- Aktualny npm wskazał poprawki wymagające aktualizacji major: `vite@8.4.2` i `vitest@5.1.2`. Sprawdziłem zgodność: `@vitejs/plugin-react@6.3.1` wymaga `vite ^8.0.0`; `vitest@5.1.2` obsługuje Vite 8 i Node `^22.12.0`.
+- Decyzja: zaktualizować plugin React razem z Vite i Vitest; brak wyjątku czasowego. CI musi potwierdzić typecheck, testy, buildy Docker i ponowny `npm audit`.
+
+| Pakiet | Waga | Zakres | Poprawka dostępna według npm |
+|---|---|---|---|
+| `@vitest/mocker` | moderate | `<=4.1.11` | `vitest@5.1.2 (major)` |
+| `esbuild` | moderate | `<=0.24.2` | `vite@8.4.2 (major)` |
+| `tinypool` | critical | `<=2.1.1` | `vitest@5.1.2 (major)` |
+| `vite` | high | `<=6.4.3` | `vite@8.4.2 (major)` |
+| `vite-node` | moderate | `<=2.2.0-beta.2` | `vitest@5.1.2 (major)` |
+| `vitest` | critical | `<=4.1.10` | `vitest@5.1.2 (major)` |
+
+Advisories z tego ponownego raportu:
+
+| GHSA | Waga | Pakiet(y) | Tytuł | Podatny zakres |
+|---|---|---|---|---|
+| [GHSA-5gmw-xhrv-c9v3](https://github.com/advisories/GHSA-5gmw-xhrv-c9v3) | critical | `tinypool` | Tinypool: Prototype Pollution gadget in worker options leads to Remote Code Execution | `<=2.1.0` |
+| [GHSA-5xrq-8626-4rwp](https://github.com/advisories/GHSA-5xrq-8626-4rwp) | critical | `vitest` | When Vitest UI server is listening, arbitrary file can be read and executed | `<3.2.6` |
+| [GHSA-85c8-ppgw-ccpr](https://github.com/advisories/GHSA-85c8-ppgw-ccpr) | critical | `tinypool` | Tinypool: Prototype Pollution Gadget to RCE in run() options | `<2.1.2` |
+| [GHSA-587h-7wmj-h5pm](https://github.com/advisories/GHSA-587h-7wmj-h5pm) | high | `vite` | launch-editor: `fs.existsSync()` existence check can be bypassed on Windows | `<=6.4.3` |
+| [GHSA-4w7w-66w2-5vf9](https://github.com/advisories/GHSA-4w7w-66w2-5vf9) | moderate | `vite` | Vite Vulnerable to Path Traversal in Optimized Deps `.map` Handling | `<=6.4.1` |
+| [GHSA-67mh-4wv8-2f99](https://github.com/advisories/GHSA-67mh-4wv8-2f99) | moderate | `esbuild` | esbuild enables any website to send any requests to the development server and read the response | `<=0.24.2` |
+| [GHSA-698v-4r3x-3vcv](https://github.com/advisories/GHSA-698v-4r3x-3vcv) | moderate | `vite` | launch-editor: escapeCmdArgs() omits % escaping on Windows | `<=6.4.3` |
+| [GHSA-82fw-gwwq-j7x9](https://github.com/advisories/GHSA-82fw-gwwq-j7x9) | moderate | `@vitest/mocker`, `vitest` | Vitest: Path Traversal / Arbitrary File Read via @vitest/mocker Redirect Mock | `>=2.1.0 <4.1.11` |
+| [GHSA-fx2h-pf6j-xcff](https://github.com/advisories/GHSA-fx2h-pf6j-xcff) | moderate | `vite` | vite: `server.fs.deny` bypass on Windows alternate paths | `<=6.4.2` |
+| [GHSA-qxg6-89mg-rqv8](https://github.com/advisories/GHSA-qxg6-89mg-rqv8) | moderate | `@vitest/mocker` | Vitest: Code injection via unauthenticated manual mock registration | `>=2.1.0-beta.7 <4.1.12` |
+| [GHSA-r825-w8mm-5pxw](https://github.com/advisories/GHSA-r825-w8mm-5pxw) | moderate | `vite` | launch-editor: Editor CLI flag misinterpretation causing arbitrary command execution for some editors | `<=6.4.3` |
+| [GHSA-rq7h-c2jc-7f22](https://github.com/advisories/GHSA-rq7h-c2jc-7f22) | moderate | `vite` | Vite: Files outside `server.fs.allow` could be served when project paths match system paths on non-Windows machine | `<=6.4.3` |
+| [GHSA-v6wh-96g9-6wx3](https://github.com/advisories/GHSA-v6wh-96g9-6wx3) | moderate | `vite` | launch-editor: NTLMv2 hash disclosure via UNC path handling on Windows | `<=6.4.2` |
+| [GHSA-9jrq-w75r-8gcw](https://github.com/advisories/GHSA-9jrq-w75r-8gcw) | low | `vite` | Vite: Cross origin script execution through Vite custom middleware | `<=6.4.3` |
