@@ -5,7 +5,8 @@
  */
 
 import type { ComponentRegistry, PropDefinition } from "@business-studio/components";
-import type { Blueprint, ResponsiveLayout, ResponsiveSettings, ViewNode } from "@business-studio/renderer";
+import type { Blueprint, EntityField, ResponsiveLayout, ResponsiveSettings, ViewNode } from "@business-studio/renderer";
+import { clearedEntityBindings, fieldOptionLabel, getEntityBindingDefaults } from "./bindings";
 import type { BuilderViewport } from "./preferences";
 
 interface Props {
@@ -16,16 +17,22 @@ interface Props {
   onResponsiveChange: (responsive: ResponsiveSettings | undefined) => void;
   readOnly?: boolean;
   onChange: (name: string, value: unknown) => void;
+  onChangeMany: (values: Record<string, unknown>) => void;
 }
 
 /** Pola, których wartością jest nazwa encji / pola — listy zależne od modelu danych. */
-function entityOptions(blueprint: Blueprint): string[] {
-  return blueprint.entities.map((e) => e.name);
+function entityOptions(blueprint: Blueprint): { value: string; label: string }[] {
+  return blueprint.entities.map((entity) => ({
+    value: entity.name,
+    label: `${entity.label} · ${entity.name}`,
+  }));
 }
 
-function fieldOptions(blueprint: Blueprint, entityName: unknown): string[] {
+function fieldOptions(blueprint: Blueprint, entityName: unknown, allowedTypes?: readonly string[]): EntityField[] {
   const entity = blueprint.entities.find((e) => e.name === entityName);
-  return entity ? entity.fields.map((f) => f.name) : [];
+  return entity
+    ? entity.fields.filter((field) => !allowedTypes || allowedTypes.includes(field.type))
+    : [];
 }
 
 function PropEditor({
@@ -35,6 +42,7 @@ function PropEditor({
   blueprint,
   node,
   onChange,
+  onChangeMany,
 }: {
   name: string;
   def: PropDefinition;
@@ -42,6 +50,7 @@ function PropEditor({
   blueprint: Blueprint;
   node: ViewNode;
   onChange: (name: string, value: unknown) => void;
+  onChangeMany: (values: Record<string, unknown>) => void;
 }) {
   const id = `prop-${name}`;
   const shownValue = value === undefined ? def.default : value;
@@ -92,26 +101,38 @@ function PropEditor({
     case "entity":
     case "field":
     case "workflow": {
-      const options =
+      const options: { value: string; label: string }[] =
         def.type === "enum"
-          ? [...(def.options ?? [])]
+          ? [...(def.options ?? [])].map((option) => ({ value: option, label: option }))
           : def.type === "entity"
             ? entityOptions(blueprint)
             : def.type === "field"
-              ? fieldOptions(blueprint, node.props?.entity)
+              ? fieldOptions(
+                  blueprint,
+                  node.props?.entity,
+                  def.field_types ?? (node.type === "stat" && name === "value_field" ? ["integer", "decimal"] : undefined),
+                ).map((field) => ({ value: field.name, label: fieldOptionLabel(field) }))
               : (blueprint.workflows ?? [])
                   .filter((workflow) => workflow.enabled !== false && workflow.trigger.event === "manual")
-                  .map((workflow) => workflow.id);
+                  .map((workflow) => ({ value: workflow.id, label: workflow.name }));
       return (
         <label htmlFor={id} className="bs-prop">
           <span>{def.label}</span>
-          <select id={id} value={String(shownValue ?? "")} onChange={(e) => onChange(name, e.target.value)}>
+          <select
+            id={id}
+            value={String(shownValue ?? "")}
+            onChange={(event) => {
+              const nextValue = event.target.value;
+              if (def.type === "entity") {
+                const entity = blueprint.entities.find((candidate) => candidate.name === nextValue);
+                onChangeMany(entity ? getEntityBindingDefaults(node.type, entity) : clearedEntityBindings(node.type));
+              } else {
+                onChange(name, nextValue || undefined);
+              }
+            }}
+          >
             <option value="">{def.type === "workflow" ? "— wybierz workflow —" : "—"}</option>
-            {def.type === "workflow"
-              ? (blueprint.workflows ?? [])
-                  .filter((workflow) => workflow.enabled !== false && workflow.trigger.event === "manual")
-                  .map((workflow) => <option key={workflow.id} value={workflow.id}>{workflow.name}</option>)
-              : options.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+            {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
           </select>
         </label>
       );
@@ -130,13 +151,13 @@ function PropEditor({
           <legend>{def.label}</legend>
           {options.length === 0 && <small>Najpierw wybierz encję.</small>}
           {options.map((field) => (
-            <label key={field} className="bs-checkbox">
+            <label key={field.name} className="bs-checkbox">
               <input
                 type="checkbox"
-                checked={selected.includes(field)}
-                onChange={() => toggle(field)}
+                checked={selected.includes(field.name)}
+                onChange={() => toggle(field.name)}
               />
-              {field}
+              {fieldOptionLabel(field)}
             </label>
           ))}
         </fieldset>
@@ -165,6 +186,7 @@ export function PropertiesPanel({
   responsiveViewport,
   onResponsiveChange,
   onChange,
+  onChangeMany,
   readOnly = false,
 }: Props) {
   if (!node) {
@@ -175,7 +197,9 @@ export function PropertiesPanel({
     return <p className="bs-empty">Nieznany komponent: {node.type}</p>;
   }
   const entries = Object.entries(definition.props).filter(
-    ([name]) => name !== "workflow_id" || node.props?.action === "run_workflow",
+    ([name]) =>
+      (name !== "workflow_id" || node.props?.action === "run_workflow") &&
+      !(node.type === "stat" && name === "value_field" && (node.props?.aggregate ?? "count") === "count"),
   );
   const breakpoint = responsiveViewport === "desktop" ? null : responsiveViewport;
   const responsiveValue = breakpoint ? node.responsive?.[breakpoint] ?? {} : {};
@@ -223,6 +247,7 @@ export function PropertiesPanel({
                   blueprint={blueprint}
                   node={node}
                   onChange={onChange}
+                  onChangeMany={onChangeMany}
                 />
               ))}
             </div>

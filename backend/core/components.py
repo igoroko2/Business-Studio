@@ -22,6 +22,21 @@ CATALOG_PATH = REPO_ROOT / "blueprint" / "schema" / "v1" / "components.json"
 PROP_TYPES = frozenset(
     {"string", "number", "boolean", "enum", "entity", "field", "field_list", "workflow"}
 )
+FIELD_TYPES = frozenset(
+    {
+        "text",
+        "long_text",
+        "integer",
+        "decimal",
+        "boolean",
+        "date",
+        "datetime",
+        "email",
+        "phone",
+        "enum",
+        "relation",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -31,6 +46,7 @@ class PropDefinition:
     group: str | None = None
     default: Any = None
     options: tuple[str, ...] = ()
+    field_types: tuple[str, ...] = ()
     minimum: float | int | None = None
     maximum: float | int | None = None
 
@@ -66,6 +82,7 @@ class ComponentCatalog:
                             **({"group": p.group} if p.group is not None else {}),
                             **({"default": p.default} if p.default is not None else {}),
                             **({"options": list(p.options)} if p.options else {}),
+                            **({"field_types": list(p.field_types)} if p.field_types else {}),
                             **({"min": p.minimum} if p.minimum is not None else {}),
                             **({"max": p.maximum} if p.maximum is not None else {}),
                         }
@@ -94,6 +111,23 @@ def parse_catalog(raw: dict[str, Any]) -> ComponentCatalog:
             options = tuple(prop.get("options", ()))
             if prop["type"] == "enum" and not options:
                 raise ValueError(f"{ctype}.{name}: właściwość enum wymaga listy options.")
+            raw_field_types = prop.get("field_types")
+            field_types: tuple[str, ...] = ()
+            if raw_field_types is not None:
+                if prop["type"] != "field":
+                    raise ValueError(
+                        f"{ctype}.{name}: field_types dotyczy tylko właściwości field."
+                    )
+                if not isinstance(raw_field_types, list) or not raw_field_types:
+                    raise ValueError(f"{ctype}.{name}: field_types zawiera nieprawidłowe typy pól.")
+                if any(
+                    not isinstance(field_type, str) or field_type not in FIELD_TYPES
+                    for field_type in raw_field_types
+                ):
+                    raise ValueError(f"{ctype}.{name}: field_types zawiera nieprawidłowe typy pól.")
+                field_types = tuple(raw_field_types)
+                if len(set(field_types)) != len(field_types):
+                    raise ValueError(f"{ctype}.{name}: field_types zawiera nieprawidłowe typy pól.")
             minimum = prop.get("min")
             maximum = prop.get("max")
             if (minimum is not None or maximum is not None) and prop["type"] != "number":
@@ -113,6 +147,7 @@ def parse_catalog(raw: dict[str, Any]) -> ComponentCatalog:
                 group=group,
                 default=prop.get("default"),
                 options=options,
+                field_types=field_types,
                 minimum=minimum,
                 maximum=maximum,
             )

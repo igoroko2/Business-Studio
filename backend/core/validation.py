@@ -81,7 +81,7 @@ def has_nested_quantifier(pattern: str) -> bool:
 Severity = Literal["error", "warning"]
 
 # Agregaty, które wymagają pola liczbowego ("count" działa bez pola).
-NUMERIC_AGGREGATES = frozenset({"sum", "avg"})
+NUMERIC_AGGREGATES = frozenset({"sum", "avg", "min", "max"})
 NUMERIC_FIELD_TYPES = frozenset({FieldType.INTEGER, FieldType.DECIMAL})
 STRING_FIELD_TYPES = frozenset(
     {FieldType.TEXT, FieldType.LONG_TEXT, FieldType.EMAIL, FieldType.PHONE, FieldType.ENUM}
@@ -312,7 +312,14 @@ class Validator:
                     f"Wartość {value!r} poza dozwolonymi: {', '.join(prop.options)}.",
                 )
             elif prop.type in {"field", "field_list"}:
-                self._check_field_reference(prop.type, value, entity, entity_prop, prop_where)
+                self._check_field_reference(
+                    prop.type,
+                    value,
+                    entity,
+                    entity_prop,
+                    prop_where,
+                    prop.field_types,
+                )
             elif prop.type == "workflow":
                 if not isinstance(value, str):
                     self._error(prop_where, "Identyfikator workflow musi być tekstem.")
@@ -333,6 +340,7 @@ class Validator:
         entity: Entity | None,
         entity_name: object,
         where: str,
+        allowed_types: tuple[str, ...] = (),
     ) -> None:
         """Sprawdza, czy właściwość wskazuje na pole istniejące w encji."""
         names = [value] if prop_type == "field" else value
@@ -352,6 +360,24 @@ class Validator:
                 self._error(where, "Nazwa pola musi być tekstem.")
             elif name not in available:
                 self._error(where, f"Encja {entity.name!r} nie ma pola {name!r}.")
+            elif prop_type == "field" and allowed_types:
+                target = next((field for field in entity.fields if field.name == name), None)
+                system_type = {
+                    "id": "integer",
+                    "created_at": "datetime",
+                    "updated_at": "datetime",
+                    "created_by": "integer",
+                }.get(name)
+                field_type = target.type.value if target is not None else system_type
+                if field_type not in allowed_types:
+                    if set(allowed_types) == {"integer", "decimal"}:
+                        self._error(
+                            where,
+                            f"Pole {name!r} ma typ {field_type} — potrzebne jest pole liczbowe.",
+                        )
+                    else:
+                        allowed = ", ".join(allowed_types)
+                        self._error(where, f"Pole {name!r} musi mieć jeden z typów: {allowed}.")
 
     def _check_component_rules(self, node: ViewNode, entity: Entity | None, where: str) -> None:
         """Reguły zależne od konkretnego komponentu."""
@@ -361,9 +387,6 @@ class Validator:
         if node.type == "button" and node.props.get("action") == "run_workflow":
             if not node.props.get("workflow_id"):
                 self._error(where, "Akcja przycisku wymaga wskazania workflow_id.")
-
-        if node.type == "chart" and entity is not None:
-            self._check_numeric_field(node, entity, "value_field", where)
 
         if node.type == "stat":
             aggregate = node.props.get("aggregate", "count")

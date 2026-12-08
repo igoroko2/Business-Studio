@@ -1,6 +1,6 @@
 # Etap 8 — Professional Builder & UI/UX
 
-**Status:** Implementacja 8.1–8.6 jest w otwartym draft PR #29; odbiór Etapu 8 pozostaje otwarty. PR bazuje na `main` po scaleniu PR #27. Dostępne są formularze workflow, wizualny przepływ sekwencyjny z gałęziami, Live Preview test/history, Theme Designer i responsywne nadpisania. CI dla PR #29 (backend, PostgreSQL, frontend i obrazy) przeszło. Nadal brakuje odbioru użytkownika w przeglądarce oraz pełnego testu procesu publikacji i wdrożenia.
+**Status:** PR #28 i #29 zostały scalone do `main` (commit `092b30f56b649c59cb07f4ed78904ffad1de842d`). Uzupełnienie 8.4 dla wyboru i walidacji powiązań danych jest na gałęzi `codex/stage-8-data-binding`; jego CI i przegląd pozostają do wykonania. Etap 8 pozostaje otwarty do ręcznego odbioru oraz testu publikacji i wdrożenia.
 
 ## 1. Cel i granice
 
@@ -144,6 +144,9 @@ Business Studio jest wewnętrznym narzędziem firmy wdrożeniowej, nie publiczny
 - Walidacja sprawdza, czy wybrane workflow istnieje, jest aktywne i ma wyzwalacz ręczny. Błędy z Runtime są pokazywane przy komponencie.
 - Ograniczenia: przycisk nie przekazuje parametrów, a ręczne uruchomienia są admin-only; brak wizualnego projektanta źródeł danych dla zaawansowanych filtrów/parametrów.
 - Weryfikacja po dodaniu Inspector: backend 109, frontend 89, Ruff, cztery TypeScript checks i oba buildy Vite — zaliczone.
+- Uzupełnienie po scaleniu PR #29: etykiety pól pokazują nazwę przyjazną, nazwę techniczną i typ; relacje również encję docelową. Zmiana encji czyści poprzednie zależne powiązania i ustawia użyteczne pola domyślne jako jedną operację Undo.
+- Metadane `field_types` w katalogu ograniczają wybór i walidację pól wykresu. Wskaźnik ukrywa pole przy `count` i zawęża je do pól liczbowych dla pozostałych agregatów; backend waliduje, że także `min`/`max` mają pole liczbowe, zgodnie z zachowaniem Renderera.
+- Lokalna weryfikacja zmian: backend **194 passed, 5 skipped**; Vitest **108 passed**; cztery projekty TypeScript, dwa buildy Vite i Ruff — zaliczone. Testy PostgreSQL wymagają skonfigurowanego `TEST_DATABASE_URL`.
 
 ### 8.5 — Model danych i Workflow UX — w toku
 
@@ -170,6 +173,12 @@ Business Studio jest wewnętrznym narzędziem firmy wdrożeniowej, nie publiczny
 - Zmierzyć czas oraz zbędne kroki w podstawowym scenariuszu CRM. Przetestować walidację, utworzenie niezmiennego wydania i testowe wdrożenie z użyciem Deployment Managera; bez wdrożenia produkcyjnego.
 - Zrzuty przed/po wykonywać bez otwierania przeglądarki przez agenta, chyba że użytkownik później zmieni tę instrukcję; można użyć lokalnych artefaktów testów, o ile nie przejmują jego sesji przeglądarki.
 - Kryterium: kryteria 8.15 są spełnione albo każde ograniczenie jest jawnie udokumentowane i uzgodnione.
+
+### Aktualizacja po scaleniu PR #28 i #29
+
+- PR #28 i #29 są scalone; dalsze zmiany Etapu 8 powstają na osobnej gałęzi od aktualnego `main`.
+- Kodowe testy nie zastępują ręcznego sprawdzenia procesu w UI. Browser pozostaje nieużywany na prośbę użytkownika; odbiór wizualny wykonuje użytkownik.
+- Test wdrożeniowy jest zablokowany bez bezpiecznego planu dostępu Deployment Managera. Compose na urządzeniu testowym nie udostępnia Deployment Managera ani Docker socketu; nie należy włączać socketu hosta jako skrótu.
 
 ## 7. Kryteria akceptacji Etapu 8
 
