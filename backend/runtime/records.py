@@ -202,7 +202,7 @@ class RecordStore:
         principal: RuntimePrincipal,
         *,
         partial: bool = False,
-    ) -> None:
+    ) -> dict[str, Any]:
         """Odrzuca relacje do rekordów, których użytkownik nie może odczytać.
 
         Brak rekordu i rekord poza zakresem użytkownika dają identyczny błąd,
@@ -219,6 +219,7 @@ class RecordStore:
                     f"Pole {field.name!r} wskazuje rekord, który nie istnieje "
                     "lub jest niedostępny."
                 )
+        return values
 
     def list(
         self,
@@ -264,8 +265,7 @@ class RecordStore:
         payload: dict[str, Any],
         principal: RuntimePrincipal,
     ) -> dict[str, Any]:
-        entity = self._entity(entity_name)
-        values = validate_record(entity, payload)
+        values = self.assert_relation_targets(entity_name, payload, principal)
         now = datetime.now(UTC)
         values.update(created_at=now, updated_at=now, created_by=principal.user_id)
         table = self.metadata.tables[entity_name]
@@ -283,8 +283,7 @@ class RecordStore:
         principal: RuntimePrincipal,
         scope: Scope,
     ) -> dict[str, Any]:
-        entity = self._entity(entity_name)
-        values = validate_record(entity, payload, partial=True)
+        values = self.assert_relation_targets(entity_name, payload, principal, partial=True)
         if not values:
             return self.get(entity_name, record_id, principal, scope)
         table = self.metadata.tables[entity_name]

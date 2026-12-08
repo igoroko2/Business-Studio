@@ -109,3 +109,28 @@ Nie ma Module Registry, modułów CRM/Sales/Projects/Inventory/Documents/Invoice
 - **Rozwój Buildera (etap 8):** można kontynuować na gałęzi roboczej; pierwszym warunkiem powinien być zapis i ponowne otwarcie projektu oraz testy UX całego przepływu.
 - **Etap 9:** nie zaczynać deklarowania kompletnych modułów, zanim Builder nie potrafi utrwalić projektu i połączyć danych z Runtime.
 - **Pierwszy klient produkcyjny:** **niegotowy** do czasu wdrożenia indywidualnych tożsamości i sesji (SEC-02), naprawy SEC-08, ograniczenia tras Studio/Deployment, sprawdzenia backupu poza urządzeniem, utwardzenia kontenerów oraz testu wdrożenia i odtworzenia w docelowym środowisku.
+
+## Aktualizacja po PR #28–#32 i poprawce SEC-08 w toku
+
+Ten dodatek odróżnia pierwotny audyt `main` po PR #27 od późniejszego stanu. PR #28–#32
+zostały scalone; PR #32 ma pięć zielonych kontroli GitHub Actions.
+
+- **BUILDER-01:** częściowo rozwiązane. Builder ma trwałe projekty, autosave, rewizje,
+  przywracanie i archiwizację. Publikowanie i wdrażanie nie są jeszcze w pełni połączone
+  z Builderem; obowiązuje też ręczny odbiór Etapu 8.
+- **RUNTIME-01:** częściowo rozwiązane. Tabele mają wyszukiwanie, konfigurowany filtr i
+  sortowanie oraz lokalne stronicowanie. Runtime nadal wczytuje domyślnie najwyżej 100
+  rekordów; brakuje stronicowania serwerowego i edycji/usuwania w UI. Przycisk potrafi
+  uruchomić ręczny workflow, ale ten endpoint jest ograniczony do administratora.
+- **DOC-01:** zamknięte dokumentacyjnie; `docs/LICENCJE.md` opisuje format v2 i TrustStore.
+- **SEC-08:** poprawka na gałęzi `codex/fix-workflow-relation-security` centralizuje
+  kontrolę relacji w `RecordStore.create/update`, dzięki czemu dotyczy API i workflow.
+  Dwa testy regresji oraz pełny lokalny backend przechodzą (**207 passed, 5 skipped**,
+  2 ostrzeżenia deprecacyjne). Zgłoszenie pozostaje otwarte do PR, zielonego CI i scalenia.
+- **Pozostałe blokery produkcji** obejmują SEC-02 (indywidualne konta i sesje), SEC-04/05,
+  hardening kontenerów, kopie poza urządzeniem oraz test wdrożenia/odtworzenia na docelowym
+  sprzęcie. Emulacja ARM64 nie jest testem fizycznego Raspberry Pi 5.
+
+Nie wykonano ręcznej inspekcji w przeglądarce ani testu użytkowego; użytkownik obsługuje
+przeglądarkę samodzielnie. Ta aktualizacja nie zmienia statusu żadnej niezweryfikowanej
+funkcji na „zamknięta”.

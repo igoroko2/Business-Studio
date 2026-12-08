@@ -168,7 +168,6 @@ def create_runtime_router(config: RuntimeConfig) -> APIRouter:
                 detail="Uprawnienie own wymaga identyfikatora użytkownika.",
             )
         try:
-            store.assert_relation_targets(entity, payload, active)
             record = store.create(entity, payload, active)
             workflows.dispatch("record.created", entity, record, active)
             return record
@@ -203,7 +202,6 @@ def create_runtime_router(config: RuntimeConfig) -> APIRouter:
         _entity_or_404(config.blueprint, entity)
         scope = _scope(config.blueprint, active, entity, Action.UPDATE)
         try:
-            store.assert_relation_targets(entity, payload, active, partial=True)
             record = store.update(entity, record_id, payload, active, scope)
             workflows.dispatch("record.updated", entity, record, active)
             return record
