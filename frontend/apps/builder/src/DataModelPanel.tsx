@@ -1,9 +1,11 @@
 /** Blueprint Data Model Builder — encje, pola, relacje i podstawowe walidacje. */
 
 import type { Entity, EntityField, FieldType } from "@business-studio/renderer";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { EntityDiagram } from "./EntityDiagram";
 import { compareModelSchemas } from "./schemaChanges";
+import { SchemaRemovalDialog } from "./SchemaRemovalDialog";
+import { planEntityRemoval, planFieldRemoval, removeFieldAt } from "./schemaRemoval";
 
 const FIELD_TYPES: { value: FieldType; label: string }[] = [
   { value: "text", label: "Tekst" },
@@ -27,6 +29,10 @@ interface Props {
   baselineEntities: Entity[];
   onChange: (entities: Entity[]) => void;
 }
+
+type PendingRemoval =
+  | { kind: "entity"; entityName: string }
+  | { kind: "field"; entityName: string; fieldIndex: number };
 
 function safeName(value: string): string {
   const map: Record<string, string> = {
@@ -105,8 +111,15 @@ function FieldDefault({ field, onChange }: { field: EntityField; onChange: (valu
 export function DataModelPanel({ entities, baselineEntities, onChange }: Props) {
   const [selectedIndex, setSelectedIndex] = useState<number | null>(entities.length ? 0 : null);
   const [showDiagram, setShowDiagram] = useState(true);
+  const [pendingRemoval, setPendingRemoval] = useState<PendingRemoval | null>(null);
+  const removalTriggerRef = useRef<HTMLButtonElement | null>(null);
   const selected = selectedIndex === null ? null : entities[selectedIndex] ?? null;
   const schemaChanges = compareModelSchemas(baselineEntities, entities);
+  const removalPlan = pendingRemoval?.kind === "entity"
+    ? planEntityRemoval(pendingRemoval.entityName, entities, baselineEntities)
+    : pendingRemoval
+      ? planFieldRemoval(pendingRemoval.entityName, pendingRemoval.fieldIndex, entities, baselineEntities)
+      : null;
 
   function replaceEntity(index: number, updated: Entity) {
     onChange(entities.map((entity, current) => current === index ? updated : entity));
@@ -118,10 +131,43 @@ export function DataModelPanel({ entities, baselineEntities, onChange }: Props) 
     setSelectedIndex(entities.length);
   }
 
-  function removeEntity(index: number) {
-    const remaining = entities.filter((_, current) => current !== index);
-    onChange(remaining);
-    setSelectedIndex(remaining.length ? Math.min(index, remaining.length - 1) : null);
+  function requestRemoval(removal: PendingRemoval, trigger: HTMLButtonElement) {
+    removalTriggerRef.current = trigger;
+    setPendingRemoval(removal);
+  }
+
+  function cancelRemoval() {
+    setPendingRemoval(null);
+    window.setTimeout(() => removalTriggerRef.current?.focus(), 0);
+  }
+
+  function confirmRemoval() {
+    if (!pendingRemoval || !removalPlan?.canConfirm) return;
+    if (pendingRemoval.kind === "entity") {
+      const index = entities.findIndex((entity) => entity.name === pendingRemoval.entityName);
+      if (index < 0) return cancelRemoval();
+      const remaining = entities.filter((_, current) => current !== index);
+      const nextIndex = remaining.length ? Math.min(index, remaining.length - 1) : null;
+      onChange(remaining);
+      setSelectedIndex(nextIndex);
+      setPendingRemoval(null);
+      window.setTimeout(() => {
+        const target = nextIndex === null
+          ? document.getElementById("bs-model-add-entity")
+          : document.getElementById(`bs-model-entity-${nextIndex}`);
+        target?.focus();
+      }, 0);
+      return;
+    }
+
+    const entityIndex = entities.findIndex((entity) => entity.name === pendingRemoval.entityName);
+    const entity = entities[entityIndex];
+    if (!entity) return cancelRemoval();
+    const updated = removeFieldAt(entity, pendingRemoval.fieldIndex);
+    if (updated === entity) return cancelRemoval();
+    onChange(entities.map((item, index) => index === entityIndex ? updated : item));
+    setPendingRemoval(null);
+    window.setTimeout(() => document.getElementById("bs-model-add-field")?.focus(), 0);
   }
 
   function addField() {
@@ -150,7 +196,7 @@ export function DataModelPanel({ entities, baselineEntities, onChange }: Props) 
       <aside className="bs-data-entities">
         <header>
           <h2>Encje</h2>
-          <button type="button" onClick={addEntity}>+ Dodaj encję</button>
+          <button id="bs-model-add-entity" type="button" onClick={addEntity}>+ Dodaj encję</button>
         </header>
         {entities.length === 0 ? (
           <p className="bs-empty">Dodaj pierwszą encję, np. Klient lub Zamówienie.</p>
@@ -160,6 +206,7 @@ export function DataModelPanel({ entities, baselineEntities, onChange }: Props) 
               <li key={`${entity.name}-${index}`}>
                 <button
                   type="button"
+                  id={`bs-model-entity-${index}`}
                   className={index === selectedIndex ? "bs-model-selected" : ""}
                   onClick={() => setSelectedIndex(index)}
                 >
@@ -196,7 +243,11 @@ export function DataModelPanel({ entities, baselineEntities, onChange }: Props) 
                 <h2>{selected.label}</h2>
                 <p>Model trafia do tabel PostgreSQL po walidacji i migracji Blueprintu.</p>
               </div>
-              <button type="button" className="bs-danger" onClick={() => removeEntity(selectedIndex)}>
+              <button
+                type="button"
+                className="bs-danger"
+                onClick={(event) => requestRemoval({ kind: "entity", entityName: selected.name }, event.currentTarget)}
+              >
                 Usuń encję
               </button>
             </header>
@@ -265,7 +316,7 @@ export function DataModelPanel({ entities, baselineEntities, onChange }: Props) 
 
             <div className="bs-model-fields-header">
               <h3>Pola ({selected.fields.length})</h3>
-              <button type="button" onClick={addField}>+ Dodaj pole</button>
+              <button id="bs-model-add-field" type="button" onClick={addField}>+ Dodaj pole</button>
             </div>
 
             {selected.fields.map((field, index) => {
@@ -279,7 +330,7 @@ export function DataModelPanel({ entities, baselineEntities, onChange }: Props) 
                     className="bs-model-remove"
                     aria-label={`Usuń pole ${field.label}`}
                     disabled={selected.fields.length === 1}
-                    onClick={() => removeField(index)}
+                    onClick={(event) => requestRemoval({ kind: "field", entityName: selected.name, fieldIndex: index }, event.currentTarget)}
                   >
                     Usuń
                   </button>
@@ -430,6 +481,9 @@ export function DataModelPanel({ entities, baselineEntities, onChange }: Props) 
           </>
         )}
       </div>
+      {pendingRemoval && removalPlan && (
+        <SchemaRemovalDialog plan={removalPlan} onCancel={cancelRemoval} onConfirm={confirmRemoval} />
+      )}
     </section>
   );
 }
