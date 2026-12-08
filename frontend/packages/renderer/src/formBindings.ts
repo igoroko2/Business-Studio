@@ -1,0 +1,101 @@
+import type { Entity, EntityField, Workflow, WorkflowOutputValue } from "./blueprint";
+
+export interface WorkflowFieldBinding {
+  workflow_id: string;
+  output: string;
+}
+
+export type WorkflowFieldBindings = Record<string, WorkflowFieldBinding>;
+
+export function outputTypeForFormField(field: EntityField): "text" | "number" | "boolean" | null {
+  if (["text", "long_text", "email", "phone"].includes(field.type)) return "text";
+  if (["integer", "decimal"].includes(field.type)) return "number";
+  if (field.type === "boolean") return "boolean";
+  return null;
+}
+
+export function formFieldWorkflowOutputs(
+  field: EntityField,
+  workflows: Workflow[],
+): { workflow: Workflow; output: NonNullable<Workflow["outputs"]>[number] }[] {
+  const expectedType = outputTypeForFormField(field);
+  if (!expectedType) return [];
+  return workflows
+    .filter((workflow) => workflow.enabled !== false && workflow.trigger.event === "manual")
+    .flatMap((workflow) => (workflow.outputs ?? [])
+      .filter((output) => (output.value_type ?? "text") === expectedType)
+      .map((output) => ({ workflow, output })));
+}
+
+export function formWorkflowValueIsCompatible(
+  field: EntityField,
+  value: WorkflowOutputValue | undefined,
+): value is Exclude<WorkflowOutputValue, null> {
+  if (value === undefined || value === null) return false;
+  switch (outputTypeForFormField(field)) {
+    case "text":
+      return typeof value === "string" &&
+        (field.max_length === undefined || field.max_length === null || value.length <= field.max_length);
+    case "number":
+      if (typeof value !== "number" || !Number.isFinite(value)) return false;
+      if (field.type === "integer" && !Number.isSafeInteger(value)) return false;
+      if (field.min !== undefined && field.min !== null && value < field.min) return false;
+      return field.max === undefined || field.max === null || value <= field.max;
+    case "boolean":
+      return typeof value === "boolean";
+    default:
+      return false;
+  }
+}
+
+export function resolveFormWorkflowDefaults(
+  fieldNames: string[],
+  entity: Entity | undefined,
+  bindings: unknown,
+  workflowOutputs: Record<string, Record<string, WorkflowOutputValue>> | undefined,
+): Record<string, Exclude<WorkflowOutputValue, null>> {
+  if (!entity || typeof bindings !== "object" || bindings === null || Array.isArray(bindings)) return {};
+  const result: Record<string, Exclude<WorkflowOutputValue, null>> = {};
+  const bindingMap = bindings as Record<string, unknown>;
+  for (const fieldName of fieldNames) {
+    const field = entity.fields.find((item) => item.name === fieldName);
+    const binding = bindingMap[fieldName];
+    if (!field || typeof binding !== "object" || binding === null || Array.isArray(binding)) continue;
+    const workflowId = (binding as Record<string, unknown>).workflow_id;
+    const outputName = (binding as Record<string, unknown>).output;
+    if (typeof workflowId !== "string" || typeof outputName !== "string") continue;
+    const output = workflowOutputs?.[workflowId]?.[outputName];
+    if (formWorkflowValueIsCompatible(field, output)) result[fieldName] = output;
+  }
+  return result;
+}
+
+export function mergeUntouchedFormValues(
+  currentValues: Record<string, unknown>,
+  fieldNames: string[],
+  touchedFields: Set<string>,
+  entity: Entity | undefined,
+  workflowDefaults: Record<string, Exclude<WorkflowOutputValue, null>>,
+): Record<string, unknown> {
+  let changed = false;
+  const next = { ...currentValues };
+  for (const fieldName of fieldNames) {
+    if (touchedFields.has(fieldName)) continue;
+    const field = entity?.fields.find((item) => item.name === fieldName);
+    const value = workflowDefaults[fieldName] ?? field?.default ?? "";
+    if (!Object.is(currentValues[fieldName], value)) {
+      next[fieldName] = value;
+      changed = true;
+    }
+  }
+  return changed ? next : currentValues;
+}
+
+export function retainFormWorkflowDefaults(
+  bindings: unknown,
+  selectedFieldNames: string[],
+): WorkflowFieldBindings {
+  if (typeof bindings !== "object" || bindings === null || Array.isArray(bindings)) return {};
+  const selected = new Set(selectedFieldNames);
+  return Object.fromEntries(Object.entries(bindings).filter(([name]) => selected.has(name))) as WorkflowFieldBindings;
+}

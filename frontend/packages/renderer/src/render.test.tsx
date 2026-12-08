@@ -62,6 +62,46 @@ describe("layout rendered from Blueprint", () => {
     expect(html).toContain("Suma zamówień");
   });
 
+  it("uses compatible workflow outputs as initial form values", () => {
+    const root: ViewNode = {
+      id: "client-form",
+      type: "form",
+      props: {
+        entity: "client",
+        fields: ["name", "amount", "active"],
+        workflow_defaults: {
+          name: { workflow_id: "defaults", output: "name" },
+          amount: { workflow_id: "defaults", output: "amount" },
+          active: { workflow_id: "defaults", output: "active" },
+        },
+      },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{
+          data: new SampleDataSource([]),
+          entities: [{
+            name: "client",
+            label: "Klient",
+            fields: [
+              { name: "name", label: "Nazwa", type: "text" },
+              { name: "amount", label: "Kwota", type: "decimal" },
+              { name: "active", label: "Aktywny", type: "boolean" },
+            ],
+          }],
+          mode: "runtime",
+          workflowOutputs: { defaults: { name: "Nowy klient", amount: 125.5, active: true } },
+        }}
+      />,
+    );
+
+    expect(html).toContain('name="name" type="text" value="Nowy klient"');
+    expect(html).toContain('name="amount" type="number" step="any" value="125.5"');
+    expect(html).toContain('name="active" type="checkbox" checked=""');
+  });
+
   it("snaps Canvas dimensions to the configured grid and respects limits", () => {
     expect(snapCanvasDimension(38, 5, 10, 100, true)).toBe(40);
     expect(snapCanvasDimension(107, 8, 0, 2000, true)).toBe(104);

@@ -42,6 +42,9 @@ export {
 export { aggregate, buildRelationLookupRequests, groupSum, nextTableSort, SampleDataSource, tableFilterConfig } from "./data";
 export type { Aggregate, DataPage, DataRecord, DataSource, RelationLookupRequest, TableQuery, TableQueryConfig, TableSort } from "./data";
 
+export { formFieldWorkflowOutputs, formWorkflowValueIsCompatible, mergeUntouchedFormValues, outputTypeForFormField, resolveFormWorkflowDefaults, retainFormWorkflowDefaults } from "./formBindings";
+export type { WorkflowFieldBinding, WorkflowFieldBindings } from "./formBindings";
+
 export { RenderNode, RenderView } from "./render";
 export type { RenderContext } from "./render";
 export { applicationThemeStyle, contrastRatio, resolveApplicationTheme } from "./theme";
