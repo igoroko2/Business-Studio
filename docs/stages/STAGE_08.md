@@ -324,7 +324,7 @@ Po całym etapie integrator może bez edycji JSON:
 - Referencje właściwości komponentów są rozpoznawane z katalogu typów `field` i `field_list`; obejmuje to kolumny, filtry i sortowanie tabel oraz pola wykresów, formularzy i wskaźników.
 - Analiza workflow sprawdza wyzwalacze, kroki CRUD/query, warunki, referencje rekordów i przenoszenie zmiennych przez kroki zagnieżdżone. Dialog nie odczytuje ani nie modyfikuje bazy danych; wdrożenie Blueprintu nadal podlega walidacji migracji Runtime.
 - Usunięcie pola wyświetlania wybiera prawidłowe pole zastępcze, a usunięcie jedynego pola encji jest zablokowane.
-- Oryginalna `codex/stage-8-schema-deletion-guard` nadal istnieje na GitHubie, ale równoważne poprawki są już w scalonym PR #44. Gałąź jest nieaktualna i można ją bezpiecznie usunąć.
+- Oryginalna `codex/stage-8-schema-deletion-guard` nie figuruje już w aktywnych gałęziach GitHub. Została zastąpiona kodem z PR #44; bieżący `main` rozpoznaje referencje pól na podstawie typów komponentów z rejestru.
 
 ### Kontynuacja 8.8 — domyślne wartości workflow dla pól enum
 
@@ -337,7 +337,7 @@ Po całym etapie integrator może bez edycji JSON:
 ### Test akceptacyjny API — syntetyczny CRM w Live Preview
 
 - Nowy test tworzy projekt z `blueprint/examples/mini-crm.json`, zapisuje nową rewizję i otwiera ponownie zapisany Blueprint. Backend potwierdza, że Blueprint jest publikowalny.
-- Test uruchamia rzeczywisty proces Runtime Preview z oddzielną bazą SQLite, wykonuje create/read/update/delete rekordu klienta, zmienia testowaną rolę na `podglad` i sprawdza blokadę zapisu oraz uruchomienia workflow. Ręczny workflow przyjmuje parametr, zwraca zadeklarowany wynik, a test kończy się zatrzymaniem i sprzątnięciem Preview.
+- Test uruchamia rzeczywisty proces Runtime Preview z oddzielną bazą SQLite, wyszukuje syntetycznego klienta jak tabela Runtime, tworzy i odczytuje powiązaną ofertę, wykonuje create/read/update/delete i zatrzymuje Preview ze sprzątnięciem danych. Ręczny workflow przyjmuje parametr i zwraca zadeklarowany wynik.
 - Test dodatkowo odrzuca brak tokenu Preview i niezdefiniowaną rolę oraz potwierdza, że rola `podglad` nie może utworzyć rekordu.
 - Jest to test integracyjny warstwy API/Runtime. Nie klika interfejsu Buildera, nie buduje ani nie wdraża kontenera klienta i nie zastępuje ręcznego odbioru UI.
 - Po rozszerzeniu kontroli dostępu: `backend/tests/test_acceptance.py` — **1 passed** (wymaga loopback, uruchomiono lokalnie poza sandboxem). Dwa ostrzeżenia deprecacyjne bibliotek pozostają.

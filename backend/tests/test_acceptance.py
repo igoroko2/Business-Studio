@@ -142,6 +142,31 @@ def test_synthetic_crm_project_runs_in_an_isolated_preview(tmp_path):
             assert status == 201
             record_id = client_record["id"]
 
+            status, clients = request_json(
+                "GET",
+                "/api/runtime/klient?search=Syntetyczna&search_field=nazwa&limit=25&offset=0",
+            )
+            assert status == 200
+            assert [record["id"] for record in clients] == [record_id]
+
+            status, offer = request_json(
+                "POST",
+                "/api/runtime/oferta",
+                {
+                    "numer": "SYN-OF-001",
+                    "klient": record_id,
+                    "wartosc": 145.5,
+                    "stan": "szkic",
+                },
+            )
+            assert status == 201
+            offer_id = offer["id"]
+            status, offer = request_json(
+                "GET", f"/api/runtime/oferta/{offer_id}"
+            )
+            assert status == 200
+            assert offer["klient"] == record_id
+
             status, record = request_json(
                 "GET", f"/api/runtime/klient/{record_id}", role="podglad"
             )
@@ -180,6 +205,9 @@ def test_synthetic_crm_project_runs_in_an_isolated_preview(tmp_path):
                 role="podglad",
             )
             assert status == 403
+
+            status, _ = request_json("DELETE", f"/api/runtime/oferta/{offer_id}")
+            assert status == 204
 
             status, _ = request_json("DELETE", f"/api/runtime/klient/{record_id}")
             assert status == 204
