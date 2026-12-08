@@ -1,6 +1,6 @@
 # Etap 8 — Professional Builder & UI/UX
 
-**Status:** PR #28–#41 są scalone do `main`; CI i testy PostgreSQL PR #41 przeszły. Bieżąca gałąź `codex/stage-8-chart-aggregation` dodaje wybór agregacji wykresu i walidację konfiguracji. Lokalnie: backend 230 passed, 5 skipped; Vitest 185 w 24 plikach; TypeScript czterech projektów, buildy obu UI, Ruff i `git diff --check` — zaliczone. Pięć testów PostgreSQL wymaga `TEST_DATABASE_URL`; pozostały dwa ostrzeżenia deprecacyjne zależności. Gałąź nie jest jeszcze wypchnięta i nie ma PR. Oddzielna gałąź `codex/stage-8-date-output-binding` (commit `d313003`) jest wypchnięta, ale nie ma PR. Odbiór UI w przeglądarce pozostaje otwarty. Etap 8.8 jest w toku, Etap 8 nie jest ukończony.
+**Status:** PR #28–#41 są scalone do `main`; CI i testy PostgreSQL PR #41 przeszły. Bieżąca gałąź `codex/stage-8-chart-aggregation` (commit `cd00ba8`) dodaje wybór agregacji wykresu i walidację konfiguracji; jest wypchnięta, ale nie ma jeszcze PR ani CI. Lokalnie: backend 230 passed, 5 skipped; Vitest 185 w 24 plikach; TypeScript czterech projektów, buildy obu UI, Ruff i `git diff --check` — zaliczone. Pięć testów PostgreSQL wymaga `TEST_DATABASE_URL`; pozostały dwa ostrzeżenia deprecacyjne zależności. Oddzielna gałąź `codex/stage-8-date-output-binding` (commit `d313003`) jest również wypchnięta bez PR. Odbiór UI w przeglądarce pozostaje otwarty. Etap 8.8 jest w toku, Etap 8 nie jest ukończony.
 
 ## 1. Cel i granice
 
@@ -287,7 +287,7 @@ Po całym etapie integrator może bez edycji JSON:
 - Osadzone lub osobne okno Preview ma nadal uruchamiać rzeczywisty Runtime, nie imitację Canvas.
 - Makiety pokazują funkcje z kilku etapów. W Etapie 8 mogą być widoczne wyłącznie narzędzia działające lub jawnie oznaczone jako przyszłe.
 - Interaktywny browser pozostaje wyłączony na prośbę użytkownika; ręczne klikanie i odbiór UI wykonuje użytkownik.
-- Następny krok: wypchnąć `codex/stage-8-chart-aggregation`; użytkownik tworzy draft PR-y i sprawdza CI. Po scaleniu oczekujących zmian kontynuować 8.8 przez pozostałe powiązania komponentów z danymi, a następnie wykonać odbiór 8.7 na syntetycznym mini CRM. Test publikacji/deploymentu pozostaje zablokowany bez bezpiecznego planu dostępu Deployment Managera; nie montować Docker socketu jako obejścia. Ręczny odbiór UI i test Raspberry Pi nie zostały wykonane.
+- Następny krok: użytkownik tworzy draft PR-y z obu wypchniętych gałęzi i sprawdza CI. Po scaleniu oczekujących zmian kontynuować 8.8 przez pozostałe powiązania komponentów z danymi, a następnie wykonać odbiór 8.7 na syntetycznym mini CRM. Test publikacji/deploymentu pozostaje zablokowany bez bezpiecznego planu dostępu Deployment Managera; nie montować Docker socketu jako obejścia. Ręczny odbiór UI i test Raspberry Pi nie zostały wykonane.
 
 ### Kontynuacja 8.8 po scaleniu PR #39 — filtr i etykiety relacji w tabelach
 
