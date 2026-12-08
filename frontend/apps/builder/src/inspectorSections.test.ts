@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildInspectorSections, inspectorSectionForProperty } from "./inspectorSections";
+import { buildInspectorSections, inspectorSectionForProperty, nextInspectorSection } from "./inspectorSections";
 
 describe("sekcje Inspectora", () => {
   it("przypisuje właściwości do sekcji na podstawie katalogu", () => {
@@ -18,5 +18,25 @@ describe("sekcje Inspectora", () => {
     ]);
     expect([...sections.keys()]).toEqual(["data"]);
     expect(sections.get("data")).toHaveLength(3);
+  });
+});
+
+describe("nawigacja klawiaturą zakładek Inspectora", () => {
+  const sections = [
+    { id: "general" as const, label: "Ogólne" },
+    { id: "data" as const, label: "Dane" },
+    { id: "responsive" as const, label: "Responsywność" },
+  ];
+
+  it("przechodzi strzałkami i zawija na obu końcach", () => {
+    expect(nextInspectorSection(sections, "general", "ArrowLeft")).toBe("responsive");
+    expect(nextInspectorSection(sections, "responsive", "ArrowRight")).toBe("general");
+    expect(nextInspectorSection(sections, "general", "ArrowRight")).toBe("data");
+  });
+
+  it("przechodzi do pierwszej lub ostatniej zakładki i obsługuje pustą listę", () => {
+    expect(nextInspectorSection(sections, "data", "Home")).toBe("general");
+    expect(nextInspectorSection(sections, "data", "End")).toBe("responsive");
+    expect(nextInspectorSection([], "data", "End")).toBeUndefined();
   });
 });

@@ -72,7 +72,9 @@ describe("PropertiesPanel field picker", () => {
       />,
     );
 
-    expect(markup).toContain('<button type="button" aria-pressed="true">Dane</button>');
+    expect(markup).toContain('role="tab" aria-selected="true"');
+    expect(markup).toContain('role="tabpanel"');
+    expect(markup).toContain('aria-label="Sekcje właściwości"');
     expect(markup).toContain("Formularz nie zawiera wymaganych pól: Nazwa.");
     expect(markup).toContain("Zapis rekordu może zostać odrzucony.");
   });

@@ -2431,7 +2431,7 @@ fieldset.bs-prop {
   background: var(--panel-muted);
 }
 
-.bs-inspector-tabs button[aria-pressed="true"] {
+.bs-inspector-tabs button[aria-selected="true"] {
   color: var(--accent);
   border-bottom-color: var(--accent);
   font-weight: 600;

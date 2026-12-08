@@ -6,10 +6,10 @@
 
 import type { ComponentRegistry, PropDefinition } from "@business-studio/components";
 import type { Blueprint, EntityField, ResponsiveLayout, ResponsiveSettings, ViewNode } from "@business-studio/renderer";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { clearedEntityBindings, fieldOptionLabel, getEntityBindingDefaults } from "./bindings";
 import { findAvailableFields, moveSelectedField, searchEntityFields, toggleSelectedField } from "./fieldList";
-import { buildInspectorSections, INSPECTOR_SECTIONS, type InspectorSectionId } from "./inspectorSections";
+import { buildInspectorSections, INSPECTOR_SECTIONS, nextInspectorSection, type InspectorSectionId } from "./inspectorSections";
 import type { BuilderViewport } from "./preferences";
 
 interface Props {
@@ -365,6 +365,7 @@ export function PropertiesPanel({
   readOnly = false,
 }: Props) {
   const [activeSection, setActiveSection] = useState<InspectorSectionId>("data");
+  const tabsId = useId();
   if (!node) {
     return <p className="bs-empty">Zaznacz komponent, aby zobaczyć jego właściwości.</p>;
   }
@@ -408,18 +409,38 @@ export function PropertiesPanel({
         </p>
       )}
       {entries.length === 0 && <small>Ten komponent nie ma właściwości.</small>}
-      <nav className="bs-inspector-tabs" aria-label="Sekcje właściwości">
+      <div className="bs-inspector-tabs" role="tablist" aria-label="Sekcje właściwości">
         {availableSections.map((section) => (
           <button
             key={section.id}
             type="button"
-            aria-pressed={selectedSection === section.id}
+            id={`${tabsId}-tab-${section.id}`}
+            role="tab"
+            aria-selected={selectedSection === section.id}
+            aria-controls={`${tabsId}-panel`}
+            tabIndex={selectedSection === section.id ? 0 : -1}
             onClick={() => setActiveSection(section.id)}
+            onKeyDown={(event) => {
+              if (event.key !== "ArrowLeft" && event.key !== "ArrowRight" && event.key !== "Home" && event.key !== "End") return;
+              const nextSection = nextInspectorSection(availableSections, section.id, event.key);
+              if (!nextSection) return;
+              event.preventDefault();
+              setActiveSection(nextSection);
+              const nextIndex = availableSections.findIndex((candidate) => candidate.id === nextSection);
+              event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>("[role='tab']")[nextIndex]?.focus();
+            }}
           >
             {section.label}
           </button>
         ))}
-      </nav>
+      </div>
+      <div
+        id={`${tabsId}-panel`}
+        className="bs-inspector-tabpanel"
+        role="tabpanel"
+        aria-labelledby={`${tabsId}-tab-${selectedSection}`}
+        tabIndex={0}
+      >
       {selectedSection === "responsive" ? (
         <details className="bs-prop-group bs-responsive-group" open>
           <summary>Układ dla urządzenia</summary>
@@ -491,6 +512,7 @@ export function PropertiesPanel({
           ))}
         </fieldset>
       )}
+      </div>
     </div>
   );
 }

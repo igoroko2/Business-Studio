@@ -27,6 +27,22 @@ export const INSPECTOR_SECTIONS: readonly { id: InspectorSectionId; label: strin
   { id: "responsive", label: "Responsywność" },
 ];
 
+export type InspectorTabKey = "ArrowLeft" | "ArrowRight" | "Home" | "End";
+
+export function nextInspectorSection(
+  sections: readonly { id: InspectorSectionId; label: string }[],
+  currentId: InspectorSectionId,
+  key: InspectorTabKey,
+): InspectorSectionId | undefined {
+  if (sections.length === 0) return undefined;
+  const currentIndex = sections.findIndex((section) => section.id === currentId);
+  if (key === "Home") return sections[0]?.id;
+  if (key === "End") return sections[sections.length - 1]?.id;
+  if (currentIndex === -1) return sections[0]?.id;
+  const direction = key === "ArrowLeft" ? -1 : 1;
+  return sections[(currentIndex + direction + sections.length) % sections.length]?.id;
+}
+
 const DATA_PROP_NAMES = new Set([
   "entity", "field", "field_list", "columns", "filter_field", "filter_operator",
   "filter_value", "sort_field", "sort_order", "page_size", "searchable", "group_by",
