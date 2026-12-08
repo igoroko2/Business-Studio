@@ -145,6 +145,30 @@ describe("layout rendered from Blueprint", () => {
     expect(html).toContain("1–3 z 3 rekordów");
   });
 
+  it("shows per-record update and delete actions only in the Runtime", () => {
+    const root: ViewNode = {
+      id: "root",
+      type: "table",
+      props: { entity: "klient", columns: ["name"] },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{
+          data: { list: () => [{ id: 17, name: "Acme" }] },
+          entities: [{ name: "klient", label: "Klient", fields: [{ name: "name", label: "Nazwa", type: "text" }] }],
+          mode: "runtime",
+          onUpdate: () => undefined,
+          onDelete: () => undefined,
+        }}
+      />,
+    );
+    expect(html).toContain("Akcje");
+    expect(html).toContain('aria-label="Edytuj rekord 17"');
+    expect(html).toContain('aria-label="Usuń rekord 17"');
+  });
+
   it("shows an explicit empty result count", () => {
     const root: ViewNode = {
       id: "root",
