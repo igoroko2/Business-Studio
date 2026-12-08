@@ -1,6 +1,6 @@
 # Etap 8 — Professional Builder & UI/UX
 
-**Status:** PR #28–#37 są scalone do `main` (merge #37: `06ff9effbc1c707d0172a207d4480ffb7ae7d392`). PR #37 dodał serwerową paginację tabel; CI #132 i PostgreSQL integration #27 przeszły. Gałąź `codex/stage-8-table-ux` jest wypchnięta do commita `14ed55e` i rozwija ergonomię tabel; Vitest 129, TypeScript i buildy przechodzą. Draft PR jeszcze nie istnieje, a push nie uruchomił CI. 8.0–8.2 ukończone, 8.3–8.6 częściowo wdrożone, a odbiór 8.7 pozostaje otwarty.
+**Status:** PR #28–#37 są scalone do `main` (merge #37: `06ff9effbc1c707d0172a207d4480ffb7ae7d392`). PR #37 dodał serwerową paginację tabel; CI #132 i PostgreSQL integration #27 przeszły. Gałąź `codex/stage-8-table-ux` jest wypchnięta; commit `14ed55e` rozwija ergonomię tabel. Vitest 129, TypeScript i buildy przechodzą. Draft PR jeszcze nie istnieje, a push nie uruchomił CI. 8.0–8.2 ukończone, 8.3–8.6 częściowo wdrożone, a odbiór 8.7 pozostaje otwarty.
 
 ## 1. Cel i granice
 
