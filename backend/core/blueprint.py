@@ -13,7 +13,7 @@ formatu i migracji w `core.format_migrations`.
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -146,6 +146,123 @@ class Role(StrictModel):
     pages: list[str] | None = None  # None = wszystkie strony
 
 
+# ---------------------------------------------------------------- workflow
+
+
+class WorkflowTrigger(StrictModel):
+    event: Literal["manual", "scheduled", "record.created", "record.updated", "record.deleted"]
+    entity: str | None = Field(default=None, pattern=IDENTIFIER)
+    interval_seconds: int | None = Field(default=None, ge=60, le=86_400)
+
+
+class WorkflowValueReference(StrictModel):
+    """Safe data reference; workflow values never contain executable expressions."""
+
+    ref: str = Field(
+        pattern=r"^(trigger\.(event|entity|record\.[a-z][a-z0-9_]*)|variables\.[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*)$"
+    )
+
+
+WorkflowValue = str | int | float | bool | None | WorkflowValueReference
+
+
+class WorkflowCondition(StrictModel):
+    ref: str = Field(
+        pattern=r"^(trigger\.(event|entity|record\.[a-z][a-z0-9_]*)|variables\.[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*)$"
+    )
+    operator: Literal["eq", "ne", "gt", "gte", "lt", "lte", "contains", "is_set"]
+    value: WorkflowValue = None
+
+
+class SetVariableStep(StrictModel):
+    type: Literal["set_variable"]
+    name: str = Field(pattern=IDENTIFIER)
+    value: WorkflowValue
+
+
+class CreateRecordStep(StrictModel):
+    type: Literal["create_record"]
+    entity: str = Field(pattern=IDENTIFIER)
+    values: dict[str, WorkflowValue] = Field(min_length=1)
+
+
+class UpdateRecordStep(StrictModel):
+    type: Literal["update_record"]
+    entity: str = Field(pattern=IDENTIFIER)
+    record_id: WorkflowValue
+    values: dict[str, WorkflowValue] = Field(min_length=1)
+
+
+class DeleteRecordStep(StrictModel):
+    type: Literal["delete_record"]
+    entity: str = Field(pattern=IDENTIFIER)
+    record_id: WorkflowValue
+
+
+class QueryRecordsStep(StrictModel):
+    type: Literal["query_records"]
+    entity: str = Field(pattern=IDENTIFIER)
+    variable: str = Field(pattern=IDENTIFIER)
+    limit: int = Field(default=100, ge=1, le=100)
+
+
+class ForEachStep(StrictModel):
+    type: Literal["for_each"]
+    items: WorkflowValue
+    item_variable: str = Field(pattern=IDENTIFIER)
+    steps: list[WorkflowStep] = Field(min_length=1, max_length=50)
+
+
+class TryCatchStep(StrictModel):
+    type: Literal["try_catch"]
+    error_variable: str = Field(default="error", pattern=IDENTIFIER)
+    try_steps: list[WorkflowStep] = Field(min_length=1, max_length=50)
+    catch_steps: list[WorkflowStep] = Field(default_factory=list, max_length=50)
+
+
+class IntegrationCallStep(StrictModel):
+    """Calls a host-registered integration, never a URL supplied by a Blueprint."""
+
+    type: Literal["integration_call"]
+    integration: str = Field(pattern=IDENTIFIER)
+    payload: dict[str, WorkflowValue] = Field(default_factory=dict)
+    result_variable: str | None = Field(default=None, pattern=IDENTIFIER)
+
+
+class BranchStep(StrictModel):
+    type: Literal["branch"]
+    condition: WorkflowCondition
+    then_steps: list[WorkflowStep] = Field(default_factory=list, max_length=50)
+    else_steps: list[WorkflowStep] = Field(default_factory=list, max_length=50)
+
+
+WorkflowStep = Annotated[
+    SetVariableStep
+    | CreateRecordStep
+    | UpdateRecordStep
+    | DeleteRecordStep
+    | QueryRecordsStep
+    | ForEachStep
+    | TryCatchStep
+    | IntegrationCallStep
+    | BranchStep,
+    Field(discriminator="type"),
+]
+BranchStep.model_rebuild()
+ForEachStep.model_rebuild()
+TryCatchStep.model_rebuild()
+
+
+class Workflow(StrictModel):
+    id: str = Field(pattern=IDENTIFIER)
+    name: str = Field(min_length=1, max_length=120)
+    enabled: bool = True
+    trigger: WorkflowTrigger
+    run_as_role: str | None = Field(default=None, pattern=IDENTIFIER)
+    condition: WorkflowCondition | None = None
+    steps: list[WorkflowStep] = Field(min_length=1, max_length=100)
+
+
 # ---------------------------------------------------------------- dokument
 
 
@@ -155,6 +272,7 @@ class Blueprint(StrictModel):
     entities: list[Entity] = Field(default_factory=list)
     pages: list[Page] = Field(default_factory=list)
     roles: list[Role] = Field(default_factory=list)
+    workflows: list[Workflow] = Field(default_factory=list, max_length=100)
 
     def is_supported(self) -> bool:
         """Czy ta wersja formatu jest obsługiwana przez bieżący silnik."""

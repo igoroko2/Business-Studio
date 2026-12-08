@@ -109,6 +109,127 @@ body {
   background: var(--bg);
 }
 
+.bs-workflow-canvas {
+  min-width: 0;
+  overflow: auto;
+  padding: 24px;
+}
+
+.bs-workflows {
+  max-width: 1050px;
+  margin: 0 auto;
+}
+
+.bs-workflow-header,
+.bs-workflow-title,
+.bs-workflow-steps-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.bs-workflow-header h2,
+.bs-workflow-steps-header h3 {
+  margin: 0;
+}
+
+.bs-workflow-header p,
+.bs-workflow-help {
+  color: var(--muted);
+}
+
+.bs-workflow-card {
+  display: grid;
+  gap: 16px;
+  margin: 18px 0;
+  padding: 18px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.bs-workflow-title label,
+.bs-workflow-grid label,
+.bs-workflow-json {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.bs-workflow-title label:first-child {
+  flex: 1;
+}
+
+.bs-workflow-title input:not([type="checkbox"]),
+.bs-workflow-grid select,
+.bs-workflow-json textarea {
+  min-width: 0;
+  padding: 8px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font: inherit;
+}
+
+.bs-workflow-enabled {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.bs-workflow-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+.bs-workflow-json textarea {
+  min-height: 100px;
+  resize: vertical;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px;
+}
+
+.bs-workflow-step {
+  display: grid;
+  grid-template-columns: 28px minmax(120px, 1fr) minmax(260px, 2fr) auto;
+  align-items: start;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.bs-workflow-step-number {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  color: var(--accent);
+  border: 1px solid var(--border);
+  border-radius: 50%;
+}
+
+.bs-workflow-help code + code {
+  margin-left: 6px;
+}
+
+@media (max-width: 800px) {
+  .bs-workflow-step {
+    grid-template-columns: 28px 1fr;
+  }
+
+  .bs-workflow-step .bs-workflow-json,
+  .bs-workflow-step button {
+    grid-column: 2;
+  }
+}
+
 .bs-mode-active {
   border-color: var(--accent);
   color: var(--accent);

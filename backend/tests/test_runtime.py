@@ -18,9 +18,13 @@ from core.blueprint import (
     Permission,
     Role,
     Scope,
+    Workflow,
+    WorkflowCondition,
+    WorkflowTrigger,
 )
 from runtime.api import RuntimeConfig
 from runtime.permissions import RuntimePrincipal
+from runtime.records import RecordStore
 from runtime.schema import (
     MIGRATION_TABLE,
     SchemaMigrationError,
@@ -29,6 +33,7 @@ from runtime.schema import (
     build_metadata,
     plan_schema,
 )
+from runtime.workflows import WorkflowExecutor
 from studio.app import create_app
 
 
@@ -292,3 +297,316 @@ def test_blueprint_endpoint_filters_hidden_pages(blueprint, engine):
         )
     )
     assert client.get("/api/runtime/blueprint").json()["pages"] == []
+
+
+def test_record_created_workflow_runs_branch_and_updates_record(blueprint, engine):
+    from core.blueprint import BranchStep, UpdateRecordStep, WorkflowValueReference
+
+    blueprint.workflows = [
+        Workflow(
+            id="vip_follow_up",
+            name="Oznacz VIP",
+            trigger=WorkflowTrigger(event="record.created", entity="customer"),
+            steps=[
+                BranchStep(
+                    type="branch",
+                    condition=WorkflowCondition(
+                        ref="trigger.record.name", operator="eq", value="VIP"
+                    ),
+                    then_steps=[
+                        UpdateRecordStep(
+                            type="update_record",
+                            entity="customer",
+                            record_id=WorkflowValueReference(ref="trigger.record.id"),
+                            values={"name": "VIP obsłużony"},
+                        )
+                    ],
+                )
+            ],
+        )
+    ]
+    apply_schema(engine, blueprint)
+    principal = RuntimePrincipal(role="admin", user_id="u-admin")
+    created = RecordStore(blueprint, engine).create("customer", {"name": "VIP"}, principal)
+    result = WorkflowExecutor(blueprint, engine).dispatch(
+        "record.created", "customer", created, principal
+    )
+
+    assert result[0]["status"] == "success"
+    assert RecordStore(blueprint, engine).get("customer", 1, principal, Scope.ALL)["name"] == (
+        "VIP obsłużony"
+    )
+    logs = WorkflowExecutor(blueprint, engine).list_runs()
+    assert [run["status"] for run in logs] == ["success"]
+
+
+def test_workflow_action_enforces_actor_permissions(blueprint, engine):
+    from core.blueprint import CreateRecordStep
+
+    blueprint.workflows = [
+        Workflow(
+            id="create_customer",
+            name="Utwórz klienta",
+            trigger=WorkflowTrigger(event="manual"),
+            steps=[
+                CreateRecordStep(type="create_record", entity="customer", values={"name": "Flow"})
+            ],
+        )
+    ]
+    apply_schema(engine, blueprint)
+    owner = RuntimePrincipal(role="owner", user_id="u-1")
+    result = WorkflowExecutor(blueprint, engine).dispatch(
+        "manual", None, None, owner, workflow_id="create_customer"
+    )
+
+    assert result[0]["status"] == "failed"
+    assert "Brak uprawnienia create" in result[0]["error"]
+    assert RecordStore(blueprint, engine).list("customer", owner, Scope.ALL) == []
+
+
+def test_manual_workflow_endpoint_is_admin_only_and_logs_runs(blueprint, engine):
+    blueprint.workflows = [
+        Workflow(
+            id="admin_job",
+            name="Zadanie administratora",
+            trigger=WorkflowTrigger(event="manual"),
+            steps=[{"type": "set_variable", "name": "done", "value": True}],
+        )
+    ]
+    apply_schema(engine, blueprint)
+    admin = TestClient(
+        create_app(
+            RuntimeConfig(
+                blueprint,
+                engine,
+                principal_dependency=lambda: RuntimePrincipal("admin", "u-admin"),
+                migrate_on_startup=False,
+            )
+        )
+    )
+    assert admin.post("/api/runtime/workflows/admin_job/run").json()["status"] == "success"
+    assert admin.get("/api/runtime/workflows/runs").json()[0]["workflow_id"] == "admin_job"
+
+    reader = TestClient(
+        create_app(
+            RuntimeConfig(
+                blueprint,
+                engine,
+                principal_dependency=lambda: RuntimePrincipal("reader", "u-2"),
+                migrate_on_startup=False,
+            )
+        )
+    )
+    assert reader.post("/api/runtime/workflows/admin_job/run").status_code == 403
+    assert reader.get("/api/runtime/workflows/runs").status_code == 403
+
+
+def test_workflow_validation_rejects_missing_trigger_field(blueprint):
+    from core.blueprint import SetVariableStep
+    from core.validation import errors, validate
+
+    blueprint.workflows = [
+        Workflow(
+            id="bad_reference",
+            name="Niepoprawne odwołanie",
+            trigger=WorkflowTrigger(event="record.created", entity="customer"),
+            steps=[
+                SetVariableStep(
+                    type="set_variable",
+                    name="copy",
+                    value={"ref": "trigger.record.does_not_exist"},
+                )
+            ],
+        )
+    ]
+    assert any(
+        "nie istnieje w encji wyzwalacza" in item.message for item in errors(validate(blueprint))
+    )
+
+
+def test_workflow_validation_rejects_excessive_nested_steps(blueprint):
+    from core.blueprint import BranchStep, SetVariableStep
+    from core.validation import errors, validate
+
+    nested = SetVariableStep(type="set_variable", name="done", value=True)
+    for _ in range(10):
+        nested = BranchStep(
+            type="branch",
+            condition=WorkflowCondition(ref="trigger.event", operator="is_set"),
+            then_steps=[nested],
+        )
+    blueprint.workflows = [
+        Workflow(
+            id="deep_flow",
+            name="Zagnieżdżony workflow",
+            trigger=WorkflowTrigger(event="manual"),
+            steps=[nested],
+        )
+    ]
+
+    assert any("przekracza limit 8" in item.message for item in errors(validate(blueprint)))
+
+
+def test_query_loop_and_try_catch_steps_are_bounded_and_executable(blueprint, engine):
+    from core.blueprint import ForEachStep, QueryRecordsStep, SetVariableStep, TryCatchStep
+
+    blueprint.workflows = [
+        Workflow(
+            id="query_loop",
+            name="Lista klientów",
+            trigger=WorkflowTrigger(event="manual"),
+            steps=[
+                QueryRecordsStep(type="query_records", entity="customer", variable="customers"),
+                ForEachStep(
+                    type="for_each",
+                    items={"ref": "variables.customers"},
+                    item_variable="customer",
+                    steps=[
+                        SetVariableStep(
+                            type="set_variable",
+                            name="last_name",
+                            value={"ref": "variables.customer.name"},
+                        )
+                    ],
+                ),
+                TryCatchStep(
+                    type="try_catch",
+                    error_variable="failure",
+                    try_steps=[{"type": "integration_call", "integration": "not_configured"}],
+                    catch_steps=[
+                        SetVariableStep(
+                            type="set_variable",
+                            name="caught",
+                            value={"ref": "variables.failure"},
+                        )
+                    ],
+                ),
+            ],
+        )
+    ]
+    apply_schema(engine, blueprint)
+    principal = RuntimePrincipal(role="admin", user_id="u-admin")
+    RecordStore(blueprint, engine).create("customer", {"name": "Ala"}, principal)
+
+    result = WorkflowExecutor(blueprint, engine).dispatch(
+        "manual", None, None, principal, workflow_id="query_loop"
+    )
+
+    assert result[0]["status"] == "success"
+    assert any(step["type"] == "for_each" and step["count"] == 1 for step in result[0]["steps"])
+    assert any(step["type"] == "try_catch" for step in result[0]["steps"])
+
+
+def test_registered_integration_receives_payload_without_blueprint_url(blueprint, engine):
+    from core.blueprint import IntegrationCallStep
+
+    received = []
+
+    def notify(payload, principal):
+        received.append((payload, principal.role))
+        return {"accepted": True}
+
+    blueprint.workflows = [
+        Workflow(
+            id="notify_admin",
+            name="Powiadom administratora",
+            trigger=WorkflowTrigger(event="manual"),
+            steps=[
+                IntegrationCallStep(
+                    type="integration_call",
+                    integration="notify_admin",
+                    payload={"message": "Test"},
+                    result_variable="delivery",
+                )
+            ],
+        )
+    ]
+    apply_schema(engine, blueprint)
+    principal = RuntimePrincipal(role="admin", user_id="u-admin")
+    result = WorkflowExecutor(blueprint, engine, integrations={"notify_admin": notify}).dispatch(
+        "manual", None, None, principal, workflow_id="notify_admin"
+    )
+
+    assert result[0]["status"] == "success"
+    assert received == [({"message": "Test"}, "admin")]
+
+
+def test_scheduled_workflow_claims_due_run_and_records_log(blueprint, engine):
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import update
+
+    from core.blueprint import SetVariableStep
+    from runtime.workflows import _workflow_schedules
+
+    blueprint.workflows = [
+        Workflow(
+            id="hourly_check",
+            name="Kontrola cykliczna",
+            trigger=WorkflowTrigger(event="scheduled", interval_seconds=60),
+            run_as_role="reader",
+            steps=[SetVariableStep(type="set_variable", name="checked", value=True)],
+        )
+    ]
+    apply_schema(engine, blueprint)
+    executor = WorkflowExecutor(blueprint, engine)
+    now = datetime.now(UTC)
+    with engine.begin() as connection:
+        connection.execute(
+            update(_workflow_schedules).values(next_run_at=now - timedelta(seconds=1))
+        )
+
+    results = executor.run_due_schedules(now=now)
+
+    assert results[0]["workflow_id"] == "hourly_check"
+    assert results[0]["status"] == "success"
+    assert executor.run_due_schedules(now=now) == []
+
+
+def test_runtime_crud_dispatches_matching_workflow(blueprint, engine):
+    blueprint.workflows = [
+        Workflow(
+            id="customer_created",
+            name="Klient utworzony",
+            trigger=WorkflowTrigger(event="record.created", entity="customer"),
+            steps=[{"type": "set_variable", "name": "seen", "value": True}],
+        )
+    ]
+    apply_schema(engine, blueprint)
+    client = TestClient(
+        create_app(
+            RuntimeConfig(
+                blueprint,
+                engine,
+                principal_dependency=lambda: RuntimePrincipal("admin", "u-admin"),
+                migrate_on_startup=False,
+            )
+        )
+    )
+
+    created = client.post("/api/runtime/customer", json={"name": "Ola"})
+
+    assert created.status_code == 201
+    runs = client.get("/api/runtime/workflows/runs").json()
+    assert runs[0]["workflow_id"] == "customer_created"
+    assert runs[0]["event"] == "record.created"
+
+
+def test_scheduled_runtime_starts_and_stops_poller(blueprint, engine):
+    blueprint.workflows = [
+        Workflow(
+            id="poller_check",
+            name="Sprawdzenie workera",
+            trigger=WorkflowTrigger(event="scheduled", interval_seconds=60),
+            run_as_role="reader",
+            steps=[{"type": "set_variable", "name": "ok", "value": True}],
+        )
+    ]
+    app = create_app(RuntimeConfig(blueprint, engine))
+
+    with TestClient(app) as client:
+        assert client.get("/healthz").status_code == 200
+        task = app.state.workflow_scheduler
+        assert not task.done()
+
+    assert task.cancelled()

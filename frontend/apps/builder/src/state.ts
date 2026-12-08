@@ -39,6 +39,7 @@ export type BuilderAction =
   | { type: "addPage"; title: string }
   | { type: "removePage"; pageId: string }
   | { type: "setEntities"; entities: Blueprint["entities"] }
+  | { type: "setWorkflows"; workflows: NonNullable<Blueprint["workflows"]> }
   | { type: "addComponent"; componentType: string; parentId?: string }
   | { type: "removeSelected" }
   | { type: "setProp"; nodeId: string; name: string; value: unknown }
@@ -218,6 +219,9 @@ export function createReducer(registry: ComponentRegistry) {
 
       case "setEntities":
         return commit(state, reconcileModelReferences(state.blueprint, action.entities));
+
+      case "setWorkflows":
+        return commit(state, { ...state.blueprint, workflows: action.workflows });
 
       case "addPage": {
         const id = uniquePageId(state.blueprint, slugify(action.title || "strona"));
