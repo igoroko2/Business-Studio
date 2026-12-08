@@ -55,3 +55,38 @@ describe("RuntimeDataSource.queryPage", () => {
     })).resolves.toEqual({ records: [{ id: 1 }], total: 1 });
   });
 });
+
+describe("RuntimeDataSource.resolveRecords", () => {
+  it("sends bounded unique IDs with the active role and abort signal", async () => {
+    let requestedUrl = "";
+    let requestedHeaders: HeadersInit | undefined;
+    let requestedSignal: AbortSignal | null | undefined;
+    const fetcher: typeof fetch = async (input, init) => {
+      requestedUrl = String(input);
+      requestedHeaders = init?.headers;
+      requestedSignal = init?.signal;
+      return new Response(JSON.stringify([{ id: 2, name: "Acme" }]), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    };
+    const source = new RuntimeDataSource({}, () => ({ "X-Preview-Role": "owner" }), fetcher);
+    const controller = new AbortController();
+    const ids = [2, "2", 0, -1, "invalid", Number.MAX_SAFE_INTEGER + 1, ...Array.from({ length: 205 }, (_, i) => i + 10)];
+
+    await expect(source.resolveRecords("customer", ids, controller.signal)).resolves.toEqual([
+      { id: 2, name: "Acme" },
+    ]);
+
+    const url = new URL(requestedUrl, "http://localhost");
+    const requestedIds = url.searchParams.getAll("record_id");
+    expect(url.pathname).toBe("/api/runtime/customer");
+    expect(requestedIds).toHaveLength(200);
+    expect(requestedIds[0]).toBe("2");
+    expect(new Set(requestedIds).size).toBe(200);
+    expect(url.searchParams.get("limit")).toBe("200");
+    expect(url.searchParams.get("offset")).toBe("0");
+    expect(requestedHeaders).toEqual({ "X-Preview-Role": "owner" });
+    expect(requestedSignal).toBe(controller.signal);
+  });
+});

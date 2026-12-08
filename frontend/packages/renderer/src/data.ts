@@ -18,6 +18,20 @@ export interface TableQueryConfig {
   sortOrder?: "asc" | "desc";
 }
 
+/** Use a runtime-selected related record only for an explicitly interactive relation filter. */
+export function tableFilterConfig(
+  field: EntityField | undefined,
+  operator: "contains" | "equals",
+  configuredValue: unknown,
+  interactive: boolean,
+  selectedValue: string,
+): Pick<TableQueryConfig, "filterOperator" | "filterValue"> {
+  if (interactive && field?.type === "relation") {
+    return { filterOperator: "equals", filterValue: selectedValue };
+  }
+  return { filterOperator: operator, filterValue: String(configuredValue ?? "") };
+}
+
 export interface TableQuery extends TableQueryConfig {
   search: string;
   limit: number;
@@ -27,6 +41,53 @@ export interface TableQuery extends TableQueryConfig {
 export interface DataPage {
   records: DataRecord[];
   total: number;
+}
+
+export interface RelationLookupRequest {
+  targetEntity: string;
+  displayField: string;
+  relationFields: string[];
+  recordIds: number[];
+}
+
+/** Collect only related record IDs visible on the current table page. */
+export function buildRelationLookupRequests(
+  source: Entity | undefined,
+  entities: Entity[],
+  columns: string[],
+  rows: DataRecord[],
+): RelationLookupRequest[] {
+  if (!source || rows.length === 0) return [];
+  const targets = new Map<string, { displayField: string; relationFields: Set<string>; recordIds: Set<number> }>();
+  for (const column of columns) {
+    const field = source.fields.find((item) => item.name === column);
+    if (field?.type !== "relation" || !field.target) continue;
+    const target = entities.find((item) => item.name === field.target);
+    const displayField = target?.display_field ?? target?.fields.find((item) => item.type !== "relation")?.name;
+    if (!displayField) continue;
+    const request = targets.get(field.target) ?? {
+      displayField,
+      relationFields: new Set<string>(),
+      recordIds: new Set<number>(),
+    };
+    request.relationFields.add(field.name);
+    for (const row of rows) {
+      const rawId = row[field.name];
+      const id = typeof rawId === "number"
+        ? rawId
+        : typeof rawId === "string" && /^\d+$/.test(rawId)
+          ? Number(rawId)
+          : Number.NaN;
+      if (Number.isSafeInteger(id) && id > 0) request.recordIds.add(id);
+    }
+    targets.set(field.target, request);
+  }
+  return [...targets].map(([targetEntity, request]) => ({
+    targetEntity,
+    displayField: request.displayField,
+    relationFields: [...request.relationFields],
+    recordIds: [...request.recordIds].slice(0, 200),
+  })).filter((request) => request.recordIds.length > 0);
 }
 
 export const RELATION_LOOKUP_PAGE_SIZE = 25;
@@ -59,6 +120,8 @@ export interface DataSource {
   list(entity: string): DataRecord[];
   /** Runtime may fetch a permission-scoped server page; Builder keeps local sample data. */
   queryPage?(entity: string, query: TableQuery, signal?: AbortSignal): Promise<DataPage>;
+  /** Resolve a bounded set of related records through the same permission-scoped Runtime API. */
+  resolveRecords?(entity: string, ids: Array<number | string>, signal?: AbortSignal): Promise<DataRecord[]>;
 }
 
 /** Localne filtrowanie i sortowanie bez SQL ani wykonywania kodu z Blueprintu. */
@@ -116,7 +179,7 @@ function sampleValue(field: EntityField, row: number): unknown {
     case "enum":
       return field.options?.[row % (field.options.length || 1)] ?? "";
     case "relation":
-      return `→ ${field.target ?? ""} #${row + 1}`;
+      return row + 1;
     case "long_text":
       return "Przykładowy dłuższy opis…";
     default:

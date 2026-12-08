@@ -28,6 +28,7 @@ describe("powiązania danych", () => {
       filter_field: "nazwa",
       filter_operator: "contains",
       filter_value: "",
+      filter_interactive: false,
     });
     expect(getEntityBindingDefaults("form", entity)).toMatchObject({
       entity: "klient",
@@ -50,6 +51,7 @@ describe("powiązania danych", () => {
       columns: undefined,
       filter_field: undefined,
       filter_value: undefined,
+      filter_interactive: false,
       sort_field: undefined,
     });
     expect(clearedEntityBindings("chart")).toMatchObject({
@@ -64,16 +66,25 @@ describe("powiązania danych", () => {
       filter_field: "nazwa",
       filter_operator: "contains",
       filter_value: "",
+      filter_interactive: false,
     });
     expect(tableFilterFieldDefaults(entity.fields[2])).toEqual({
       filter_field: "wartosc",
       filter_operator: "equals",
       filter_value: "",
+      filter_interactive: false,
+    });
+    expect(tableFilterFieldDefaults(entity.fields[3])).toEqual({
+      filter_field: "opiekun",
+      filter_operator: "equals",
+      filter_value: "",
+      filter_interactive: true,
     });
     expect(tableFilterFieldDefaults(undefined)).toEqual({
       filter_field: undefined,
       filter_operator: "contains",
       filter_value: "",
+      filter_interactive: false,
     });
   });
 

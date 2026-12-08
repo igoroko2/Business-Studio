@@ -440,6 +440,22 @@ class Validator:
             if not node.props.get("workflow_id"):
                 self._error(where, "Akcja przycisku wymaga wskazania workflow_id.")
 
+        if node.type == "table" and node.props.get("filter_interactive") is True:
+            filter_field_name = node.props.get("filter_field")
+            filter_field = next(
+                (field for field in entity.fields if field.name == filter_field_name),
+                None,
+            ) if entity is not None else None
+            if (
+                filter_field is None
+                or filter_field.type is not FieldType.RELATION
+                or not filter_field.target
+            ):
+                self._error(
+                    f"{where}.filter_interactive",
+                    "Interaktywny filtr wymaga pola relacji z encją docelową.",
+                )
+
         if node.type == "stat":
             aggregate = node.props.get("aggregate", "count")
             if aggregate != "count":

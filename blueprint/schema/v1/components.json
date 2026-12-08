@@ -99,6 +99,7 @@
         "page_size": { "type": "number", "label": "Wierszy na stronie", "group": "Dane", "default": 25 },
         "searchable": { "type": "boolean", "label": "Wyszukiwanie", "group": "Dane", "default": true },
         "filter_field": { "type": "field", "label": "Pole filtra", "group": "Dane" },
+        "filter_interactive": { "type": "boolean", "label": "Użytkownik wybiera rekord relacji", "group": "Dane", "default": false },
         "filter_operator": { "type": "enum", "label": "Warunek filtra", "group": "Dane", "default": "contains", "options": ["contains", "equals"] },
         "filter_value": { "type": "string", "label": "Wartość filtra", "group": "Dane", "default": "" },
         "sort_field": { "type": "field", "label": "Sortuj według", "group": "Dane" },

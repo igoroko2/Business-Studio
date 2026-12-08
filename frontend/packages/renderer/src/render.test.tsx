@@ -169,6 +169,44 @@ describe("layout rendered from Blueprint", () => {
     expect(html).toContain("1–3 z 3 rekordów");
   });
 
+  it("renders an interactive relation filter and displays related labels in table rows", () => {
+    const root: ViewNode = {
+      id: "table-zadania",
+      type: "table",
+      props: { entity: "zadanie", columns: ["klient_id"], filter_field: "klient_id", filter_interactive: true },
+      children: [],
+    };
+    const entities = [
+      { name: "klient", label: "Klient", display_field: "nazwa", fields: [{ name: "nazwa", label: "Nazwa", type: "text" as const }] },
+      { name: "zadanie", label: "Zadanie", fields: [{ name: "klient_id", label: "Klient", type: "relation" as const, target: "klient" }] },
+    ];
+    const data = {
+      list: (entity: string) => entity === "zadanie"
+        ? [{ id: 8, klient_id: 42 }]
+        : entity === "klient" ? [{ id: 42, nazwa: "Acme" }] : [],
+      queryPage: async () => ({ records: [], total: 0 }),
+    };
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{
+          data: { list: data.list },
+          entities,
+          mode: "builder",
+        }}
+      />,
+    );
+    const runtimeHtml = renderToStaticMarkup(
+      <RenderView root={root} ctx={{ data, entities, mode: "runtime" }} />,
+    );
+
+    expect(html).toContain("Filtruj po: Klient");
+    expect(html).toContain("Wszystkie rekordy");
+    expect(html).toContain('<option value="42">Acme</option>');
+    expect(html).toContain('<td>Acme</td>');
+    expect(runtimeHtml).toContain('aria-label="Szukaj w polu Klient"');
+  });
+
   it("shows per-record update and delete actions only in the Runtime", () => {
     const root: ViewNode = {
       id: "root",

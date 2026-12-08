@@ -6,10 +6,10 @@
  * czy węzły są klikalne (tryb edycji).
  */
 
-import { Fragment, useEffect, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 import type { Entity, EntityField, ResponsiveLayout, ViewNode, Workflow, WorkflowParameter } from "./blueprint";
-import { aggregate, groupSum, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, type Aggregate, type DataPage, type DataRecord, type DataSource } from "./data";
+import { aggregate, buildRelationLookupRequests, groupSum, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, tableFilterConfig, type Aggregate, type DataPage, type DataRecord, type DataSource } from "./data";
 
 const EMPTY_COLUMNS: string[] = [];
 const EMPTY_RECORDS: DataRecord[] = [];
@@ -199,6 +199,46 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   const filterField = prop<string | undefined>(node, "filter_field", undefined);
   const filterOperator = prop<"contains" | "equals">(node, "filter_operator", "contains");
   const filterValue = prop(node, "filter_value", "");
+  const filterInteractive = prop<boolean>(node, "filter_interactive", false);
+  const entityDefinition = ctx.entities.find((item) => item.name === entity);
+  const filterFieldDefinition = entityDefinition?.fields.find((field) => field.name === filterField);
+  const relationFilterField = filterInteractive && filterFieldDefinition?.type === "relation" && filterFieldDefinition.target
+    ? filterFieldDefinition
+    : undefined;
+  const relationFilterTarget = typeof relationFilterField?.target === "string"
+    ? relationFilterField.target
+    : undefined;
+  const sampleRelationLabels = useMemo(() => {
+    const labelsBySourceField = new Map<string, Map<string, string>>();
+    for (const source of ctx.entities) {
+      for (const field of source.fields) {
+        if (field.type !== "relation" || !field.target) continue;
+        const target = ctx.entities.find((item) => item.name === field.target);
+        const displayField = target?.display_field ?? target?.fields.find((item) => item.type !== "relation")?.name;
+        if (!displayField) continue;
+        const labels = new Map<string, string>();
+        for (const record of ctx.data.list(field.target)) {
+          const value = record[displayField];
+          if (value !== undefined && value !== null) labels.set(String(record.id), String(value));
+        }
+        labelsBySourceField.set(`${source.name}.${field.name}`, labels);
+      }
+    }
+    return labelsBySourceField;
+  }, [ctx.data, ctx.entities]);
+  const configuredFilterValue = String(filterValue ?? "");
+  const [relationFilterValue, setRelationFilterValue] = useState(configuredFilterValue);
+  useEffect(() => {
+    setRelationFilterValue(configuredFilterValue);
+    setPage(0);
+  }, [node.id, filterField, configuredFilterValue]);
+  const activeFilter = tableFilterConfig(
+    filterFieldDefinition,
+    filterOperator,
+    configuredFilterValue,
+    Boolean(relationFilterField),
+    relationFilterValue,
+  );
   const configuredSortField = prop<string | undefined>(node, "sort_field", undefined);
   const configuredSortOrder = prop<"asc" | "desc">(node, "sort_order", "asc");
   const sortField = sortOverride?.field ?? configuredSortField;
@@ -233,8 +273,7 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
     void queryPage(entity, {
       columns,
       filterField,
-      filterOperator,
-      filterValue,
+      ...activeFilter,
       sortField,
       sortOrder,
       search: searchable ? debouncedSearch : "",
@@ -259,8 +298,8 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
     entity,
     columns,
     filterField,
-    filterOperator,
-    filterValue,
+    activeFilter.filterOperator,
+    activeFilter.filterValue,
     sortField,
     sortOrder,
     searchable,
@@ -272,17 +311,72 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   const filtered = queryPage ? [] : queryTableRecords(ctx.data.list(entity), {
     columns,
     filterField,
-    filterOperator,
-    filterValue,
+    ...activeFilter,
     sortField,
     sortOrder,
   }, searchable ? search : "");
   const total = queryPage ? (serverPage?.total ?? 0) : filtered.length;
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const activePage = Math.min(page, pageCount - 1);
-  const rows = queryPage ? (serverPage?.records ?? []) : filtered.slice(activePage * pageSize, (activePage + 1) * pageSize);
-  const entityDefinition = ctx.entities.find((item) => item.name === entity);
+  const rows = queryPage ? (serverPage?.records ?? EMPTY_RECORDS) : filtered.slice(activePage * pageSize, (activePage + 1) * pageSize);
   const hasRowActions = ctx.mode === "runtime" && Boolean(ctx.onUpdate || ctx.onDelete);
+  const relationColumns = columns.filter((column) =>
+    entityDefinition?.fields.some((field) => field.name === column && field.type === "relation"),
+  );
+  const relationRowsKey = JSON.stringify(rows.map((row) => relationColumns.map((column) => row[column] ?? null)));
+  const relationLookups = useMemo(
+    () => buildRelationLookupRequests(entityDefinition, ctx.entities, columns, rows),
+    [entityDefinition, ctx.entities, columns, relationRowsKey],
+  );
+  const relationLookupKey = JSON.stringify(relationLookups);
+  const [resolvedRelationState, setResolvedRelationState] = useState<{
+    dataSource: DataSource;
+    lookupKey: string;
+    labels: Map<string, Map<string, string>>;
+  } | null>(null);
+  const resolveRecords = ctx.data.resolveRecords;
+  useEffect(() => {
+    if (ctx.mode !== "runtime" || !resolveRecords || relationLookups.length === 0) {
+      setResolvedRelationState(null);
+      return;
+    }
+    let active = true;
+    const controller = new AbortController();
+    void Promise.all(relationLookups.map(async (lookup) => {
+      try {
+        return { lookup, records: await resolveRecords(lookup.targetEntity, lookup.recordIds, controller.signal) };
+      } catch {
+        // A missing READ grant leaves IDs visible, without leaking a label or failing the parent table.
+        return { lookup, records: [] as DataRecord[] };
+      }
+    })).then((resolved) => {
+      if (!active) return;
+      const labels = new Map<string, Map<string, string>>();
+      for (const { lookup, records } of resolved) {
+        const byId = new Map<string, string>();
+        for (const record of records) {
+          const value = record[lookup.displayField];
+          if (value !== undefined && value !== null) byId.set(String(record.id), String(value));
+        }
+        for (const field of lookup.relationFields) labels.set(`${entity}.${field}`, byId);
+      }
+      setResolvedRelationState({ dataSource: ctx.data, lookupKey: relationLookupKey, labels });
+    });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [ctx.mode, ctx.data, resolveRecords, relationLookups, relationLookupKey, entity]);
+  const relationLabels = useMemo(() => {
+    if (ctx.mode !== "runtime" || !ctx.data.resolveRecords) return sampleRelationLabels;
+    return resolvedRelationState?.dataSource === ctx.data && resolvedRelationState.lookupKey === relationLookupKey
+      ? resolvedRelationState.labels
+      : new Map<string, Map<string, string>>();
+  }, [ctx.mode, ctx.data, sampleRelationLabels, resolvedRelationState, relationLookupKey]);
+  const relationDisplayField = relationFilterField
+    ? ctx.entities.find((item) => item.name === relationFilterField.target)?.display_field ??
+      ctx.entities.find((item) => item.name === relationFilterField.target)?.fields.find((field) => field.type !== "relation")?.name
+    : undefined;
   const firstResult = total === 0 ? 0 : activePage * pageSize + 1;
   const lastResult = Math.min((activePage + 1) * pageSize, total);
   const resultSummary = queryPage && serverLoading && !serverPage
@@ -310,6 +404,26 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
           <span>Szukaj w tabeli</span>
           <input type="search" maxLength={200} value={search} onChange={(event) => { setSearch(event.target.value); setEditingId(null); setPage(0); }} />
         </label>
+      )}
+      {relationFilterField && relationFilterTarget && (
+        <div className="bs-table-relation-filter">
+          <span>{`Filtruj po: ${relationFilterField.label}`}</span>
+          <RelationFieldInput
+            key={`${node.id}:${relationFilterField.name}:${relationFilterField.target}`}
+            field={{ ...relationFilterField, required: false }}
+            value={relationFilterValue}
+            disabled={false}
+            records={ctx.mode === "runtime" ? EMPTY_RECORDS : ctx.data.list(relationFilterTarget)}
+            queryPage={queryPage}
+            displayField={relationDisplayField}
+            emptyLabel="Wszystkie rekordy"
+            onChange={(value) => {
+              setRelationFilterValue(String(value ?? ""));
+              setPage(0);
+              setEditingId(null);
+            }}
+          />
+        </div>
       )}
       {serverError && <p className="bs-error" role="alert">{serverError}</p>}
       <table className="bs-table" aria-busy={queryPage ? serverLoading : undefined}>
@@ -351,7 +465,7 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
               </tr>
             ) : (
               <tr key={String(row.id)}>
-                {columns.map((col) => <td key={col}>{String(row[col] ?? "")}</td>)}
+                {columns.map((col) => <td key={col}>{tableCellValue(entityDefinition, col, row[col], relationLabels)}</td>)}
                 {hasRowActions && (
                   <td>
                     <RuntimeTableActions
@@ -378,6 +492,19 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
       )}
     </div>
   );
+}
+
+function tableCellValue(
+  entity: Entity | undefined,
+  fieldName: string,
+  value: unknown,
+  relationLabels: Map<string, Map<string, string>>,
+): string {
+  const field = entity?.fields.find((item) => item.name === fieldName);
+  if (field?.type === "relation" && field.target) {
+    return relationLabels.get(`${entity?.name}.${field.name}`)?.get(String(value ?? "")) ?? String(value ?? "");
+  }
+  return String(value ?? "");
 }
 
 function TableRowEditor({
@@ -687,6 +814,7 @@ function RelationFieldInput({
   records: initialRecords,
   queryPage,
   displayField,
+  emptyLabel,
   onChange,
 }: {
   field: EntityField;
@@ -695,6 +823,7 @@ function RelationFieldInput({
   records: DataRecord[];
   queryPage?: DataSource["queryPage"];
   displayField?: string;
+  emptyLabel?: string;
   onChange: (value: unknown) => void;
 }): ReactNode {
   const target = field.target ?? "";
@@ -792,7 +921,7 @@ function RelationFieldInput({
           onChange(selected?.id ?? "");
         }}
       >
-        <option value="">Wybierz rekord…</option>
+        <option value="">{emptyLabel ?? "Wybierz rekord…"}</option>
         {selectedValue && !options.some((record) => String(record.id) === selectedValue) && (
           <option value={selectedValue}>Rekord #{selectedValue}</option>
         )}

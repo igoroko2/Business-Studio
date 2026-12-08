@@ -255,6 +255,7 @@ class RecordStore:
         filter_value: str | None = None,
         sort_field: str | None = None,
         sort_order: str = "asc",
+        record_ids: list[int] | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
         """Return a permission-scoped, filtered page and its matching total.
 
@@ -269,6 +270,14 @@ class RecordStore:
         if scope is Scope.OWN:
             assert_record_owner(principal, scope, principal.user_id)
             conditions.append(table.c.created_by == principal.user_id)
+
+        if record_ids is not None:
+            invalid_ids = len(record_ids) > 200 or any(
+                type(record_id) is not int or record_id < 1 for record_id in record_ids
+            )
+            if invalid_ids:
+                raise RecordValidationError("Identyfikatory wyszukiwania są nieprawidłowe.")
+            conditions.append(table.c.id.in_(record_ids))
 
         search_text = (search or "").strip()
         safe_search_fields = list(dict.fromkeys(search_fields or []))

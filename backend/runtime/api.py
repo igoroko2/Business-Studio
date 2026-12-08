@@ -227,9 +227,12 @@ def create_runtime_router(config: RuntimeConfig) -> APIRouter:
         filter_value: str | None = Query(default=None, max_length=1000),
         sort_field: str | None = Query(default=None),
         sort_order: Literal["asc", "desc"] = Query(default="asc"),
+        record_ids: Annotated[list[int] | None, Query(alias="record_id")] = None,
     ) -> list[dict[str, Any]]:
         _entity_or_404(config.blueprint, entity)
         scope = _scope(config.blueprint, active, entity, Action.READ)
+        if record_ids is not None and len(record_ids) > 200:
+            raise HTTPException(status_code=422, detail="Wyszukiwanie rekordów przekracza limit.")
         try:
             records, total = store.query(
                 entity,
@@ -244,6 +247,7 @@ def create_runtime_router(config: RuntimeConfig) -> APIRouter:
                 filter_value=filter_value,
                 sort_field=sort_field,
                 sort_order=sort_order,
+                record_ids=record_ids,
             )
             response.headers["X-Total-Count"] = str(total)
             return records

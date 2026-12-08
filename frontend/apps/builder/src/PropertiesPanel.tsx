@@ -72,7 +72,35 @@ function PropEditor({
 
   if (node.type === "table" && name === "filter_value") {
     const field = fieldOptions(blueprint, node.props?.entity).find((candidate) => candidate.name === node.props?.filter_field);
+    if (field?.type === "relation" && node.props?.filter_interactive === true) {
+      return (
+        <div className="bs-prop" role="status">
+          <span>{def.label}</span>
+          <small>Wartość wybiera użytkownik w aplikacji. Runtime pokaże rekordy dostępne dla jego roli.</small>
+        </div>
+      );
+    }
     return <TableFilterValueEditor id={id} field={field} value={shownValue} onChange={(next) => onChange(name, next)} />;
+  }
+
+  if (node.type === "table" && name === "filter_interactive") {
+    const field = fieldOptions(blueprint, node.props?.entity).find((candidate) => candidate.name === node.props?.filter_field);
+    if (field?.type !== "relation") return null;
+    return (
+      <label htmlFor={id} className="bs-prop">
+        <span>{def.label}</span>
+        <input
+          id={id}
+          type="checkbox"
+          checked={Boolean(shownValue)}
+          onChange={(event) => onChangeMany({
+            filter_interactive: event.target.checked,
+            ...(event.target.checked ? { filter_value: "", filter_operator: "equals" } : {}),
+          })}
+        />
+        <small>Włącza wyszukiwany wybór rekordu powiązanej encji w tabeli.</small>
+      </label>
+    );
   }
 
   if (node.type === "table" && name === "filter_operator") {
@@ -476,6 +504,12 @@ export function PropertiesPanel({
   const entries = Object.entries(definition.props).filter(
     ([name]) =>
       (name !== "workflow_id" || node.props?.action === "run_workflow") &&
+      (name !== "filter_interactive" || (
+        node.type === "table" &&
+        fieldOptions(blueprint, node.props?.entity).some((field) =>
+          field.name === node.props?.filter_field && field.type === "relation",
+        )
+      )) &&
       !(node.type === "stat" && name === "value_field" && (node.props?.aggregate ?? "count") === "count"),
   );
   const breakpoint = responsiveViewport === "desktop" ? null : responsiveViewport;

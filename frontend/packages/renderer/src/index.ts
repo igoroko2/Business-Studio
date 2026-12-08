@@ -37,8 +37,8 @@ export {
   setProp,
 } from "./tree-ops";
 
-export { aggregate, groupSum, nextTableSort, SampleDataSource } from "./data";
-export type { Aggregate, DataPage, DataRecord, DataSource, TableQuery, TableQueryConfig, TableSort } from "./data";
+export { aggregate, buildRelationLookupRequests, groupSum, nextTableSort, SampleDataSource, tableFilterConfig } from "./data";
+export type { Aggregate, DataPage, DataRecord, DataSource, RelationLookupRequest, TableQuery, TableQueryConfig, TableSort } from "./data";
 
 export { RenderNode, RenderView } from "./render";
 export type { RenderContext } from "./render";

@@ -275,4 +275,14 @@ Po całym etapie integrator może bez edycji JSON:
 - Osadzone lub osobne okno Preview ma nadal uruchamiać rzeczywisty Runtime, nie imitację Canvas.
 - Makiety pokazują funkcje z kilku etapów. W Etapie 8 mogą być widoczne wyłącznie narzędzia działające lub jawnie oznaczone jako przyszłe.
 - Interaktywny browser pozostaje wyłączony na prośbę użytkownika; ręczne klikanie i odbiór UI wykonuje użytkownik.
-- Następny krok: użytkownik tworzy draft PR z `codex/stage-8-field-picker`, sprawdza CI i odbiera UI we własnej przeglądarce. Kontynuować 8.8 przez wizualne źródła encji/relacji, powiązanie komponentów z workflow i selektor rekordów relacyjnych, a następnie wykonać odbiór 8.7 na syntetycznym mini CRM. Test publikacji/deploymentu pozostaje zablokowany bez bezpiecznego planu dostępu Deployment Managera; nie montować Docker socketu jako obejścia. Ręczny odbiór UI i test Raspberry Pi nie zostały wykonane.
+- Następny krok: użytkownik tworzy draft PR z `codex/stage-8-field-picker`, sprawdza CI i odbiera UI we własnej przeglądarce. Kontynuować 8.8 przez wizualne źródła encji/relacji i powiązanie komponentów z workflow, a następnie wykonać odbiór 8.7 na syntetycznym mini CRM. Test publikacji/deploymentu pozostaje zablokowany bez bezpiecznego planu dostępu Deployment Managera; nie montować Docker socketu jako obejścia. Ręczny odbiór UI i test Raspberry Pi nie zostały wykonane.
+
+### Kontynuacja 8.8 po scaleniu PR #39 — filtr i etykiety relacji w tabelach
+
+- Builder pokazuje opcję „Użytkownik wybiera rekord relacji” wyłącznie dla relacyjnego pola filtra. Przy trybie interaktywnym nie wymaga wpisywania ID; filtr stosuje dokładne porównanie ID wybranego rekordu.
+- Runtime używa paginowanego, wyszukiwanego selektora relacji z istniejącego API. Etykiety komórek tabeli pobiera przez endpoint listy z ograniczoną listą maksymalnie 200 identyfikatorów z aktualnej strony, zamiast zakładać, że rekord relacyjny mieści się na pierwszej stronie źródła danych.
+- Rozwiązywanie etykiet używa zwykłej autoryzacji Runtime. `RecordStore.query` łączy filtr ID z zakresem `all`/`own`; brak uprawnienia READ nie ujawnia etykiety, a tabela pokazuje wtedy ID.
+- Blueprint waliduje, że przełącznik interaktywności dotyczy istniejącego pola relacji z celem encji. API odrzuca nieprawidłowe ID i listy ponad limit.
+- Test integracyjny potwierdza, że wyszukiwanie po wskazanych ID nie ujawnia cudzych rekordów w zakresie `own`; testy frontendowe sprawdzają grupowanie i ograniczanie identyfikatorów oraz przekazywanie aktywnej roli.
+- Lokalnie: backend **217 passed, 5 skipped**; Vitest **164 passed** w 22 plikach; Ruff, `git diff --check`, TypeScript czterech projektów i buildy Vite Buildera/Runtime UI — zaliczone. Pięć testów PostgreSQL pominięto bez `TEST_DATABASE_URL`; pozostały dwa ostrzeżenia deprecacyjne. Nie wykonano CI ani ręcznego odbioru w przeglądarce.
+- 8.8 pozostaje częściowy: nie ma jeszcze wizualnego projektanta źródeł danych ani powiązań komponentów z encjami i wynikami workflow. Etap 8 i odbiór 8.7 pozostają otwarte.

@@ -145,4 +145,28 @@ describe("PropertiesPanel field picker", () => {
     expect(renderFor("wartosc")).toContain('step="any"');
     expect(renderFor("data")).toContain('id="prop-filter_value" type="date"');
   });
+
+  it("exposes interactive relation filters without asking the builder to enter a record id", () => {
+    const blueprint = emptyBlueprint();
+    blueprint.entities = [
+      { name: "klient", label: "Klient", fields: [{ name: "nazwa", label: "Nazwa", type: "text" }] },
+      { name: "zadanie", label: "Zadanie", fields: [{ name: "klient_id", label: "Klient", type: "relation", target: "klient" }] },
+    ];
+    const markup = renderToStaticMarkup(
+      <PropertiesPanel
+        registry={createBuiltinRegistry()}
+        blueprint={blueprint}
+        node={{ id: "table-zadania", type: "table", props: { entity: "zadanie", filter_field: "klient_id", filter_interactive: true }, children: [] }}
+        responsiveViewport="desktop"
+        onResponsiveChange={() => undefined}
+        onChange={() => undefined}
+        onChangeMany={() => undefined}
+      />,
+    );
+
+    expect(markup).toContain('id="prop-filter_interactive"');
+    expect(markup).toContain("Włącza wyszukiwany wybór rekordu powiązanej encji w tabeli.");
+    expect(markup).toContain("Wartość wybiera użytkownik w aplikacji.");
+    expect(markup).not.toContain('id="prop-filter_value"');
+  });
 });

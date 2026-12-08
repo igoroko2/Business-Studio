@@ -2458,6 +2458,30 @@ fieldset.bs-prop {
   border-radius: 6px;
 }
 
+.bs-table-relation-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: min(420px, 100%);
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.bs-table-relation-filter .bs-relation-picker {
+  max-width: 420px;
+}
+
+.bs-table-relation-filter .bs-relation-picker input[type="search"],
+.bs-table-relation-filter .bs-relation-picker select {
+  min-height: 34px;
+  padding: 6px 8px;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
 .bs-table-summary {
   padding-top: 8px;
   color: var(--muted);

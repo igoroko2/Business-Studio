@@ -27,6 +27,7 @@ export function tableFilterFieldDefaults(field: EntityField | undefined): Record
     filter_field: field?.name,
     filter_operator: !field || CONTAINS_FIELD_TYPES.has(field.type) ? "contains" : "equals",
     filter_value: "",
+    filter_interactive: field?.type === "relation",
   };
 }
 
@@ -69,6 +70,7 @@ export function clearedEntityBindings(nodeType: ViewNode["type"]): Record<string
       Object.assign(cleared, {
         columns: undefined,
         filter_field: undefined,
+        filter_interactive: false,
         filter_value: undefined,
         sort_field: undefined,
       });

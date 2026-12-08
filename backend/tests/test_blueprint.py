@@ -270,6 +270,19 @@ def test_table_requires_entity(doc):
     assert any("wymaga wskazania encji" in m for m in messages(doc))
 
 
+def test_interactive_table_filter_accepts_a_relation_field(doc):
+    table = doc["pages"][2]["root"]["children"][0]
+    table["props"].update({"filter_field": "klient", "filter_interactive": True})
+    result = load_document(doc)
+    assert result.ok, errors(result.problems)
+
+
+def test_interactive_table_filter_rejects_non_relation_fields(doc):
+    table = doc["pages"][1]["root"]["children"][0]
+    table["props"].update({"filter_field": "nazwa", "filter_interactive": True})
+    assert any("Interaktywny filtr wymaga pola relacji" in message for message in messages(doc))
+
+
 def test_enum_prop_out_of_range(doc):
     doc["pages"][0]["root"]["children"][1]["children"][0]["props"]["kind"] = "radar"
     assert any("poza dozwolonymi" in m for m in messages(doc))

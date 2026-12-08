@@ -507,11 +507,20 @@ def test_runtime_query_count_and_page_respect_own_scope(blueprint, engine):
         )
     )
 
-    response = client.get("/api/runtime/customer?limit=1&offset=0")
+    response = client.get(
+        "/api/runtime/customer",
+        params=[("limit", "10"), ("record_id", str(mine["id"])), ("record_id", "999999")],
+    )
 
     assert response.status_code == 200
     assert response.headers["X-Total-Count"] == "1"
     assert [row["id"] for row in response.json()] == [mine["id"]]
+
+    too_many_ids = client.get(
+        "/api/runtime/customer",
+        params=[("record_id", str(record_id)) for record_id in range(1, 202)],
+    )
+    assert too_many_ids.status_code == 422
 
 
 def test_runtime_rejects_forbidden_and_out_of_scope_records(blueprint, engine):
