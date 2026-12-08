@@ -23,6 +23,12 @@ class RecordNotFound(LookupError):
     """Record does not exist in the caller's visible scope."""
 
 
+# Limity kolumn w bazie (muszą zgadzać się z runtime/schema.py).
+DEFAULT_TEXT_LENGTH = 255
+INTEGER_MIN = -(2**31)
+INTEGER_MAX = 2**31 - 1
+DECIMAL_MAX_ABS = Decimal(10) ** 14  # Numeric(18, 4): 14 cyfr przed przecinkiem
+
 PATTERN_MATCH_MAX_LENGTH = 1000
 
 
@@ -36,9 +42,19 @@ def _validate_value(field: EntityField, value: Any) -> Any:
         case FieldType.TEXT | FieldType.LONG_TEXT | FieldType.EMAIL | FieldType.PHONE:
             if not isinstance(value, str):
                 raise RecordValidationError(f"Pole {field.name!r} musi być tekstem.")
-            if field.max_length is not None and len(value) > field.max_length:
+            if field.max_length is not None:
+                limit: int | None = field.max_length
+            elif field.type is FieldType.LONG_TEXT:
+                limit = None
+            else:
+                limit = DEFAULT_TEXT_LENGTH
+            if limit is not None and len(value) > limit:
                 raise RecordValidationError(
-                    f"Pole {field.name!r} przekracza maksymalną długość {field.max_length}."
+                    f"Pole {field.name!r} przekracza maksymalną długość {limit}."
+                )
+            if "\x00" in value:
+                raise RecordValidationError(
+                    f"Pole {field.name!r} zawiera niedozwolony znak NUL."
                 )
             if field.type is FieldType.EMAIL and not re.fullmatch(
                 r"[^@\s]+@[^@\s]+\.[^@\s]+", value
@@ -107,7 +123,16 @@ def _validate_value(field: EntityField, value: Any) -> Any:
     if field.max is not None and numeric_value > field.max:
         raise RecordValidationError(f"Pole {field.name!r} jest większe niż {field.max}.")
     if field.type is FieldType.DECIMAL:
+        if abs(numeric_value) >= DECIMAL_MAX_ABS:
+            raise RecordValidationError(
+                f"Pole {field.name!r} jest poza zakresem kolumny (maks. 14 cyfr przed przecinkiem)."
+            )
         return numeric_value
+    if not INTEGER_MIN <= numeric_value <= INTEGER_MAX:
+        raise RecordValidationError(
+            f"Pole {field.name!r} jest poza zakresem liczby całkowitej "
+            f"({INTEGER_MIN}..{INTEGER_MAX})."
+        )
     return numeric_value
 
 

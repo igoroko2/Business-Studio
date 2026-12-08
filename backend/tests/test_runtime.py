@@ -206,6 +206,42 @@ def test_record_validation_checks_required_enum_and_email(blueprint):
         validate_record(task, {"title": "A", "status": "blocked"})
 
 
+def test_record_validation_matches_database_column_limits():
+    from runtime.records import RecordValidationError, validate_record
+
+    entity = Entity(
+        name="item",
+        label="Pozycja",
+        fields=[
+            EntityField(name="title", label="Tytuł", type=FieldType.TEXT),
+            EntityField(name="notes", label="Notatki", type=FieldType.LONG_TEXT),
+            EntityField(name="qty", label="Ilość", type=FieldType.INTEGER),
+            EntityField(name="price", label="Cena", type=FieldType.DECIMAL),
+        ],
+    )
+
+    # text bez max_length ma kolumne String(255)
+    assert validate_record(entity, {"title": "a" * 255})["title"] == "a" * 255
+    with pytest.raises(RecordValidationError, match="maksymalną długość 255"):
+        validate_record(entity, {"title": "a" * 256})
+    with pytest.raises(RecordValidationError, match="NUL"):
+        validate_record(entity, {"title": "a\x00b"})
+    # long_text nie ma limitu domyslnego
+    assert len(validate_record(entity, {"notes": "a" * 5000})["notes"]) == 5000
+
+    # integer to 32-bitowy INTEGER w bazie
+    assert validate_record(entity, {"qty": 2**31 - 1})["qty"] == 2**31 - 1
+    with pytest.raises(RecordValidationError, match="poza zakresem"):
+        validate_record(entity, {"qty": 2**31})
+    with pytest.raises(RecordValidationError, match="poza zakresem"):
+        validate_record(entity, {"qty": -(2**31) - 1})
+
+    # decimal to Numeric(18, 4): do 14 cyfr przed przecinkiem
+    validate_record(entity, {"price": "99999999999999.9999"})
+    with pytest.raises(RecordValidationError, match="poza zakresem"):
+        validate_record(entity, {"price": "100000000000000"})
+
+
 def test_pattern_is_not_run_on_very_long_text():
     from runtime.records import RecordValidationError, validate_record
 
