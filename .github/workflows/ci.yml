@@ -16,9 +16,10 @@ concurrency:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
           cache: pip
@@ -31,11 +32,14 @@ jobs:
 
   frontend:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22'
+      # Brak package-lock.json w repozytorium, wiec 'npm ci' nie zadziala.
+      # Po dodaniu lockfile zamienic na 'npm ci' (patrz docs/audit/CI_SECURITY_POLICY.md).
       - run: npm install
       - run: npm run typecheck
       - run: npm test
@@ -43,7 +47,102 @@ jobs:
 
   runtime-image:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - run: docker build --file deploy/Dockerfile.runtime --tag business-studio-runtime:ci .
       - run: docker build --file deploy/studio/Dockerfile --tag business-studio-studio:ci .
+
+  # Skanery zaleznosci w trybie raportowania.
+  # Znaleziska NIE blokuja jobu (swiadomie obslugiwany kod wyjscia skanera),
+  # ale awaria samego narzedzia (brak/niepoprawny raport) konczy job bledem.
+  security-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+
+      - name: pip-audit (raportowanie)
+        run: |
+          python -m pip install pip-audit
+          set +e
+          python -m pip_audit -r requirements-dev.txt -f json -o pip-audit.json 2> pip-audit.err
+          rc=$?
+          set -e
+          cat pip-audit.err
+          python - "$rc" <<'PY'
+          import json, os, sys
+          rc = sys.argv[1]
+          try:
+              with open('pip-audit.json', encoding='utf-8') as f:
+                  data = json.load(f)
+              deps = data['dependencies']
+          except Exception as exc:
+              print(f'BLAD NARZEDZIA pip-audit (kod wyjscia {rc}): {exc}')
+              sys.exit(2)
+          found = [(d['name'], d.get('version'), v) for d in deps for v in d.get('vulns', [])]
+          lines = ['## pip-audit', '', f'Przeskanowane pakiety: {len(deps)}; znaleziska: {len(found)} (kod wyjscia skanera: {rc})', '']
+          if found:
+              lines += ['| ID | Pakiet | Wersja | Poprawka w | Aliasy |', '|---|---|---|---|---|']
+              for name, ver, v in found:
+                  fix = ', '.join(v.get('fix_versions') or []) or '-'
+                  alias = ', '.join(v.get('aliases') or []) or '-'
+                  lines.append(f"| {v['id']} | {name} | {ver} | {fix} | {alias} |")
+          out = '\n'.join(lines) + '\n'
+          print(out)
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as f:
+              f.write(out)
+          PY
+
+      - name: npm audit (raportowanie, poziom high)
+        run: |
+          # Brak package-lock.json: lockfile generowany tylko na runnerze, bez skryptow, wylacznie na potrzeby audytu.
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          set +e
+          npm audit --audit-level=high --json > npm-audit.json 2> npm-audit.err
+          rc=$?
+          set -e
+          cat npm-audit.err
+          python - "$rc" <<'PY'
+          import json, os, sys
+          rc = sys.argv[1]
+          try:
+              with open('npm-audit.json', encoding='utf-8') as f:
+                  data = json.load(f)
+              meta = data['metadata']['vulnerabilities']
+          except Exception as exc:
+              print(f'BLAD NARZEDZIA npm audit (kod wyjscia {rc}): {exc}')
+              sys.exit(2)
+          vulns = data.get('vulnerabilities', {})
+          lines = ['## npm audit (--audit-level=high)', '',
+                   f"Podsumowanie: {json.dumps(meta)} (kod wyjscia skanera: {rc})", '']
+          rows = [(n, v.get('severity'), v.get('range'), v.get('fixAvailable')) for n, v in vulns.items()
+                  if v.get('severity') in ('high', 'critical')]
+          if rows:
+              lines += ['| Pakiet | Waga | Zakres | Dostepna poprawka |', '|---|---|---|---|']
+              for n, s, r, fx in rows:
+                  lines.append(f'| {n} | {s} | {r} | {fx} |')
+          out = '\n'.join(lines) + '\n'
+          print(out)
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as f:
+              f.write(out)
+          PY
+
+      - name: Raporty skanerow jako artefakt
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: security-scan-reports
+          path: |
+            pip-audit.json
+            pip-audit.err
+            npm-audit.json
+            npm-audit.err
+          if-no-files-found: warn
+          retention-days: 30
