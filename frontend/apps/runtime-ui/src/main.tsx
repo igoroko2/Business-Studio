@@ -16,12 +16,14 @@ interface RuntimeLicenseStatus {
 }
 
 const previewToken = new URLSearchParams(window.location.hash.slice(1)).get("token");
+const runtimeToken = new URLSearchParams(window.location.hash.slice(1)).get("runtime_token");
 const requestedPreviewRole = new URLSearchParams(window.location.search).get("role");
 
 function requestHeaders(role?: string): Record<string, string> {
   return {
     ...(previewToken ? { "X-Preview-Token": previewToken } : {}),
-    ...(role ? { "X-Preview-Role": role } : {}),
+    ...(runtimeToken ? { Authorization: `Bearer ${runtimeToken}` } : {}),
+    ...(previewToken && role ? { "X-Preview-Role": role } : {}),
   };
 }
 

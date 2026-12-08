@@ -230,7 +230,13 @@ export function createReducer(registry: ComponentRegistry) {
           title: action.title || "Nowa strona",
           path: state.blueprint.pages.length === 0 ? "/" : `/${id.replace(/_/g, "-")}`,
           in_menu: true,
-          root: { id: "root", type: "page", props: { title: action.title }, children: [] },
+          root: {
+            id: "root",
+            type: "page",
+            component_version: 1,
+            props: { title: action.title },
+            children: [],
+          },
         };
         return commit(
           state,
@@ -253,6 +259,7 @@ export function createReducer(registry: ComponentRegistry) {
         const node: ViewNode = {
           id: nextId(page.root, action.componentType),
           type: action.componentType,
+          component_version: 1,
           props: registry.defaultProps(action.componentType),
           children: [],
         };

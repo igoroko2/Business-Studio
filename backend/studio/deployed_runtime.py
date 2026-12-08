@@ -1,0 +1,107 @@
+"""Entrypoint used by immutable Docker Runtime deployments."""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+from fastapi import HTTPException, Request, status
+from fastapi.responses import JSONResponse
+from sqlalchemy import create_engine
+from starlette.staticfiles import StaticFiles
+
+from core.loader import load_document
+from runtime.api import RuntimeConfig
+from runtime.licensing import LicenseManager
+from runtime.permissions import RuntimePrincipal
+from studio.app import create_app
+
+
+def create_deployed_runtime():
+    config_path = Path(os.environ.get("BUSINESS_STUDIO_RUNTIME_CONFIG", "")).resolve()
+    config_root = config_path.parent
+    try:
+        config: dict[str, Any] = json.loads(config_path.read_text(encoding="utf-8"))
+        document = json.loads((config_root / "blueprint.json").read_text(encoding="utf-8"))
+        auth = json.loads((config_root / "auth.json").read_text(encoding="utf-8"))
+        initial_license = json.loads(
+            (config_root / "initial-license.json").read_text(encoding="utf-8")
+        )
+        installation_id = config["installation_id"]
+        workflow_activation_file = Path(config["workflow_activation_file"])
+        database_url = os.environ["BUSINESS_STUDIO_DB_URL"]
+        public_key = os.environ["BUSINESS_STUDIO_LICENSE_PUBLIC_KEY"]
+        license_state = Path(os.environ["BUSINESS_STUDIO_LICENSE_STATE"])
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise RuntimeError("Brakuje lub jest niepoprawna konfiguracja Runtime.") from error
+
+    loaded = load_document(document)
+    if not loaded.ok or loaded.blueprint is None:
+        raise RuntimeError("Blueprint wdrożenia nie przeszedł walidacji.")
+    blueprint = loaded.blueprint
+    users = auth.get("tokens")
+    if not isinstance(users, list) or not users:
+        raise RuntimeError("Brakuje tokenów logowania Runtime.")
+    token_map: dict[str, RuntimePrincipal] = {}
+    for user in users:
+        try:
+            token_hash = user["token_sha256"]
+            role = user["role"]
+            user_id = user["user_id"]
+            if not isinstance(token_hash, str) or len(token_hash) != 64:
+                raise ValueError("Niepoprawny skrót tokenu.")
+            if not any(item.name == role for item in blueprint.roles):
+                raise ValueError("Token wskazuje nieznaną rolę.")
+            token_map[token_hash] = RuntimePrincipal(role=role, user_id=user_id)
+        except (KeyError, TypeError, ValueError) as error:
+            raise RuntimeError("Lista tokenów logowania jest niepoprawna.") from error
+
+    def principal_from_bearer(request: Request) -> RuntimePrincipal:
+        authorization = request.headers.get("Authorization", "")
+        scheme, _, supplied = authorization.partition(" ")
+        if scheme.lower() != "bearer" or not supplied:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED, detail="Wymagane logowanie."
+            )
+        supplied_hash = hashlib.sha256(supplied.encode("utf-8")).hexdigest()
+        for expected_hash, principal in token_map.items():
+            if hmac.compare_digest(expected_hash, supplied_hash):
+                return principal
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Nieprawidłowy token.")
+
+    license_manager = LicenseManager(public_key, installation_id, storage_path=license_state)
+    if not license_state.exists():
+        license_manager.install(initial_license)
+    engine = create_engine(database_url, future=True, pool_pre_ping=True)
+    app = create_app(
+        RuntimeConfig(
+            blueprint=blueprint,
+            engine=engine,
+            principal_dependency=principal_from_bearer,
+            migrate_on_startup=True,
+            license_manager=license_manager,
+            workflow_activation_file=workflow_activation_file,
+        )
+    )
+
+    @app.middleware("http")
+    async def require_runtime_token(request: Request, call_next):
+        if request.url.path.startswith("/api/runtime"):
+            try:
+                principal_from_bearer(request)
+            except HTTPException as error:
+                return JSONResponse(status_code=error.status_code, content={"detail": error.detail})
+        return await call_next(request)
+
+    ui_path = Path(os.environ.get("BUSINESS_STUDIO_RUNTIME_UI_DIR", "/app/runtime-ui"))
+    if not (ui_path / "index.html").is_file():
+        raise RuntimeError("Obraz Runtime nie zawiera zbudowanego interfejsu.")
+    app.mount("/", StaticFiles(directory=ui_path, html=True), name="runtime-ui")
+    return app
+
+
+app = create_deployed_runtime()

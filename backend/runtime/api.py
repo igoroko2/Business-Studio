@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response, status
@@ -46,6 +47,7 @@ class RuntimeConfig:
     migrate_on_startup: bool = True
     integrations: Mapping[str, Callable[[dict[str, Any], RuntimePrincipal], Any]] | None = None
     license_manager: LicenseManager | None = None
+    workflow_activation_file: Path | None = None
 
 
 def _entity_or_404(blueprint: Blueprint, entity_name: str) -> None:

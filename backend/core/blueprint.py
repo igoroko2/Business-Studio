@@ -101,6 +101,7 @@ class ViewNode(StrictModel):
 
     id: str = Field(min_length=1, max_length=64)
     type: str = Field(min_length=1, max_length=64)
+    component_version: int = Field(default=1, ge=1)
     props: dict[str, Any] = Field(default_factory=dict)
     children: list[ViewNode] = Field(default_factory=list)
 
@@ -268,6 +269,8 @@ class Workflow(StrictModel):
 
 class Blueprint(StrictModel):
     format_version: int = Field(default=FORMAT_VERSION, ge=1)
+    blueprint_version: int = Field(default=1, ge=1)
+    app_version: str = Field(default="0.1.0", pattern=r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
     meta: BlueprintMeta
     entities: list[Entity] = Field(default_factory=list)
     pages: list[Page] = Field(default_factory=list)

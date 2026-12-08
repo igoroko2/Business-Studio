@@ -48,6 +48,7 @@ export interface Entity {
 export interface ViewNode {
   id: string;
   type: string;
+  component_version?: number;
   props?: Record<string, unknown>;
   children?: ViewNode[];
 }
@@ -111,6 +112,8 @@ export interface Workflow {
 
 export interface Blueprint {
   format_version: number;
+  blueprint_version?: number;
+  app_version?: string;
   meta: { name: string; description?: string };
   entities: Entity[];
   pages: Page[];
@@ -121,6 +124,8 @@ export interface Blueprint {
 export function emptyBlueprint(name = "Nowa aplikacja"): Blueprint {
   return {
     format_version: FORMAT_VERSION,
+    blueprint_version: 1,
+    app_version: "0.1.0",
     meta: { name, description: "" },
     entities: [],
     pages: [],

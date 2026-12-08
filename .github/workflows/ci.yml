@@ -35,3 +35,9 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+
+  runtime-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build --file deploy/Dockerfile.runtime --tag business-studio-runtime:ci .
