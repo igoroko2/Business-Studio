@@ -21,6 +21,8 @@ export interface RenderContext {
   editing?: boolean;
   /** Runtime udostępnia interakcje i zapis; Canvas pozostaje podglądem projektu. */
   mode?: "builder" | "runtime";
+  onUpdate?: (entity: string, recordId: number | string, values: Record<string, unknown>) => void | Promise<void>;
+  onDelete?: (entity: string, recordId: number | string) => void | Promise<void>;
   selectedId?: string;
   selectedIds?: string[];
   snapToGrid?: boolean;
@@ -124,6 +126,7 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   const [serverLoading, setServerLoading] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const [sortOverride, setSortOverride] = useState<{ field: string; order: "asc" | "desc" } | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [debouncedSearch, setDebouncedSearch] = useState(search);
   const searchable = prop(node, "searchable", true);
   const filterField = prop<string | undefined>(node, "filter_field", undefined);
@@ -211,6 +214,8 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const activePage = Math.min(page, pageCount - 1);
   const rows = queryPage ? (serverPage?.records ?? []) : filtered.slice(activePage * pageSize, (activePage + 1) * pageSize);
+  const entityDefinition = ctx.entities.find((item) => item.name === entity);
+  const hasRowActions = ctx.mode === "runtime" && Boolean(ctx.onUpdate || ctx.onDelete);
   const firstResult = total === 0 ? 0 : activePage * pageSize + 1;
   const lastResult = Math.min((activePage + 1) * pageSize, total);
   const resultSummary = queryPage && serverLoading && !serverPage
@@ -221,6 +226,7 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   function sortByColumn(field: string) {
     const current = { field: sortField ?? "id", order: sortOrder };
     setSortOverride(nextTableSort(current, field));
+    setEditingId(null);
     setPage(0);
   }
   const emptyMessage = serverError
@@ -235,7 +241,7 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
       {searchable && (
         <label className="bs-table-search">
           <span>Szukaj w tabeli</span>
-          <input type="search" maxLength={200} value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }} />
+          <input type="search" maxLength={200} value={search} onChange={(event) => { setSearch(event.target.value); setEditingId(null); setPage(0); }} />
         </label>
       )}
       {serverError && <p className="bs-error" role="alert">{serverError}</p>}
@@ -256,16 +262,41 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
                 </th>
               );
             })}
+            {hasRowActions && <th scope="col">Akcje</th>}
           </tr>
         </thead>
         <tbody>
           {rows.length > 0
-            ? rows.map((row) => (
+            ? rows.map((row) => editingId === String(row.id) && entityDefinition ? (
+              <tr key={`edit-${row.id}`}>
+                <td colSpan={Math.max(1, columns.length + (hasRowActions ? 1 : 0))}>
+                  <TableRowEditor
+                    entity={entityDefinition}
+                    record={row}
+                    ctx={ctx}
+                    onSave={async (values) => {
+                      await ctx.onUpdate?.(entity, row.id, values);
+                      setEditingId(null);
+                    }}
+                    onCancel={() => setEditingId(null)}
+                  />
+                </td>
+              </tr>
+            ) : (
               <tr key={String(row.id)}>
                 {columns.map((col) => <td key={col}>{String(row[col] ?? "")}</td>)}
+                {hasRowActions && (
+                  <td>
+                    <RuntimeTableActions
+                      record={row}
+                      onEdit={ctx.onUpdate && entityDefinition ? () => setEditingId(String(row.id)) : undefined}
+                      onDelete={ctx.onDelete ? () => ctx.onDelete!(entity, row.id) : undefined}
+                    />
+                  </td>
+                )}
               </tr>
             ))
-            : <tr><td colSpan={Math.max(1, columns.length)}>{emptyMessage}</td></tr>}
+            : <tr><td colSpan={Math.max(1, columns.length + (hasRowActions ? 1 : 0))}>{emptyMessage}</td></tr>}
         </tbody>
       </table>
       <div className="bs-table-summary" role="status" aria-live="polite" aria-atomic="true">
@@ -273,11 +304,145 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
       </div>
       {pageCount > 1 && (
         <nav className="bs-table-pagination" aria-label="Stronicowanie tabeli">
-          <button type="button" disabled={activePage === 0} onClick={() => setPage(activePage - 1)}>Poprzednia</button>
+          <button type="button" disabled={activePage === 0} onClick={() => { setEditingId(null); setPage(activePage - 1); }}>Poprzednia</button>
           <span>Strona {activePage + 1} z {pageCount}</span>
-          <button type="button" disabled={activePage + 1 === pageCount} onClick={() => setPage(activePage + 1)}>Następna</button>
+          <button type="button" disabled={activePage + 1 === pageCount} onClick={() => { setEditingId(null); setPage(activePage + 1); }}>Następna</button>
         </nav>
       )}
+    </div>
+  );
+}
+
+function TableRowEditor({
+  entity,
+  record,
+  ctx,
+  onSave,
+  onCancel,
+}: {
+  entity: Entity;
+  record: DataRecord;
+  ctx: RenderContext;
+  onSave: (values: Record<string, unknown>) => Promise<void>;
+  onCancel: () => void;
+}): ReactNode {
+  const [values, setValues] = useState<Record<string, unknown>>(() =>
+    Object.fromEntries(entity.fields.map((field) => [field.name, editorFieldValue(field, record[field.name])])),
+  );
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      const payload = Object.fromEntries(entity.fields.map((field) => {
+        const value = values[field.name];
+        if (value === "") return [field.name, null];
+        if (field.type === "datetime" && typeof value === "string") {
+          const parsed = new Date(value);
+          return [field.name, Number.isNaN(parsed.getTime()) ? value : parsed.toISOString()];
+        }
+        return [field.name, value];
+      }));
+      await onSave(payload);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form className="bs-table-row-editor" onSubmit={submit}>
+      <div className="bs-table-row-editor-fields">
+        {entity.fields.map((field) => (
+          <label key={field.name} className="bs-field">
+            <span>{field.label || field.name}</span>
+            <FieldInput
+              field={field}
+              value={values[field.name]}
+              disabled={saving}
+              relationRecords={field.target ? ctx.data.list(field.target) : EMPTY_RECORDS}
+              relationQueryPage={ctx.data.queryPage}
+              relationDisplayField={field.target
+                ? ctx.entities.find((item) => item.name === field.target)?.display_field ??
+                  ctx.entities.find((item) => item.name === field.target)?.fields.find((item) => item.type !== "relation")?.name
+                : undefined}
+              onChange={(value) => setValues((current) => ({ ...current, [field.name]: value }))}
+            />
+          </label>
+        ))}
+      </div>
+      {error && <p className="bs-error" role="alert">{error}</p>}
+      <div className="bs-table-row-editor-actions">
+        <button type="submit" disabled={saving}>{saving ? "Zapisuję…" : "Zapisz zmiany"}</button>
+        <button type="button" disabled={saving} onClick={onCancel}>Anuluj</button>
+      </div>
+    </form>
+  );
+}
+
+function editorFieldValue(field: EntityField, value: unknown): unknown {
+  if (value === null || value === undefined) return field.type === "boolean" ? false : "";
+  if (field.type === "datetime" && typeof value === "string") {
+    // Runtime persists naive input values as UTC; make that explicit before
+    // translating the instant to the browser's local datetime-local value.
+    const hasTimezone = /(?:Z|[+-]\d{2}:\d{2})$/i.test(value);
+    const parsed = new Date(hasTimezone ? value : `${value}Z`);
+    if (!Number.isNaN(parsed.getTime())) {
+      const local = new Date(parsed.getTime() - parsed.getTimezoneOffset() * 60_000);
+      return local.toISOString().slice(0, 16);
+    }
+  }
+  return value;
+}
+
+function RuntimeTableActions({
+  record,
+  onEdit,
+  onDelete,
+}: {
+  record: DataRecord;
+  onEdit?: () => void;
+  onDelete?: () => void | Promise<void>;
+}): ReactNode {
+  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function confirmDelete() {
+    if (!onDelete) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      await onDelete();
+      setConfirming(false);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <div className="bs-table-actions" role="group" aria-label={`Akcje rekordu ${record.id}`}>
+      {onEdit && (
+        <button type="button" aria-label={`Edytuj rekord ${record.id}`} onClick={onEdit}>Edytuj</button>
+      )}
+      {onDelete && (confirming ? (
+        <span className="bs-table-delete-confirm">
+          <span>Czy usunąć?</span>
+          <button type="button" disabled={deleting} onClick={() => void confirmDelete()}>
+            {deleting ? "Usuwam…" : "Potwierdź"}
+          </button>
+          <button type="button" disabled={deleting} onClick={() => { setConfirming(false); setError(null); }}>Anuluj</button>
+        </span>
+      ) : (
+        <button type="button" aria-label={`Usuń rekord ${record.id}`} onClick={() => { setConfirming(true); setError(null); }}>Usuń</button>
+      ))}
+      {error && <small className="bs-error" role="alert">{error}</small>}
     </div>
   );
 }

@@ -185,6 +185,27 @@ function RuntimeApp() {
     await load();
   }
 
+  async function updateRecord(entity: string, recordId: number | string, values: Record<string, unknown>) {
+    const response = await fetch(`/api/runtime/${encodeURIComponent(entity)}/${encodeURIComponent(String(recordId))}`, {
+      method: "PATCH",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", ...requestHeaders(previewRole) },
+      body: JSON.stringify(values),
+    });
+    if (!response.ok) throw await responseError(response);
+    if (await load(previewRole)) setNotice("Zmiany rekordu zostały zapisane.");
+  }
+
+  async function deleteRecord(entity: string, recordId: number | string) {
+    const response = await fetch(`/api/runtime/${encodeURIComponent(entity)}/${encodeURIComponent(String(recordId))}`, {
+      method: "DELETE",
+      credentials: "same-origin",
+      headers: requestHeaders(previewRole),
+    });
+    if (!response.ok) throw await responseError(response);
+    if (await load(previewRole)) setNotice("Rekord został usunięty.");
+  }
+
   async function runManualWorkflow(workflowId: string) {
     const response = await fetch(`/api/runtime/workflows/${encodeURIComponent(workflowId)}/run`, {
       method: "POST",
@@ -256,6 +277,8 @@ function RuntimeApp() {
                 entities: runtime.blueprint.entities,
                 mode: "runtime",
                 onSubmit: submit,
+                onUpdate: updateRecord,
+                onDelete: deleteRecord,
                 onAction: runManualWorkflow,
               }}
             />

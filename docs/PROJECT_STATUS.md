@@ -5,7 +5,7 @@
 - **Etap:** 8 — Professional Builder & UI/UX.
 - **Podetap:** 8.4 — ergonomia tabel Runtime. PR #28–#37 są scalone; 8.0–8.2 ukończone, 8.3–8.6 częściowo wdrożone, 8.7 (odbiór) otwarty.
 - **Baza audytu:** `main` po scaleniu PR #37, commit `06ff9effbc1c707d0172a207d4480ffb7ae7d392`.
-- **Bieżąca gałąź:** `codex/stage-8-table-ux` jest wypchnięta i rozwijana. Zawiera sortowanie nagłówkami, opóźnione wyszukiwanie, podsumowanie zakresu wyników oraz wyszukiwany, stronicowany wybór relacji Runtime. GitHub nie pokazuje PR dla tej gałęzi; CI PR nie uruchomił się.
+- **Bieżąca gałąź:** `codex/stage-8-table-ux` jest wypchnięta i rozwijana. Zawiera sortowanie nagłówkami, opóźnione wyszukiwanie, podsumowanie zakresu wyników, wyszukiwany wybór relacji oraz akcje edycji/usunięcia rekordów Runtime. GitHub nie pokazuje PR dla tej gałęzi; CI PR nie uruchomił się.
 - **PR #37:** scalony 2026-12-08. CI #132 oraz PostgreSQL integration #27 przeszły.
 - **PR #36:** zamknięty przez użytkownika 2026-12-08; SEC-08 jest już w scalonym PR #35. PR #36 zawierał wyłącznie nieaktualne dokumenty i miał konflikt w `docs/PROJECT_STATUS.md`; nie scalać.
 - **Roadmap źródłowy:** [MASTER_ROADMAP.md](MASTER_ROADMAP.md) — śledzona w repozytorium kopia zatwierdzonego planu etapów 8–15.
@@ -160,6 +160,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 - Kandydat `codex/stage-8-table-ux` dodaje sortowanie tabeli po kliknięciu nagłówka, debouncing wyszukiwania 250 ms i limit 200 znaków zgodny z API.
 - Uzupełnienie lokalne: tabela pokazuje teraz zakres widocznych wierszy i całkowitą liczbę wyników, także stan „0 rekordów”; status jest ogłaszany technologiom asystującym. Vitest **129 passed**, TypeScript czterech projektów i buildy Vite Buildera/Runtime UI — zaliczone. Zmiany są wypchnięte na gałąź; ręczny odbiór UI pozostaje otwarty.
 - Formularz relacyjny w Runtime wyszukuje po polu wyświetlanym i stronicuje rekordy przez `DataSource.queryPage` (25 na stronę); role i zakres `own` nadal egzekwuje Runtime API. Lokalna regresja frontendu po zmianie: Vitest **132 passed**, TypeScript czterech projektów i oba buildy Vite — zaliczone. Odbiór UI pozostaje otwarty.
+- Tabele Runtime oferują edycję pól encji i usuwanie z jawnym potwierdzeniem; błędy API, w tym odmowę uprawnień, pokazują przy rekordzie. Weryfikacja: Vitest **133 passed**, TypeScript i buildy obu UI; `test_runtime.py` **44 passed** oraz `test_previews.py` **14 passed** (w tym odizolowane PATCH/DELETE). Nie wykonano klikanego odbioru UI.
 - Weryfikacja PR #37: backend **211 passed, 5 skipped**; Vitest **126 passed**; Ruff, cztery TypeScript projekty, buildy Vite Buildera/Runtime UI i `git diff --check` — zaliczone. Pięć testów lokalnych pominięto, a PostgreSQL CI potwierdził testy na bazie produkcyjnej.
 - Kandydat UI: Vitest **129 passed**; TypeScript wszystkich czterech projektów, buildy Vite obu aplikacji, Ruff i `git diff --check` — zaliczone po zmianie podsumowania tabeli. Push nie wyzwolił CI; wymagany jest draft PR.
 - Nie wykonano testu wizualnego w przeglądarce ani na Raspberry Pi. Użytkownik wykonuje ręczny odbiór UI.

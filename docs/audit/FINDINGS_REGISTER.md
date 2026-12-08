@@ -43,7 +43,7 @@ Status PR-ów: OPS-01/#25, OPS-02/#26 i OPS-03/#27 scalone. Wszystkie trzy zesta
 | PERF-04 | P3 | 7 | **Niezweryfikowana hipoteza:** zużycie pamięci przy wielu aplikacjach Compose nie zostało zmierzone na Pi 5. |
 | OPS-03 | P3 | 1 | **Częściowo zrealizowane PR #27:** pinowane akcje, timeouty, minimalne uprawnienia, npm lockfile/npm ci, pip/npm audit raportują. Skany sekretów i obrazów oraz blokowanie nowych HIGH/CRITICAL nie są wdrożone. |
 | BUILDER-01 | P1 | 3 | **Częściowo zamknięte:** PR #28–#35 dodały trwałe projekty, autosave, rewizje, przywracanie, archiwizację i routing. Publikowanie/wdrożenie nie jest jeszcze połączone z Builderem, a pełny odbiór pozostaje otwarty. |
-| RUNTIME-01 | P1 | 4 | **Częściowo zamknięte PR #37 + kandydat UI:** tabele Runtime mają serwerową paginację, wyszukiwanie, filtr, sortowanie i total; gałąź `codex/stage-8-table-ux` dodaje podsumowanie wyników i stronicowany, wyszukiwany wybór relacji. Wykresy i wskaźniki nadal bazują na pobranej stronie do 100 rekordów, a tabela nie edytuje ani nie usuwa rekordów. Wybór relacji wymaga CI PR i ręcznego odbioru.
+| RUNTIME-01 | P1 | 4 | **Częściowo zamknięte PR #37 + kandydat UI:** tabele Runtime mają serwerową paginację, wyszukiwanie, filtr, sortowanie i total; gałąź `codex/stage-8-table-ux` dodaje podsumowanie wyników, stronicowany wybór relacji oraz edycję/usuwanie przez chronione API. Wykresy i wskaźniki nadal bazują na pobranej stronie do 100 rekordów. Kandydat wymaga CI PR i ręcznego odbioru.
 | DOC-01 | P2 | 6 | **Zamknięte:** `docs/LICENCJE.md` opisuje format v2 i TrustStore zgodnie z bieżącym Runtime; testy formatu i walidacji licencji są w `backend/tests/test_licensing.py`. |
 
 ## Testy i ograniczenia
