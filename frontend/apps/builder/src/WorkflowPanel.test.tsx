@@ -35,6 +35,7 @@ describe("WorkflowPanel visual configuration", () => {
     expect(markup).toContain("Wyniki workflow");
     expect(markup).toContain('aria-label="Zmienna wyniku 1"');
     expect(markup).toContain('aria-label="Typ wyniku 1"');
+    expect(markup).toContain('<option value="date">Data</option>');
     expect(markup).toContain("message");
     expect(markup).toContain("nie trafiają do historii wykonań");
   });

@@ -13,6 +13,7 @@ const workflows: Workflow[] = [
       { name: "text", label: "Text" },
       { name: "number", label: "Number", value_type: "number" },
       { name: "boolean", label: "Boolean", value_type: "boolean" },
+      { name: "date", label: "Date", value_type: "date" },
     ],
   },
   {
@@ -41,6 +42,8 @@ describe("form workflow defaults", () => {
       .map(({ output }) => output.name)).toEqual(["number"]);
     expect(formFieldWorkflowOutputs({ name: "active", label: "Active", type: "boolean" }, workflows)
       .map(({ output }) => output.name)).toEqual(["boolean"]);
+    expect(formFieldWorkflowOutputs({ name: "started", label: "Started", type: "date" }, workflows)
+      .map(({ output }) => output.name)).toEqual(["date"]);
     expect(formFieldWorkflowOutputs({ name: "status", label: "Status", type: "enum", options: ["new"] }, workflows))
       .toEqual([]);
   });
@@ -54,6 +57,10 @@ describe("form workflow defaults", () => {
       .toBe(false);
     expect(formWorkflowValueIsCompatible({ name: "active", label: "Active", type: "boolean" }, "true"))
       .toBe(false);
+    const dateField: EntityField = { name: "started", label: "Started", type: "date" };
+    expect(formWorkflowValueIsCompatible(dateField, "2024-02-29")).toBe(true);
+    expect(formWorkflowValueIsCompatible(dateField, "2025-02-29")).toBe(false);
+    expect(formWorkflowValueIsCompatible(dateField, "2024-02-29T00:00:00Z")).toBe(false);
   });
 
   it("resolves only selected fields with compatible values from the current session", () => {
@@ -63,16 +70,18 @@ describe("form workflow defaults", () => {
       fields: [
         { name: "name", label: "Name", type: "text" as const },
         { name: "amount", label: "Amount", type: "integer" as const },
+        { name: "started", label: "Started", type: "date" as const },
       ],
     };
     const bindings = {
       name: { workflow_id: "defaults", output: "text" },
       amount: { workflow_id: "defaults", output: "number" },
+      started: { workflow_id: "defaults", output: "date" },
       stale: { workflow_id: "defaults", output: "text" },
     };
-    expect(resolveFormWorkflowDefaults(["name", "amount"], entity, bindings, {
-      defaults: { text: "Ada", number: 2.5 },
-    })).toEqual({ name: "Ada" });
+    expect(resolveFormWorkflowDefaults(["name", "amount", "started"], entity, bindings, {
+      defaults: { text: "Ada", number: 2.5, date: "2024-02-29" },
+    })).toEqual({ name: "Ada", started: "2024-02-29" });
     expect(resolveFormWorkflowDefaults(["name"], entity, bindings, undefined)).toEqual({});
   });
 
