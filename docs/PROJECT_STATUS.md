@@ -178,7 +178,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Zakończyć weryfikację gałęzi `codex/stage-8-form-output-binding`, wypchnąć ją i przekazać użytkownikowi do utworzenia draft PR. Po CI kontynuować brakujące części 8.8 oraz odbiór 8.7 na syntetycznym mini CRM. Przygotować checklistę publikacji i testowego wdrożenia. Deployment Manager nie jest włączony w Compose urządzenia testowego; nie montować Docker socketu jako obejścia. Nie wykonano testu wizualnego w przeglądarce ani testu Raspberry Pi.
+Użytkownik tworzy draft PR z wypchniętej gałęzi `codex/stage-8-form-output-binding` i sprawdza CI. Po scaleniu kontynuować brakujące części 8.8 oraz odbiór 8.7 na syntetycznym mini CRM. Przygotować checklistę publikacji i testowego wdrożenia. Deployment Manager nie jest włączony w Compose urządzenia testowego; nie montować Docker socketu jako obejścia. Nie wykonano testu wizualnego w przeglądarce ani testu Raspberry Pi.
 
 ## Postęp po scaleniu PR #39 — Inspector i spójność modelu
 
