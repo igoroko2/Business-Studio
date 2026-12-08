@@ -1,6 +1,6 @@
 # Etap 8 — Professional Builder & UI/UX
 
-**Status:** PR #28–#44 są scalone do `main`. PR #44 zabezpiecza usuwanie encji i pól używanych przez Blueprint. Gałąź `codex/stage-8-binding-completion` (commit `cf1521c`) jest wypchnięta; lokalne testy przechodzą, ale draft PR i CI są do uruchomienia z linku https://github.com/igoroko2/Business-Studio/pull/new/codex/stage-8-binding-completion (integracja GitHub odmówiła utworzenia PR: 403). Gałąź obsługuje teraz workflow defaults dla pól enum. Weryfikacja: backend **235 passed, 5 skipped**, Vitest **197 passed**, Ruff, TypeScript czterech projektów, buildy Vite obu UI oraz `git diff --check` — zaliczone. Pięć testów wymaga PostgreSQL przez `TEST_DATABASE_URL`; dwa ostrzeżenia deprecacyjne pozostają. Brak ręcznego odbioru UI i testu na fizycznym Raspberry Pi. 8.8, odbiór 8.7 i cały Etap 8 pozostają otwarte.
+**Status:** PR #28–#44 są scalone do `main`. PR #44 zabezpiecza usuwanie encji i pól używanych przez Blueprint. Gałąź `codex/stage-8-binding-completion` jest wypchnięta; draft PR i CI są do uruchomienia z linku https://github.com/igoroko2/Business-Studio/pull/new/codex/stage-8-binding-completion (integracja GitHub odmówiła utworzenia PR: 403). Gałąź obsługuje workflow defaults dla pól enum i zawiera syntetyczny przebieg Builder → Runtime Preview. Weryfikacja lokalna: backend **236 passed, 5 skipped**, Vitest **197 passed**, Ruff, TypeScript czterech projektów, buildy Vite obu UI oraz `git diff --check` — zaliczone. Pięć testów wymaga PostgreSQL przez `TEST_DATABASE_URL`; dwa ostrzeżenia deprecacyjne pozostają. Brak ręcznego odbioru UI i testu na fizycznym Raspberry Pi. 8.8, odbiór 8.7 i cały Etap 8 pozostają otwarte.
 
 ## 1. Cel i granice
 
@@ -330,6 +330,15 @@ Po całym etapie integrator może bez edycji JSON:
 
 - Tekstowy wynik aktywnego workflow ręcznego może ustawić początkową wartość pola enum formularza.
 - Runtime przyjmuje wartość tylko wtedy, gdy dokładnie odpowiada opcji pola. Backend dopuszcza deklarację wyjścia tekstowego dla enum; Renderer odrzuca brak opcji, nieznane wartości i wartości innego typu.
-- Lokalnie: backend **235 passed, 5 skipped**; Vitest **197 passed** w 26 plikach; Ruff, TypeScript czterech projektów, buildy Vite Buildera i Runtime UI oraz `git diff --check` — zaliczone. Testy PostgreSQL zostały pominięte bez `TEST_DATABASE_URL`; dwa ostrzeżenia deprecacyjne pozostają. Brak testu na fizycznym Raspberry Pi.
-- Ta kontynuacja jest lokalna na `codex/stage-8-binding-completion`; push i CI są jeszcze do wykonania.
-- 8.8 nadal jest częściowy. Pozostają pełniejsze wizualne wybory źródeł, powiązania tabel i wykresów z filtrami/sortowaniem/agregacją oraz zmiennymi i wynikami workflow; wymagany jest też odbiór użytkowy. Etap 8 wymaga ponadto testu publikacji i wdrożenia testowego.
+- Inspector wyjaśnia, że wynik tekstowy musi dokładnie odpowiadać jednej z opcji pola. Wartość spoza listy nie staje się wartością formularza.
+- Lokalnie: backend **236 passed, 5 skipped**; Vitest **197 passed** w 26 plikach; Ruff, TypeScript czterech projektów, buildy Vite Buildera i Runtime UI oraz `git diff --check` — zaliczone. Pięć testów PostgreSQL pominięto bez `TEST_DATABASE_URL`; dwa ostrzeżenia deprecacyjne pozostają. Test wykonano na Windows, nie na fizycznym Raspberry Pi.
+- Ta zmiana jest wypchnięta na `codex/stage-8-binding-completion`; draft PR i CI nie powstały, bo GitHub integration zwraca 403 przy create PR.
+
+### Test akceptacyjny API — syntetyczny CRM w Live Preview
+
+- Nowy test tworzy projekt z `blueprint/examples/mini-crm.json`, zapisuje nową rewizję i otwiera ponownie zapisany Blueprint. Backend potwierdza, że Blueprint jest publikowalny.
+- Test uruchamia rzeczywisty proces Runtime Preview z oddzielną bazą SQLite, wykonuje create/read/update/delete rekordu klienta, zmienia testowaną rolę na `podglad` i sprawdza blokadę zapisu oraz uruchomienia workflow. Ręczny workflow przyjmuje parametr, zwraca zadeklarowany wynik, a test kończy się zatrzymaniem i sprzątnięciem Preview.
+- Jest to test integracyjny warstwy API/Runtime. Nie klika interfejsu Buildera, nie buduje ani nie wdraża kontenera klienta i nie zastępuje ręcznego odbioru UI.
+- Pozostają: utworzenie draft PR i GitHub CI; ręczny odbiór UI; test publikacji i rzeczywistego testowego wdrożenia z health check oraz rollbackiem. W Compose Preview nie ma Deployment Managera; nie montować Docker socketu jako obejścia.
+
+- 8.8 jest częściowo ukończony: Builder wybiera encje, pola, filtry, sortowanie i agregacje oraz wiąże skalarne wyniki workflow z tekstem, wskaźnikami i formularzami. Pozostają bogatsze filtry/wiele źródeł oraz kolekcje wyników workflow dla tabel i wykresów. 8.7 i końcowy odbiór Etapu 8 pozostają otwarte.
