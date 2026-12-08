@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy.engine import Engine
@@ -143,14 +143,39 @@ def create_runtime_router(config: RuntimeConfig) -> APIRouter:
     @router.get("/{entity}")
     def list_records(
         entity: str,
+        response: Response,
         active: RuntimePrincipal = principal,
         limit: int = Query(default=100, ge=1, le=500),
         offset: int = Query(default=0, ge=0),
+        search: str | None = Query(default=None, max_length=200),
+        search_field: Annotated[list[str] | None, Query()] = None,
+        filter_field: str | None = Query(default=None),
+        filter_operator: Literal["contains", "equals"] = Query(default="contains"),
+        filter_value: str | None = Query(default=None, max_length=1000),
+        sort_field: str | None = Query(default=None),
+        sort_order: Literal["asc", "desc"] = Query(default="asc"),
     ) -> list[dict[str, Any]]:
         _entity_or_404(config.blueprint, entity)
         scope = _scope(config.blueprint, active, entity, Action.READ)
         try:
-            return store.list(entity, active, scope, limit=limit, offset=offset)
+            records, total = store.query(
+                entity,
+                active,
+                scope,
+                limit=limit,
+                offset=offset,
+                search=search,
+                search_fields=search_field,
+                filter_field=filter_field,
+                filter_operator=filter_operator,
+                filter_value=filter_value,
+                sort_field=sort_field,
+                sort_order=sort_order,
+            )
+            response.headers["X-Total-Count"] = str(total)
+            return records
+        except RecordValidationError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
         except PermissionDenied as error:
             raise HTTPException(status_code=403, detail=str(error)) from error
 

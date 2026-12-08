@@ -9,10 +9,6 @@ import type { Entity, EntityField } from "./blueprint";
 
 export type DataRecord = Record<string, unknown> & { id: number | string };
 
-export interface DataSource {
-  list(entity: string): DataRecord[];
-}
-
 export interface TableQueryConfig {
   columns: string[];
   filterField?: string;
@@ -20,6 +16,23 @@ export interface TableQueryConfig {
   filterValue?: string;
   sortField?: string;
   sortOrder?: "asc" | "desc";
+}
+
+export interface TableQuery extends TableQueryConfig {
+  search: string;
+  limit: number;
+  offset: number;
+}
+
+export interface DataPage {
+  records: DataRecord[];
+  total: number;
+}
+
+export interface DataSource {
+  list(entity: string): DataRecord[];
+  /** Runtime may fetch a permission-scoped server page; Builder keeps local sample data. */
+  queryPage?(entity: string, query: TableQuery, signal?: AbortSignal): Promise<DataPage>;
 }
 
 /** Localne filtrowanie i sortowanie bez SQL ani wykonywania kodu z Blueprintu. */

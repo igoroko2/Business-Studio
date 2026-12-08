@@ -402,6 +402,121 @@ def test_runtime_crud_enforces_own_scope(blueprint, engine):
     assert client.delete(f"/api/runtime/task/{record['id']}").status_code == 204
 
 
+def test_runtime_query_paginates_beyond_default_limit_and_returns_total(blueprint, engine):
+    apply_schema(engine, blueprint)
+    admin = RuntimePrincipal(role="admin", user_id="u-admin")
+    store = RecordStore(blueprint, engine)
+    for index in range(105):
+        store.create("customer", {"name": f"Klient {index + 1:03d}"}, admin)
+    client = TestClient(
+        create_app(
+            RuntimeConfig(
+                blueprint,
+                engine,
+                principal_dependency=lambda: admin,
+                migrate_on_startup=False,
+            )
+        )
+    )
+
+    response = client.get("/api/runtime/customer?limit=10&offset=100")
+
+    assert response.status_code == 200
+    assert response.headers["X-Total-Count"] == "105"
+    assert [row["name"] for row in response.json()] == [
+        "Klient 101",
+        "Klient 102",
+        "Klient 103",
+        "Klient 104",
+        "Klient 105",
+    ]
+
+
+def test_runtime_query_filters_searches_and_sorts_before_pagination(blueprint, engine):
+    apply_schema(engine, blueprint)
+    admin = RuntimePrincipal(role="admin", user_id="u-admin")
+    store = RecordStore(blueprint, engine)
+    for name in ["Alpha", "Bravo", "Charlie", "Delta", "Echo"]:
+        store.create("customer", {"name": name}, admin)
+    client = TestClient(
+        create_app(
+            RuntimeConfig(
+                blueprint,
+                engine,
+                principal_dependency=lambda: admin,
+                migrate_on_startup=False,
+            )
+        )
+    )
+
+    response = client.get(
+        "/api/runtime/customer",
+        params=[
+            ("limit", "2"),
+            ("offset", "1"),
+            ("search", "a"),
+            ("search_field", "name"),
+            ("filter_field", "name"),
+            ("filter_operator", "contains"),
+            ("filter_value", "a"),
+            ("sort_field", "name"),
+            ("sort_order", "desc"),
+        ],
+    )
+
+    assert response.status_code == 200
+    assert response.headers["X-Total-Count"] == "4"
+    assert [row["name"] for row in response.json()] == ["Charlie", "Bravo"]
+
+
+def test_runtime_query_rejects_fields_outside_entity_definition(blueprint, engine):
+    apply_schema(engine, blueprint)
+    admin = RuntimePrincipal(role="admin", user_id="u-admin")
+    client = TestClient(
+        create_app(
+            RuntimeConfig(
+                blueprint,
+                engine,
+                principal_dependency=lambda: admin,
+                migrate_on_startup=False,
+            )
+        )
+    )
+
+    response = client.get(
+        "/api/runtime/customer?search=admin&search_field=created_by"
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Wyszukiwanie zawiera niedozwolone pole."
+
+
+def test_runtime_query_count_and_page_respect_own_scope(blueprint, engine):
+    _grant_customer_read(blueprint, Scope.OWN)
+    apply_schema(engine, blueprint)
+    admin = RuntimePrincipal(role="admin", user_id="u-admin")
+    owner = RuntimePrincipal(role="owner", user_id="u-1")
+    store = RecordStore(blueprint, engine)
+    store.create("customer", {"name": "Cudzy rekord"}, admin)
+    mine = store.create("customer", {"name": "Mój rekord"}, owner)
+    client = TestClient(
+        create_app(
+            RuntimeConfig(
+                blueprint,
+                engine,
+                principal_dependency=lambda: owner,
+                migrate_on_startup=False,
+            )
+        )
+    )
+
+    response = client.get("/api/runtime/customer?limit=1&offset=0")
+
+    assert response.status_code == 200
+    assert response.headers["X-Total-Count"] == "1"
+    assert [row["id"] for row in response.json()] == [mine["id"]]
+
+
 def test_runtime_rejects_forbidden_and_out_of_scope_records(blueprint, engine):
     apply_schema(engine, blueprint)
     admin = RuntimePrincipal(role="admin", user_id="u-admin")

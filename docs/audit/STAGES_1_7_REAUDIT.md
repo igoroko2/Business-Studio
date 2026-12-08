@@ -108,7 +108,7 @@ Nie ma Module Registry, modułów CRM/Sales/Projects/Inventory/Documents/Invoice
 
 - **Rozwój Buildera (etap 8):** można kontynuować na gałęzi roboczej; pierwszym warunkiem powinien być zapis i ponowne otwarcie projektu oraz testy UX całego przepływu.
 - **Etap 9:** nie zaczynać deklarowania kompletnych modułów, zanim Builder nie potrafi utrwalić projektu i połączyć danych z Runtime.
-- **Pierwszy klient produkcyjny:** **niegotowy** do czasu wdrożenia indywidualnych tożsamości i sesji (SEC-02), naprawy SEC-08, ograniczenia tras Studio/Deployment, sprawdzenia backupu poza urządzeniem, utwardzenia kontenerów oraz testu wdrożenia i odtworzenia w docelowym środowisku.
+- **Pierwszy klient produkcyjny:** **niegotowy** do czasu wdrożenia indywidualnych tożsamości i sesji (SEC-02), ograniczenia tras Studio/Deployment, sprawdzenia backupu poza urządzeniem, utwardzenia kontenerów oraz testu wdrożenia i odtworzenia w docelowym środowisku. SEC-08 zamknięto później w PR #35.
 
 ## Aktualizacja po PR #28–#32 i poprawce SEC-08 w toku
 
@@ -134,3 +134,9 @@ zostały scalone; PR #32 ma pięć zielonych kontroli GitHub Actions.
 Nie wykonano ręcznej inspekcji w przeglądarce ani testu użytkowego; użytkownik obsługuje
 przeglądarkę samodzielnie. Ta aktualizacja nie zmienia statusu żadnej niezweryfikowanej
 funkcji na „zamknięta”.
+
+## Aktualizacja po scaleniu PR #35
+
+- **SEC-08 — zamknięte:** PR #35 przeniósł kontrolę widoczności relacji do `RecordStore.create/update`, wspólnie dla API i workflow. Dwa testy regresji obejmują tworzenie i aktualizację przez workflow. CI oraz PostgreSQL integration PR #35 zakończyły się powodzeniem; merge commit `ecaf3d59347915a94878b9086bf364ddc0491b6e`.
+- **RUNTIME-01 — nadal otwarte:** kandydat `codex/stage-8-runtime-table-query` dodaje serwerową paginację, wyszukiwanie, filtrowanie, sortowanie i total z zachowaniem `own`. Zmiana nie jest jeszcze scalona; lokalnie backend 211 passed/5 skipped, frontend 126 passed, TypeScript, Ruff i buildy Vite zaliczone. Pięć testów wymaga PostgreSQL CI.
+- **Gotowość produkcyjna:** nadal blokują ją m.in. SEC-02, SEC-04/05, hardening kontenerów, kopia poza urządzeniem oraz test wdrożenia i odtworzenia. Nie wykonano testów na fizycznym Raspberry Pi ani odbioru użytkownika w przeglądarce.
