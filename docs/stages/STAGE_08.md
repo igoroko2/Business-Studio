@@ -43,7 +43,7 @@ Poniższy opis dokumentuje stan repozytorium przed rozpoczęciem implementacji E
 ### Brakujące lub mylące zachowania
 
 - **Historia szkiców miała tylko API.** Kandydat 8.4 dodaje dialog przeglądu stron po 25 wersji i przywracanie przez istniejący endpoint; niezapisane zmiany najpierw trafiają do historii, a przywrócenie tworzy kolejną niezmienną rewizję z optymistyczną kontrolą wersji.
-- **Akcje przycisków są ograniczone.** Runtime uruchamia wskazany aktywny workflow ręczny; Builder nie przekazuje parametrów, a akcja nie skonfigurowana w Runtime była wcześniej widoczna jako aktywny przycisk bez działania. Kandydat 8.4 wyłącza takie przyciski i pokazuje wskazówkę konfiguracji. Canvas pozostaje edytorem i nie uruchamia workflow.
+- **Akcje przycisków są ograniczone.** Runtime uruchamia wskazany aktywny workflow ręczny i prosi o zadeklarowane parametry; uruchomienie nadal wymaga administratora Preview. Builder nie mapuje parametrów z pól formularza. Canvas pozostaje edytorem i nie uruchamia workflow.
 - **Canvas działa częściowo.** Komponenty można dodawać kliknięciem lub przeciągnąć do dozwolonego kontenera. Brakuje bezpośredniego resize, prowadnic/snap, zoomu, wielokrotnego zaznaczania, grupowania i kopiowania.
 - **Workflow nie jest wizualny.** Kroki są listą; warunki i konfiguracje kroków edytuje się jako JSON. Brakuje test run i podglądu historii wykonania w Builderze.
 - **Paleta i Inspektor są w trakcie poprawy.** Paleta ma wyszukiwarkę, kategorie, ikony i opisy; Inspektor nadal jest płaską listą pól. Drzewo pokazuje nazwę właściwości, jeśli jest dostępna, oraz mniejszy identyfikator techniczny.
@@ -142,7 +142,7 @@ Business Studio jest wewnętrznym narzędziem firmy wdrożeniowej, nie publiczny
 - Tabela obsługuje wyszukiwanie, stronicowanie, filtrowanie po wybranym polu (`contains`/`equals`) i sortowanie bez SQL oraz bez kodu użytkownika.
 - Przycisk może uruchomić aktywny workflow ręczny wybrany z listy. Runtime wywołuje istniejący endpoint; uprawnienia administratora są egzekwowane przez backend.
 - Walidacja sprawdza, czy wybrane workflow istnieje, jest aktywne i ma wyzwalacz ręczny. Błędy z Runtime są pokazywane przy komponencie.
-- Ograniczenia: przycisk nie przekazuje parametrów, a ręczne uruchomienia są admin-only; brak wizualnego projektanta źródeł danych dla zaawansowanych filtrów/parametrów.
+- Ograniczenia: przycisk wyświetla pola dla zadeklarowanych parametrów, ale nie mapuje ich z formularza; ręczne uruchomienia są admin-only. Brakuje wizualnego projektanta źródeł danych dla złożonych filtrów.
 - Weryfikacja po dodaniu Inspector: backend 109, frontend 89, Ruff, cztery TypeScript checks i oba buildy Vite — zaliczone.
 - Uzupełnienie po scaleniu PR #29: etykiety pól pokazują nazwę przyjazną, nazwę techniczną i typ; relacje również encję docelową. Zmiana encji czyści poprzednie zależne powiązania i ustawia użyteczne pola domyślne jako jedną operację Undo.
 - Metadane `field_types` w katalogu ograniczają wybór i walidację pól wykresu. Wskaźnik ukrywa pole przy `count` i zawęża je do pól liczbowych dla pozostałych agregatów; backend waliduje, że także `min`/`max` mają pole liczbowe, zgodnie z zachowaniem Renderera.
