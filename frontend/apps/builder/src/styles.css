@@ -250,6 +250,12 @@ body {
   line-height: 1;
 }
 
+.bs-tool-icon svg {
+  display: block;
+  width: 1em;
+  height: 1em;
+}
+
 .bs-panel-heading {
   display: flex;
   align-items: center;
@@ -1874,6 +1880,12 @@ a:focus-visible {
   place-items: center;
   color: var(--accent);
   font-size: 15px;
+}
+
+.bs-page-icon svg {
+  display: block;
+  width: 18px;
+  height: 18px;
 }
 
 .bs-page-child-mark {

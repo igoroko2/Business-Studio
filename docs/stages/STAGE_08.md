@@ -344,3 +344,9 @@ Po całym etapie integrator może bez edycji JSON:
 - Pozostają: utworzenie draft PR i GitHub CI; ręczny odbiór UI; test publikacji i rzeczywistego testowego wdrożenia z health check oraz rollbackiem. W Compose Preview nie ma Deployment Managera; nie montować Docker socketu jako obejścia.
 
 - 8.8 jest częściowo ukończony: Builder wybiera encje, pola, filtry, sortowanie i agregacje oraz wiąże skalarne wyniki workflow z tekstem, wskaźnikami i formularzami. Pozostają bogatsze filtry/wiele źródeł oraz kolekcje wyników workflow dla tabel i wykresów. 8.7 i końcowy odbiór Etapu 8 pozostają otwarte.
+
+### Spójne ikony nawigacji Buildera i Runtime
+
+- Symbole znakowe zastąpiono jednym komponentem SVG współdzielonym przez Builder i Runtime. Identyfikatory menu w Blueprint v1 nie zmieniły się, więc istniejące projekty zachowują kompatybilność.
+- Ikony mają wspólny rozmiar, obrys i bieżący kolor tekstu; są dekoracyjne dla czytników ekranu, a etykiety narzędzi i stron pozostają tekstowe.
+- Weryfikacja: Vitest **198 passed**, cztery projekty TypeScript oraz produkcyjne buildy Buildera i Runtime UI — zaliczone. Nie wykonano kontroli wizualnej w przeglądarce zgodnie z prośbą użytkownika.

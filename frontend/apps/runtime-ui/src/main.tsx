@@ -1,4 +1,5 @@
 import {
+  AppIcon,
   applicationThemeStyle,
   PAGE_MENU_ICONS,
   RenderView,
@@ -71,7 +72,7 @@ function NavigationItems({
               aria-current={page.id === pageId ? "page" : undefined}
               onClick={() => onNavigate(page)}
             >
-              {icon && <span className="runtime-nav-icon" aria-hidden="true">{icon.glyph}</span>}
+              {icon && <span className="runtime-nav-icon"><AppIcon name={icon.id} /></span>}
               {page.title}
             </button>
             {children.length > 0 && <NavigationItems nodes={children} pageId={pageId} onNavigate={onNavigate} />}
