@@ -121,7 +121,8 @@ def _validate_value(field: EntityField, value: Any) -> Any:
         return numeric_value
     if not INTEGER_MIN <= numeric_value <= INTEGER_MAX:
         raise RecordValidationError(
-            f"Pole {field.name!r} jest poza zakresem liczby całkowitej ({INTEGER_MIN}..{INTEGER_MAX})."
+            f"Pole {field.name!r} jest poza zakresem liczby całkowitej "
+            f"({INTEGER_MIN}..{INTEGER_MAX})."
         )
     return numeric_value
 
