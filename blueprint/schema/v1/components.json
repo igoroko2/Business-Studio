@@ -116,6 +116,7 @@
       "props": {
         "entity": { "type": "entity", "label": "Encja" },
         "fields": { "type": "field_list", "label": "Pola" },
+        "workflow_defaults": { "type": "workflow_defaults", "label": "Wyniki workflow", "group": "Dane" },
         "submit_label": { "type": "string", "label": "Napis przycisku", "default": "Zapisz" }
       }
     },

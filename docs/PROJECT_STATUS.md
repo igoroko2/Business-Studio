@@ -3,12 +3,13 @@
 ## Aktualny etap
 
 - **Etap:** 8 — Professional Builder & UI/UX.
-- **Podetap:** 8.8 — Data Binding Designer, częściowo wdrożony. PR #28–#39 są scalone; użytkownik potwierdził scalanie PR #39. Etap 8 i odbiór 8.7 pozostają otwarte.
-- **Baza audytu:** `main` po scaleniu PR #39, commit `c6dbc59a18cbff4d0c6cc583f83bf48208f04016`.
-- **Bieżąca gałąź:** `codex/stage-8-field-picker` rozwija Inspector i Data Binding Designer. Ręczny workflow może jawnie zadeklarować typowane wyniki; Tekst może wyświetlać skalar, a Wskaźnik wyłącznie wynik typu liczbowego. Backend wymaga zmiennej końcowej dostępnej na każdej ścieżce; endpoint sprawdza typ i rozmiar, wynik zwraca administratorowi tylko w odpowiedzi i nie zapisuje go w historii. Runtime trzyma wynik wyłącznie w pamięci bieżącej sesji i czyści go po zmianie testowanej roli. Builder i walidator odrzucają aliasy zmiennych wyników zapytań i integracji jako potencjalne struktury. Nadal działają: panel źródła encji w Inspectorze oraz filtr relacji tabeli z ograniczonym odczytem i respektowaniem zakresu `own`. Lokalna weryfikacja: backend **223 passed, 5 skipped**, Vitest **173 passed** w 23 plikach, TypeScript czterech projektów, buildy Vite obu UI, Ruff i `git diff --check` — zaliczone. Pięć testów wymaga PostgreSQL przez `TEST_DATABASE_URL`. Draft PR nie został jeszcze utworzony, więc GitHub CI nie wystartowało; użytkownik tworzy PR ręcznie. Ręczny odbiór UI pozostaje otwarty.
+- **Podetap:** 8.8 — Data Binding Designer, częściowo wdrożony. PR #28–#40 są scalone. Etap 8 i odbiór 8.7 pozostają otwarte.
+- **Baza audytu:** `origin/main` po PR #40, commit `99b3d61a07b44dac51f5ccd1db8306f6735e45cf`; commit PR #39 `c6dbc59` również jest przodkiem tej bazy.
+- **Bieżąca gałąź:** `codex/stage-8-form-output-binding`, oparta na aktualnym `origin/main`. Otwarta zmiana wiąże zgodne, jawnie zadeklarowane skalarne wyniki ręcznego workflow z początkowymi wartościami pól formularza. Zmiana jest lokalna, jeszcze nie wypchnięta i nie ma PR ani CI. Lokalnie: backend **228 passed, 5 skipped**, Vitest **180 passed** w 24 plikach, cztery projekty TypeScript, buildy Vite Buildera i Runtime UI, Ruff oraz `git diff --check` — zaliczone. Pięć testów wymaga PostgreSQL przez `TEST_DATABASE_URL`.
 - **PR #37:** scalony 2026-12-08. CI #132 oraz PostgreSQL integration #27 przeszły.
 - **PR #38:** scalony 2026-12-08; commit `813c42d` jest przodkiem `origin/main`. CI run `48109534088` oraz PostgreSQL integration run `48109534147` przeszły.
 - **PR #39:** scalony 2026-12-08 do `c6dbc59`. CI run `48112753427` oraz PostgreSQL integration run `48112753418` przeszły; 5/5 kontroli zakończonych sukcesem.
+- **PR #40:** scalony do `origin/main` commitem `99b3d61`. CI run `48163369265` (backend, frontend, runtime-image, security-scan) oraz PostgreSQL 16 run `48163369258` zakończyły się powodzeniem.
 - **PR #36:** zamknięty przez użytkownika 2026-12-08; SEC-08 jest już w scalonym PR #35. PR #36 zawierał wyłącznie nieaktualne dokumenty i miał konflikt w `docs/PROJECT_STATUS.md`; nie scalać.
 - **Roadmap źródłowy:** [MASTER_ROADMAP.md](MASTER_ROADMAP.md) — śledzona w repozytorium kopia zatwierdzonego planu etapów 8–15.
 - **Zakres zatwierdzony przez użytkownika:** realizacja etapów 8–15 etapami.
@@ -177,7 +178,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Użytkownik tworzy draft PR z gałęzi `codex/stage-8-field-picker`, sprawdza CI i odbiera UI we własnej przeglądarce. Kontynuować 8.8: wizualne źródła encji/relacji, wiązanie komponentów z parametrami i wynikami workflow oraz selektor rekordów relacyjnych. Po domknięciu 8.8 przeprowadzić odbiór 8.7 na syntetycznym mini CRM. Przygotować checklistę publikacji i testowego wdrożenia. Deployment Manager nie jest włączony w Compose urządzenia testowego; nie montować Docker socketu jako obejścia. Nie wykonano testu wizualnego w przeglądarce ani testu Raspberry Pi.
+Zakończyć weryfikację gałęzi `codex/stage-8-form-output-binding`, wypchnąć ją i przekazać użytkownikowi do utworzenia draft PR. Po CI kontynuować brakujące części 8.8 oraz odbiór 8.7 na syntetycznym mini CRM. Przygotować checklistę publikacji i testowego wdrożenia. Deployment Manager nie jest włączony w Compose urządzenia testowego; nie montować Docker socketu jako obejścia. Nie wykonano testu wizualnego w przeglądarce ani testu Raspberry Pi.
 
 ## Postęp po scaleniu PR #39 — Inspector i spójność modelu
 

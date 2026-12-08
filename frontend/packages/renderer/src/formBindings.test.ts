@@ -1,0 +1,108 @@
+import { describe, expect, it } from "vitest";
+
+import type { EntityField, Workflow } from "./blueprint";
+import { formFieldWorkflowOutputs, formWorkflowValueIsCompatible, mergeUntouchedFormValues, retainFormWorkflowDefaults, resolveFormWorkflowDefaults } from "./formBindings";
+
+const workflows: Workflow[] = [
+  {
+    id: "defaults",
+    name: "Defaults",
+    trigger: { event: "manual" },
+    steps: [],
+    outputs: [
+      { name: "text", label: "Text" },
+      { name: "number", label: "Number", value_type: "number" },
+      { name: "boolean", label: "Boolean", value_type: "boolean" },
+    ],
+  },
+  {
+    id: "disabled",
+    name: "Disabled",
+    enabled: false,
+    trigger: { event: "manual" },
+    steps: [],
+    outputs: [{ name: "text", label: "Text" }],
+  },
+  {
+    id: "scheduled",
+    name: "Scheduled",
+    trigger: { event: "scheduled" },
+    steps: [],
+    outputs: [{ name: "text", label: "Text" }],
+  },
+];
+
+describe("form workflow defaults", () => {
+  it("offers only enabled manual outputs matching field type", () => {
+    const textField: EntityField = { name: "name", label: "Name", type: "text" };
+    expect(formFieldWorkflowOutputs(textField, workflows).map(({ workflow, output }) => [workflow.id, output.name]))
+      .toEqual([["defaults", "text"]]);
+    expect(formFieldWorkflowOutputs({ name: "amount", label: "Amount", type: "decimal" }, workflows)
+      .map(({ output }) => output.name)).toEqual(["number"]);
+    expect(formFieldWorkflowOutputs({ name: "active", label: "Active", type: "boolean" }, workflows)
+      .map(({ output }) => output.name)).toEqual(["boolean"]);
+    expect(formFieldWorkflowOutputs({ name: "status", label: "Status", type: "enum", options: ["new"] }, workflows))
+      .toEqual([]);
+  });
+
+  it("rejects values outside the entity field constraints", () => {
+    expect(formWorkflowValueIsCompatible({ name: "name", label: "Name", type: "text", max_length: 5 }, "abcdef"))
+      .toBe(false);
+    expect(formWorkflowValueIsCompatible({ name: "amount", label: "Amount", type: "integer", min: 0 }, 1.5))
+      .toBe(false);
+    expect(formWorkflowValueIsCompatible({ name: "amount", label: "Amount", type: "decimal", min: 0, max: 10 }, 11))
+      .toBe(false);
+    expect(formWorkflowValueIsCompatible({ name: "active", label: "Active", type: "boolean" }, "true"))
+      .toBe(false);
+  });
+
+  it("resolves only selected fields with compatible values from the current session", () => {
+    const entity = {
+      name: "client",
+      label: "Client",
+      fields: [
+        { name: "name", label: "Name", type: "text" as const },
+        { name: "amount", label: "Amount", type: "integer" as const },
+      ],
+    };
+    const bindings = {
+      name: { workflow_id: "defaults", output: "text" },
+      amount: { workflow_id: "defaults", output: "number" },
+      stale: { workflow_id: "defaults", output: "text" },
+    };
+    expect(resolveFormWorkflowDefaults(["name", "amount"], entity, bindings, {
+      defaults: { text: "Ada", number: 2.5 },
+    })).toEqual({ name: "Ada" });
+    expect(resolveFormWorkflowDefaults(["name"], entity, bindings, undefined)).toEqual({});
+  });
+
+  it("updates untouched fields without replacing values the user has edited", () => {
+    const entity = {
+      name: "client",
+      label: "Client",
+      fields: [
+        { name: "name", label: "Name", type: "text" as const, default: "Default" },
+        { name: "amount", label: "Amount", type: "decimal" as const },
+      ],
+    };
+    const current = { name: "User value", amount: "" };
+    expect(mergeUntouchedFormValues(
+      current,
+      ["name", "amount"],
+      new Set(["name"]),
+      entity,
+      { name: "Workflow value", amount: 12.5 },
+    )).toEqual({ name: "User value", amount: 12.5 });
+    expect(mergeUntouchedFormValues(current, ["name", "amount"], new Set(["name", "amount"]), entity, {}))
+      .toBe(current);
+  });
+
+  it("removes defaults for fields removed from the form", () => {
+    const bindings = {
+      name: { workflow_id: "defaults", output: "text" },
+      amount: { workflow_id: "defaults", output: "number" },
+    };
+    expect(retainFormWorkflowDefaults(bindings, ["name"])).toEqual({ name: bindings.name });
+    expect(retainFormWorkflowDefaults({ invalid: true }, [])).toEqual({});
+  });
+});

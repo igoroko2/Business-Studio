@@ -299,3 +299,13 @@ Po całym etapie integrator może bez edycji JSON:
 - Test integracyjny potwierdza, że wyszukiwanie po wskazanych ID nie ujawnia cudzych rekordów w zakresie `own`; testy frontendowe sprawdzają grupowanie i ograniczanie identyfikatorów oraz przekazywanie aktywnej roli.
 - Lokalnie: backend **217 passed, 5 skipped**; Vitest **165 passed** w 22 plikach; Ruff, `git diff --check`, TypeScript czterech projektów i buildy Vite Buildera/Runtime UI — zaliczone. Pięć testów PostgreSQL pominięto bez `TEST_DATABASE_URL`; pozostały dwa ostrzeżenia deprecacyjne. Nie wykonano CI ani ręcznego odbioru w przeglądarce.
 - 8.8 pozostaje częściowy: panel źródła encji i podstawowe selektory pól już działają, lecz brakuje m.in. powiązania komponentów z wynikami workflow/zmiennymi. Etap 8 i odbiór 8.7 pozostają otwarte.
+
+### Kontynuacja 8.8 — wyniki workflow jako wartości początkowe formularza
+
+- Na gałęzi `codex/stage-8-form-output-binding` Inspector udostępnia wybór aktywnego workflow ręcznego i jego zadeklarowanego wyniku osobno dla każdego wybranego pola formularza.
+- Katalog i walidator Blueprintu wymagają zgodnego typu: tekst do pól tekstowych, liczba do pól integer/decimal, boolean do boolean. Nie są obsługiwane pola relacyjne, enum, data ani datetime; mapowanie ID relacji i walidacja dowolnych wartości enum wymagają osobnego projektu.
+- Renderer używa wartości tylko wtedy, gdy jest ona zgodna z typem i ograniczeniami długości/zakresu. Wartość trafia do formularza jako początkowa; po ręcznej edycji przez użytkownika późniejsze wyniki workflow nie nadpisują wpisu. Po zapisie formularz wraca do swoich domyślnych wartości.
+- Powiązania odnoszą się wyłącznie do jawnych wyjść ręcznych i nie odczytują historii workflow. Wartości są nadal odpowiedzią bieżącej sesji Preview; nie są zapisywane w Blueprintu, bazie ani historii.
+- Dodano testy walidacji poprawnych/niezgodnych powiązań, selektorów Inspectora, filtracji workflow, zgodności wartości w Rendererze oraz zachowania powiązań po usunięciu pola z formularza.
+- Lokalnie: backend **228 passed, 5 skipped**; Vitest **180 passed** w 24 plikach; TypeScript czterech projektów, buildy Vite obu UI i Ruff — zaliczone. Pominięte testy wymagają PostgreSQL przez `TEST_DATABASE_URL`; CI i odbiór wizualny pozostają niewykonane.
+- 8.8 pozostaje częściowy. Dalsza praca obejmuje test aktualizacji wartości bez utraty ręcznego wpisu, pozostałe wiązania komponentów/źródeł danych oraz odbiór całego 8.8; Etap 8 i odbiór 8.7 pozostają otwarte.

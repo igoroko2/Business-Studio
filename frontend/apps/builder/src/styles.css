@@ -2369,6 +2369,32 @@ fieldset.bs-prop {
   gap: 8px;
 }
 
+.bs-form-workflow-defaults {
+  gap: 8px;
+}
+
+.bs-form-workflow-defaults > small,
+.bs-form-workflow-default-row > small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.bs-form-workflow-default-row {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.bs-form-workflow-default-row > strong {
+  font-size: 13px;
+}
+
+.bs-form-workflow-default-row .bs-prop {
+  margin-bottom: 0;
+}
+
 .bs-field-list-count,
 .bs-field-list-empty {
   margin: 0;

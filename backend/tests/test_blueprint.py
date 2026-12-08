@@ -147,6 +147,7 @@ def test_catalog_exposes_bounded_layout_properties():
 def test_catalog_exposes_workflow_action_and_property_groups():
     catalog = load_catalog()
     assert catalog.get("button").props["workflow_id"].type == "workflow"
+    assert catalog.get("form").props["workflow_defaults"].type == "workflow_defaults"
     assert catalog.get("table").props["filter_field"].group == "Dane"
     assert catalog.get("chart").props["value_field"].field_types == ("integer", "decimal")
 
@@ -403,6 +404,97 @@ def test_stat_can_bind_only_a_numeric_workflow_output(doc):
         "zadeklarowanego jako liczba" in problem.message
         for problem in errors(result.problems)
     )
+
+
+def test_form_can_bind_compatible_manual_workflow_outputs(doc):
+    doc["entities"][0]["fields"].extend([
+        {"name": "wartosc", "label": "Wartość", "type": "decimal"},
+        {"name": "aktywny", "label": "Aktywny", "type": "boolean"},
+    ])
+    doc["workflows"] = [{
+        "id": "form_defaults",
+        "name": "Przygotuj domyślne wartości",
+        "trigger": {"event": "manual"},
+        "steps": [
+            {"type": "set_variable", "name": "name", "value": "Nowy klient"},
+            {"type": "set_variable", "name": "amount", "value": 125.5},
+            {"type": "set_variable", "name": "active", "value": True},
+        ],
+        "outputs": [
+            {"name": "name", "label": "Nazwa"},
+            {"name": "amount", "label": "Wartość", "value_type": "number"},
+            {"name": "active", "label": "Aktywny", "value_type": "boolean"},
+        ],
+    }]
+    doc["pages"][0]["root"]["children"].append({
+        "id": "workflow-form",
+        "type": "form",
+        "props": {
+            "entity": "klient",
+            "fields": ["nazwa", "wartosc", "aktywny"],
+            "workflow_defaults": {
+                "nazwa": {"workflow_id": "form_defaults", "output": "name"},
+                "wartosc": {"workflow_id": "form_defaults", "output": "amount"},
+                "aktywny": {"workflow_id": "form_defaults", "output": "active"},
+            },
+        },
+    })
+
+    assert messages(doc) == []
+
+
+@pytest.mark.parametrize(
+    ("field_name", "output_type"),
+    [("status", "text"), ("nazwa", "number"), ("nazwa", "boolean")],
+)
+def test_form_rejects_incompatible_workflow_output_types(doc, field_name, output_type):
+    doc["workflows"] = [{
+        "id": "bad_default",
+        "name": "Niepasujący wynik",
+        "trigger": {"event": "manual"},
+        "steps": [{"type": "set_variable", "name": "value", "value": 42}],
+        "outputs": [{"name": "value", "label": "Wartość", "value_type": output_type}],
+    }]
+    doc["pages"][0]["root"]["children"].append({
+        "id": "workflow-form",
+        "type": "form",
+        "props": {
+            "entity": "klient",
+            "fields": ["nazwa", "status"],
+            "workflow_defaults": {
+                field_name: {"workflow_id": "bad_default", "output": "value"},
+            },
+        },
+    })
+
+    assert any("nie pasuje do pola typu" in message for message in messages(doc))
+
+
+def test_form_workflow_default_must_target_selected_field_and_declared_output(doc):
+    doc["workflows"] = [{
+        "id": "default_name",
+        "name": "Domyślna nazwa",
+        "trigger": {"event": "manual"},
+        "steps": [{"type": "set_variable", "name": "value", "value": "Nowy"}],
+        "outputs": [{"name": "value", "label": "Wartość"}],
+    }]
+    doc["pages"][0]["root"]["children"].append({
+        "id": "workflow-form",
+        "type": "form",
+        "props": {
+            "entity": "klient",
+            "fields": ["nazwa"],
+            "workflow_defaults": {
+                "status": {"workflow_id": "default_name", "output": "value"},
+                "nazwa": {"workflow_id": "default_name", "output": "missing"},
+            },
+        },
+    })
+
+    result = load_document(doc)
+    messages_found = [problem.message for problem in errors(result.problems)]
+    assert any("pole wybrane w formularzu" in message for message in messages_found)
+    assert any("wynik zadeklarowany" in message for message in messages_found)
 
 
 def test_static_text_ignores_saved_workflow_binding(doc):

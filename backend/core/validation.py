@@ -435,6 +435,8 @@ class Validator:
                     prop_where,
                     prop.field_types,
                 )
+            elif prop.type == "workflow_defaults":
+                self._check_workflow_defaults(value, node, entity, prop_where)
             elif prop.type == "workflow":
                 if not isinstance(value, str):
                     self._error(prop_where, "Identyfikator workflow musi być tekstem.")
@@ -445,6 +447,79 @@ class Validator:
                     self._error(prop_where, "Wskaż aktywny workflow z wyzwalaczem ręcznym.")
 
         self._check_component_rules(node, entity, where)
+
+    def _check_workflow_defaults(
+        self,
+        value: object,
+        node: ViewNode,
+        entity: Entity | None,
+        where: str,
+    ) -> None:
+        """Validate form-field defaults against explicit scalar outputs only."""
+        if node.type != "form":
+            self._error(where, "Powiązania wyników workflow dotyczą tylko formularza.")
+            return
+        if not isinstance(value, dict):
+            self._error(where, "Wyniki workflow muszą być mapą nazw pól na powiązania.")
+            return
+        if len(value) > 100:
+            self._error(where, "Formularz może mieć najwyżej 100 powiązań workflow.")
+            return
+
+        selected_fields = node.props.get("fields")
+        if not isinstance(selected_fields, list) or any(
+            not isinstance(name, str) for name in selected_fields
+        ):
+            self._error(where, "Najpierw wybierz prawidłowe pola formularza.")
+            return
+        selected = set(selected_fields)
+
+        for field_name, raw_binding in value.items():
+            binding_where = f"{where}.{field_name}"
+            if not isinstance(field_name, str) or field_name not in selected:
+                self._error(binding_where, "Powiązanie musi wskazywać pole wybrane w formularzu.")
+                continue
+            if entity is None:
+                self._error(binding_where, "Powiązanie wymaga istniejącej encji formularza.")
+                continue
+            field = next((item for item in entity.fields if item.name == field_name), None)
+            if field is None:
+                self._error(binding_where, "Powiązanie wskazuje nieistniejące pole encji.")
+                continue
+            if not isinstance(raw_binding, dict) or set(raw_binding) != {"workflow_id", "output"}:
+                self._error(binding_where, "Powiązanie wymaga tylko workflow_id i output.")
+                continue
+            workflow_id = raw_binding.get("workflow_id")
+            output_name = raw_binding.get("output")
+            if not isinstance(workflow_id, str) or not isinstance(output_name, str):
+                self._error(binding_where, "Wskaż workflow i jego zadeklarowany wynik.")
+                continue
+
+            workflow = next((item for item in self.bp.workflows if item.id == workflow_id), None)
+            if workflow is None or not workflow.enabled or workflow.trigger.event != "manual":
+                self._error(binding_where, "Wskaż aktywny workflow ręczny.")
+                continue
+            output = next((item for item in workflow.outputs if item.name == output_name), None)
+            if output is None:
+                self._error(binding_where, "Wskaż wynik zadeklarowany przez wybrany workflow.")
+                continue
+
+            allowed_types = {
+                "text": {"text"},
+                "long_text": {"text"},
+                "email": {"text"},
+                "phone": {"text"},
+                "integer": {"number"},
+                "decimal": {"number"},
+                "boolean": {"boolean"},
+            }
+            expected = allowed_types.get(field.type.value, set())
+            if output.value_type not in expected:
+                self._error(
+                    binding_where,
+                    f"Wynik typu {output.value_type} nie pasuje do pola typu {field.type.value}; "
+                    "obsługiwane są zgodne pola tekstowe, liczbowe i logiczne.",
+                )
 
     def _check_field_reference(
         self,

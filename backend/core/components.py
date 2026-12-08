@@ -20,7 +20,10 @@ CATALOG_PATH = REPO_ROOT / "blueprint" / "schema" / "v1" / "components.json"
 # Typy właściwości. "entity", "field" i "field_list" to odwołania do modelu danych
 # i są sprawdzane względem encji z Blueprintu.
 PROP_TYPES = frozenset(
-    {"string", "number", "boolean", "enum", "entity", "field", "field_list", "workflow"}
+    {
+        "string", "number", "boolean", "enum", "entity", "field", "field_list",
+        "workflow", "workflow_defaults",
+    }
 )
 FIELD_TYPES = frozenset(
     {

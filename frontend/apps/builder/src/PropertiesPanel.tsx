@@ -6,6 +6,7 @@
 
 import type { ComponentRegistry, PropDefinition } from "@business-studio/components";
 import type { Blueprint, EntityField, ResponsiveLayout, ResponsiveSettings, ViewNode } from "@business-studio/renderer";
+import { formFieldWorkflowOutputs, retainFormWorkflowDefaults, type WorkflowFieldBindings } from "@business-studio/renderer";
 import { useId, useState } from "react";
 import { clearedEntityBindings, fieldOptionLabel, getEntityBindingDefaults, tableFilterFieldDefaults, tableFilterSupportsContains } from "./bindings";
 import { findAvailableFields, moveSelectedField, searchEntityFields, toggleSelectedField } from "./fieldList";
@@ -269,7 +270,10 @@ function PropEditor({
               const nextValue = event.target.value;
               if (def.type === "entity") {
                 const entity = blueprint.entities.find((candidate) => candidate.name === nextValue);
-                onChangeMany(entity ? getEntityBindingDefaults(node.type, entity) : clearedEntityBindings(node.type));
+                onChangeMany({
+                  ...(entity ? getEntityBindingDefaults(node.type, entity) : clearedEntityBindings(node.type)),
+                  ...(node.type === "form" ? { workflow_defaults: {} } : {}),
+                });
               } else {
                 onChange(name, nextValue || undefined);
               }
@@ -294,8 +298,95 @@ function PropEditor({
           fields={options}
           selected={selected}
           requiredFields={node.type === "form" ? options.filter((field) => field.required).map((field) => field.name) : []}
-          onChange={(next) => onChange(name, next)}
+          onChange={(next) => onChangeMany({
+            [name]: next,
+            ...(node.type === "form"
+              ? { workflow_defaults: retainFormWorkflowDefaults(node.props?.workflow_defaults, next) }
+              : {}),
+          })}
         />
+      );
+    }
+
+    case "workflow_defaults": {
+      const selected = Array.isArray(node.props?.fields)
+        ? node.props.fields.filter((field): field is string => typeof field === "string")
+        : [];
+      const entity = blueprint.entities.find((candidate) => candidate.name === node.props?.entity);
+      const selectedFields = selected.flatMap((fieldName) => {
+        const field = entity?.fields.find((candidate) => candidate.name === fieldName);
+        return field ? [field] : [];
+      });
+      const bindings = value && typeof value === "object" && !Array.isArray(value)
+        ? value as WorkflowFieldBindings
+        : {};
+      const updateBinding = (fieldName: string, binding: { workflow_id: string; output: string } | undefined) => {
+        const next = { ...bindings };
+        if (binding) next[fieldName] = binding;
+        else delete next[fieldName];
+        onChange(name, next);
+      };
+
+      return (
+        <fieldset className="bs-prop bs-form-workflow-defaults">
+          <legend>{def.label}</legend>
+          <small>Wynik pojawi się jako wartość początkowa. Ręczna edycja pola pozostaje nienaruszona.</small>
+          {selectedFields.length === 0 ? (
+            <p role="status">Wybierz najpierw pola formularza.</p>
+          ) : selectedFields.map((field) => {
+            const compatible = formFieldWorkflowOutputs(field, blueprint.workflows ?? []);
+            const workflows = [...new Map(compatible.map(({ workflow }) => [workflow.id, workflow])).values()];
+            const binding = bindings[field.name];
+            const workflow = workflows.find((candidate) => candidate.id === binding?.workflow_id);
+            const outputs = compatible.filter((item) => item.workflow.id === workflow?.id).map((item) => item.output);
+            const workflowSelectId = `${id}-${field.name}-workflow`;
+            const outputSelectId = `${id}-${field.name}-output`;
+            return (
+              <div className="bs-form-workflow-default-row" key={field.name}>
+                <strong>{field.label || field.name}</strong>
+                {workflows.length === 0 ? (
+                  <small role="status">Brak aktywnego workflow ręcznego z wynikiem zgodnym z typem {field.type}.</small>
+                ) : (
+                  <>
+                    <label htmlFor={workflowSelectId} className="bs-prop">
+                      <span>Workflow</span>
+                      <select
+                        id={workflowSelectId}
+                        aria-label={`Workflow dla pola ${field.label || field.name}`}
+                        value={workflow?.id ?? ""}
+                        onChange={(event) => {
+                          const nextWorkflow = workflows.find((candidate) => candidate.id === event.target.value);
+                          const firstOutput = compatible.find((item) => item.workflow.id === nextWorkflow?.id)?.output;
+                          updateBinding(field.name, nextWorkflow && firstOutput
+                            ? { workflow_id: nextWorkflow.id, output: firstOutput.name }
+                            : undefined);
+                        }}
+                      >
+                        <option value="">— brak powiązania —</option>
+                        {workflows.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.name}</option>)}
+                      </select>
+                    </label>
+                    <label htmlFor={outputSelectId} className="bs-prop">
+                      <span>Wynik</span>
+                      <select
+                        id={outputSelectId}
+                        aria-label={`Wynik workflow dla pola ${field.label || field.name}`}
+                        value={outputs.some((output) => output.name === binding?.output) ? binding?.output : ""}
+                        disabled={!workflow || outputs.length === 0}
+                        onChange={(event) => updateBinding(field.name, workflow && event.target.value
+                          ? { workflow_id: workflow.id, output: event.target.value }
+                          : undefined)}
+                      >
+                        <option value="">— wybierz wynik —</option>
+                        {outputs.map((output) => <option key={output.name} value={output.name}>{output.label} · {output.name}</option>)}
+                      </select>
+                    </label>
+                  </>
+                )}
+              </div>
+            );
+          })}
+        </fieldset>
       );
     }
 

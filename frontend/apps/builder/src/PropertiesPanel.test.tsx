@@ -17,6 +17,70 @@ const entity: Entity = {
 };
 
 describe("PropertiesPanel field picker", () => {
+  it("offers manual workflow outputs only for selected form fields with matching types", () => {
+    const blueprint = emptyBlueprint();
+    blueprint.entities = [{
+      ...entity,
+      fields: [...entity.fields, { name: "aktywny", label: "Aktywny", type: "boolean" }],
+    }];
+    blueprint.workflows = [
+      {
+        id: "text-defaults",
+        name: "Domyślna nazwa",
+        trigger: { event: "manual" },
+        steps: [{ type: "set_variable", name: "name", value: "Nowy" }],
+        outputs: [{ name: "name", label: "Nazwa" }],
+      },
+      {
+        id: "number-defaults",
+        name: "Domyślna kwota",
+        trigger: { event: "manual" },
+        steps: [{ type: "set_variable", name: "amount", value: 12 }],
+        outputs: [{ name: "amount", label: "Kwota", value_type: "number" }],
+      },
+      {
+        id: "boolean-defaults",
+        name: "Domyślny status",
+        trigger: { event: "manual" },
+        steps: [{ type: "set_variable", name: "active", value: true }],
+        outputs: [{ name: "active", label: "Aktywny", value_type: "boolean" }],
+      },
+      {
+        id: "disabled-workflow",
+        name: "Wyłączony workflow",
+        enabled: false,
+        trigger: { event: "manual" },
+        steps: [{ type: "set_variable", name: "name", value: "Nie" }],
+        outputs: [{ name: "name", label: "Nazwa" }],
+      },
+    ];
+    const markup = renderToStaticMarkup(
+      <PropertiesPanel
+        registry={createBuiltinRegistry()}
+        blueprint={blueprint}
+        node={{
+          id: "form-klient",
+          type: "form",
+          props: { entity: "klient", fields: ["nazwa", "wartosc", "aktywny"], workflow_defaults: {} },
+          children: [],
+        }}
+        responsiveViewport="desktop"
+        onResponsiveChange={() => undefined}
+        onChange={() => undefined}
+        onChangeMany={() => undefined}
+      />,
+    );
+
+    expect(markup).toContain("Wyniki workflow");
+    expect(markup).toContain('id="prop-workflow_defaults-nazwa-workflow"');
+    expect(markup).toContain('id="prop-workflow_defaults-wartosc-workflow"');
+    expect(markup).toContain('id="prop-workflow_defaults-aktywny-workflow"');
+    expect(markup).toContain("Domyślna nazwa");
+    expect(markup).toContain("Domyślna kwota");
+    expect(markup).toContain("Domyślny status");
+    expect(markup).not.toContain("Wyłączony workflow");
+  });
+
   it("shows declared manual workflow outputs for text bindings", () => {
     const blueprint = emptyBlueprint();
     blueprint.workflows = [{

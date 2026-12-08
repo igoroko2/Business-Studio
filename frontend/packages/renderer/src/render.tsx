@@ -10,6 +10,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, typ
 
 import type { Entity, EntityField, ResponsiveLayout, ViewNode, Workflow, WorkflowOutputValue, WorkflowParameter } from "./blueprint";
 import { aggregate, buildRelationLookupRequests, groupSum, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, tableFilterConfig, type Aggregate, type DataPage, type DataRecord, type DataSource } from "./data";
+import { mergeUntouchedFormValues, resolveFormWorkflowDefaults } from "./formBindings";
 
 const EMPTY_COLUMNS: string[] = [];
 const EMPTY_RECORDS: DataRecord[] = [];
@@ -657,17 +658,26 @@ function FormView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
   const entity = prop(node, "entity", "");
   const fields = prop<string[]>(node, "fields", []);
   const definition = ctx.entities.find((item) => item.name === entity);
+  const workflowDefaults = useMemo(
+    () => resolveFormWorkflowDefaults(fields, definition, node.props?.workflow_defaults, ctx.workflowOutputs),
+    [fields, definition, node.props?.workflow_defaults, ctx.workflowOutputs],
+  );
   const [values, setValues] = useState<Record<string, unknown>>(() =>
     Object.fromEntries(
       fields.map((name) => {
         const field = definition?.fields.find((item) => item.name === name);
-        return [name, field?.default ?? ""];
+        return [name, workflowDefaults[name] ?? field?.default ?? ""];
       }),
     ),
   );
+  const [touchedFields, setTouchedFields] = useState<Set<string>>(() => new Set());
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const runtime = ctx.mode === "runtime";
+
+  useEffect(() => {
+    setValues((current) => mergeUntouchedFormValues(current, fields, touchedFields, definition, workflowDefaults));
+  }, [fields, definition, workflowDefaults, touchedFields]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -676,7 +686,11 @@ function FormView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
     setError(null);
     try {
       await ctx.onSubmit(entity, values);
-      setValues(Object.fromEntries(fields.map((name) => [name, ""])));
+      setValues(Object.fromEntries(fields.map((name) => {
+        const field = definition?.fields.find((item) => item.name === name);
+        return [name, workflowDefaults[name] ?? field?.default ?? ""];
+      })));
+      setTouchedFields(new Set());
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
@@ -702,7 +716,10 @@ function FormView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
                 ? ctx.entities.find((entity) => entity.name === field.target)?.display_field ??
                   ctx.entities.find((entity) => entity.name === field.target)?.fields.find((item) => item.type !== "relation")?.name
                 : undefined}
-              onChange={(value) => setValues((current) => ({ ...current, [name]: value }))}
+              onChange={(value) => {
+                setTouchedFields((current) => new Set(current).add(name));
+                setValues((current) => ({ ...current, [name]: value }));
+              }}
             />
           </label>
         );
