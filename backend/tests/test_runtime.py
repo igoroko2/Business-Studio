@@ -976,3 +976,74 @@ def test_admin_can_link_any_existing_record_but_not_missing_one(blueprint, engin
     assert linked.status_code == 201
     assert linked.json()["customer_id"] == other["id"]
     assert missing.status_code == 422
+
+
+def test_workflow_create_cannot_link_unreadable_relation_target(blueprint, engine):
+    from core.blueprint import CreateRecordStep
+
+    _grant_customer_read(blueprint, Scope.OWN)
+    blueprint.workflows = [
+        Workflow(
+            id="create_task_with_foreign_customer",
+            name="Zadanie z cudzym klientem",
+            trigger=WorkflowTrigger(event="manual"),
+            steps=[
+                CreateRecordStep(
+                    type="create_record",
+                    entity="task",
+                    values={"title": "Zadanie", "customer_id": 1},
+                )
+            ],
+        )
+    ]
+    apply_schema(engine, blueprint)
+    admin = RuntimePrincipal(role="admin", user_id="u-admin")
+    owner = RuntimePrincipal(role="owner", user_id="u-1")
+    RecordStore(blueprint, engine).create("customer", {"name": "Cudzy"}, admin)
+
+    result = WorkflowExecutor(blueprint, engine).dispatch(
+        "manual", None, None, owner, workflow_id="create_task_with_foreign_customer"
+    )
+
+    assert result[0]["status"] == "failed"
+    assert "nie istnieje lub jest niedostępny" in result[0]["error"]
+    assert RecordStore(blueprint, engine).list("task", owner, Scope.OWN) == []
+
+
+def test_workflow_update_cannot_link_unreadable_relation_target(blueprint, engine):
+    from core.blueprint import UpdateRecordStep
+
+    _grant_customer_read(blueprint, Scope.OWN)
+    blueprint.workflows = [
+        Workflow(
+            id="update_task_with_foreign_customer",
+            name="Zmień klienta zadania",
+            trigger=WorkflowTrigger(event="manual"),
+            steps=[
+                UpdateRecordStep(
+                    type="update_record",
+                    entity="task",
+                    record_id=1,
+                    values={"customer_id": 2},
+                )
+            ],
+        )
+    ]
+    apply_schema(engine, blueprint)
+    admin = RuntimePrincipal(role="admin", user_id="u-admin")
+    owner = RuntimePrincipal(role="owner", user_id="u-1")
+    store = RecordStore(blueprint, engine)
+    own_customer = store.create("customer", {"name": "Mój"}, owner)
+    task = store.create(
+        "task", {"title": "Zadanie", "customer_id": own_customer["id"]}, owner
+    )
+    foreign_customer = store.create("customer", {"name": "Cudzy"}, admin)
+    assert (task["id"], foreign_customer["id"]) == (1, 2)
+
+    result = WorkflowExecutor(blueprint, engine).dispatch(
+        "manual", None, None, owner, workflow_id="update_task_with_foreign_customer"
+    )
+
+    assert result[0]["status"] == "failed"
+    assert "nie istnieje lub jest niedostępny" in result[0]["error"]
+    assert store.get("task", task["id"], owner, Scope.OWN)["customer_id"] == own_customer["id"]
