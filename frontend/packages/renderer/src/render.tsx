@@ -87,11 +87,14 @@ function renderLeaf(node: ViewNode, ctx: RenderContext): ReactNode {
 function ButtonView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactNode {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const enabled = ctx.mode === "runtime" && node.props?.action === "run_workflow";
+  const workflowId = node.props?.workflow_id;
+  const hasConfiguredAction = node.props?.action === "run_workflow" &&
+    typeof workflowId === "string" && workflowId.trim().length > 0 && Boolean(ctx.onAction);
+  const enabled = ctx.mode === "runtime" && hasConfiguredAction;
+  const needsConfiguration = ctx.mode === "runtime" && !hasConfiguredAction;
 
   async function activate() {
     if (!enabled) return;
-    const workflowId = node.props?.workflow_id;
     if (typeof workflowId !== "string" || !workflowId || !ctx.onAction) {
       setError("Przycisk nie ma prawidłowo skonfigurowanego workflow.");
       return;
@@ -109,9 +112,10 @@ function ButtonView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
 
   return (
     <>
-      <button type="button" disabled={busy} onClick={() => void activate()}>
+      <button type="button" disabled={busy || needsConfiguration} onClick={() => void activate()}>
         {busy ? "Uruchamiam…" : prop(node, "text", "Przycisk")}
       </button>
+      {needsConfiguration && <p role="status">Przypisz do przycisku aktywny workflow ręczny w Builderze.</p>}
       {error && <p className="bs-error" role="alert">{error}</p>}
     </>
   );

@@ -54,6 +54,30 @@ describe("layout rendered from Blueprint", () => {
     expect(html).toContain("--bs-width-mobile:100%");
   });
 
+  it("disables Runtime buttons without an action and explains how to configure them", () => {
+    const root: ViewNode = { id: "save", type: "button", props: { text: "Zapisz" }, children: [] };
+    const html = renderToStaticMarkup(
+      <RenderView root={root} ctx={{ data: new SampleDataSource([]), entities: [], mode: "runtime", onAction: async () => undefined }} />,
+    );
+    expect(html).toContain('<button type="button" disabled="">Zapisz</button>');
+    expect(html).toContain('role="status"');
+    expect(html).toContain("Przypisz do przycisku aktywny workflow ręczny w Builderze.");
+  });
+
+  it("keeps Runtime buttons enabled when a manual workflow action is configured", () => {
+    const root: ViewNode = {
+      id: "save",
+      type: "button",
+      props: { text: "Zapisz", action: "run_workflow", workflow_id: "save-record" },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView root={root} ctx={{ data: new SampleDataSource([]), entities: [], mode: "runtime", onAction: async () => undefined }} />,
+    );
+    expect(html).toContain('<button type="button">Zapisz</button>');
+    expect(html).not.toContain("Przypisz do przycisku aktywny workflow ręczny w Builderze.");
+  });
+
   it("renders relation fields as choices with readable record labels", () => {
     const root: ViewNode = {
       id: "root",
