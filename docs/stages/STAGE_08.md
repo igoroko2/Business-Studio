@@ -1,6 +1,6 @@
 # Etap 8 — Professional Builder & UI/UX
 
-**Status:** PR #28–#35 są scalone do `main` (aktualny merge `ecaf3d59347915a94878b9086bf364ddc0491b6e`). PR #35 naprawił SEC-08; CI i PostgreSQL integration przeszły. Gałąź `codex/stage-8-runtime-table-query` zawiera serwerową paginację tabel i lokalnie przechodzi testy; PR/CI jeszcze nie ma. 8.0–8.2 ukończone, 8.3–8.6 częściowo wdrożone, a odbiór 8.7 pozostaje otwarty.
+**Status:** PR #28–#35 są scalone do `main` (merge `ecaf3d59347915a94878b9086bf364ddc0491b6e`). PR #35 naprawił SEC-08; CI i PostgreSQL integration przeszły. Wypchnięta gałąź `codex/stage-8-runtime-table-query` (commit `e03d0cd`) dodaje serwerową paginację tabel i przechodzi lokalne testy. Draft PR nie został utworzony, bo integracja GitHub zwraca 403; musi go utworzyć użytkownik. 8.0–8.2 ukończone, 8.3–8.6 częściowo wdrożone, a odbiór 8.7 pozostaje otwarty.
 
 ## 1. Cel i granice
 
@@ -204,12 +204,12 @@ Business Studio jest wewnętrznym narzędziem firmy wdrożeniowej, nie publiczny
 - Gałąź `codex/stage-8-runtime-table-query` dodaje serwerowe wyszukiwanie po wybranych kolumnach, `contains`/`equals`, sortowanie i stronicowanie; nazwy pól są sprawdzane z definicją encji, a zapytania nadal respektują uprawnienia `all`/`own`.
 - Żądania tabeli są anulowane po zmianie wyszukiwania lub strony, aby odrzucić przestarzałe wyniki.
 - Weryfikacja gałęzi: backend **211 passed, 5 skipped**; frontend **126 passed**; Ruff, cztery TypeScript projekty, buildy Vite obu aplikacji i `git diff --check` — zaliczone. Pięć testów wymaga PostgreSQL; dla tej gałęzi należy uruchomić job PostgreSQL w CI.
-- Zmiana jest lokalna, jeszcze bez PR. Nie wykonano testów wizualnych; użytkownik obsługuje przeglądarkę sam.
+- Zmiana jest wypchnięta na `codex/stage-8-runtime-table-query`, ale jeszcze bez PR. Integracja GitHub odmówiła tworzenia PR (403). Nie wykonano testów wizualnych; użytkownik obsługuje przeglądarkę sam.
 
 ### Stan SEC-08 po PR #35
 
 - SEC-08 jest zamknięte dla opisanej luki workflow po scaleniu PR #35.
-- Otwarty PR #36 na tej samej starej gałęzi nie zawiera dodatkowego kodu SEC-08 względem `main`; porównanie wykazuje tylko cztery pliki dokumentacji, w tym konflikt `docs/PROJECT_STATUS.md`. Zalecenie: zamknąć PR #36, nie scalać jego nieaktualnego statusu.
+- PR #36 na starej gałęzi został zamknięty przez użytkownika. Nie zawierał dodatkowego kodu SEC-08 względem `main`; porównanie wykazało tylko cztery nieaktualne pliki dokumentacji, w tym konflikt `docs/PROJECT_STATUS.md`. Nie scalać tego PR.
 
 ## 7. Kryteria akceptacji Etapu 8
 

@@ -5,8 +5,8 @@
 - **Etap:** 8 — Professional Builder & UI/UX.
 - **Podetap:** 8 — Professional Builder & UI/UX. PR #28–#35 są scalone; 8.0–8.2 ukończone, 8.3–8.6 częściowo wdrożone, 8.7 (odbiór) otwarty.
 - **Baza audytu:** `main` po scaleniu PR #35, commit `ecaf3d59347915a94878b9086bf364ddc0491b6e`.
-- **Bieżąca gałąź:** `codex/stage-8-runtime-table-query` — serwerowe stronicowanie tabel; zmiany i testy lokalne gotowe do PR, bez CI do czasu jego utworzenia.
-- **PR #36:** otwarty, ale SEC-08 jest już w PR #35. Porównanie z aktualnym `main` pokazuje wyłącznie cztery pliki dokumentacji; PR ma konflikt w `docs/PROJECT_STATUS.md`. Zalecenie: zamknąć PR #36 zamiast scalać stare statusy.
+- **Bieżąca gałąź:** `codex/stage-8-runtime-table-query` — serwerowe stronicowanie tabel, commit `e03d0cd`, wypchnięte; testy lokalne przeszły. PR i CI oczekują na ręczne utworzenie przez użytkownika, bo integracja GitHub zwraca 403 przy tworzeniu PR.
+- **PR #36:** zamknięty przez użytkownika 2026-12-08; SEC-08 jest już w scalonym PR #35. PR #36 zawierał wyłącznie nieaktualne dokumenty i miał konflikt w `docs/PROJECT_STATUS.md`; nie scalać.
 - **Roadmap źródłowy:** [MASTER_ROADMAP.md](MASTER_ROADMAP.md) — śledzona w repozytorium kopia zatwierdzonego planu etapów 8–15.
 - **Zakres zatwierdzony przez użytkownika:** realizacja etapów 8–15 etapami.
 
@@ -169,4 +169,4 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Utworzyć draft PR z `codex/stage-8-runtime-table-query` i sprawdzić CI/PostgreSQL. Po scaleniu kontynuować odbiór 8.7: test E2E i checklistę ręczną, którą klika użytkownik, oraz bezpieczny test publikacji/wdrożenia. Deployment Manager nie jest włączony w Compose urządzenia testowego; nie montować Docker socketu jako obejścia. Nie wykonano testu wizualnego w przeglądarce ani testu Raspberry Pi.
+Użytkownik powinien utworzyć draft PR z `codex/stage-8-runtime-table-query`, a następnie sprawdzić CI/PostgreSQL. Integracja GitHub nie ma uprawnień do tworzenia PR (403). Po scaleniu kontynuować odbiór 8.7: test E2E i checklistę ręczną, którą klika użytkownik, oraz bezpieczny test publikacji/wdrożenia. Deployment Manager nie jest włączony w Compose urządzenia testowego; nie montować Docker socketu jako obejścia. Nie wykonano testu wizualnego w przeglądarce ani testu Raspberry Pi.
