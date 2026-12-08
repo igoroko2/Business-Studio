@@ -1,6 +1,6 @@
 /** Blueprint Data Model Builder — encje, pola, relacje i podstawowe walidacje. */
 
-import type { Entity, EntityField, FieldType } from "@business-studio/renderer";
+import type { Blueprint, Entity, EntityField, FieldType } from "@business-studio/renderer";
 import { useRef, useState } from "react";
 import { EntityDiagram } from "./EntityDiagram";
 import { compareModelSchemas } from "./schemaChanges";
@@ -25,7 +25,7 @@ const TEXT_TYPES = new Set<FieldType>(["text", "long_text", "email", "phone"]);
 const NUMBER_TYPES = new Set<FieldType>(["integer", "decimal"]);
 
 interface Props {
-  entities: Entity[];
+  blueprint: Pick<Blueprint, "entities" | "pages" | "roles" | "workflows">;
   baselineEntities: Entity[];
   onChange: (entities: Entity[]) => void;
 }
@@ -108,7 +108,8 @@ function FieldDefault({ field, onChange }: { field: EntityField; onChange: (valu
   );
 }
 
-export function DataModelPanel({ entities, baselineEntities, onChange }: Props) {
+export function DataModelPanel({ blueprint, baselineEntities, onChange }: Props) {
+  const { entities } = blueprint;
   const [selectedIndex, setSelectedIndex] = useState<number | null>(entities.length ? 0 : null);
   const [showDiagram, setShowDiagram] = useState(true);
   const [pendingRemoval, setPendingRemoval] = useState<PendingRemoval | null>(null);
@@ -116,9 +117,9 @@ export function DataModelPanel({ entities, baselineEntities, onChange }: Props) 
   const selected = selectedIndex === null ? null : entities[selectedIndex] ?? null;
   const schemaChanges = compareModelSchemas(baselineEntities, entities);
   const removalPlan = pendingRemoval?.kind === "entity"
-    ? planEntityRemoval(pendingRemoval.entityName, entities, baselineEntities)
+    ? planEntityRemoval(pendingRemoval.entityName, entities, baselineEntities, blueprint)
     : pendingRemoval
-      ? planFieldRemoval(pendingRemoval.entityName, pendingRemoval.fieldIndex, entities, baselineEntities)
+      ? planFieldRemoval(pendingRemoval.entityName, pendingRemoval.fieldIndex, entities, baselineEntities, blueprint)
       : null;
 
   function replaceEntity(index: number, updated: Entity) {

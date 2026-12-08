@@ -723,7 +723,7 @@ export function Builder({ initial }: { initial?: Blueprint }) {
         {mode === "data" ? (
           <main id="bs-main-content" className="bs-model-canvas" tabIndex={-1}>
             <DataModelPanel
-              entities={state.blueprint.entities}
+              blueprint={state.blueprint}
               baselineEntities={baselineEntities}
               onChange={(entities) => dispatch({ type: "setEntities", entities })}
             />
