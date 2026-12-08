@@ -103,6 +103,41 @@ def test_preview_key_is_required_and_invalid_blueprint_is_rejected(tmp_path, blu
         manager.close()
 
 
+def test_fixed_preview_port_uses_stable_public_https_url(tmp_path):
+    manager = PreviewManager(
+        ACCESS_KEY,
+        root=tmp_path / "previews",
+        preview_port=8790,
+        public_url="https://studio.example.ts.net:8445",
+    )
+    try:
+        assert manager.max_previews == 1
+        assert manager._free_port() == 8790
+        assert manager._preview_url(8790, "preview-token") == (
+            "https://studio.example.ts.net:8445/#token=preview-token"
+        )
+    finally:
+        manager.close()
+
+
+@pytest.mark.parametrize(
+    "public_url",
+    [
+        "studio.example.ts.net:8445",
+        "https://user:password@studio.example.ts.net:8445",
+        "https://studio.example.ts.net:0",
+        "https://studio.example.ts.net:99999",
+        "https://studio.example.ts.net:8445/preview",
+        "https://studio.example.ts.net:8445/?next=/crm",
+        "https://studio.example.ts.net:8445/?",
+        "https://studio.example.ts.net:8445/#",
+    ],
+)
+def test_preview_rejects_non_origin_public_url(tmp_path, public_url):
+    with pytest.raises(ValueError, match="Publiczny URL podglądu"):
+        PreviewManager(ACCESS_KEY, root=tmp_path / "previews", public_url=public_url)
+
+
 def test_idle_preview_is_stopped_and_removed(tmp_path, blueprint_document, runtime_ui_dir):
     root = tmp_path / "business-studio-previews"
     manager = PreviewManager(

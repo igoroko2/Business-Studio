@@ -102,6 +102,7 @@ Na lokalnym komputerze Docker nie jest zainstalowany.
 
 - [Architektura](docs/ARCHITEKTURA.md)
 - [Wdrożenia, wersjonowanie i backupy](deploy/README.md)
+- [Instalacja testowa na Raspberry Pi](deploy/studio/README.md)
 - [Workflow Engine](docs/WORKFLOWS.md)
 - [Live Preview](docs/LIVE_PREVIEW.md)
 - [Licencjonowanie Runtime](docs/LICENCJE.md)

@@ -15,6 +15,7 @@ from typing import Annotated, Any
 
 from fastapi import Body, FastAPI, Request
 from fastapi.responses import JSONResponse
+from starlette.staticfiles import StaticFiles
 
 from core.blueprint import FORMAT_VERSION, blueprint_json_schema
 from core.components import load_catalog
@@ -34,12 +35,14 @@ def create_app(
     runtime: RuntimeConfig | None = None,
     preview_manager: PreviewManager | None = None,
     deployment_manager: DeploymentManager | None = None,
+    builder_ui_dir: Path | None = None,
 ) -> FastAPI:
     """Fabryka aplikacji FastAPI (wzorzec create_app ze Smart Home Registry)."""
 
     if preview_manager is None:
         access_key = os.environ.get("BUSINESS_STUDIO_PREVIEW_KEY")
         if access_key:
+            preview_port = os.environ.get("BUSINESS_STUDIO_PREVIEW_PORT")
             preview_manager = PreviewManager(
                 access_key,
                 root=Path(
@@ -50,6 +53,8 @@ def create_app(
                 ),
                 bind_host=os.environ.get("BUSINESS_STUDIO_PREVIEW_BIND_HOST", "127.0.0.1"),
                 public_host=os.environ.get("BUSINESS_STUDIO_PREVIEW_PUBLIC_HOST"),
+                public_url=os.environ.get("BUSINESS_STUDIO_PREVIEW_PUBLIC_URL"),
+                preview_port=int(preview_port) if preview_port else None,
                 runtime_ui_dir=(
                     Path(os.environ["BUSINESS_STUDIO_RUNTIME_UI_DIR"])
                     if os.environ.get("BUSINESS_STUDIO_RUNTIME_UI_DIR")
@@ -162,6 +167,20 @@ def create_app(
                 for p in result.problems
             ],
         }
+
+    if builder_ui_dir is None:
+        configured_builder_dir = os.environ.get("BUSINESS_STUDIO_BUILDER_UI_DIR")
+        builder_ui_dir = (
+            Path(configured_builder_dir)
+            if configured_builder_dir
+            else Path(__file__).resolve().parents[2]
+            / "frontend"
+            / "apps"
+            / "builder"
+            / "dist"
+        )
+    if (builder_ui_dir / "index.html").is_file():
+        app.mount("/", StaticFiles(directory=builder_ui_dir, html=True), name="builder-ui")
 
     return app
 
