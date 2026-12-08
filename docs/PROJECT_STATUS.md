@@ -3,8 +3,10 @@
 ## Aktualny etap
 
 - **Etap:** 8 — Professional Builder & UI/UX.
-- **Podetap:** 8 — Professional Builder & UI/UX. PR #28–#32 są scalone; bieżący zakres to zagnieżdżone menu i routing stron na gałęzi `codex/stage-8-menu-routing`.
-- **Baza audytu:** `main` po scaleniu PR #32, commit `919f123330bad62a53966fa8e456e7ab9050413e`.
+- **Podetap:** 8 — Professional Builder & UI/UX. PR #28–#35 są scalone; 8.0–8.2 ukończone, 8.3–8.6 częściowo wdrożone, 8.7 (odbiór) otwarty.
+- **Baza audytu:** `main` po scaleniu PR #35, commit `ecaf3d59347915a94878b9086bf364ddc0491b6e`.
+- **Bieżąca gałąź:** `codex/stage-8-runtime-table-query` — serwerowe stronicowanie tabel, commit `e03d0cd`, wypchnięte; testy lokalne przeszły. PR i CI oczekują na ręczne utworzenie przez użytkownika, bo integracja GitHub zwraca 403 przy tworzeniu PR.
+- **PR #36:** zamknięty przez użytkownika 2026-12-08; SEC-08 jest już w scalonym PR #35. PR #36 zawierał wyłącznie nieaktualne dokumenty i miał konflikt w `docs/PROJECT_STATUS.md`; nie scalać.
 - **Roadmap źródłowy:** [MASTER_ROADMAP.md](MASTER_ROADMAP.md) — śledzona w repozytorium kopia zatwierdzonego planu etapów 8–15.
 - **Zakres zatwierdzony przez użytkownika:** realizacja etapów 8–15 etapami.
 
@@ -16,7 +18,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 - Tailscale na Raspberry Pi kieruje port `8444` do Buildera (`8770`), a `8445` do Preview (`8790`).
 - Builder, Runtime i backend korzystają z App Blueprint; ten sam renderer obsługuje Canvas i Runtime.
 - Backend ma testy modeli danych, workflow, licencjonowania, Preview i Deployment Managera.
-- Wszystkie pięć checków GitHub Actions PR #31 (security-scan, frontend, backend, backend-postgres, runtime-image) zakończyło się powodzeniem.
+- CI i PostgreSQL integration PR #35 zakończyły się powodzeniem (runy GitHub #129 i #24).
 
 ## Wyniki audytu bazowego
 
@@ -150,6 +152,13 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 - Bieżąca gałąź nie ma jeszcze PR ani wyników CI. Ręcznego odbioru w przeglądarce nie wykonano zgodnie z prośbą użytkownika. Symbole ikon są obecnie ograniczonym zestawem znaków; dopracowanie ich wizualnej spójności i testy użytkowe pozostają otwarte.
 - Ograniczenie: ścieżki są statyczne; parametryzowane trasy stron nie są jeszcze obsługiwane.
 
+## Postęp po scaleniu PR #35
+
+- PR #35 scalił SEC-08: walidacja widoczności celów relacji działa wspólnie w `RecordStore.create/update`, więc obejmuje API CRUD i kroki workflow. Dwa testy regresji chronią create/update workflow; lokalna pełna regresja tej gałęzi przeszła.
+- Kandydat `codex/stage-8-runtime-table-query` dodaje serwerową stronę tabeli z wyszukiwaniem, filtrem, sortowaniem i liczbą wyników. Odpowiedź listy API pozostaje zgodna; całkowita liczba jest w `X-Total-Count`.
+- Pełna lokalna weryfikacja przed ostatnią zmianą anulowania żądań: backend **211 passed, 5 skipped**; frontend **126 passed**; Ruff, cztery TypeScript projekty, buildy Vite Buildera/Runtime UI i `git diff --check` — zaliczone. Pięć testów wymaga PostgreSQL; CI PR #35 ma zielony job PostgreSQL.
+- Nie wykonano testu wizualnego w przeglądarce ani na Raspberry Pi. Użytkownik wykonuje ręczny odbiór UI.
+
 ## Ryzyka i ograniczenia
 
 - Backup rejestru projektów Studio nie jest jeszcze automatyzowany; zostanie pokryty w audycie backupu Etapu 12.
@@ -160,4 +169,4 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Utworzyć draft PR dla wypchniętej gałęzi i sprawdzić jego CI. Po zielonym CI kontynuować projektowanie nawigacji (hierarchia, parametry i routing), a następnie przygotować checklistę odbioru Buildera oraz bezpieczny test publikacji/wdrożenia. Deployment Manager nie jest włączony w Compose urządzenia testowego; nie montować Docker socketu jako obejścia. Nie wykonano testu wizualnego w przeglądarce ani testu Raspberry Pi.
+Użytkownik powinien utworzyć draft PR z `codex/stage-8-runtime-table-query`, a następnie sprawdzić CI/PostgreSQL. Integracja GitHub nie ma uprawnień do tworzenia PR (403). Po scaleniu kontynuować odbiór 8.7: test E2E i checklistę ręczną, którą klika użytkownik, oraz bezpieczny test publikacji/wdrożenia. Deployment Manager nie jest włączony w Compose urządzenia testowego; nie montować Docker socketu jako obejścia. Nie wykonano testu wizualnego w przeglądarce ani testu Raspberry Pi.

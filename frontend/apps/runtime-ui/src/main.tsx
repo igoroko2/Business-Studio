@@ -4,13 +4,13 @@ import {
   RenderView,
   type Blueprint,
   type DataRecord,
-  type DataSource,
   type Page,
 } from "@business-studio/renderer";
 import { StrictMode, useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import { buildNavigationTree, findPageForPath, type NavigationNode } from "./navigation";
+import { RuntimeDataSource } from "./runtime-data";
 import "../../../packages/renderer/src/responsive.css";
 import "./runtime.css";
 
@@ -35,14 +35,6 @@ function requestHeaders(role?: string): Record<string, string> {
     ...(runtimeToken ? { Authorization: `Bearer ${runtimeToken}` } : {}),
     ...(previewToken && role ? { "X-Preview-Role": role } : {}),
   };
-}
-
-class RuntimeDataSource implements DataSource {
-  constructor(private readonly records: Record<string, DataRecord[]>) {}
-
-  list(entity: string): DataRecord[] {
-    return this.records[entity] ?? [];
-  }
 }
 
 async function responseError(response: Response): Promise<Error> {
@@ -161,7 +153,10 @@ function RuntimeApp() {
     return () => window.removeEventListener("popstate", syncRoute);
   }, [runtime]);
 
-  const data = useMemo(() => new RuntimeDataSource(runtime?.records ?? {}), [runtime?.records]);
+  const data = useMemo(
+    () => new RuntimeDataSource(runtime?.records ?? {}, () => requestHeaders(previewRole)),
+    [runtime?.records, previewRole],
+  );
   const page = runtime?.blueprint.pages.find((item) => item.id === pageId);
   const navigationTree = useMemo(() => buildNavigationTree(runtime?.blueprint.pages ?? []), [runtime?.blueprint.pages]);
 

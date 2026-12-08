@@ -3,9 +3,8 @@
 Baza przeglądu: main po PR #27, commit 45327e6b397e6d773f8076d47be77b55fc888b64 (2026-12-08).
 Pełne uzasadnienie, zakres i testy: [STAGES_1_7_REAUDIT.md](STAGES_1_7_REAUDIT.md).
 
-Status funkcjonalny zaktualizowano po PR #28–#32 na `main` (merge PR #32: `919f123`).
-SEC-08 ma poprawkę na wypchniętej gałęzi `codex/fix-workflow-relation-security`; pozostaje
-otwarte do PR, zielonego CI i scalenia.
+Status funkcjonalny zaktualizowano po PR #28–#35 na `main` (merge PR #35: `ecaf3d5`).
+SEC-08 zamknięto po scaleniu PR #35; jego CI i PostgreSQL integration przeszły.
 
 Status PR-ów: OPS-01/#25, OPS-02/#26 i OPS-03/#27 scalone. Wszystkie trzy zestawy kontroli CI po PR #27 przeszły. Fizyczny Raspberry Pi 5 nie był testowany. SEC-02, ENG-04 i brak skanów sekretów/obrazów pozostają otwarte.
 
@@ -32,8 +31,8 @@ Status PR-ów: OPS-01/#25, OPS-02/#26 i OPS-03/#27 scalone. Wszystkie trzy zesta
 | SEC-04 | P3 | 6/7 | **Otwarte:** API Studio (info, components, schema, blueprint validate) jest dołączone do wdrożonego Runtime bez auth; brak wspólnego limitu wielkości request body. |
 | SEC-05 | P3 | 7 | **Otwarte:** statyczny klucz Deployment API chroni operacje sterujące Docker Compose; brak audytu działań i limitu prób. Dostęp do API musi pozostać w zaufanej sieci. |
 | SEC-06 | P3 | 6/7 | **Częściowo mitigowane:** obrazy działają jako użytkownik nie-root, lecz generowany Compose nie ma pełnego hardeningu ani limitów zasobów; obrazy bazowe nie są przypięte digestem. |
-| SEC-07 | P3 | 4 | **Mitigowane w API; wspólna kontrola dla workflow jest w poprawce SEC-08:** brakujący i niedostępny cel relacji zwracają tę samą walidację. Zmiana w `RecordStore` czeka na PR/CI przed uznaniem ścieżki workflow za zabezpieczoną. |
-| SEC-08 | P2 | 4/5 | **Otwarte — poprawka oczekuje na PR/CI:** `RecordStore.create/update` wspólnie walidują widoczność celów relacji, więc kontrolę stosują API i workflow. Dodano regresje dla workflow create/update; lokalnie pełny backend: 207 passed, 5 skipped. Nie zamykać przed zielonym CI i scaleniem. |
+| SEC-07 | P3 | 4 | **Mitigowane w API i workflow:** brakujący i niedostępny cel relacji zwracają tę samą walidację; wspólną kontrolę egzekwuje `RecordStore`. |
+| SEC-08 | P2 | 4/5 | **Zamknięte PR #35:** `RecordStore.create/update` walidują widoczność relacji w API i krokach workflow. Dodano regresje dla create/update workflow; lokalnie 207 passed/5 skipped, CI i PostgreSQL integration PR #35 — sukces. |
 | ENG-02 | P3 | 2/5 | **Naprawione dla encji delete:** walidator sprawdza istnienie encji w delete_record; integracje nieznane hostowi są ostrzeżeniem, bo ich rejestr jest runtime-hostowy. |
 | ENG-03 | P3 | 2/4 | **Zamknięte:** prefiks business_studio_ i nazwy pól systemowych są zarezerwowane w walidatorze. |
 | ENG-04 | P3 | 5 | **Otwarte — etap 10:** harmonogram przesuwa termin przed wykonaniem, więc awaria może zgubić uruchomienie. Brak trwałej kolejki, retry, idempotencji i odzyskiwania. CODEX_HANDOFF.md zawiera wymagania. |
@@ -43,13 +42,14 @@ Status PR-ów: OPS-01/#25, OPS-02/#26 i OPS-03/#27 scalone. Wszystkie trzy zesta
 | PERF-03 | P3 | 5 | **Otwarte — etap 10:** eventowe workflow wykonują się synchronicznie w request po zapisie CRUD; ciężkie wykonanie blokuje żądanie, skutki wcześniejszych kroków pozostają. |
 | PERF-04 | P3 | 7 | **Niezweryfikowana hipoteza:** zużycie pamięci przy wielu aplikacjach Compose nie zostało zmierzone na Pi 5. |
 | OPS-03 | P3 | 1 | **Częściowo zrealizowane PR #27:** pinowane akcje, timeouty, minimalne uprawnienia, npm lockfile/npm ci, pip/npm audit raportują. Skany sekretów i obrazów oraz blokowanie nowych HIGH/CRITICAL nie są wdrożone. |
-| BUILDER-01 | P1 | 3 | **Częściowo zamknięte:** PR #28–#32 dodały trwałe projekty, autosave, rewizje, przywracanie i archiwizację. Publikowanie/wdrożenie nie jest jeszcze połączone z Builderem, a pełny odbiór pozostaje otwarty. |
-| RUNTIME-01 | P1 | 4 | **Częściowo zamknięte:** Runtime ma wyszukiwanie, konfigurowany filtr/sortowanie i lokalne stronicowanie wczytanego zbioru; przycisk może uruchomić ręczny workflow admina. Lista API nadal pobiera domyślnie najwyżej 100 rekordów, więc brak stronicowania serwerowego; Runtime UI nie ma edycji ani usuwania rekordów. |
+| BUILDER-01 | P1 | 3 | **Częściowo zamknięte:** PR #28–#35 dodały trwałe projekty, autosave, rewizje, przywracanie, archiwizację i routing. Publikowanie/wdrożenie nie jest jeszcze połączone z Builderem, a pełny odbiór pozostaje otwarty. |
+| RUNTIME-01 | P1 | 4 | **Częściowo zamknięte:** `main` nadal pobiera najwyżej 100 rekordów; gałąź `codex/stage-8-runtime-table-query` dodaje serwerową paginację, wyszukiwanie, filtr/sort i total, ale wymaga CI/merge. Tabela nadal nie edytuje ani nie usuwa rekordów. |
 | DOC-01 | P2 | 6 | **Zamknięte:** `docs/LICENCJE.md` opisuje format v2 i TrustStore zgodnie z bieżącym Runtime; testy formatu i walidacji licencji są w `backend/tests/test_licensing.py`. |
 
 ## Testy i ograniczenia
 
-- Bieżąca gałąź poprawki SEC-08: backend **207 passed, 5 skipped**; lokalny Ruff i `git diff --check` — zaliczone. Pięć przypadków wymaga `TEST_DATABASE_URL` wskazującego PostgreSQL; pozostały dwa ostrzeżenia deprecacyjne.
+- PR #35: GitHub CI run #129 i PostgreSQL integration run #24 — sukces; SEC-08 jest scalony.
+- Kandydat `codex/stage-8-runtime-table-query`: backend **211 passed, 5 skipped**; Vitest **126 passed**; Ruff, cztery TypeScript projekty, buildy Vite Buildera/Runtime UI i `git diff --check` — zaliczone. Pięć przypadków wymaga `TEST_DATABASE_URL`; branch nie ma jeszcze CI.
 - Lokalny Ruff: sukces.
 - Baza pierwotnego audytu po PR #27: 159 passed, 5 skipped, 2 deprecation warnings; skipped wymagały lokalnego PostgreSQL.
 - Po PR #27: GitHub CI, PostgreSQL integration i multi-arch build na commit 45327e6 zakończone sukcesem.

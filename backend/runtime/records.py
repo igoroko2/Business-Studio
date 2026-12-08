@@ -7,7 +7,7 @@ from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from sqlalchemy import delete, insert, select, update
+from sqlalchemy import String, cast, delete, func, insert, or_, select, update
 from sqlalchemy.engine import Engine
 
 from core.blueprint import Action, Blueprint, Entity, EntityField, FieldType, Scope
@@ -240,6 +240,109 @@ class RecordStore:
             rows = connection.execute(statement).mappings().all()
         return [dict(row) for row in rows]
 
+    def query(
+        self,
+        entity_name: str,
+        principal: RuntimePrincipal,
+        scope: Scope,
+        *,
+        limit: int = 100,
+        offset: int = 0,
+        search: str | None = None,
+        search_fields: list[str] | None = None,
+        filter_field: str | None = None,
+        filter_operator: str = "contains",
+        filter_value: str | None = None,
+        sort_field: str | None = None,
+        sort_order: str = "asc",
+    ) -> tuple[list[dict[str, Any]], int]:
+        """Return a permission-scoped, filtered page and its matching total.
+
+        Field names always come from the entity definition, and filter values
+        are bound through SQLAlchemy expressions. No user-provided SQL is run.
+        """
+        entity = self._entity(entity_name)
+        table = self.metadata.tables[entity_name]
+        fields = {field.name: field for field in entity.fields}
+        conditions = []
+
+        if scope is Scope.OWN:
+            assert_record_owner(principal, scope, principal.user_id)
+            conditions.append(table.c.created_by == principal.user_id)
+
+        search_text = (search or "").strip()
+        safe_search_fields = list(dict.fromkeys(search_fields or []))
+        if len(safe_search_fields) > 30 or any(name not in fields for name in safe_search_fields):
+            raise RecordValidationError("Wyszukiwanie zawiera niedozwolone pole.")
+        if search_text:
+            if not safe_search_fields:
+                raise RecordValidationError("Wyszukiwanie wymaga co najmniej jednej kolumny.")
+            pattern = _like_pattern(search_text)
+            conditions.append(
+                or_(
+                    *(
+                        cast(table.c[name], String).ilike(pattern, escape="\\")
+                        for name in safe_search_fields
+                    )
+                )
+            )
+
+        if filter_field and filter_value is not None and filter_value.strip():
+            field = fields.get(filter_field)
+            if field is None:
+                raise RecordValidationError("Filtr zawiera niedozwolone pole.")
+            column = table.c[filter_field]
+            if filter_operator == "contains":
+                conditions.append(
+                    cast(column, String).ilike(_like_pattern(filter_value.strip()), escape="\\")
+                )
+            elif filter_operator == "equals":
+                if field.type is FieldType.BOOLEAN:
+                    normalized = filter_value.strip().lower()
+                    if normalized not in {"true", "false"}:
+                        raise RecordValidationError(
+                            f"Filtr pola {filter_field!r} musi mieć wartość true albo false."
+                        )
+                    value: Any = normalized == "true"
+                elif field.type in {
+                    FieldType.TEXT,
+                    FieldType.LONG_TEXT,
+                    FieldType.EMAIL,
+                    FieldType.PHONE,
+                    FieldType.ENUM,
+                }:
+                    conditions.append(func.lower(column) == filter_value.strip().lower())
+                    value = None
+                else:
+                    value = validate_record(
+                        entity, {filter_field: filter_value.strip()}, partial=True
+                    )[filter_field]
+                if value is not None:
+                    conditions.append(column == value)
+            else:
+                raise RecordValidationError("Niedozwolony operator filtra.")
+
+        if sort_order not in {"asc", "desc"}:
+            raise RecordValidationError("Niedozwolony kierunek sortowania.")
+        if sort_field is not None and sort_field not in fields:
+            raise RecordValidationError("Sortowanie zawiera niedozwolone pole.")
+
+        ordering = table.c[sort_field] if sort_field else table.c.id
+        sort_expression = ordering.asc() if sort_order == "asc" else ordering.desc()
+        statement = select(table).order_by(sort_expression)
+        count_statement = select(func.count()).select_from(table)
+        if conditions:
+            statement = statement.where(*conditions)
+            count_statement = count_statement.where(*conditions)
+        if sort_field != "id":
+            statement = statement.order_by(table.c.id.asc())
+        statement = statement.limit(limit).offset(offset)
+
+        with self.engine.connect() as connection:
+            total = connection.execute(count_statement).scalar_one()
+            rows = connection.execute(statement).mappings().all()
+        return [dict(row) for row in rows], total
+
     def get(
         self,
         entity_name: str,
@@ -316,3 +419,9 @@ class RecordStore:
             result = connection.execute(statement)
         if result.rowcount == 0:
             raise RecordNotFound(record_id)
+
+
+def _like_pattern(value: str) -> str:
+    """Escape SQL LIKE metacharacters so search input is treated literally."""
+    escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"

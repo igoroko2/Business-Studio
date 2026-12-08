@@ -6,10 +6,12 @@
  * czy węzły są klikalne (tryb edycji).
  */
 
-import { Fragment, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 import type { Entity, EntityField, ResponsiveLayout, ViewNode } from "./blueprint";
-import { aggregate, groupSum, queryTableRecords, type Aggregate, type DataRecord, type DataSource } from "./data";
+import { aggregate, groupSum, queryTableRecords, type Aggregate, type DataPage, type DataRecord, type DataSource } from "./data";
+
+const EMPTY_COLUMNS: string[] = [];
 
 export interface RenderContext {
   data: DataSource;
@@ -114,25 +116,94 @@ function ButtonView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
 
 function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactNode {
   const entity = prop(node, "entity", "");
-  const columns = prop<string[]>(node, "columns", []);
+  const columns = prop<string[]>(node, "columns", EMPTY_COLUMNS);
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(0);
+  const [serverPage, setServerPage] = useState<DataPage | null>(null);
+  const [serverLoading, setServerLoading] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
   const searchable = prop(node, "searchable", true);
-  const filtered = queryTableRecords(ctx.data.list(entity), {
-    columns,
-    filterField: prop<string | undefined>(node, "filter_field", undefined),
-    filterOperator: prop<"contains" | "equals">(node, "filter_operator", "contains"),
-    filterValue: prop(node, "filter_value", ""),
-    sortField: prop<string | undefined>(node, "sort_field", undefined),
-    sortOrder: prop<"asc" | "desc">(node, "sort_order", "asc"),
-  }, searchable ? search : "");
+  const filterField = prop<string | undefined>(node, "filter_field", undefined);
+  const filterOperator = prop<"contains" | "equals">(node, "filter_operator", "contains");
+  const filterValue = prop(node, "filter_value", "");
+  const sortField = prop<string | undefined>(node, "sort_field", undefined);
+  const sortOrder = prop<"asc" | "desc">(node, "sort_order", "asc");
+  const queryPage = ctx.mode === "runtime" ? ctx.data.queryPage : undefined;
   const rawPageSize = prop(node, "page_size", 25);
   const pageSize = typeof rawPageSize === "number" && Number.isFinite(rawPageSize)
     ? Math.max(1, Math.min(200, Math.floor(rawPageSize)))
     : 25;
-  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const [page, setPage] = useState(0);
+
+  useEffect(() => {
+    if (!queryPage) {
+      setServerPage(null);
+      setServerLoading(false);
+      setServerError(null);
+      return;
+    }
+    let active = true;
+    const controller = new AbortController();
+    setServerPage(null);
+    setServerLoading(true);
+    setServerError(null);
+    void queryPage(entity, {
+      columns,
+      filterField,
+      filterOperator,
+      filterValue,
+      sortField,
+      sortOrder,
+      search: searchable ? search : "",
+      limit: pageSize,
+      offset: page * pageSize,
+    }, controller.signal).then((result) => {
+      if (!active) return;
+      setServerPage(result);
+      const lastPage = Math.max(0, Math.ceil(result.total / pageSize) - 1);
+      if (page > lastPage) setPage(lastPage);
+    }).catch((reason: unknown) => {
+      if (active) setServerError(reason instanceof Error ? reason.message : String(reason));
+    }).finally(() => {
+      if (active) setServerLoading(false);
+    });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [
+    queryPage,
+    entity,
+    columns,
+    filterField,
+    filterOperator,
+    filterValue,
+    sortField,
+    sortOrder,
+    searchable,
+    search,
+    page,
+    pageSize,
+  ]);
+
+  const filtered = queryPage ? [] : queryTableRecords(ctx.data.list(entity), {
+    columns,
+    filterField,
+    filterOperator,
+    filterValue,
+    sortField,
+    sortOrder,
+  }, searchable ? search : "");
+  const total = queryPage ? (serverPage?.total ?? 0) : filtered.length;
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const activePage = Math.min(page, pageCount - 1);
-  const rows = filtered.slice(activePage * pageSize, (activePage + 1) * pageSize);
+  const rows = queryPage ? (serverPage?.records ?? []) : filtered.slice(activePage * pageSize, (activePage + 1) * pageSize);
+  const emptyMessage = serverError
+    ? "Nie udało się wczytać rekordów."
+    : queryPage && serverLoading && !serverPage
+      ? "Ładowanie rekordów…"
+      : total === 0
+        ? "Brak pasujących rekordów."
+        : "Brak rekordów.";
   return (
     <div className="bs-table-wrap">
       {searchable && (
@@ -141,7 +212,8 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
           <input type="search" value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }} />
         </label>
       )}
-      <table className="bs-table">
+      {serverError && <p className="bs-error" role="alert">{serverError}</p>}
+      <table className="bs-table" aria-busy={queryPage ? serverLoading : undefined}>
         <thead>
           <tr>
             {columns.map((col) => <th key={col}>{fieldLabel(ctx, entity, col)}</th>)}
@@ -154,7 +226,7 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
                 {columns.map((col) => <td key={col}>{String(row[col] ?? "")}</td>)}
               </tr>
             ))
-            : <tr><td colSpan={Math.max(1, columns.length)}>{filtered.length === 0 ? "Brak pasujących rekordów." : "Brak rekordów."}</td></tr>}
+            : <tr><td colSpan={Math.max(1, columns.length)}>{emptyMessage}</td></tr>}
         </tbody>
       </table>
       {pageCount > 1 && (

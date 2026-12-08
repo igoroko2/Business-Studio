@@ -37,7 +37,7 @@ export {
 } from "./tree-ops";
 
 export { aggregate, groupSum, SampleDataSource } from "./data";
-export type { Aggregate, DataRecord, DataSource } from "./data";
+export type { Aggregate, DataPage, DataRecord, DataSource, TableQuery, TableQueryConfig } from "./data";
 
 export { RenderNode, RenderView } from "./render";
 export type { RenderContext } from "./render";
