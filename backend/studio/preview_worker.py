@@ -71,7 +71,8 @@ def create_preview_app():
             engine=engine,
             principal_dependency=preview_principal,
             migrate_on_startup=True,
-        )
+        ),
+        serve_builder_ui=False,
     )
 
     @app.middleware("http")

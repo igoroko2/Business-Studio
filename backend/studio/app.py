@@ -36,6 +36,7 @@ def create_app(
     preview_manager: PreviewManager | None = None,
     deployment_manager: DeploymentManager | None = None,
     builder_ui_dir: Path | None = None,
+    serve_builder_ui: bool = True,
 ) -> FastAPI:
     """Fabryka aplikacji FastAPI (wzorzec create_app ze Smart Home Registry)."""
 
@@ -168,19 +169,20 @@ def create_app(
             ],
         }
 
-    if builder_ui_dir is None:
-        configured_builder_dir = os.environ.get("BUSINESS_STUDIO_BUILDER_UI_DIR")
-        builder_ui_dir = (
-            Path(configured_builder_dir)
-            if configured_builder_dir
-            else Path(__file__).resolve().parents[2]
-            / "frontend"
-            / "apps"
-            / "builder"
-            / "dist"
-        )
-    if (builder_ui_dir / "index.html").is_file():
-        app.mount("/", StaticFiles(directory=builder_ui_dir, html=True), name="builder-ui")
+    if serve_builder_ui:
+        if builder_ui_dir is None:
+            configured_builder_dir = os.environ.get("BUSINESS_STUDIO_BUILDER_UI_DIR")
+            builder_ui_dir = (
+                Path(configured_builder_dir)
+                if configured_builder_dir
+                else Path(__file__).resolve().parents[2]
+                / "frontend"
+                / "apps"
+                / "builder"
+                / "dist"
+            )
+        if (builder_ui_dir / "index.html").is_file():
+            app.mount("/", StaticFiles(directory=builder_ui_dir, html=True), name="builder-ui")
 
     return app
 
