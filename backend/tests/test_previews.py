@@ -16,8 +16,8 @@ from fastapi.testclient import TestClient
 from starlette.routing import Mount
 
 from studio.app import create_app
-from studio.previews import PreviewError, PreviewManager
 from studio.preview_worker import create_preview_app
+from studio.previews import PreviewError, PreviewManager
 
 EXAMPLE_BLUEPRINT = Path(__file__).resolve().parents[2] / "blueprint" / "examples" / "mini-crm.json"
 ACCESS_KEY = "preview-test-key-which-is-at-least-thirty-two-characters"
