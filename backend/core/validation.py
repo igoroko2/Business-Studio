@@ -19,6 +19,7 @@ from typing import Literal
 
 from core.blueprint import (
     RESERVED_FIELD_NAMES,
+    Action,
     Blueprint,
     BranchStep,
     CreateRecordStep,
@@ -28,6 +29,7 @@ from core.blueprint import (
     ForEachStep,
     IntegrationCallStep,
     QueryRecordsStep,
+    Scope,
     SetVariableStep,
     TryCatchStep,
     UpdateRecordStep,
@@ -316,8 +318,22 @@ class Validator:
 
     # ------------------------------------------------------------- role
 
+    def _cascading_targets(self) -> dict[str, list[str]]:
+        """Encje, których usunięcie zmienia rekordy innych encji w bazie (cascade/set_null)."""
+        result: dict[str, list[str]] = {}
+        for entity in self.bp.entities:
+            for f in entity.fields:
+                if (
+                    f.type is FieldType.RELATION
+                    and f.target
+                    and f.on_delete.value in {"cascade", "set_null"}
+                ):
+                    result.setdefault(f.target, []).append(f"{entity.name}.{f.name}")
+        return result
+
     def _check_roles(self) -> None:
         page_ids = {p.id for p in self.bp.pages}
+        cascading = self._cascading_targets()
         seen: set[str] = set()
         for index, role in enumerate(self.bp.roles):
             where = f"roles[{index}]:{role.name}"
@@ -330,6 +346,19 @@ class Validator:
                     self._error(
                         where,
                         f"Uprawnienie wskazuje na nieistniejącą encję {permission.entity!r}.",
+                    )
+                dependants = cascading.get(permission.entity)
+                if (
+                    not role.admin
+                    and dependants
+                    and permission.scope is Scope.OWN
+                    and Action.DELETE in permission.actions
+                ):
+                    self._error(
+                        where,
+                        f"Rola {role.name!r} usuwa własne rekordy encji {permission.entity!r}, "
+                        f"a relacja {', '.join(sorted(dependants))} (cascade/set_null) "
+                        "zmieniłaby też cudze rekordy. Daj zakres all albo użyj restrict.",
                     )
 
             for page_id in role.pages or []:
