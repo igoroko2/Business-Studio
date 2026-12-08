@@ -20,6 +20,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     MetaData,
     Numeric,
@@ -86,6 +87,16 @@ def _column_type(field: EntityField) -> Any:
             )
 
 
+def _index_name(table_name: str, column_name: str) -> str:
+    """Stabilna nazwa indeksu (maks. 53 znaki, limit PostgreSQL to 63).
+
+    Skrót z pełnej pary tabela.kolumna chroni przed kolizją nazw, bo nazwy
+    indeksów są unikalne w całym schemacie.
+    """
+    digest = hashlib.sha256(f"{table_name}.{column_name}".encode()).hexdigest()[:8]
+    return f"ix_{table_name[:20]}_{column_name[:20]}_{digest}"
+
+
 def build_metadata(blueprint: Blueprint) -> MetaData:
     """Buduje SQLAlchemy MetaData z modelu encji.
 
@@ -119,7 +130,13 @@ def build_metadata(blueprint: Blueprint) -> MetaData:
                     unique=field.unique,
                 )
             )
-        Table(entity.name, metadata, *columns)
+        table = Table(entity.name, metadata, *columns)
+        # PostgreSQL nie indeksuje kluczy obcych automatycznie. Indeksy przyspieszają
+        # zakres "own" (created_by), listy relacji i kaskadowe usuwanie.
+        Index(_index_name(entity.name, "created_by"), table.c.created_by)
+        for field in entity.fields:
+            if field.type is FieldType.RELATION and field.target and not field.unique:
+                Index(_index_name(entity.name, field.name), table.c[field.name])
     return metadata
 
 
@@ -303,6 +320,10 @@ def apply_schema(engine: Engine, blueprint: Blueprint) -> SchemaPlan:
                 metadata.tables[table_name],
                 metadata.tables[table_name].c[column_name],
             )
+        # Indeksy są bezpieczne i addytywne: dodajemy brakujące także do istniejących tabel.
+        for table in metadata.sorted_tables:
+            for index in sorted(table.indexes, key=lambda item: str(item.name)):
+                index.create(connection, checkfirst=True)
 
         fingerprint = blueprint_fingerprint(blueprint)
         present = connection.execute(
