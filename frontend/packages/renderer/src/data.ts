@@ -29,6 +29,19 @@ export interface DataPage {
   total: number;
 }
 
+export interface TableSort {
+  field: string;
+  order: "asc" | "desc";
+}
+
+/** Switch the selected column to ascending, then toggle its direction. */
+export function nextTableSort(current: TableSort, field: string): TableSort {
+  return {
+    field,
+    order: current.field === field && current.order === "asc" ? "desc" : "asc",
+  };
+}
+
 export interface DataSource {
   list(entity: string): DataRecord[];
   /** Runtime may fetch a permission-scoped server page; Builder keeps local sample data. */

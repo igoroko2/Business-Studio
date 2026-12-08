@@ -9,7 +9,7 @@
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 import type { Entity, EntityField, ResponsiveLayout, ViewNode } from "./blueprint";
-import { aggregate, groupSum, queryTableRecords, type Aggregate, type DataPage, type DataRecord, type DataSource } from "./data";
+import { aggregate, groupSum, nextTableSort, queryTableRecords, type Aggregate, type DataPage, type DataRecord, type DataSource } from "./data";
 
 const EMPTY_COLUMNS: string[] = [];
 
@@ -122,17 +122,30 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   const [serverPage, setServerPage] = useState<DataPage | null>(null);
   const [serverLoading, setServerLoading] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
+  const [sortOverride, setSortOverride] = useState<{ field: string; order: "asc" | "desc" } | null>(null);
+  const [debouncedSearch, setDebouncedSearch] = useState(search);
   const searchable = prop(node, "searchable", true);
   const filterField = prop<string | undefined>(node, "filter_field", undefined);
   const filterOperator = prop<"contains" | "equals">(node, "filter_operator", "contains");
   const filterValue = prop(node, "filter_value", "");
-  const sortField = prop<string | undefined>(node, "sort_field", undefined);
-  const sortOrder = prop<"asc" | "desc">(node, "sort_order", "asc");
+  const configuredSortField = prop<string | undefined>(node, "sort_field", undefined);
+  const configuredSortOrder = prop<"asc" | "desc">(node, "sort_order", "asc");
+  const sortField = sortOverride?.field ?? configuredSortField;
+  const sortOrder = sortOverride?.order ?? configuredSortOrder;
   const queryPage = ctx.mode === "runtime" ? ctx.data.queryPage : undefined;
   const rawPageSize = prop(node, "page_size", 25);
   const pageSize = typeof rawPageSize === "number" && Number.isFinite(rawPageSize)
     ? Math.max(1, Math.min(200, Math.floor(rawPageSize)))
     : 25;
+
+  useEffect(() => {
+    const timeout = setTimeout(() => setDebouncedSearch(search), 250);
+    return () => clearTimeout(timeout);
+  }, [search]);
+
+  useEffect(() => {
+    setSortOverride(null);
+  }, [node.id, configuredSortField, configuredSortOrder]);
 
   useEffect(() => {
     if (!queryPage) {
@@ -153,7 +166,7 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
       filterValue,
       sortField,
       sortOrder,
-      search: searchable ? search : "",
+      search: searchable ? debouncedSearch : "",
       limit: pageSize,
       offset: page * pageSize,
     }, controller.signal).then((result) => {
@@ -180,7 +193,7 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
     sortField,
     sortOrder,
     searchable,
-    search,
+    debouncedSearch,
     page,
     pageSize,
   ]);
@@ -197,6 +210,11 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const activePage = Math.min(page, pageCount - 1);
   const rows = queryPage ? (serverPage?.records ?? []) : filtered.slice(activePage * pageSize, (activePage + 1) * pageSize);
+  function sortByColumn(field: string) {
+    const current = { field: sortField ?? "id", order: sortOrder };
+    setSortOverride(nextTableSort(current, field));
+    setPage(0);
+  }
   const emptyMessage = serverError
     ? "Nie udało się wczytać rekordów."
     : queryPage && serverLoading && !serverPage
@@ -209,14 +227,27 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
       {searchable && (
         <label className="bs-table-search">
           <span>Szukaj w tabeli</span>
-          <input type="search" value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }} />
+          <input type="search" maxLength={200} value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }} />
         </label>
       )}
       {serverError && <p className="bs-error" role="alert">{serverError}</p>}
       <table className="bs-table" aria-busy={queryPage ? serverLoading : undefined}>
         <thead>
           <tr>
-            {columns.map((col) => <th key={col}>{fieldLabel(ctx, entity, col)}</th>)}
+            {columns.map((col) => {
+              const label = fieldLabel(ctx, entity, col);
+              const selected = sortField === col;
+              const ariaSort = selected ? (sortOrder === "asc" ? "ascending" : "descending") : "none";
+              return (
+                <th key={col} aria-sort={queryPage ? ariaSort : undefined}>
+                  {queryPage ? (
+                    <button className="bs-table-sort" type="button" onClick={() => sortByColumn(col)}>
+                      {label}<span aria-hidden="true">{selected ? (sortOrder === "asc" ? " ↑" : " ↓") : " ↕"}</span>
+                    </button>
+                  ) : label}
+                </th>
+              );
+            })}
           </tr>
         </thead>
         <tbody>

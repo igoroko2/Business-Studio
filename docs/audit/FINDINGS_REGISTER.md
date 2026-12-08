@@ -3,7 +3,7 @@
 Baza przeglądu: main po PR #27, commit 45327e6b397e6d773f8076d47be77b55fc888b64 (2026-12-08).
 Pełne uzasadnienie, zakres i testy: [STAGES_1_7_REAUDIT.md](STAGES_1_7_REAUDIT.md).
 
-Status funkcjonalny zaktualizowano po PR #28–#35 na `main` (merge PR #35: `ecaf3d5`).
+Status funkcjonalny zaktualizowano po PR #28–#37 na `main` (merge PR #37: `06ff9ef`).
 SEC-08 zamknięto po scaleniu PR #35; jego CI i PostgreSQL integration przeszły.
 
 Status PR-ów: OPS-01/#25, OPS-02/#26 i OPS-03/#27 scalone. Wszystkie trzy zestawy kontroli CI po PR #27 przeszły. Fizyczny Raspberry Pi 5 nie był testowany. SEC-02, ENG-04 i brak skanów sekretów/obrazów pozostają otwarte.
@@ -43,13 +43,14 @@ Status PR-ów: OPS-01/#25, OPS-02/#26 i OPS-03/#27 scalone. Wszystkie trzy zesta
 | PERF-04 | P3 | 7 | **Niezweryfikowana hipoteza:** zużycie pamięci przy wielu aplikacjach Compose nie zostało zmierzone na Pi 5. |
 | OPS-03 | P3 | 1 | **Częściowo zrealizowane PR #27:** pinowane akcje, timeouty, minimalne uprawnienia, npm lockfile/npm ci, pip/npm audit raportują. Skany sekretów i obrazów oraz blokowanie nowych HIGH/CRITICAL nie są wdrożone. |
 | BUILDER-01 | P1 | 3 | **Częściowo zamknięte:** PR #28–#35 dodały trwałe projekty, autosave, rewizje, przywracanie, archiwizację i routing. Publikowanie/wdrożenie nie jest jeszcze połączone z Builderem, a pełny odbiór pozostaje otwarty. |
-| RUNTIME-01 | P1 | 4 | **Częściowo zamknięte:** `main` nadal pobiera najwyżej 100 rekordów; gałąź `codex/stage-8-runtime-table-query` dodaje serwerową paginację, wyszukiwanie, filtr/sort i total, ale wymaga CI/merge. Tabela nadal nie edytuje ani nie usuwa rekordów. |
+| RUNTIME-01 | P1 | 4 | **Częściowo zamknięte PR #37:** tabele Runtime mają serwerową paginację, wyszukiwanie, filtr, sortowanie i total. Wykresy, wskaźniki i listy opcji relacji nadal bazują na pobranej stronie do 100 rekordów; tabela nie edytuje ani nie usuwa rekordów. |
 | DOC-01 | P2 | 6 | **Zamknięte:** `docs/LICENCJE.md` opisuje format v2 i TrustStore zgodnie z bieżącym Runtime; testy formatu i walidacji licencji są w `backend/tests/test_licensing.py`. |
 
 ## Testy i ograniczenia
 
 - PR #35: GitHub CI run #129 i PostgreSQL integration run #24 — sukces; SEC-08 jest scalony.
-- Kandydat `codex/stage-8-runtime-table-query`: backend **211 passed, 5 skipped**; Vitest **126 passed**; Ruff, cztery TypeScript projekty, buildy Vite Buildera/Runtime UI i `git diff --check` — zaliczone. Pięć przypadków wymaga `TEST_DATABASE_URL`; branch nie ma jeszcze CI.
+- PR #37: GitHub CI run #132 oraz PostgreSQL integration run #27 — sukces.
+- Kandydat `codex/stage-8-table-ux`: Vitest **127 passed**; TypeScript, buildy Vite i Ruff — zaliczone przed końcowym sprawdzeniem limitu wyszukiwania; CI oczekuje na draft PR.
 - Lokalny Ruff: sukces.
 - Baza pierwotnego audytu po PR #27: 159 passed, 5 skipped, 2 deprecation warnings; skipped wymagały lokalnego PostgreSQL.
 - Po PR #27: GitHub CI, PostgreSQL integration i multi-arch build na commit 45327e6 zakończone sukcesem.

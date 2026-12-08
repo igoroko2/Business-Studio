@@ -1,6 +1,6 @@
 # Etap 8 — Professional Builder & UI/UX
 
-**Status:** PR #28–#35 są scalone do `main` (merge `ecaf3d59347915a94878b9086bf364ddc0491b6e`). PR #35 naprawił SEC-08; CI i PostgreSQL integration przeszły. Wypchnięta gałąź `codex/stage-8-runtime-table-query` (commit `e03d0cd`) dodaje serwerową paginację tabel i przechodzi lokalne testy. Draft PR nie został utworzony, bo integracja GitHub zwraca 403; musi go utworzyć użytkownik. 8.0–8.2 ukończone, 8.3–8.6 częściowo wdrożone, a odbiór 8.7 pozostaje otwarty.
+**Status:** PR #28–#37 są scalone do `main` (merge #37: `06ff9effbc1c707d0172a207d4480ffb7ae7d392`). PR #37 dodał serwerową paginację tabel; CI #132 i PostgreSQL integration #27 przeszły. Gałąź `codex/stage-8-table-ux` rozwija ergonomię tabel; lokalne testy frontendu, TypeScript i buildy przechodzą. 8.0–8.2 ukończone, 8.3–8.6 częściowo wdrożone, a odbiór 8.7 pozostaje otwarty.
 
 ## 1. Cel i granice
 
@@ -197,14 +197,15 @@ Business Studio jest wewnętrznym narzędziem firmy wdrożeniowej, nie publiczny
 - Kodowe testy nie zastępują ręcznego sprawdzenia procesu w UI. Browser pozostaje nieużywany na prośbę użytkownika; odbiór wizualny wykonuje użytkownik.
 - Test wdrożeniowy jest zablokowany bez bezpiecznego planu dostępu Deployment Managera. Compose na urządzeniu testowym nie udostępnia Deployment Managera ani Docker socketu; nie należy włączać socketu hosta jako skrótu.
 
-### Aktualizacja po scaleniu PR #35 i kandydacie paginacji
+### Postęp po scaleniu PR #35 i PR #37 — serwerowe tabele
 
 - PR #35 scalił SEC-08. `RecordStore.create/update` walidują widoczność celów relacji, więc ta sama kontrola obowiązuje zapis przez API i workflow. Dodano regresje dla workflow create/update. CI #129 i PostgreSQL integration #24 zakończyły się powodzeniem.
 - Runtime list API zachowuje odpowiedź jako tablicę, a nowy nagłówek `X-Total-Count` umożliwia poprawne stronicowanie bez pobierania całej encji.
-- Gałąź `codex/stage-8-runtime-table-query` dodaje serwerowe wyszukiwanie po wybranych kolumnach, `contains`/`equals`, sortowanie i stronicowanie; nazwy pól są sprawdzane z definicją encji, a zapytania nadal respektują uprawnienia `all`/`own`.
+- PR #37 scalił serwerowe wyszukiwanie po wybranych kolumnach, `contains`/`equals`, sortowanie i stronicowanie; nazwy pól są sprawdzane z definicją encji, a zapytania nadal respektują uprawnienia `all`/`own`.
 - Żądania tabeli są anulowane po zmianie wyszukiwania lub strony, aby odrzucić przestarzałe wyniki.
-- Weryfikacja gałęzi: backend **211 passed, 5 skipped**; frontend **126 passed**; Ruff, cztery TypeScript projekty, buildy Vite obu aplikacji i `git diff --check` — zaliczone. Pięć testów wymaga PostgreSQL; dla tej gałęzi należy uruchomić job PostgreSQL w CI.
-- Zmiana jest wypchnięta na `codex/stage-8-runtime-table-query`, ale jeszcze bez PR. Integracja GitHub odmówiła tworzenia PR (403). Nie wykonano testów wizualnych; użytkownik obsługuje przeglądarkę sam.
+- Weryfikacja PR #37: backend **211 passed, 5 skipped**; frontend **126 passed**; Ruff, TypeScript, buildy Vite obu aplikacji, CI #132 i PostgreSQL integration #27 — zaliczone.
+- Gałąź `codex/stage-8-table-ux` dodaje klikane sortowanie nagłówkami, 250 ms debouncing wyszukiwania oraz limit długości zgodny z Runtime API. Lokalnie: Vitest **127 passed**, TypeScript czterech projektów, buildy Vite obu aplikacji, Ruff i `git diff --check` — zaliczone.
+- Nie wykonano testów wizualnych; użytkownik obsługuje przeglądarkę sam.
 
 ### Stan SEC-08 po PR #35
 
@@ -241,4 +242,4 @@ Po całym etapie integrator może bez edycji JSON:
 - Osadzone lub osobne okno Preview ma nadal uruchamiać rzeczywisty Runtime, nie imitację Canvas.
 - Makiety pokazują funkcje z kilku etapów. W Etapie 8 mogą być widoczne wyłącznie narzędzia działające lub jawnie oznaczone jako przyszłe.
 - Interaktywny browser pozostaje wyłączony na prośbę użytkownika; ręczne klikanie i odbiór UI wykonuje użytkownik.
-- Następny krok: utworzyć draft PR dla `codex/stage-8-runtime-table-query` i zweryfikować CI/PostgreSQL. Po scaleniu dokończyć odbiór 8.7: proces mini CRM, testowe wdrożenie i checklistę, którą użytkownik klika samodzielnie. Lokalny brak `npm` nie blokuje Vitest/Vite uruchamianych bezpośrednio z `node_modules`; ręczny odbiór UI i test Raspberry Pi nie wykonano.
+- Następny krok: utworzyć draft PR dla `codex/stage-8-table-ux` i zweryfikować CI. Po scaleniu dokończyć odbiór 8.7: proces mini CRM i checklistę ręczną użytkownika. Test publikacji/deploymentu pozostaje zablokowany bez bezpiecznego planu dostępu Deployment Managera; nie montować Docker socketu jako obejścia. Ręczny odbiór UI i test Raspberry Pi nie zostały wykonane.

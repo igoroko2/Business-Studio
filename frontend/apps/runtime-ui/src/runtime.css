@@ -76,6 +76,8 @@ button:disabled { opacity: .6; cursor: default; }
 .bs-node { margin: 8px 0; }
 .bs-table { width: 100%; border-collapse: collapse; background: var(--app-surface, #fff); border-radius: var(--app-radius, 8px); }
 .bs-table th, .bs-table td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--app-border, #e2e8f0); }
+.bs-table-sort { display: inline-flex; align-items: center; gap: 4px; padding: 0; color: inherit; background: transparent; border: 0; font: inherit; font-weight: 600; cursor: pointer; }
+.bs-table-sort:focus-visible { outline: 2px solid var(--app-primary, #4f46e5); outline-offset: 3px; border-radius: 2px; }
 .bs-table-wrap { min-width: 0; overflow-x: auto; }
 .bs-table-search { display: flex; align-items: center; gap: 8px; max-width: 420px; margin-bottom: 8px; color: #64748b; font-size: 12px; }
 .bs-table-search input { min-width: 0; flex: 1; padding: 7px 9px; border: 1px solid #cbd5e1; border-radius: 6px; }
