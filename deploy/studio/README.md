@@ -70,13 +70,15 @@ podglądu, usuń ich jednostki systemd oraz skrót:
 ```bash
 sudo systemctl disable --now ccrm-konfigurator.service ccrm-podglad.service ccrm-centrum.service
 sudo rm -f /etc/systemd/system/ccrm-konfigurator.service /etc/systemd/system/ccrm-podglad.service /etc/systemd/system/ccrm-centrum.service /usr/local/bin/ccrm-centrum
+sudo rm -rf /var/lib/ccrm-podglad
 sudo systemctl daemon-reload
 ```
 
 To usuwa aktywne usługi całego panelu wydawcy CCRM oraz jego konfiguratora i podglądu.
-Nie kasuje `/opt/ccrm` ani `/var/lib/ccrm-wydawca`; mogą tam być potrzebne pliki źródłowe,
-klucze i dane obsługi klientów. Produkcyjne CRM-y na portach 443/8443 nie są zatrzymywane
-ani modyfikowane.
+Kasuje wyłącznie dedykowany katalog izolowanego podglądu CCRM (`/var/lib/ccrm-podglad`)
+wraz z jego testowym CRM-em i bazą. Nie kasuje `/opt/ccrm` ani `/var/lib/ccrm-wydawca`;
+mogą tam być potrzebne pliki źródłowe, klucze i dane obsługi klientów. Produkcyjne CRM-y
+na portach 443/8443 nie są zatrzymywane ani modyfikowane.
 
 ## Uruchomienie Business Studio
 
