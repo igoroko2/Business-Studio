@@ -210,6 +210,13 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const activePage = Math.min(page, pageCount - 1);
   const rows = queryPage ? (serverPage?.records ?? []) : filtered.slice(activePage * pageSize, (activePage + 1) * pageSize);
+  const firstResult = total === 0 ? 0 : activePage * pageSize + 1;
+  const lastResult = Math.min((activePage + 1) * pageSize, total);
+  const resultSummary = queryPage && serverLoading && !serverPage
+    ? "Ładowanie wyników…"
+    : total === 0
+      ? "0 rekordów"
+      : `${firstResult}–${lastResult} z ${total} rekordów`;
   function sortByColumn(field: string) {
     const current = { field: sortField ?? "id", order: sortOrder };
     setSortOverride(nextTableSort(current, field));
@@ -260,6 +267,9 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
             : <tr><td colSpan={Math.max(1, columns.length)}>{emptyMessage}</td></tr>}
         </tbody>
       </table>
+      <div className="bs-table-summary" role="status" aria-live="polite" aria-atomic="true">
+        {resultSummary}
+      </div>
       {pageCount > 1 && (
         <nav className="bs-table-pagination" aria-label="Stronicowanie tabeli">
           <button type="button" disabled={activePage === 0} onClick={() => setPage(activePage - 1)}>Poprzednia</button>

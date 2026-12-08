@@ -94,6 +94,39 @@ describe("layout rendered from Blueprint", () => {
     expect(html).not.toContain('type="number"');
   });
 
+  it("shows the visible range and total row count for a table", () => {
+    const root: ViewNode = {
+      id: "root",
+      type: "table",
+      props: { entity: "klient", columns: ["name"] },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{
+          data: { list: () => [{ id: 1, name: "A" }, { id: 2, name: "B" }, { id: 3, name: "C" }] },
+          entities: [{ name: "klient", label: "Klient", fields: [{ name: "name", label: "Nazwa", type: "text" }] }],
+        }}
+      />,
+    );
+    expect(html).toContain('role="status"');
+    expect(html).toContain("1–3 z 3 rekordów");
+  });
+
+  it("shows an explicit empty result count", () => {
+    const root: ViewNode = {
+      id: "root",
+      type: "table",
+      props: { entity: "klient", columns: ["name"] },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView root={root} ctx={{ data: { list: () => [] }, entities: [] }} />,
+    );
+    expect(html).toContain("0 rekordów");
+  });
+
   it("keeps layout values within renderer safety bounds", () => {
     const root: ViewNode = {
       id: "root",
