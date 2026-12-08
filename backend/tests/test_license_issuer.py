@@ -9,10 +9,10 @@ import base64
 from datetime import UTC, datetime, timedelta
 
 import pytest
-
-from runtime.licensing import LicenseManager, LicenseVerificationError, TrustStore
 from tools.license_issuer import cli
 from tools.license_issuer.keystore import Keystore, KeystoreError, repository_root
+
+from runtime.licensing import LicenseManager, LicenseVerificationError, TrustStore
 
 NOW = datetime(2026, 12, 8, 12, tzinfo=UTC)
 KEY_ID = "bs-test-a"
