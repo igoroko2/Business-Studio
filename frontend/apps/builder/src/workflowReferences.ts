@@ -53,6 +53,9 @@ export function collectWorkflowVariableNames(steps: WorkflowStep[]): string[] {
 
 export function workflowTriggerReferences(trigger: WorkflowTrigger, entities: Entity[]): string[] {
   const references = ["trigger.event"];
+  if (trigger.event === "manual") {
+    references.push(...(trigger.parameters ?? []).map((parameter) => `trigger.params.${parameter.name}`));
+  }
   if (trigger.event.startsWith("record.") && trigger.entity) {
     references.push("trigger.entity", "trigger.record.id");
     const entity = entities.find((candidate) => candidate.name === trigger.entity);

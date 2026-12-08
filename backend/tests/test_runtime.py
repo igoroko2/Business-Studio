@@ -69,6 +69,7 @@ def engine(request: pytest.FixtureRequest) -> Iterator[Engine]:
     finally:
         database.dispose()
 
+
 @pytest.fixture
 def blueprint() -> Blueprint:
     return Blueprint(
@@ -261,9 +262,7 @@ def test_pattern_is_not_run_on_very_long_text():
         name="item",
         label="Pozycja",
         fields=[
-            EntityField(
-                name="notes", label="Notatki", type=FieldType.LONG_TEXT, pattern=r"a*"
-            ),
+            EntityField(name="notes", label="Notatki", type=FieldType.LONG_TEXT, pattern=r"a*"),
         ],
     )
 
@@ -483,9 +482,7 @@ def test_runtime_query_rejects_fields_outside_entity_definition(blueprint, engin
         )
     )
 
-    response = client.get(
-        "/api/runtime/customer?search=admin&search_field=created_by"
-    )
+    response = client.get("/api/runtime/customer?search=admin&search_field=created_by")
 
     assert response.status_code == 422
     assert response.json()["detail"] == "Wyszukiwanie zawiera niedozwolone pole."
@@ -724,6 +721,145 @@ def test_manual_workflow_endpoint_is_admin_only_and_logs_runs(blueprint, engine)
     )
     assert reader.post("/api/runtime/workflows/admin_job/run").status_code == 403
     assert reader.get("/api/runtime/workflows/runs").status_code == 403
+
+
+def test_manual_workflow_parameters_are_validated_and_not_written_to_run_logs(blueprint, engine):
+    from core.blueprint import (
+        CreateRecordStep,
+        IntegrationCallStep,
+        WorkflowParameter,
+        WorkflowValueReference,
+    )
+
+    parameters = [
+        WorkflowParameter(name="customer_name", label="Nazwa klienta"),
+        WorkflowParameter(name="priority", label="Priorytet", type="number"),
+        WorkflowParameter(name="active", label="Aktywny", type="boolean"),
+        WorkflowParameter(name="start_date", label="Data", type="date"),
+    ]
+    trigger = WorkflowTrigger(event="manual", parameters=parameters)
+
+    def failing_provider(payload, _principal):
+        raise RuntimeError(f"Upstream rejected {payload['label']}")
+
+    blueprint.workflows = [
+        Workflow(
+            id="parameterized_job",
+            name="Zadanie z parametrem",
+            trigger=trigger,
+            steps=[
+                CreateRecordStep(
+                    type="create_record",
+                    entity="customer",
+                    values={"name": WorkflowValueReference(ref="trigger.params.customer_name")},
+                )
+            ],
+        ),
+        Workflow(
+            id="leaky_provider",
+            name="Błąd providera z wejściem",
+            trigger=trigger,
+            steps=[
+                IntegrationCallStep(
+                    type="integration_call",
+                    integration="test_echo",
+                    payload={"label": WorkflowValueReference(ref="trigger.params.customer_name")},
+                )
+            ],
+        ),
+    ]
+    apply_schema(engine, blueprint)
+    admin = TestClient(
+        create_app(
+            RuntimeConfig(
+                blueprint,
+                engine,
+                principal_dependency=lambda: RuntimePrincipal("admin", "u-admin"),
+                migrate_on_startup=False,
+                integrations={"test_echo": failing_provider},
+            )
+        )
+    )
+    path = "/api/runtime/workflows/parameterized_job/run"
+
+    valid_values = {
+        "customer_name": "Test",
+        "priority": 2.5,
+        "active": False,
+        "start_date": "2026-12-08",
+    }
+    missing = admin.post(path, json={"parameters": {}})
+    assert missing.status_code == 422
+    unknown = admin.post(path, json={"parameters": {**valid_values, "unexpected": "value"}})
+    assert unknown.status_code == 422
+    invalid_type = admin.post(path, json={"parameters": {**valid_values, "priority": True}})
+    assert invalid_type.status_code == 422
+    invalid_date = admin.post(path, json={"parameters": {**valid_values, "start_date": "tomorrow"}})
+    assert invalid_date.status_code == 422
+
+    value = "Input secret should not appear in workflow logs"
+    executed = admin.post(path, json={"parameters": {**valid_values, "customer_name": value}})
+    assert executed.status_code == 200
+    assert executed.json()["status"] == "success"
+    assert value not in executed.text
+    assert admin.get("/api/runtime/customer").json()[0]["name"] == value
+    assert value not in admin.get("/api/runtime/workflows/runs").text
+
+    provider_error = admin.post(
+        "/api/runtime/workflows/leaky_provider/run",
+        json={"parameters": {**valid_values, "customer_name": value}},
+    )
+    assert provider_error.status_code == 200
+    assert provider_error.json()["status"] == "failed"
+    assert "[wartość parametru]" in provider_error.text
+    assert value not in provider_error.text
+    assert value not in admin.get("/api/runtime/workflows/runs").text
+
+    oversized = admin.post(
+        path, content=b" " * 32_769, headers={"Content-Type": "application/json"}
+    )
+    assert oversized.status_code == 413
+
+
+def test_workflow_validation_accepts_declared_parameters_and_rejects_unknown_ones(blueprint):
+    from core.blueprint import (
+        BranchStep,
+        SetVariableStep,
+        WorkflowParameter,
+        WorkflowValueReference,
+    )
+    from core.validation import errors, validate
+
+    parameter = WorkflowParameter(name="customer_name", label="Nazwa klienta")
+    blueprint.workflows = [
+        Workflow(
+            id="parameter_reference",
+            name="Odwołanie do parametru",
+            trigger=WorkflowTrigger(event="manual", parameters=[parameter]),
+            steps=[
+                BranchStep(
+                    type="branch",
+                    condition=WorkflowCondition(
+                        ref="trigger.params.customer_name", operator="is_set"
+                    ),
+                    then_steps=[
+                        SetVariableStep(
+                            type="set_variable",
+                            name="copied_name",
+                            value=WorkflowValueReference(ref="trigger.params.customer_name"),
+                        )
+                    ],
+                    else_steps=[],
+                )
+            ],
+        )
+    ]
+    assert not errors(validate(blueprint))
+
+    blueprint.workflows[0].steps[0].then_steps[0].value = WorkflowValueReference(
+        ref="trigger.params.undeclared"
+    )
+    assert any("nie jest zadeklarowany" in item.message for item in errors(validate(blueprint)))
 
 
 def test_workflow_event_limit_does_not_turn_saved_record_into_500(blueprint, engine):
@@ -1007,9 +1143,7 @@ def _relation_client(blueprint, engine, principal):
 
 def _grant_customer_read(blueprint, scope):
     owner_role = next(role for role in blueprint.roles if role.name == "owner")
-    owner_role.permissions.append(
-        Permission(entity="customer", actions=[Action.READ], scope=scope)
-    )
+    owner_role.permissions.append(Permission(entity="customer", actions=[Action.READ], scope=scope))
 
 
 def test_relation_without_read_access_to_target_gives_same_response(blueprint, engine):
@@ -1020,9 +1154,7 @@ def test_relation_without_read_access_to_target_gives_same_response(blueprint, e
     client = _relation_client(blueprint, engine, owner)
 
     missing = client.post("/api/runtime/task", json={"title": "A", "customer_id": 999})
-    existing = client.post(
-        "/api/runtime/task", json={"title": "B", "customer_id": foreign["id"]}
-    )
+    existing = client.post("/api/runtime/task", json={"title": "B", "customer_id": foreign["id"]})
 
     assert missing.status_code == existing.status_code == 422
     assert missing.json() == existing.json()
@@ -1149,9 +1281,7 @@ def test_workflow_update_cannot_link_unreadable_relation_target(blueprint, engin
     owner = RuntimePrincipal(role="owner", user_id="u-1")
     store = RecordStore(blueprint, engine)
     own_customer = store.create("customer", {"name": "Mój"}, owner)
-    task = store.create(
-        "task", {"title": "Zadanie", "customer_id": own_customer["id"]}, owner
-    )
+    task = store.create("task", {"title": "Zadanie", "customer_id": own_customer["id"]}, owner)
     foreign_customer = store.create("customer", {"name": "Cudzy"}, admin)
     assert (task["id"], foreign_customer["id"]) == (1, 2)
 

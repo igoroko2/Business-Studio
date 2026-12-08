@@ -15,6 +15,10 @@ describe("workflow reference options", () => {
       "trigger.record.name",
     ]);
     expect(workflowReferencesForStep({ event: "manual" }, entities, [])).toEqual(["trigger.event"]);
+    expect(workflowReferencesForStep({
+      event: "manual",
+      parameters: [{ name: "customer_name", label: "Nazwa klienta", type: "text" }],
+    }, entities, [])).toEqual(["trigger.event", "trigger.params.customer_name"]);
   });
 
   it("offers variables guaranteed by earlier steps across conditional paths", () => {

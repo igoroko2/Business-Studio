@@ -1113,6 +1113,10 @@ body {
   flex-wrap: wrap;
   gap: 10px;
 }
+.bs-workflow-test-actions .bs-workflow-test-parameters { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.bs-workflow-test-parameters label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 12px; }
+.bs-workflow-test-parameters input:not([type="checkbox"]) { min-width: 140px; max-width: 220px; padding: 7px; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; }
+.bs-workflow-test-parameters input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--primary); }
 
 .bs-workflow-test-actions > span,
 .bs-workflow-history-actions > span {

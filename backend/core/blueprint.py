@@ -118,9 +118,10 @@ class Page(StrictModel):
     path: str = Field(pattern=PAGE_PATH)
     in_menu: bool = True
     menu_parent_id: str | None = Field(default=None, pattern=IDENTIFIER)
-    menu_icon: Literal[
-        "home", "users", "briefcase", "file", "chart", "calendar", "inventory", "settings"
-    ] | None = None
+    menu_icon: (
+        Literal["home", "users", "briefcase", "file", "chart", "calendar", "inventory", "settings"]
+        | None
+    ) = None
     root: ViewNode
 
 
@@ -193,17 +194,25 @@ class Role(StrictModel):
 # ---------------------------------------------------------------- workflow
 
 
+class WorkflowParameter(StrictModel):
+    name: str = Field(pattern=IDENTIFIER)
+    label: str = Field(min_length=1, max_length=120)
+    type: Literal["text", "number", "boolean", "date"] = "text"
+    required: bool = True
+
+
 class WorkflowTrigger(StrictModel):
     event: Literal["manual", "scheduled", "record.created", "record.updated", "record.deleted"]
     entity: str | None = Field(default=None, pattern=IDENTIFIER)
     interval_seconds: int | None = Field(default=None, ge=60, le=86_400)
+    parameters: list[WorkflowParameter] = Field(default_factory=list, max_length=25)
 
 
 class WorkflowValueReference(StrictModel):
     """Safe data reference; workflow values never contain executable expressions."""
 
     ref: str = Field(
-        pattern=r"^(trigger\.(event|entity|record\.[a-z][a-z0-9_]*)|variables\.[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*)$"
+        pattern=r"^(trigger\.(event|entity|record\.[a-z][a-z0-9_]*|params\.[a-z][a-z0-9_]*)|variables\.[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*)$"
     )
 
 
@@ -212,7 +221,7 @@ WorkflowValue = str | int | float | bool | None | WorkflowValueReference
 
 class WorkflowCondition(StrictModel):
     ref: str = Field(
-        pattern=r"^(trigger\.(event|entity|record\.[a-z][a-z0-9_]*)|variables\.[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*)$"
+        pattern=r"^(trigger\.(event|entity|record\.[a-z][a-z0-9_]*|params\.[a-z][a-z0-9_]*)|variables\.[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*)$"
     )
     operator: Literal["eq", "ne", "gt", "gte", "lt", "lte", "contains", "is_set"]
     value: WorkflowValue = None

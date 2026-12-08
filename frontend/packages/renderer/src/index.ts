@@ -13,6 +13,7 @@ export type {
   ViewNode,
   Workflow,
   WorkflowCondition,
+  WorkflowParameter,
   WorkflowStep,
   WorkflowTrigger,
   WorkflowValue,

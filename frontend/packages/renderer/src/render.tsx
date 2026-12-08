@@ -8,7 +8,7 @@
 
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
-import type { Entity, EntityField, ResponsiveLayout, ViewNode } from "./blueprint";
+import type { Entity, EntityField, ResponsiveLayout, ViewNode, Workflow, WorkflowParameter } from "./blueprint";
 import { aggregate, groupSum, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, type Aggregate, type DataPage, type DataRecord, type DataSource } from "./data";
 
 const EMPTY_COLUMNS: string[] = [];
@@ -17,6 +17,7 @@ const EMPTY_RECORDS: DataRecord[] = [];
 export interface RenderContext {
   data: DataSource;
   entities: Entity[];
+  workflows?: Workflow[];
   /** Tryb edycji: węzły można zaznaczać (Canvas). W aplikacji klienta wyłączony. */
   editing?: boolean;
   /** Runtime udostępnia interakcje i zapis; Canvas pozostaje podglądem projektu. */
@@ -31,7 +32,7 @@ export interface RenderContext {
   onDropComponent?: (componentType: string, parentId: string) => void;
   onResizeNode?: (nodeId: string, widthPercent: number, minHeight: number) => void;
   onSubmit?: (entity: string, values: Record<string, unknown>) => void | Promise<void>;
-  onAction?: (workflowId: string) => void | Promise<void>;
+  onAction?: (workflowId: string, parameters?: Record<string, unknown>) => void | Promise<void>;
 }
 
 function prop<T>(node: ViewNode, name: string, fallback: T): T {
@@ -87,22 +88,35 @@ function renderLeaf(node: ViewNode, ctx: RenderContext): ReactNode {
 function ButtonView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactNode {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [parametersOpen, setParametersOpen] = useState(false);
+  const [parameterValues, setParameterValues] = useState<Record<string, unknown>>({});
   const workflowId = node.props?.workflow_id;
+  const workflow = ctx.workflows?.find((item) => item.id === workflowId && item.trigger.event === "manual");
+  const parameters = workflow?.trigger.parameters ?? [];
   const hasConfiguredAction = node.props?.action === "run_workflow" &&
     typeof workflowId === "string" && workflowId.trim().length > 0 && Boolean(ctx.onAction);
   const enabled = ctx.mode === "runtime" && hasConfiguredAction;
   const needsConfiguration = ctx.mode === "runtime" && !hasConfiguredAction;
 
-  async function activate() {
+  async function activate(values?: Record<string, unknown>) {
     if (!enabled) return;
     if (typeof workflowId !== "string" || !workflowId || !ctx.onAction) {
       setError("Przycisk nie ma prawidłowo skonfigurowanego workflow.");
       return;
     }
+    if (parameters.length > 0 && values === undefined) {
+      setParameterValues(Object.fromEntries(parameters.map((parameter) => [
+        parameter.name,
+        parameter.type === "boolean" ? false : "",
+      ])));
+      setParametersOpen(true);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
-      await ctx.onAction(workflowId);
+      await ctx.onAction(workflowId, values);
+      setParametersOpen(false);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
@@ -110,11 +124,60 @@ function ButtonView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
     }
   }
 
+  async function submitParameters(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const provided = Object.fromEntries(parameters.flatMap((parameter) => {
+      const value = parameterValues[parameter.name];
+      return value === "" && !parameter.required ? [] : [[parameter.name, value]];
+    }));
+    await activate(provided);
+  }
+
   return (
     <>
       <button type="button" disabled={busy || needsConfiguration} onClick={() => void activate()}>
         {busy ? "Uruchamiam…" : prop(node, "text", "Przycisk")}
       </button>
+      {parametersOpen && (
+        <form
+          className="bs-workflow-parameters"
+          aria-label="Parametry uruchomienia workflow"
+          onSubmit={(event) => void submitParameters(event)}
+        >
+          {parameters.map((parameter) => (
+            <label key={parameter.name} className="bs-field">
+              <span>{parameter.label}</span>
+              {parameter.type === "boolean" ? (
+                <input
+                  type="checkbox"
+                  checked={parameterValues[parameter.name] === true}
+                  disabled={busy}
+                  onChange={(event) => setParameterValues((current) => ({ ...current, [parameter.name]: event.target.checked }))}
+                />
+              ) : (
+                <input
+                  type={parameter.type === "number" ? "number" : parameter.type === "date" ? "date" : "text"}
+                  value={String(parameterValues[parameter.name] ?? "")}
+                  required={parameter.required !== false}
+                  maxLength={parameter.type === "text" ? 5000 : undefined}
+                  step={parameter.type === "number" ? "any" : undefined}
+                  disabled={busy}
+                  onChange={(event) => setParameterValues((current) => ({
+                    ...current,
+                    [parameter.name]: parameter.type === "number" && event.target.value !== ""
+                      ? Number(event.target.value)
+                      : event.target.value,
+                  }))}
+                />
+              )}
+            </label>
+          ))}
+          <div className="bs-workflow-parameter-actions">
+            <button type="submit" disabled={busy}>{busy ? "Uruchamiam…" : "Uruchom"}</button>
+            <button type="button" disabled={busy} onClick={() => { setParametersOpen(false); setError(null); }}>Anuluj</button>
+          </div>
+        </form>
+      )}
       {needsConfiguration && <p role="status">Przypisz do przycisku aktywny workflow ręczny w Builderze.</p>}
       {error && <p className="bs-error" role="alert">{error}</p>}
     </>

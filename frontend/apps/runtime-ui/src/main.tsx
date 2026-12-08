@@ -206,11 +206,15 @@ function RuntimeApp() {
     if (await load(previewRole)) setNotice("Rekord został usunięty.");
   }
 
-  async function runManualWorkflow(workflowId: string) {
+  async function runManualWorkflow(workflowId: string, parameters?: Record<string, unknown>) {
     const response = await fetch(`/api/runtime/workflows/${encodeURIComponent(workflowId)}/run`, {
       method: "POST",
       credentials: "same-origin",
-      headers: requestHeaders(previewRole),
+      headers: {
+        ...requestHeaders(previewRole),
+        ...(parameters === undefined ? {} : { "Content-Type": "application/json" }),
+      },
+      ...(parameters === undefined ? {} : { body: JSON.stringify({ parameters }) }),
     });
     if (!response.ok) throw await responseError(response);
     if (await load(previewRole)) setNotice("Workflow został uruchomiony.");
@@ -275,6 +279,7 @@ function RuntimeApp() {
               ctx={{
                 data,
                 entities: runtime.blueprint.entities,
+                workflows: runtime.blueprint.workflows ?? [],
                 mode: "runtime",
                 onSubmit: submit,
                 onUpdate: updateRecord,

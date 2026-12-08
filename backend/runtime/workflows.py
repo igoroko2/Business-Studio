@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections import deque
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
@@ -114,6 +115,7 @@ class WorkflowExecutor:
         principal: RuntimePrincipal,
         *,
         workflow_id: str | None = None,
+        trigger_params: Mapping[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
         """Execute matching flows and any record events they generate."""
         if event not in {
@@ -166,6 +168,9 @@ class WorkflowExecutor:
                         current_record,
                         principal,
                         queue,
+                        trigger_params=(trigger_params or {})
+                        if current_event == "manual"
+                        else None,
                     )
                 )
         return results
@@ -184,9 +189,15 @@ class WorkflowExecutor:
         record: dict[str, Any] | None,
         principal: RuntimePrincipal,
         queue: deque[tuple[str, str | None, dict[str, Any] | None]],
+        trigger_params: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         started = datetime.now(UTC)
-        context = {"event": event, "entity": entity, "record": record or {}}
+        context = {
+            "event": event,
+            "entity": entity,
+            "record": record or {},
+            "params": dict(trigger_params or {}) if event == "manual" else {},
+        }
         variables: dict[str, Any] = {}
         trace: list[dict[str, Any]] = []
         status = "success"
@@ -198,7 +209,9 @@ class WorkflowExecutor:
                 self._run_steps(workflow.steps, context, variables, principal, queue, trace, [0], 0)
         except Exception as error:  # failures are persisted for Builder diagnostics
             status = "failed"
-            error_message = str(error)[:1000]
+            error_message = self._redact_parameters(
+                str(error), trigger_params if event == "manual" else None
+            )[:1000]
         finished = datetime.now(UTC)
         detail = {"steps": trace, "error": error_message}
         with self.engine.begin() as connection:
@@ -215,6 +228,34 @@ class WorkflowExecutor:
             )
             run_id = result.inserted_primary_key[0]
         return {"id": run_id, "workflow_id": workflow.id, "status": status, **detail}
+
+    @staticmethod
+    def _redact_parameters(message: str, parameters: Mapping[str, Any] | None) -> str:
+        """Avoid persisting declared manual inputs echoed by failed providers."""
+        for value in (parameters or {}).values():
+            if value is None:
+                continue
+            if isinstance(value, str):
+                if not value:
+                    continue
+                candidates = {value}
+                encoded = json.dumps(value, ensure_ascii=False)[1:-1]
+                if encoded:
+                    candidates.add(encoded)
+                for candidate in sorted(candidates, key=len, reverse=True):
+                    message = message.replace(candidate, "[wartość parametru]")
+                continue
+
+            candidates = {str(value)}
+            if isinstance(value, bool):
+                candidates.add(str(value).lower())
+            for candidate in candidates:
+                message = re.sub(
+                    rf"(?<![\w.]){re.escape(candidate)}(?![\w.])",
+                    "[wartość parametru]",
+                    message,
+                )
+        return message
 
     def _run_steps(
         self,

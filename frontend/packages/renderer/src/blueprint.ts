@@ -138,6 +138,14 @@ export interface WorkflowTrigger {
   event: "manual" | "scheduled" | "record.created" | "record.updated" | "record.deleted";
   entity?: string | null;
   interval_seconds?: number | null;
+  parameters?: WorkflowParameter[];
+}
+
+export interface WorkflowParameter {
+  name: string;
+  label: string;
+  type: "text" | "number" | "boolean" | "date";
+  required?: boolean;
 }
 
 export type WorkflowStep =

@@ -94,6 +94,10 @@ button:disabled { opacity: .6; cursor: default; }
 .bs-field { display: flex; flex-direction: column; gap: 4px; width: 100%; }
 .bs-field input, .bs-field textarea, .bs-field select { min-height: 36px; padding: 6px 9px; color: var(--app-text, #172033); background: var(--app-surface, #fff); border: 1px solid var(--app-border, #cbd5e1); border-radius: var(--app-radius, 8px); }
 .bs-field textarea { min-height: 90px; }
+.bs-workflow-parameters { display: grid; gap: 10px; max-width: 480px; margin-top: 10px; padding: 14px; background: var(--app-surface, #fff); border: 1px solid var(--app-border, #dbe3ee); border-radius: var(--app-radius, 8px); }
+.bs-workflow-parameter-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.runtime-app .bs-workflow-parameter-actions button[type="submit"] { color: var(--app-primary-foreground, #fff); background: var(--app-primary, #4f46e5); border-color: var(--app-primary, #4f46e5); }
+.bs-workflow-parameters input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--app-primary, #4f46e5); }
 .bs-relation-picker { display: flex; flex-direction: column; gap: 6px; width: 100%; }
 .bs-relation-pagination { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .bs-relation-pagination small { margin-right: auto; color: var(--app-muted, #64748b); }

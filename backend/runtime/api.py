@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import json
+import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -11,7 +14,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Res
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
-from core.blueprint import Action, Blueprint, Scope
+from core.blueprint import Action, Blueprint, Scope, Workflow
 from runtime.licensing import LicenseManager, LicenseVerificationError
 from runtime.permissions import (
     PermissionDenied,
@@ -64,6 +67,76 @@ def _scope(blueprint: Blueprint, principal: RuntimePrincipal, entity: str, actio
 
 def _not_found(error: Exception) -> HTTPException:
     return HTTPException(status_code=404, detail="Nie znaleziono rekordu.")
+
+
+MAX_MANUAL_WORKFLOW_BODY_BYTES = 32_768
+MAX_MANUAL_WORKFLOW_TEXT_LENGTH = 5_000
+
+
+def _manual_workflow_parameters(raw: bytes, workflow: Workflow) -> dict[str, Any]:
+    if len(raw) > MAX_MANUAL_WORKFLOW_BODY_BYTES:
+        raise HTTPException(status_code=413, detail="Dane wejściowe workflow przekraczają limit.")
+    if not raw:
+        payload: Any = {}
+    else:
+        try:
+            payload = json.loads(raw)
+        except (UnicodeDecodeError, json.JSONDecodeError) as error:
+            raise HTTPException(
+                status_code=400, detail="Oczekiwano poprawnego dokumentu JSON."
+            ) from error
+    if not isinstance(payload, dict) or set(payload) - {"parameters"}:
+        raise HTTPException(
+            status_code=422, detail="Nieprawidłowy format danych wejściowych workflow."
+        )
+    values = payload.get("parameters", {})
+    if not isinstance(values, dict) or len(values) > 25:
+        raise HTTPException(status_code=422, detail="Nieprawidłowa lista parametrów workflow.")
+
+    declared = {parameter.name: parameter for parameter in workflow.trigger.parameters}
+    unknown = set(values) - declared.keys()
+    if unknown:
+        raise HTTPException(
+            status_code=422, detail="Przekazano niezadeklarowany parametr workflow."
+        )
+    missing = {
+        parameter.name
+        for parameter in workflow.trigger.parameters
+        if parameter.required and parameter.name not in values
+    }
+    if missing:
+        raise HTTPException(status_code=422, detail="Brakuje wymaganego parametru workflow.")
+
+    for name, value in values.items():
+        parameter = declared[name]
+        if parameter.type == "text":
+            valid = isinstance(value, str) and len(value) <= MAX_MANUAL_WORKFLOW_TEXT_LENGTH
+        elif parameter.type == "date":
+            if isinstance(value, str):
+                try:
+                    date.fromisoformat(value)
+                    valid = True
+                except ValueError:
+                    valid = False
+            else:
+                valid = False
+        elif parameter.type == "number":
+            try:
+                valid = (
+                    not isinstance(value, bool)
+                    and isinstance(value, int | float)
+                    and math.isfinite(value)
+                )
+            except OverflowError:
+                valid = False
+        else:
+            valid = isinstance(value, bool)
+        if not valid:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Wartość parametru {name!r} ma niezgodny typ lub format.",
+            )
+    return values
 
 
 def create_runtime_router(config: RuntimeConfig) -> APIRouter:
@@ -262,7 +335,11 @@ def create_runtime_router(config: RuntimeConfig) -> APIRouter:
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     @router.post("/workflows/{workflow_id}/run")
-    def run_workflow(workflow_id: str, active: RuntimePrincipal = principal) -> dict[str, Any]:
+    async def run_workflow(
+        workflow_id: str,
+        request: Request,
+        active: RuntimePrincipal = principal,
+    ) -> dict[str, Any]:
         role = next((item for item in config.blueprint.roles if item.name == active.role), None)
         if role is None or not role.admin:
             raise HTTPException(
@@ -273,7 +350,30 @@ def create_runtime_router(config: RuntimeConfig) -> APIRouter:
         )
         if workflow is None or not workflow.enabled or workflow.trigger.event != "manual":
             raise HTTPException(status_code=404, detail="Nie znaleziono aktywnego workflow manual.")
-        result = workflows.dispatch("manual", None, None, active, workflow_id=workflow_id)
+        raw_body = bytearray()
+        async for chunk in request.stream():
+            raw_body.extend(chunk)
+            if len(raw_body) > MAX_MANUAL_WORKFLOW_BODY_BYTES:
+                raise HTTPException(
+                    status_code=413, detail="Dane wejściowe workflow przekraczają limit."
+                )
+        if (
+            raw_body
+            and request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+            != "application/json"
+        ):
+            raise HTTPException(
+                status_code=415, detail="Dane wejściowe workflow muszą być w formacie JSON."
+            )
+        parameters = _manual_workflow_parameters(bytes(raw_body), workflow)
+        result = workflows.dispatch(
+            "manual",
+            None,
+            None,
+            active,
+            workflow_id=workflow_id,
+            trigger_params=parameters,
+        )
         return result[0] if result else {"workflow_id": workflow_id, "status": "skipped"}
 
     return router

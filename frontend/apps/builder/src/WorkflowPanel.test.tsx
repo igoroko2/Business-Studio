@@ -101,7 +101,10 @@ describe("WorkflowPanel visual configuration", () => {
         workflows={[{
           id: "manual-data",
           name: "Dane do kroku",
-          trigger: { event: "manual" },
+          trigger: {
+            event: "manual",
+            parameters: [{ name: "customer_name", label: "Nazwa klienta", type: "text" }],
+          },
           steps: [
             { type: "query_records", entity: "customer", variable: "customers", limit: 10 },
             { type: "set_variable", name: "result", value: { ref: "variables.customers" } },
@@ -121,6 +124,7 @@ describe("WorkflowPanel visual configuration", () => {
     expect(markup).toContain('value="variables.customers"');
     expect(markup).toContain("Zmienna workflow: customers");
     expect(markup).toContain("Wyzwalacz: typ zdarzenia");
+    expect(markup).toContain("Parametr workflow: customer_name");
     expect(markup).toContain('aria-label="Warunek — pole lub referencja"');
     expect(markup).toContain("Własna ścieżka danych");
     expect(markup).not.toContain('value="trigger.record.id"');
@@ -157,7 +161,10 @@ describe("WorkflowPanel visual configuration", () => {
           id: "manual",
           name: "Test ręczny",
           enabled: true,
-          trigger: { event: "manual" },
+          trigger: {
+            event: "manual",
+            parameters: [{ name: "customer_name", label: "Nazwa klienta", type: "text" }],
+          },
           steps: [{ type: "set_variable", name: "result", value: "ok" }],
         }]}
         entities={entities}
@@ -170,6 +177,8 @@ describe("WorkflowPanel visual configuration", () => {
     );
 
     expect(markup).toContain("Uruchom test w Live Preview");
+    expect(markup).toContain('<label>Nazwa klienta<input type="text" required=""');
+    expect(markup).toContain('required="" maxLength="5000"');
     expect(markup).not.toContain("Blueprint zmienił się od ostatniego Preview");
   });
 });
