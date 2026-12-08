@@ -87,6 +87,6 @@ Advisories z tego ponownego raportu:
 
 ## Skan po aktualizacji major
 
-- CI run `48063489228` na commicie `b0ae0b13` przeskanował wygenerowany lockfile z `vite@8.4.2`, `vitest@5.1.2` i `@vitejs/plugin-react@6.3.1`: npm zgłosił **0 podatności** na wszystkich poziomach; pip-audit zgłosił **0 podatności** w 40 pakietach.
-- Raport CI zawierał `package-lock.json` o SHA-256 `6DB89AB992B7C766B89A3F0BD450B9B554941141F258E090045127205F3C882E`; ten sam plik jest dodawany do repozytorium. PR CI sprawdzi `npm ci`, oba obrazy Docker oraz ponowi audyt już na lockfile z repozytorium.
+- Właściwa weryfikacja z repozytoryjnym lockfile: CI PR #27, run `48065549630`, zakończyła się sukcesem. npm zgłosił **0 podatności** na wszystkich poziomach; pip-audit zgłosił **0 podatności** w 40 pakietach.
+- Artefakt `security-scan-reports` z PR #27 zawiera commitowany `package-lock.json` o SHA-256 `6DB89AB992B7C766B89A3F0BD450B9B554941141F258E090045127205F3C882E`. W tym samym przebiegu przeszły `npm ci`, frontend, oba obrazy Docker oraz job skanera.
 - Decyzja dla wszystkich advisory powyżej: **naprawione aktualizacją zależności**, bez wyjątków. Status opiera się na skanie wszystkich poziomów; nie oznacza braku przyszłych podatności ani nie zastępuje ponownego audytu w CI PR.
