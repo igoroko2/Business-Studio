@@ -23,6 +23,7 @@ FORMAT_VERSION = 1
 # (docs/adr/0002), dlatego są ograniczone do bezpiecznego zestawu znaków.
 IDENTIFIER = r"^[a-z][a-z0-9_]{0,62}$"
 PAGE_PATH = r"^/([a-z0-9][a-z0-9-]*(/[a-z0-9][a-z0-9-]*)*)?$"
+PAGE_RESERVED_PATH_PREFIXES = ("/api", "/healthz", "/docs", "/redoc")
 
 # Prefiks tabel pomocniczych Runtime (log workflow, harmonogram, migracje).
 # Encja użytkownika z takim prefiksem zderzyłaby się z tymi tabelami.

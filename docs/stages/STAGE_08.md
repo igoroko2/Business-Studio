@@ -175,9 +175,10 @@ Business Studio jest wewnętrznym narzędziem firmy wdrożeniowej, nie publiczny
 - Aktualna gałąź rozszerza to o statyczne ścieżki URL, hierarchię i ograniczony zestaw ikon menu. Zmiany w rodzicu, ścieżce i ikonie należą do wersjonowanego Blueprintu i Undo/Redo.
 - Ukrycie rodzica w Builderze automatycznie odłącza jego bezpośrednie dzieci od tego rodzica w jednej operacji Undo; ukryty rodzic nie tworzy niewidocznego poziomu menu.
 - Walidacja wykrywa nieistniejącego rodzica, samoodwołanie i cykl; ukryty rodzic zgłasza ostrzeżenie. Runtime zwraca wyłącznie strony dozwolone dla roli oraz promuje dziecko do menu głównego, gdy rodzic jest niedostępny.
+- Builder i backend odrzucają ścieżki kolidujące z endpointami `/api`, `/healthz`, `/docs` i `/redoc`, aby Studio/Runtime nie przechwytywały routingu strony.
 - Oba Runtime UI (Preview i instalacja wdrożona) obsługują bezpośrednie odświeżenie ścieżki strony przez bezpieczny SPA fallback; brakujące assety nie są zamieniane na `index.html`.
 - Ograniczenia: trasy są statyczne, parametry URL dla stron nie są obsługiwane, a ikony są znakami z whitelisty. Role nadal edytuje oddzielne narzędzie Uprawnienia, nie projektant menu.
-- Weryfikacja bieżącej gałęzi: backend **200 passed, 5 skipped**; Vitest **123 passed**; TypeScript czterech projektów, dwa buildy Vite i Ruff — zaliczone. Testy PostgreSQL wymagają `TEST_DATABASE_URL`; pozostały dwa ostrzeżenia deprecacyjne.
+- Weryfikacja bieżącej gałęzi: backend **205 passed, 5 skipped**; Vitest **124 passed**; TypeScript czterech projektów, dwa buildy Vite i Ruff — zaliczone. Testy PostgreSQL wymagają `TEST_DATABASE_URL`; pozostały dwa ostrzeżenia deprecacyjne.
 - PR i GitHub Actions dla tej gałęzi jeszcze nie istnieją. Ręcznego odbioru w przeglądarce nie wykonano na prośbę użytkownika.
 
 ### 8.7 — Testy użytkowe i odbiór Etapu 8

@@ -2,7 +2,14 @@ import { createBuiltinRegistry } from "@business-studio/components";
 import { emptyBlueprint, findNode, type Blueprint } from "@business-studio/renderer";
 import { describe, expect, it } from "vitest";
 
-import { createReducer, currentPage, initialState, slugify, type BuilderState } from "./state";
+import {
+  createReducer,
+  currentPage,
+  initialState,
+  isValidPagePath,
+  slugify,
+  type BuilderState,
+} from "./state";
 
 const reducer = createReducer(createBuiltinRegistry());
 
@@ -19,6 +26,13 @@ describe("strony", () => {
     const state = withPage();
     expect(currentPage(state)?.path).toBe("/");
     expect(currentPage(state)?.id).toBe("klienci");
+  });
+
+  it("odrzuca ścieżki zajęte przez endpointy Studio i Runtime", () => {
+    for (const path of ["/api", "/api/klienci", "/healthz", "/docs", "/redoc"]) {
+      expect(isValidPagePath(path)).toBe(false);
+    }
+    expect(isValidPagePath("/klienci/dane")).toBe(true);
   });
 
   it("kolejne strony dostają unikalne id i ścieżki", () => {

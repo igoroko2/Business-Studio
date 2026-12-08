@@ -26,6 +26,7 @@ import {
 
 const HISTORY_LIMIT = 100;
 const PAGE_PATH_PATTERN = /^\/(?:[a-z0-9][a-z0-9-]*(?:\/[a-z0-9][a-z0-9-]*)*)?$/;
+const PAGE_RESERVED_PATH_PREFIXES = ["/api", "/healthz", "/docs", "/redoc"] as const;
 const PAGE_MENU_ICON_IDS = new Set<string>(PAGE_MENU_ICONS.map((icon) => icon.id));
 
 export interface BuilderState {
@@ -103,8 +104,14 @@ export function canSetPageMenuParent(pages: Page[], pageId: string, parentId: st
   return true;
 }
 
+export function isReservedPagePath(path: string): boolean {
+  return PAGE_RESERVED_PATH_PREFIXES.some(
+    (prefix) => path === prefix || path.startsWith(`${prefix}/`),
+  );
+}
+
 export function isValidPagePath(path: string): boolean {
-  return PAGE_PATH_PATTERN.test(path);
+  return PAGE_PATH_PATTERN.test(path) && !isReservedPagePath(path);
 }
 
 /** Zastępuje Blueprint, zapamiętując poprzedni w historii. */

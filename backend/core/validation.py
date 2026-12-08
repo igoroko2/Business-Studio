@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from core.blueprint import (
+    PAGE_RESERVED_PATH_PREFIXES,
     RESERVED_ENTITY_PREFIX,
     RESERVED_FIELD_NAMES,
     Action,
@@ -239,6 +240,14 @@ class Validator:
             if page.path in paths:
                 self._error(where, f"Ścieżka {page.path!r} jest użyta przez inną stronę.")
             paths.add(page.path)
+            if any(
+                page.path == prefix or page.path.startswith(f"{prefix}/")
+                for prefix in PAGE_RESERVED_PATH_PREFIXES
+            ):
+                self._error(
+                    where,
+                    f"Ścieżka {page.path!r} jest zarezerwowana przez endpointy Studio/Runtime.",
+                )
             self._check_node(page.root, f"{where}.root", seen_ids=set())
 
         pages_by_id = {page.id: page for page in self.bp.pages}

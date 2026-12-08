@@ -31,6 +31,7 @@ import {
   currentPage,
   initialState,
   isValidPagePath,
+  isReservedPagePath,
   type BuilderState,
 } from "./state";
 import { isLayerLocked, loadLayerState, omitHiddenLayers, saveLayerState } from "./layers";
@@ -1225,8 +1226,10 @@ function Pages({
   const duplicatePath = selectedPage !== undefined && state.blueprint.pages.some(
     (page) => page.id !== selectedPage.id && page.path === normalizedPath,
   );
-  const pathError = !isValidPagePath(normalizedPath)
-    ? "Użyj ścieżki rozpoczynającej się od /, bez spacji i końcowego ukośnika."
+  const pathError = isReservedPagePath(normalizedPath)
+    ? "Ta ścieżka jest zarezerwowana przez endpointy Studio/Runtime."
+    : !isValidPagePath(normalizedPath)
+      ? "Użyj ścieżki rozpoczynającej się od /, bez spacji i końcowego ukośnika."
     : duplicatePath ? "Ta ścieżka jest już przypisana do innej strony." : null;
 
   return (

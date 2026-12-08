@@ -343,6 +343,12 @@ def test_duplicate_page_path(doc):
     assert any("Ścieżka" in m for m in messages(doc))
 
 
+@pytest.mark.parametrize("reserved_path", ["/api", "/api/klienci", "/healthz", "/docs", "/redoc"])
+def test_page_path_cannot_shadow_studio_endpoints(doc, reserved_path):
+    doc["pages"][1]["path"] = reserved_path
+    assert any("zarezerwowana przez endpointy Studio/Runtime" in m for m in messages(doc))
+
+
 def test_page_menu_rejects_missing_parent(doc):
     doc["pages"][1]["menu_parent_id"] = "brak"
     assert any("nieistniejącej strony nadrzędnej" in m for m in messages(doc))
