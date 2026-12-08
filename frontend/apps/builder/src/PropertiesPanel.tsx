@@ -6,9 +6,10 @@
 
 import type { ComponentRegistry, PropDefinition } from "@business-studio/components";
 import type { Blueprint, EntityField, ResponsiveLayout, ResponsiveSettings, ViewNode } from "@business-studio/renderer";
-import { useState } from "react";
-import { clearedEntityBindings, fieldOptionLabel, getEntityBindingDefaults } from "./bindings";
-import { buildInspectorSections, INSPECTOR_SECTIONS, type InspectorSectionId } from "./inspectorSections";
+import { useId, useState } from "react";
+import { clearedEntityBindings, fieldOptionLabel, getEntityBindingDefaults, tableFilterFieldDefaults, tableFilterSupportsContains } from "./bindings";
+import { findAvailableFields, moveSelectedField, searchEntityFields, toggleSelectedField } from "./fieldList";
+import { buildInspectorSections, INSPECTOR_SECTIONS, nextInspectorSection, type InspectorSectionId } from "./inspectorSections";
 import type { BuilderViewport } from "./preferences";
 
 interface Props {
@@ -37,6 +38,14 @@ function fieldOptions(blueprint: Blueprint, entityName: unknown, allowedTypes?: 
     : [];
 }
 
+function usesWorkflowOutput(node: ViewNode): boolean {
+  return (
+    node.type === "text" && node.props?.content_source === "workflow_output"
+  ) || (
+    node.type === "stat" && node.props?.value_source === "workflow_output"
+  );
+}
+
 function PropEditor({
   name,
   def,
@@ -57,6 +66,60 @@ function PropEditor({
   const id = `prop-${name}`;
   const shownValue = value === undefined ? def.default : value;
 
+  if ((node.type === "text" || node.type === "stat") && name === "workflow_id") {
+    const requiredOutputType = node.type === "stat" ? "number" : undefined;
+    const workflows = (blueprint.workflows ?? []).filter((workflow) =>
+      workflow.enabled !== false &&
+      workflow.trigger.event === "manual" &&
+      (workflow.outputs ?? []).some((output) =>
+        requiredOutputType === undefined || (output.value_type ?? "text") === requiredOutputType,
+      ),
+    );
+    return (
+      <label htmlFor={id} className="bs-prop">
+        <span>{def.label}</span>
+        <select
+          id={id}
+          value={typeof shownValue === "string" ? shownValue : ""}
+          onChange={(event) => {
+            const workflow = workflows.find((item) => item.id === event.target.value);
+            const output = workflow?.outputs?.find((item) =>
+              requiredOutputType === undefined || (item.value_type ?? "text") === requiredOutputType,
+            );
+            onChangeMany({
+              workflow_id: event.target.value || undefined,
+              workflow_output: output?.name,
+            });
+          }}
+        >
+          <option value="">— wybierz workflow —</option>
+          {workflows.map((workflow) => <option key={workflow.id} value={workflow.id}>{workflow.name}</option>)}
+        </select>
+      </label>
+    );
+  }
+
+  if ((node.type === "text" || node.type === "stat") && name === "workflow_output") {
+    const workflow = blueprint.workflows?.find((item) => item.id === node.props?.workflow_id);
+    const outputs = (workflow?.outputs ?? []).filter((output) =>
+      node.type !== "stat" || (output.value_type ?? "text") === "number",
+    );
+    return (
+      <label htmlFor={id} className="bs-prop">
+        <span>{def.label}</span>
+        <select
+          id={id}
+          value={typeof shownValue === "string" ? shownValue : ""}
+          disabled={outputs.length === 0}
+          onChange={(event) => onChange(name, event.target.value || undefined)}
+        >
+          <option value="">— wybierz wynik —</option>
+          {outputs.map((output) => <option key={output.name} value={output.name}>{output.label} · {output.name}</option>)}
+        </select>
+      </label>
+    );
+  }
+
   if (node.type === "button" && name === "action") {
     return (
       <label htmlFor={id} className="bs-prop">
@@ -65,6 +128,58 @@ function PropEditor({
           <option value="none">Brak akcji</option>
           <option value="run_workflow">Uruchom workflow ręczny</option>
         </select>
+      </label>
+    );
+  }
+
+  if (node.type === "table" && name === "filter_value") {
+    const field = fieldOptions(blueprint, node.props?.entity).find((candidate) => candidate.name === node.props?.filter_field);
+    if (field?.type === "relation" && node.props?.filter_interactive === true) {
+      return (
+        <div className="bs-prop" role="status">
+          <span>{def.label}</span>
+          <small>Wartość wybiera użytkownik w aplikacji. Runtime pokaże rekordy dostępne dla jego roli.</small>
+        </div>
+      );
+    }
+    return <TableFilterValueEditor id={id} field={field} value={shownValue} onChange={(next) => onChange(name, next)} />;
+  }
+
+  if (node.type === "table" && name === "filter_interactive") {
+    const field = fieldOptions(blueprint, node.props?.entity).find((candidate) => candidate.name === node.props?.filter_field);
+    if (field?.type !== "relation") return null;
+    return (
+      <label htmlFor={id} className="bs-prop">
+        <span>{def.label}</span>
+        <input
+          id={id}
+          type="checkbox"
+          checked={Boolean(shownValue)}
+          onChange={(event) => onChangeMany({
+            filter_interactive: event.target.checked,
+            ...(event.target.checked ? { filter_value: "", filter_operator: "equals" } : {}),
+          })}
+        />
+        <small>Włącza wyszukiwany wybór rekordu powiązanej encji w tabeli.</small>
+      </label>
+    );
+  }
+
+  if (node.type === "table" && name === "filter_operator") {
+    const field = fieldOptions(blueprint, node.props?.entity).find((candidate) => candidate.name === node.props?.filter_field);
+    const supportsContains = tableFilterSupportsContains(field);
+    const current = String(shownValue ?? "contains");
+    const invalidForField = !supportsContains && current === "contains";
+    return (
+      <label htmlFor={id} className="bs-prop">
+        <span>{def.label}</span>
+        <select id={id} value={current} onChange={(event) => onChange(name, event.target.value)}>
+          {supportsContains
+            ? <option value="contains">Zawiera</option>
+            : invalidForField && <option value="contains" disabled>Zawiera · nieobsługiwane dla tego pola</option>}
+          <option value="equals">Równa się</option>
+        </select>
+        {invalidForField && <small role="status">To pole wymaga warunku „Równa się”. Zmień warunek, aby filtr działał zgodnie z typem danych.</small>}
       </label>
     );
   }
@@ -115,8 +230,35 @@ function PropEditor({
                   def.field_types ?? (node.type === "stat" && name === "value_field" ? ["integer", "decimal"] : undefined),
                 ).map((field) => ({ value: field.name, label: fieldOptionLabel(field) }))
               : (blueprint.workflows ?? [])
-                  .filter((workflow) => workflow.enabled !== false && workflow.trigger.event === "manual")
+                  .filter((workflow) =>
+                    workflow.enabled !== false &&
+                    workflow.trigger.event === "manual" &&
+                    (node.type !== "text" || (workflow.outputs?.length ?? 0) > 0),
+                  )
                   .map((workflow) => ({ value: workflow.id, label: workflow.name }));
+      if (def.type === "field") {
+        return (
+          <SearchableFieldBinding
+            key={`${node.id}:${node.props?.entity ?? ""}:${name}`}
+            id={id}
+            label={def.label}
+            fields={fieldOptions(
+              blueprint,
+              node.props?.entity,
+              def.field_types ?? (node.type === "stat" && name === "value_field" ? ["integer", "decimal"] : undefined),
+            )}
+            value={typeof shownValue === "string" ? shownValue : ""}
+            onChange={(next) => {
+              if (node.type === "table" && name === "filter_field") {
+                const field = fieldOptions(blueprint, node.props?.entity).find((candidate) => candidate.name === next);
+                onChangeMany(tableFilterFieldDefaults(field));
+              } else {
+                onChange(name, next || undefined);
+              }
+            }}
+          />
+        );
+      }
       return (
         <label htmlFor={id} className="bs-prop">
           <span>{def.label}</span>
@@ -142,27 +284,18 @@ function PropEditor({
 
     case "field_list": {
       const options = fieldOptions(blueprint, node.props?.entity);
-      const selected = Array.isArray(shownValue) ? (shownValue as string[]) : [];
-      const toggle = (field: string) =>
-        onChange(
-          name,
-          selected.includes(field) ? selected.filter((f) => f !== field) : [...selected, field],
-        );
+      const selected = Array.isArray(shownValue)
+        ? shownValue.filter((field): field is string => typeof field === "string")
+        : [];
       return (
-        <fieldset className="bs-prop">
-          <legend>{def.label}</legend>
-          {options.length === 0 && <small>Najpierw wybierz encję.</small>}
-          {options.map((field) => (
-            <label key={field.name} className="bs-checkbox">
-              <input
-                type="checkbox"
-                checked={selected.includes(field.name)}
-                onChange={() => toggle(field.name)}
-              />
-              {fieldOptionLabel(field)}
-            </label>
-          ))}
-        </fieldset>
+        <FieldListEditor
+          key={`${node.id}:${node.props?.entity ?? ""}:${name}`}
+          label={def.label}
+          fields={options}
+          selected={selected}
+          requiredFields={node.type === "form" ? options.filter((field) => field.required).map((field) => field.name) : []}
+          onChange={(next) => onChange(name, next)}
+        />
       );
     }
 
@@ -181,6 +314,240 @@ function PropEditor({
   }
 }
 
+function TableFilterValueEditor({ id, field, value, onChange }: {
+  id: string;
+  field: EntityField | undefined;
+  value: unknown;
+  onChange: (value: string) => void;
+}) {
+  const current = String(value ?? "");
+  if (!field) {
+    return (
+      <label htmlFor={id} className="bs-prop">
+        <span>Wartość filtra</span>
+        <input id={id} type="text" value={current} disabled />
+        <small>Najpierw wybierz istniejące pole filtra.</small>
+      </label>
+    );
+  }
+
+  if (field.type === "enum" && (field.options?.length ?? 0) > 0) {
+    const options = field.options ?? [];
+    const stale = current !== "" && !options.includes(current);
+    return (
+      <label htmlFor={id} className="bs-prop">
+        <span>Wartość filtra · {field.label}</span>
+        <select id={id} value={current} onChange={(event) => onChange(event.target.value)}>
+          <option value="">Dowolna wartość</option>
+          {stale && <option value={current}>{current} · wartość spoza modelu</option>}
+          {options.map((option) => <option key={option} value={option}>{option}</option>)}
+        </select>
+        {stale && <small role="status">Zapisana wartość nie występuje już na liście opcji.</small>}
+      </label>
+    );
+  }
+
+  if (field.type === "boolean") {
+    const stale = current !== "" && current !== "true" && current !== "false";
+    return (
+      <label htmlFor={id} className="bs-prop">
+        <span>Wartość filtra · {field.label}</span>
+        <select id={id} value={current} onChange={(event) => onChange(event.target.value)}>
+          <option value="">Dowolna wartość</option>
+          {stale && <option value={current}>{current} · nieprawidłowa wartość</option>}
+          <option value="true">Tak</option>
+          <option value="false">Nie</option>
+        </select>
+        {stale && <small role="status">Wybierz „Tak” albo „Nie”, aby filtr zadziałał.</small>}
+      </label>
+    );
+  }
+
+  const inputType = field.type === "integer" || field.type === "decimal" ? "number" : field.type === "date" ? "date" : "text";
+  return (
+    <label htmlFor={id} className="bs-prop">
+      <span>Wartość filtra · {field.label}</span>
+      <input
+        id={id}
+        type={inputType}
+        min={inputType === "number" ? field.min ?? undefined : undefined}
+        max={inputType === "number" ? field.max ?? undefined : undefined}
+        step={field.type === "integer" ? 1 : field.type === "decimal" ? "any" : undefined}
+        maxLength={inputType === "text" ? field.max_length ?? 2000 : undefined}
+        placeholder={field.type === "relation" ? "Identyfikator rekordu docelowego" : undefined}
+        value={current}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      {field.type === "relation" && <small>Filtr relacji porównuje identyfikator rekordu wskazanego przez encję docelową.</small>}
+    </label>
+  );
+}
+
+function SearchableFieldBinding({
+  id,
+  label,
+  fields,
+  value,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  fields: EntityField[];
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const matchingFields = searchEntityFields(fields, query);
+  const selected = fields.find((field) => field.name === value);
+  const staleValue = Boolean(value) && !selected;
+  const visibleFields = selected && !matchingFields.some((field) => field.name === selected.name)
+    ? [selected, ...matchingFields]
+    : matchingFields;
+  return (
+    <div className="bs-field-binding">
+      <label htmlFor={`${id}-search`} className="bs-prop">
+        <span>Szukaj pola: {label}</span>
+        <input
+          id={`${id}-search`}
+          type="search"
+          maxLength={100}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Nazwa, typ lub relacja"
+        />
+      </label>
+      <label htmlFor={id} className="bs-prop">
+        <span>{label}</span>
+        <select id={id} value={value} onChange={(event) => onChange(event.target.value)}>
+          <option value="">— wybierz pole —</option>
+          {staleValue && <option value={value}>{value} · Pole nie istnieje</option>}
+          {visibleFields.map((field) => (
+            <option key={field.name} value={field.name}>{fieldOptionLabel(field)}</option>
+          ))}
+        </select>
+      </label>
+      {staleValue && (
+        <small className="bs-field-list-missing" role="status">
+          Powiązane pole „{value}” już nie istnieje. Wybierz dostępne pole albo wyczyść powiązanie.
+        </small>
+      )}
+      {fields.length === 0 && <small>Najpierw wybierz encję z odpowiednimi polami.</small>}
+      {fields.length > 0 && query.trim() && matchingFields.length === 0 && (
+        <small role="status">Brak pasujących pól. Aktualnie wybrane pole pozostaje dostępne.</small>
+      )}
+    </div>
+  );
+}
+
+function FieldListEditor({
+  label,
+  fields,
+  selected,
+  requiredFields,
+  onChange,
+}: {
+  label: string;
+  fields: EntityField[];
+  selected: string[];
+  requiredFields: string[];
+  onChange: (fields: string[]) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const available = findAvailableFields(fields, selected, query);
+  const fieldsByName = new Map(fields.map((field) => [field.name, field]));
+  const missingCount = selected.filter((fieldName) => !fieldsByName.has(fieldName)).length;
+  const omittedRequired = requiredFields.filter((fieldName) => !selected.includes(fieldName));
+
+  return (
+    <fieldset className="bs-prop bs-field-list">
+      <legend>{label}</legend>
+      <p className="bs-field-list-count" role="status">
+        Wybrane: {selected.length} z {fields.length}{missingCount > 0 ? ` · brakujące: ${missingCount}` : ""}
+      </p>
+      {omittedRequired.length > 0 && (
+        <p className="bs-field-list-warning" role="status">
+          Formularz nie zawiera wymaganych pól: {omittedRequired.map((fieldName) => fieldsByName.get(fieldName)?.label ?? fieldName).join(", ")}.
+          Zapis rekordu może zostać odrzucony.
+        </p>
+      )}
+      {fields.length === 0 ? (
+        <small>Najpierw wybierz encję z polami.</small>
+      ) : (
+        <>
+          <label className="bs-field-search">
+            <span>Szukaj pól</span>
+            <input
+              type="search"
+              maxLength={100}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              aria-label={`Szukaj pól: ${label}`}
+              placeholder="Nazwa, typ lub relacja"
+            />
+          </label>
+          <section className="bs-field-list-selected" aria-label={`Wybrane pola: ${label}`}>
+            <h4>Wybrane w tej kolejności</h4>
+            {selected.length === 0 ? (
+              <p className="bs-field-list-empty">Nie wybrano jeszcze żadnego pola.</p>
+            ) : (
+              <ol>
+                {selected.map((fieldName, index) => {
+                  const field = fieldsByName.get(fieldName);
+                  const title = field ? fieldOptionLabel(field) : `${fieldName} · Pole nie istnieje`;
+                  return (
+                    <li key={`${fieldName}-${index}`} className={field ? undefined : "bs-field-list-missing"}>
+                      <span className="bs-field-list-position" aria-hidden="true">{index + 1}.</span>
+                      <span>{title}</span>
+                      <div className="bs-field-list-actions">
+                        <button
+                          type="button"
+                          aria-label={`Przesuń ${fieldName} w górę`}
+                          disabled={index === 0}
+                          onClick={() => onChange(moveSelectedField(selected, fieldName, -1))}
+                        >↑</button>
+                        <button
+                          type="button"
+                          aria-label={`Przesuń ${fieldName} w dół`}
+                          disabled={index === selected.length - 1}
+                          onClick={() => onChange(moveSelectedField(selected, fieldName, 1))}
+                        >↓</button>
+                        <button
+                          type="button"
+                          aria-label={`Usuń ${fieldName} z ${label}`}
+                          onClick={() => onChange(toggleSelectedField(selected, fieldName))}
+                        >Usuń</button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+          </section>
+          <section className="bs-field-list-available" aria-label={`Dostępne pola: ${label}`}>
+            <h4>Dostępne pola</h4>
+            {available.length === 0 ? (
+              <p className="bs-field-list-empty">
+                {query ? "Brak pasujących pól." : "Wszystkie pola są już wybrane."}
+              </p>
+            ) : (
+              available.map((field) => (
+                <label key={field.name} className="bs-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={false}
+                    onChange={() => onChange(toggleSelectedField(selected, field.name))}
+                  />
+                  {fieldOptionLabel(field)}
+                </label>
+              ))
+            )}
+          </section>
+        </>
+      )}
+    </fieldset>
+  );
+}
+
 export function PropertiesPanel({
   registry,
   blueprint,
@@ -191,7 +558,8 @@ export function PropertiesPanel({
   onChangeMany,
   readOnly = false,
 }: Props) {
-  const [activeSection, setActiveSection] = useState<InspectorSectionId>("general");
+  const [activeSection, setActiveSection] = useState<InspectorSectionId>("data");
+  const tabsId = useId();
   if (!node) {
     return <p className="bs-empty">Zaznacz komponent, aby zobaczyć jego właściwości.</p>;
   }
@@ -199,9 +567,27 @@ export function PropertiesPanel({
   if (!definition) {
     return <p className="bs-empty">Nieznany komponent: {node.type}</p>;
   }
+  const workflowOutputBinding = usesWorkflowOutput(node);
+  const hasEntitySource = Boolean(definition.props.entity) && !(node.type === "stat" && workflowOutputBinding);
   const entries = Object.entries(definition.props).filter(
     ([name]) =>
-      (name !== "workflow_id" || node.props?.action === "run_workflow") &&
+      name !== "entity" &&
+      (name !== "workflow_id" || node.props?.action === "run_workflow" || (
+        workflowOutputBinding && (node.type === "text" || node.type === "stat")
+      )) &&
+      (name !== "workflow_output" || (
+        workflowOutputBinding && (node.type === "text" || node.type === "stat")
+      )) &&
+      (name !== "content" || (
+        node.type !== "text" || node.props?.content_source !== "workflow_output"
+      )) &&
+      (name !== "filter_interactive" || (
+        node.type === "table" &&
+        fieldOptions(blueprint, node.props?.entity).some((field) =>
+          field.name === node.props?.filter_field && field.type === "relation",
+        )
+      )) &&
+      !(node.type === "stat" && workflowOutputBinding && (name === "aggregate" || name === "value_field")) &&
       !(node.type === "stat" && name === "value_field" && (node.props?.aggregate ?? "count") === "count"),
   );
   const breakpoint = responsiveViewport === "desktop" ? null : responsiveViewport;
@@ -235,18 +621,38 @@ export function PropertiesPanel({
         </p>
       )}
       {entries.length === 0 && <small>Ten komponent nie ma właściwości.</small>}
-      <nav className="bs-inspector-tabs" aria-label="Sekcje właściwości">
+      <div className="bs-inspector-tabs" role="tablist" aria-label="Sekcje właściwości">
         {availableSections.map((section) => (
           <button
             key={section.id}
             type="button"
-            aria-pressed={selectedSection === section.id}
+            id={`${tabsId}-tab-${section.id}`}
+            role="tab"
+            aria-selected={selectedSection === section.id}
+            aria-controls={`${tabsId}-panel`}
+            tabIndex={selectedSection === section.id ? 0 : -1}
             onClick={() => setActiveSection(section.id)}
+            onKeyDown={(event) => {
+              if (event.key !== "ArrowLeft" && event.key !== "ArrowRight" && event.key !== "Home" && event.key !== "End") return;
+              const nextSection = nextInspectorSection(availableSections, section.id, event.key);
+              if (!nextSection) return;
+              event.preventDefault();
+              setActiveSection(nextSection);
+              const nextIndex = availableSections.findIndex((candidate) => candidate.id === nextSection);
+              event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>("[role='tab']")[nextIndex]?.focus();
+            }}
           >
             {section.label}
           </button>
         ))}
-      </nav>
+      </div>
+      <div
+        id={`${tabsId}-panel`}
+        className="bs-inspector-tabpanel"
+        role="tabpanel"
+        aria-labelledby={`${tabsId}-tab-${selectedSection}`}
+        tabIndex={0}
+      >
       {selectedSection === "responsive" ? (
         <details className="bs-prop-group bs-responsive-group" open>
           <summary>Układ dla urządzenia</summary>
@@ -303,6 +709,15 @@ export function PropertiesPanel({
           </div>
         </details>
       ) : (
+        <>
+        {selectedSection === "data" && hasEntitySource && (
+          <EntitySourceBinding
+            blueprint={blueprint}
+            node={node}
+            disabled={readOnly}
+            onChangeMany={onChangeMany}
+          />
+        )}
         <fieldset className="bs-inspector-fields" disabled={readOnly}>
           {selectedProperties.map(([name, def]) => (
             <PropEditor
@@ -317,8 +732,50 @@ export function PropertiesPanel({
             />
           ))}
         </fieldset>
+        </>
       )}
+      </div>
     </div>
+  );
+}
+
+function EntitySourceBinding({ blueprint, node, disabled, onChangeMany }: {
+  blueprint: Blueprint;
+  node: ViewNode;
+  disabled: boolean;
+  onChangeMany: (values: Record<string, unknown>) => void;
+}) {
+  const id = "prop-entity";
+  const selectedEntity = blueprint.entities.find((entity) => entity.name === node.props?.entity);
+  return (
+    <fieldset className="bs-data-source-card" disabled={disabled}>
+      <legend>Źródło danych</legend>
+      <label htmlFor={id} className="bs-prop">
+        <span>Encja źródłowa</span>
+        <select
+          id={id}
+          value={selectedEntity?.name ?? ""}
+          onChange={(event) => {
+            const next = blueprint.entities.find((entity) => entity.name === event.target.value);
+            onChangeMany(next ? getEntityBindingDefaults(node.type, next) : clearedEntityBindings(node.type));
+          }}
+        >
+          <option value="">— wybierz encję —</option>
+          {entityOptions(blueprint).map((option) => (
+            <option key={option.value} value={option.value}>{option.label}</option>
+          ))}
+        </select>
+      </label>
+      {selectedEntity ? (
+        <p className="bs-data-source-summary" role="status">
+          <strong>{selectedEntity.label}</strong>
+          <span>{selectedEntity.fields.length} pól · {selectedEntity.fields.filter((field) => field.type === "relation").length} relacji</span>
+        </p>
+      ) : (
+        <p className="bs-data-source-empty">Wybierz encję, aby dobrać pola, filtry i sortowanie.</p>
+      )}
+      <small>Zmiana encji dopasuje domyślne pola tego komponentu.</small>
+    </fieldset>
   );
 }
 

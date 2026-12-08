@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Entity } from "./blueprint";
-import { aggregate, groupSum, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, SampleDataSource } from "./data";
+import { aggregate, buildRelationLookupRequests, groupSum, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, SampleDataSource, tableFilterConfig } from "./data";
 
 const entities: Entity[] = [
   {
@@ -25,6 +25,64 @@ describe("SampleDataSource", () => {
 
   it("zwraca pustą listę dla nieznanej encji", () => {
     expect(new SampleDataSource(entities).list("nie-ma")).toEqual([]);
+  });
+
+  it("generuje identyfikatory relacji zgodne z rekordami przykładowej encji docelowej", () => {
+    const source = { name: "zadanie", label: "Zadanie", fields: [
+      { name: "klient_id", label: "Klient", type: "relation" as const, target: "klient" },
+    ] };
+    const data = new SampleDataSource([
+      source,
+      { name: "klient", label: "Klient", fields: [{ name: "name", label: "Nazwa", type: "text" as const }] },
+    ]);
+    expect(data.list("zadanie").map((record) => record.klient_id)).toEqual([1, 2, 3]);
+    expect(data.list("klient").map((record) => record.id)).toEqual([1, 2, 3]);
+  });
+});
+
+describe("tableFilterConfig", () => {
+  it("uses the selected related record with an exact match for interactive filters", () => {
+    const relation = { name: "klient_id", label: "Klient", type: "relation" as const, target: "klient" };
+    expect(tableFilterConfig(relation, "contains", "old-id", true, "42")).toEqual({
+      filterOperator: "equals",
+      filterValue: "42",
+    });
+    expect(tableFilterConfig(relation, "equals", "old-id", true, "")).toEqual({
+      filterOperator: "equals",
+      filterValue: "",
+    });
+  });
+
+  it("preserves configured values when a relation filter is not interactive", () => {
+    const relation = { name: "klient_id", label: "Klient", type: "relation" as const, target: "klient" };
+    expect(tableFilterConfig(relation, "equals", 42, false, "")).toEqual({
+      filterOperator: "equals",
+      filterValue: "42",
+    });
+  });
+});
+
+describe("buildRelationLookupRequests", () => {
+  it("collects only safe related IDs from the visible page and groups them by target", () => {
+    const models: Entity[] = [
+      { name: "customer", label: "Klient", display_field: "name", fields: [{ name: "name", label: "Nazwa", type: "text" }] },
+      { name: "task", label: "Zadanie", fields: [
+        { name: "customer_id", label: "Klient", type: "relation", target: "customer" },
+        { name: "billing_customer_id", label: "Płatnik", type: "relation", target: "customer" },
+      ] },
+    ];
+    const requests = buildRelationLookupRequests(models[1], models, ["customer_id", "billing_customer_id"], [
+      { id: 1, customer_id: 7, billing_customer_id: "8" },
+      { id: 2, customer_id: 7, billing_customer_id: "invalid" },
+      { id: 3, customer_id: -1, billing_customer_id: Number.MAX_SAFE_INTEGER + 1 },
+    ]);
+
+    expect(requests).toEqual([{
+      targetEntity: "customer",
+      displayField: "name",
+      relationFields: ["customer_id", "billing_customer_id"],
+      recordIds: [7, 8],
+    }]);
   });
 });
 
@@ -95,6 +153,23 @@ describe("queryTableRecords", () => {
     }, "uraw");
     expect(result.map((row) => row.id)).toEqual([1]);
     expect(rows.map((row) => row.id)).toEqual([1, 2, 3]);
+  });
+
+  it("compares numeric equality filters as numbers, like the Runtime API", () => {
+    const records = [{ id: 1, amount: 1 }, { id: 2, amount: 1.25 }, { id: 3, amount: 2 }];
+
+    expect(queryTableRecords(records, {
+      columns: ["amount"],
+      filterField: "amount",
+      filterOperator: "equals",
+      filterValue: "1.00",
+    }).map((record) => record.id)).toEqual([1]);
+    expect(queryTableRecords(records, {
+      columns: ["amount"],
+      filterField: "amount",
+      filterOperator: "equals",
+      filterValue: "not-a-number",
+    })).toEqual([]);
   });
 
   it("sorts numeric values in ascending or descending order", () => {

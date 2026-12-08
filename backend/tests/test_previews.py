@@ -195,8 +195,17 @@ def test_preview_workflow_proxy_runs_and_lists_history_only_with_studio_key(
             "id": "preview_manual_test",
             "name": "Test podglądu",
             "enabled": True,
-            "trigger": {"event": "manual"},
-            "steps": [{"type": "set_variable", "name": "result", "value": "ok"}],
+            "trigger": {
+                "event": "manual",
+                "parameters": [{"name": "request_label", "label": "Opis", "type": "text"}],
+            },
+            "steps": [
+                {
+                    "type": "set_variable",
+                    "name": "result",
+                    "value": {"ref": "trigger.params.request_label"},
+                }
+            ],
         }
     ]
     manager = PreviewManager(
@@ -217,10 +226,18 @@ def test_preview_workflow_proxy_runs_and_lists_history_only_with_studio_key(
 
             run_path = f"/api/previews/{preview_id}/workflows/preview_manual_test/run"
             assert client.post(run_path).status_code == 401
-            executed = client.post(run_path, headers={"X-Studio-Preview-Key": ACCESS_KEY})
+            missing_parameter = client.post(run_path, headers={"X-Studio-Preview-Key": ACCESS_KEY})
+            assert missing_parameter.status_code == 422
+            entered_value = "preview-only input"
+            executed = client.post(
+                run_path,
+                headers={"X-Studio-Preview-Key": ACCESS_KEY},
+                json={"parameters": {"request_label": entered_value}},
+            )
             assert executed.status_code == 200
             assert executed.json()["workflow_id"] == "preview_manual_test"
             assert executed.json()["status"] == "success"
+            assert entered_value not in executed.text
             assert "#token=" not in executed.text
 
             history = client.get(

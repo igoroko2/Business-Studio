@@ -63,6 +63,9 @@
       "container": false,
       "props": {
         "content": { "type": "string", "label": "Treść", "group": "Ogólne", "default": "" },
+        "content_source": { "type": "enum", "label": "Źródło treści", "group": "Dane", "default": "static", "options": ["static", "workflow_output"] },
+        "workflow_id": { "type": "string", "label": "Workflow ręczny", "group": "Dane" },
+        "workflow_output": { "type": "string", "label": "Wynik workflow", "group": "Dane" },
         "variant": {
           "type": "enum",
           "label": "Styl",
@@ -99,6 +102,7 @@
         "page_size": { "type": "number", "label": "Wierszy na stronie", "group": "Dane", "default": 25 },
         "searchable": { "type": "boolean", "label": "Wyszukiwanie", "group": "Dane", "default": true },
         "filter_field": { "type": "field", "label": "Pole filtra", "group": "Dane" },
+        "filter_interactive": { "type": "boolean", "label": "Użytkownik wybiera rekord relacji", "group": "Dane", "default": false },
         "filter_operator": { "type": "enum", "label": "Warunek filtra", "group": "Dane", "default": "contains", "options": ["contains", "equals"] },
         "filter_value": { "type": "string", "label": "Wartość filtra", "group": "Dane", "default": "" },
         "sort_field": { "type": "field", "label": "Sortuj według", "group": "Dane" },
@@ -141,7 +145,16 @@
       "container": false,
       "props": {
         "label": { "type": "string", "label": "Opis", "default": "" },
+        "value_source": {
+          "type": "enum",
+          "label": "Źródło wartości",
+          "group": "Dane",
+          "default": "aggregate",
+          "options": ["aggregate", "workflow_output"]
+        },
         "entity": { "type": "entity", "label": "Encja" },
+        "workflow_id": { "type": "string", "label": "Workflow ręczny", "group": "Dane" },
+        "workflow_output": { "type": "string", "label": "Wynik liczbowy", "group": "Dane" },
         "aggregate": {
           "type": "enum",
           "label": "Agregat",

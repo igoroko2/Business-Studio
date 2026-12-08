@@ -19,6 +19,22 @@ export function fieldOptionLabel(field: EntityField): string {
   return `${field.label} · ${field.name} · ${FIELD_TYPE_LABELS[field.type]}${relationTarget}`;
 }
 
+const CONTAINS_FIELD_TYPES = new Set<EntityField["type"]>(["text", "long_text", "email", "phone"]);
+
+/** Reset a table filter when its source field changes, choosing a compatible operator. */
+export function tableFilterFieldDefaults(field: EntityField | undefined): Record<string, unknown> {
+  return {
+    filter_field: field?.name,
+    filter_operator: !field || CONTAINS_FIELD_TYPES.has(field.type) ? "contains" : "equals",
+    filter_value: "",
+    filter_interactive: field?.type === "relation",
+  };
+}
+
+export function tableFilterSupportsContains(field: EntityField | undefined): boolean {
+  return !field || CONTAINS_FIELD_TYPES.has(field.type);
+}
+
 export function getEntityBindingDefaults(nodeType: string, entity: Entity): Record<string, unknown> {
   const fields = entity.fields;
   const numericField = fields.find((field) => field.type === "integer" || field.type === "decimal");
@@ -28,8 +44,7 @@ export function getEntityBindingDefaults(nodeType: string, entity: Entity): Reco
       return {
         entity: entity.name,
         columns,
-        filter_field: columns[0],
-        filter_value: "",
+        ...tableFilterFieldDefaults(fields.find((field) => field.name === columns[0])),
         sort_field: undefined,
       };
     }
@@ -55,6 +70,7 @@ export function clearedEntityBindings(nodeType: ViewNode["type"]): Record<string
       Object.assign(cleared, {
         columns: undefined,
         filter_field: undefined,
+        filter_interactive: false,
         filter_value: undefined,
         sort_field: undefined,
       });

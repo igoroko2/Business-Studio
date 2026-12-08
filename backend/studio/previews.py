@@ -170,6 +170,7 @@ class PreviewManager:
         preview_id: str,
         workflow_id: str,
         role_name: str = "admin",
+        parameters: dict[str, Any] | None = None,
     ) -> tuple[int, Any]:
         """Run one declared manual workflow through the fixed local Runtime API."""
         session = self._get_admin_session(preview_id, role_name)
@@ -189,6 +190,7 @@ class PreviewManager:
             "POST",
             f"/api/runtime/workflows/{workflow_id}/run",
             role_name,
+            json_body=parameters,
         )
 
     def workflow_runs(
@@ -232,14 +234,22 @@ class PreviewManager:
         method: str,
         path: str,
         role_name: str,
+        json_body: dict[str, Any] | None = None,
     ) -> tuple[int, Any]:
         host = "127.0.0.1" if self.bind_host in {"0.0.0.0", "::"} else self.bind_host
         connection = http.client.HTTPConnection(host, session.port, timeout=5)
         try:
+            request_body = (
+                json.dumps(json_body, ensure_ascii=False).encode("utf-8")
+                if json_body is not None
+                else None
+            )
+            if request_body is not None and len(request_body) > 32_768:
+                raise PreviewError("Dane wejściowe workflow przekraczają limit podglądu.")
             connection.request(
                 method,
                 path,
-                body=None,
+                body=request_body,
                 headers={
                     "Content-Type": "application/json",
                     "X-Preview-Token": session.token,
@@ -580,10 +590,39 @@ def create_preview_router(manager: PreviewManager | None):
             raise translate(error) from error
 
     @router.post("/{preview_id}/workflows/{workflow_id}/run")
-    def run_preview_workflow(preview_id: str, workflow_id: str, request: Request) -> JSONResponse:
+    async def run_preview_workflow(
+        preview_id: str, workflow_id: str, request: Request
+    ) -> JSONResponse:
         active = authorize(request)
+        raw_body = bytearray()
+        async for chunk in request.stream():
+            raw_body.extend(chunk)
+            if len(raw_body) > 32_768:
+                raise HTTPException(
+                    status_code=413, detail="Dane wejściowe workflow przekraczają limit."
+                )
+        payload: dict[str, Any] | None = None
+        if raw_body:
+            if (
+                request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+                != "application/json"
+            ):
+                raise HTTPException(
+                    status_code=415, detail="Dane wejściowe workflow muszą być w formacie JSON."
+                )
+            try:
+                decoded = json.loads(raw_body)
+            except (UnicodeDecodeError, json.JSONDecodeError) as error:
+                raise HTTPException(
+                    status_code=400, detail="Oczekiwano poprawnego dokumentu JSON."
+                ) from error
+            if not isinstance(decoded, dict):
+                raise HTTPException(
+                    status_code=422, detail="Nieprawidłowy format danych wejściowych workflow."
+                )
+            payload = decoded
         try:
-            status_code, result = active.run_workflow(preview_id, workflow_id)
+            status_code, result = active.run_workflow(preview_id, workflow_id, parameters=payload)
             return JSONResponse(status_code=status_code, content=result)
         except PreviewError as error:
             raise translate(error) from error

@@ -349,6 +349,11 @@ describe("model danych", () => {
           display_field: "name",
           fields: [{ name: "name", label: "Nazwa", type: "text" }],
         },
+        {
+          name: "task",
+          label: "Zadanie",
+          fields: [{ name: "customer_id", label: "Klient", type: "relation", target: "customer" }],
+        },
       ],
       pages: [{
         id: "customers",
@@ -365,23 +370,128 @@ describe("model danych", () => {
         label: "Operator",
         permissions: [{ entity: "customer", actions: ["read"] }],
       }],
+      workflows: [{
+        id: "customer_changed",
+        name: "Aktualizacja klienta",
+        trigger: { event: "record.updated", entity: "customer" },
+        condition: {
+          ref: "trigger.record.name",
+          operator: "is_set",
+          value: { ref: "trigger.record.name" },
+        },
+        steps: [
+          { type: "set_variable", name: "changedName", value: { ref: "trigger.record.name" } },
+          {
+            type: "update_record",
+            entity: "customer",
+            record_id: { ref: "trigger.record.name" },
+            values: { name: { ref: "trigger.record.name" } },
+          },
+          {
+            type: "delete_record",
+            entity: "customer",
+            record_id: { ref: "trigger.record.name" },
+          },
+          {
+            type: "branch",
+            condition: { ref: "trigger.record.name", operator: "is_set" },
+            then_steps: [{ type: "query_records", entity: "customer", variable: "customers" }],
+            else_steps: [{
+              type: "for_each",
+              items: { ref: "variables.customers" },
+              item_variable: "customer",
+              steps: [{
+                type: "try_catch",
+                try_steps: [{
+                  type: "create_record",
+                  entity: "customer",
+                  values: { name: { ref: "trigger.record.name" } },
+                }],
+                catch_steps: [{
+                  type: "integration_call",
+                  integration: "audit",
+                  payload: { changed_name: { ref: "trigger.record.name" } },
+                }],
+              }],
+            }],
+          },
+        ],
+      }],
     };
     const state = reducer(initialState(blueprint), {
       type: "setEntities",
-      entities: [{
-        name: "client",
-        label: "Klient",
-        display_field: "display_name",
-        fields: [{ name: "display_name", label: "Nazwa", type: "text" }],
-      }],
+      entities: [
+        {
+          name: "client",
+          label: "Klient",
+          display_field: "display_name",
+          fields: [{ name: "display_name", label: "Nazwa", type: "text" }],
+        },
+        {
+          name: "task",
+          label: "Zadanie",
+          fields: [{ name: "client_id", label: "Klient", type: "relation", target: "client" }],
+        },
+      ],
     });
 
     expect(state.blueprint.roles[0]?.permissions?.[0]?.entity).toBe("client");
+    expect(state.blueprint.entities[1]?.fields[0]?.target).toBe("client");
     expect(state.blueprint.pages[0]?.root.children?.[0]?.props).toEqual({
       entity: "client",
       columns: ["display_name"],
     });
     expect(state.blueprint.entities[0]?.display_field).toBe("display_name");
+    expect(state.blueprint.workflows?.[0]).toEqual({
+      ...blueprint.workflows?.[0],
+      trigger: { event: "record.updated", entity: "client" },
+      condition: {
+        ref: "trigger.record.display_name",
+        operator: "is_set",
+        value: { ref: "trigger.record.display_name" },
+      },
+      steps: [
+        { type: "set_variable", name: "changedName", value: { ref: "trigger.record.display_name" } },
+        {
+          type: "update_record",
+          entity: "client",
+          record_id: { ref: "trigger.record.display_name" },
+          values: { display_name: { ref: "trigger.record.display_name" } },
+        },
+        {
+          type: "delete_record",
+          entity: "client",
+          record_id: { ref: "trigger.record.display_name" },
+        },
+        {
+          type: "branch",
+          condition: { ref: "trigger.record.display_name", operator: "is_set" },
+          then_steps: [{ type: "query_records", entity: "client", variable: "customers" }],
+          else_steps: [{
+            type: "for_each",
+            items: { ref: "variables.customers" },
+            item_variable: "customer",
+            steps: [{
+              type: "try_catch",
+              try_steps: [{
+                type: "create_record",
+                entity: "client",
+                values: { display_name: { ref: "trigger.record.display_name" } },
+              }],
+              catch_steps: [{
+                type: "integration_call",
+                integration: "audit",
+                payload: { changed_name: { ref: "trigger.record.display_name" } },
+              }],
+            }],
+          }],
+        },
+      ],
+    });
+
+    const undone = reducer(state, { type: "undo" });
+    expect(undone.blueprint.workflows).toEqual(blueprint.workflows);
+    expect(undone.blueprint.entities).toEqual(blueprint.entities);
   });
 });
 

@@ -6,6 +6,62 @@ import { RenderView, snapCanvasDimension } from "./render";
 import type { ViewNode } from "./blueprint";
 
 describe("layout rendered from Blueprint", () => {
+  it("renders a declared workflow output as escaped text", () => {
+    const root: ViewNode = {
+      id: "result",
+      type: "text",
+      props: {
+        content: "fallback",
+        content_source: "workflow_output",
+        workflow_id: "save_result",
+        workflow_output: "message",
+      },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{
+          data: new SampleDataSource([]),
+          entities: [],
+          mode: "runtime",
+          workflowOutputs: { save_result: { message: "<b>Gotowe</b>" } },
+        }}
+      />,
+    );
+
+    expect(html).toContain("&lt;b&gt;Gotowe&lt;/b&gt;");
+    expect(html).not.toContain("<b>Gotowe</b>");
+  });
+
+  it("renders a numeric workflow output in a KPI", () => {
+    const root: ViewNode = {
+      id: "total",
+      type: "stat",
+      props: {
+        label: "Suma zamówień",
+        value_source: "workflow_output",
+        workflow_id: "calculate_total",
+        workflow_output: "total",
+      },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{
+          data: new SampleDataSource([]),
+          entities: [],
+          mode: "runtime",
+          workflowOutputs: { calculate_total: { total: 124.5 } },
+        }}
+      />,
+    );
+
+    expect(html).toContain('<div class="bs-stat-value">124.50</div>');
+    expect(html).toContain("Suma zamówień");
+  });
+
   it("snaps Canvas dimensions to the configured grid and respects limits", () => {
     expect(snapCanvasDimension(38, 5, 10, 100, true)).toBe(40);
     expect(snapCanvasDimension(107, 8, 0, 2000, true)).toBe(104);
@@ -52,6 +108,30 @@ describe("layout rendered from Blueprint", () => {
     expect(html).toContain("--bs-width-base:100%");
     expect(html).toContain("--bs-width-tablet:100%");
     expect(html).toContain("--bs-width-mobile:100%");
+  });
+
+  it("disables Runtime buttons without an action and explains how to configure them", () => {
+    const root: ViewNode = { id: "save", type: "button", props: { text: "Zapisz" }, children: [] };
+    const html = renderToStaticMarkup(
+      <RenderView root={root} ctx={{ data: new SampleDataSource([]), entities: [], mode: "runtime", onAction: async () => undefined }} />,
+    );
+    expect(html).toContain('<button type="button" disabled="">Zapisz</button>');
+    expect(html).toContain('role="status"');
+    expect(html).toContain("Przypisz do przycisku aktywny workflow ręczny w Builderze.");
+  });
+
+  it("keeps Runtime buttons enabled when a manual workflow action is configured", () => {
+    const root: ViewNode = {
+      id: "save",
+      type: "button",
+      props: { text: "Zapisz", action: "run_workflow", workflow_id: "save-record" },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView root={root} ctx={{ data: new SampleDataSource([]), entities: [], mode: "runtime", onAction: async () => undefined }} />,
+    );
+    expect(html).toContain('<button type="button">Zapisz</button>');
+    expect(html).not.toContain("Przypisz do przycisku aktywny workflow ręczny w Builderze.");
   });
 
   it("renders relation fields as choices with readable record labels", () => {
@@ -143,6 +223,44 @@ describe("layout rendered from Blueprint", () => {
     );
     expect(html).toContain('role="status"');
     expect(html).toContain("1–3 z 3 rekordów");
+  });
+
+  it("renders an interactive relation filter and displays related labels in table rows", () => {
+    const root: ViewNode = {
+      id: "table-zadania",
+      type: "table",
+      props: { entity: "zadanie", columns: ["klient_id"], filter_field: "klient_id", filter_interactive: true },
+      children: [],
+    };
+    const entities = [
+      { name: "klient", label: "Klient", display_field: "nazwa", fields: [{ name: "nazwa", label: "Nazwa", type: "text" as const }] },
+      { name: "zadanie", label: "Zadanie", fields: [{ name: "klient_id", label: "Klient", type: "relation" as const, target: "klient" }] },
+    ];
+    const data = {
+      list: (entity: string) => entity === "zadanie"
+        ? [{ id: 8, klient_id: 42 }]
+        : entity === "klient" ? [{ id: 42, nazwa: "Acme" }] : [],
+      queryPage: async () => ({ records: [], total: 0 }),
+    };
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{
+          data: { list: data.list },
+          entities,
+          mode: "builder",
+        }}
+      />,
+    );
+    const runtimeHtml = renderToStaticMarkup(
+      <RenderView root={root} ctx={{ data, entities, mode: "runtime" }} />,
+    );
+
+    expect(html).toContain("Filtruj po: Klient");
+    expect(html).toContain("Wszystkie rekordy");
+    expect(html).toContain('<option value="42">Acme</option>');
+    expect(html).toContain('<td>Acme</td>');
+    expect(runtimeHtml).toContain('aria-label="Szukaj w polu Klient"');
   });
 
   it("shows per-record update and delete actions only in the Runtime", () => {

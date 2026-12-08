@@ -22,6 +22,9 @@ import {
   type Page,
   type ResponsiveSettings,
   type ViewNode,
+  type WorkflowCondition,
+  type WorkflowStep,
+  type WorkflowValue,
 } from "@business-studio/renderer";
 
 const HISTORY_LIMIT = 100;
@@ -163,6 +166,104 @@ function rewriteNodeReferences(
   return { ...node, props, ...(children ? { children } : {}) };
 }
 
+function rewriteWorkflowReference(ref: string, fieldNames?: Map<string, string>): string {
+  const match = /^trigger\.record\.([a-z][a-z0-9_]*)$/.exec(ref);
+  const renamed = match ? fieldNames?.get(match[1]!) : undefined;
+  return renamed ? `trigger.record.${renamed}` : ref;
+}
+
+function rewriteWorkflowValue(value: WorkflowValue, triggerFields?: Map<string, string>): WorkflowValue {
+  if (value === null || typeof value !== "object" || typeof value.ref !== "string") return value;
+  return { ...value, ref: rewriteWorkflowReference(value.ref, triggerFields) };
+}
+
+function rewriteWorkflowCondition(
+  condition: WorkflowCondition,
+  triggerFields?: Map<string, string>,
+): WorkflowCondition {
+  return {
+    ...condition,
+    ref: rewriteWorkflowReference(condition.ref, triggerFields),
+    ...(condition.value !== undefined
+      ? { value: rewriteWorkflowValue(condition.value, triggerFields) }
+      : {}),
+  };
+}
+
+function rewriteWorkflowValues(
+  values: Record<string, WorkflowValue>,
+  fieldNames: Map<string, string> | undefined,
+  triggerFields?: Map<string, string>,
+): Record<string, WorkflowValue> {
+  return Object.fromEntries(
+    Object.entries(values).map(([field, value]) => [
+      fieldNames?.get(field) ?? field,
+      rewriteWorkflowValue(value, triggerFields),
+    ]),
+  );
+}
+
+function rewriteWorkflowSteps(
+  steps: WorkflowStep[],
+  entityRenames: Map<string, string>,
+  entityFieldRenames: Map<string, Map<string, string>>,
+  triggerFields?: Map<string, string>,
+): WorkflowStep[] {
+  return steps.map((step): WorkflowStep => {
+    switch (step.type) {
+      case "set_variable":
+        return { ...step, value: rewriteWorkflowValue(step.value, triggerFields) };
+      case "create_record":
+        return {
+          ...step,
+          entity: entityRenames.get(step.entity) ?? step.entity,
+          values: rewriteWorkflowValues(step.values, entityFieldRenames.get(step.entity), triggerFields),
+        };
+      case "update_record":
+        return {
+          ...step,
+          entity: entityRenames.get(step.entity) ?? step.entity,
+          record_id: rewriteWorkflowValue(step.record_id, triggerFields),
+          values: rewriteWorkflowValues(step.values, entityFieldRenames.get(step.entity), triggerFields),
+        };
+      case "delete_record":
+        return {
+          ...step,
+          entity: entityRenames.get(step.entity) ?? step.entity,
+          record_id: rewriteWorkflowValue(step.record_id, triggerFields),
+        };
+      case "query_records":
+        return { ...step, entity: entityRenames.get(step.entity) ?? step.entity };
+      case "for_each":
+        return {
+          ...step,
+          items: rewriteWorkflowValue(step.items, triggerFields),
+          steps: rewriteWorkflowSteps(step.steps, entityRenames, entityFieldRenames, triggerFields),
+        };
+      case "try_catch":
+        return {
+          ...step,
+          try_steps: rewriteWorkflowSteps(step.try_steps, entityRenames, entityFieldRenames, triggerFields),
+          catch_steps: rewriteWorkflowSteps(step.catch_steps, entityRenames, entityFieldRenames, triggerFields),
+        };
+      case "integration_call":
+        return {
+          ...step,
+          ...(step.payload
+            ? { payload: rewriteWorkflowValues(step.payload, undefined, triggerFields) }
+            : {}),
+        };
+      case "branch":
+        return {
+          ...step,
+          condition: rewriteWorkflowCondition(step.condition, triggerFields),
+          then_steps: rewriteWorkflowSteps(step.then_steps, entityRenames, entityFieldRenames, triggerFields),
+          else_steps: rewriteWorkflowSteps(step.else_steps, entityRenames, entityFieldRenames, triggerFields),
+        };
+    }
+  });
+}
+
 function reconcileModelReferences(
   blueprint: Blueprint,
   entities: Blueprint["entities"],
@@ -212,7 +313,34 @@ function reconcileModelReferences(
         root: rewriteNodeReferences(page.root, entityRenames, fieldRenames),
       }))
     : blueprint.pages;
-  return { ...blueprint, entities: reconciledEntities, roles, pages };
+  const workflows = fieldRenames.size || entityRenames.size
+    ? blueprint.workflows?.map((workflow) => {
+        const triggerEntity = workflow.trigger.entity ?? null;
+        const triggerFields = triggerEntity ? fieldRenames.get(triggerEntity) : undefined;
+        return {
+          ...workflow,
+          trigger: {
+            ...workflow.trigger,
+            ...(workflow.trigger.entity
+              ? { entity: entityRenames.get(workflow.trigger.entity) ?? workflow.trigger.entity }
+              : {}),
+          },
+          ...(workflow.condition
+            ? { condition: rewriteWorkflowCondition(workflow.condition, triggerFields) }
+            : workflow.condition === null
+              ? { condition: null }
+              : {}),
+          steps: rewriteWorkflowSteps(workflow.steps, entityRenames, fieldRenames, triggerFields),
+        };
+      })
+    : blueprint.workflows;
+  return {
+    ...blueprint,
+    entities: reconciledEntities,
+    roles,
+    pages,
+    ...(workflows ? { workflows } : {}),
+  };
 }
 
 /** Identyfikator strony z tytułu: małe litery, bez polskich znaków, bezpieczny dla backendu. */

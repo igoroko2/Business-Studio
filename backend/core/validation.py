@@ -79,6 +79,68 @@ def has_nested_quantifier(pattern: str) -> bool:
 
     return walk(parsed, False)
 
+
+def _guaranteed_workflow_variables(steps: list[WorkflowStep]) -> set[str]:
+    """Return variables assigned on every path after this sequence completes."""
+    guaranteed: set[str] = set()
+    for step in steps:
+        if isinstance(step, SetVariableStep):
+            guaranteed.add(step.name)
+        elif isinstance(step, QueryRecordsStep):
+            guaranteed.add(step.variable)
+        elif isinstance(step, IntegrationCallStep) and step.result_variable:
+            guaranteed.add(step.result_variable)
+        elif isinstance(step, BranchStep):
+            guaranteed.update(
+                _guaranteed_workflow_variables(step.then_steps)
+                & _guaranteed_workflow_variables(step.else_steps)
+            )
+        elif isinstance(step, TryCatchStep):
+            guaranteed.update(
+                _guaranteed_workflow_variables(step.try_steps)
+                & _guaranteed_workflow_variables(step.catch_steps)
+            )
+        # A loop may run zero times, so variables assigned inside it are not guaranteed.
+    return guaranteed
+
+
+def _workflow_non_scalar_variables(
+    steps: list[WorkflowStep], *, inside_loop: bool = False
+) -> set[str]:
+    """Return outputs known to be collections/unknown integration data or loop-local."""
+    non_scalar: set[str] = set()
+    for step in steps:
+        if isinstance(step, QueryRecordsStep):
+            non_scalar.add(step.variable)
+        elif isinstance(step, IntegrationCallStep) and step.result_variable:
+            non_scalar.add(step.result_variable)
+        elif isinstance(step, SetVariableStep):
+            if inside_loop or (
+                isinstance(step.value, WorkflowValueReference)
+                and step.value.ref.startswith("variables.")
+                and step.value.ref.split(".", 2)[1] in non_scalar
+            ):
+                non_scalar.add(step.name)
+        elif isinstance(step, ForEachStep):
+            non_scalar.add(step.item_variable)
+            non_scalar.update(_workflow_non_scalar_variables(step.steps, inside_loop=True))
+        elif isinstance(step, BranchStep):
+            non_scalar.update(
+                _workflow_non_scalar_variables(step.then_steps, inside_loop=inside_loop)
+            )
+            non_scalar.update(
+                _workflow_non_scalar_variables(step.else_steps, inside_loop=inside_loop)
+            )
+        elif isinstance(step, TryCatchStep):
+            non_scalar.update(
+                _workflow_non_scalar_variables(step.try_steps, inside_loop=inside_loop)
+            )
+            non_scalar.update(
+                _workflow_non_scalar_variables(step.catch_steps, inside_loop=inside_loop)
+            )
+    return non_scalar
+
+
 Severity = Literal["error", "warning"]
 
 # Agregaty, które wymagają pola liczbowego ("count" działa bez pola).
@@ -377,9 +439,7 @@ class Validator:
                 if not isinstance(value, str):
                     self._error(prop_where, "Identyfikator workflow musi być tekstem.")
                 elif not any(
-                    workflow.id == value
-                    and workflow.enabled
-                    and workflow.trigger.event == "manual"
+                    workflow.id == value and workflow.enabled and workflow.trigger.event == "manual"
                     for workflow in self.bp.workflows
                 ):
                     self._error(prop_where, "Wskaż aktywny workflow z wyzwalaczem ręcznym.")
@@ -437,9 +497,54 @@ class Validator:
         if node.type in {"table", "form", "chart"} and "entity" not in node.props:
             self._error(where, f"Komponent {node.type!r} wymaga wskazania encji.")
 
+        uses_workflow_output = (
+            node.type == "text" and node.props.get("content_source") == "workflow_output"
+        ) or (node.type == "stat" and node.props.get("value_source") == "workflow_output")
+        if uses_workflow_output:
+            workflow_id = node.props.get("workflow_id")
+            output_name = node.props.get("workflow_output")
+            workflow = next(
+                (item for item in self.bp.workflows if item.id == workflow_id), None
+            ) if isinstance(workflow_id, str) else None
+            if workflow is None or not workflow.enabled or workflow.trigger.event != "manual":
+                self._error(
+                    f"{where}.workflow_id",
+                    "Wskaż aktywny workflow ręczny z zadeklarowanym wynikiem.",
+                )
+            else:
+                output = next(
+                    (item for item in workflow.outputs if item.name == output_name), None
+                ) if isinstance(output_name, str) else None
+                if output is None:
+                    self._error(
+                        f"{where}.workflow_output",
+                        "Wybierz wynik zadeklarowany w wybranym workflow.",
+                    )
+                elif node.type == "stat" and output.value_type != "number":
+                    self._error(
+                        f"{where}.workflow_output",
+                        "Wskaźnik wymaga wyniku workflow zadeklarowanego jako liczba.",
+                    )
+
         if node.type == "button" and node.props.get("action") == "run_workflow":
             if not node.props.get("workflow_id"):
                 self._error(where, "Akcja przycisku wymaga wskazania workflow_id.")
+
+        if node.type == "table" and node.props.get("filter_interactive") is True:
+            filter_field_name = node.props.get("filter_field")
+            filter_field = next(
+                (field for field in entity.fields if field.name == filter_field_name),
+                None,
+            ) if entity is not None else None
+            if (
+                filter_field is None
+                or filter_field.type is not FieldType.RELATION
+                or not filter_field.target
+            ):
+                self._error(
+                    f"{where}.filter_interactive",
+                    "Interaktywny filtr wymaga pola relacji z encją docelową.",
+                )
 
         if node.type == "stat":
             aggregate = node.props.get("aggregate", "count")
@@ -529,6 +634,37 @@ class Validator:
                 self._error(where, f"Workflow o id {workflow.id!r} jest zdefiniowany dwa razy.")
             seen.add(workflow.id)
             trigger_entity = workflow.trigger.entity
+            trigger_parameters = {parameter.name for parameter in workflow.trigger.parameters}
+            if len(trigger_parameters) != len(workflow.trigger.parameters):
+                self._error(
+                    f"{where}.trigger.parameters", "Nazwy parametrów workflow muszą być unikalne."
+                )
+            if workflow.outputs:
+                if workflow.trigger.event != "manual":
+                    self._error(where, "Wyniki są dostępne tylko dla workflow manual.")
+                guaranteed = _guaranteed_workflow_variables(workflow.steps)
+                non_scalar = _workflow_non_scalar_variables(workflow.steps)
+                output_names: set[str] = set()
+                for output_index, output in enumerate(workflow.outputs):
+                    output_where = f"{where}.outputs[{output_index}]"
+                    if output.name in output_names:
+                        self._error(
+                            output_where,
+                            f"Wynik {output.name!r} jest zadeklarowany dwa razy.",
+                        )
+                    output_names.add(output.name)
+                    if output.name not in guaranteed:
+                        self._error(
+                            f"{output_where}.name",
+                            f"Zmienna {output.name!r} nie jest ustawiana na każdej ścieżce "
+                            "workflow.",
+                        )
+                    elif output.name in non_scalar:
+                        self._error(
+                            f"{output_where}.name",
+                            f"Zmienna {output.name!r} może zawierać kolekcję, dane integracji lub "
+                            "wartość z pętli; wybierz zmienną skalarną.",
+                        )
             if workflow.trigger.event == "manual":
                 if trigger_entity is not None or workflow.trigger.interval_seconds is not None:
                     self._error(
@@ -537,6 +673,11 @@ class Validator:
                 if workflow.run_as_role is not None:
                     self._error(where, "run_as_role jest dostępne tylko dla workflow scheduled.")
             elif workflow.trigger.event == "scheduled":
+                if workflow.trigger.parameters:
+                    self._error(
+                        f"{where}.trigger.parameters",
+                        "Parametry są dostępne tylko dla workflow manual.",
+                    )
                 if trigger_entity is not None:
                     self._error(f"{where}.trigger", "Wyzwalacz scheduled nie może wskazywać encji.")
                 if workflow.trigger.interval_seconds is None:
@@ -546,6 +687,11 @@ class Validator:
                 elif not any(role.name == workflow.run_as_role for role in self.bp.roles):
                     self._error(where, f"Nieznana rola run_as_role {workflow.run_as_role!r}.")
             else:
+                if workflow.trigger.parameters:
+                    self._error(
+                        f"{where}.trigger.parameters",
+                        "Parametry są dostępne tylko dla workflow manual.",
+                    )
                 if workflow.trigger.interval_seconds is not None:
                     self._error(f"{where}.trigger", "Zdarzenie rekordu nie może mieć interwału.")
                 if trigger_entity is None:
@@ -554,15 +700,24 @@ class Validator:
                     self._error(f"{where}.trigger", f"Nieistniejąca encja {trigger_entity!r}.")
             if workflow.condition:
                 self._check_workflow_reference(
-                    workflow.condition.ref, trigger_entity, f"{where}.condition.ref"
+                    workflow.condition.ref,
+                    trigger_entity,
+                    f"{where}.condition.ref",
+                    trigger_parameters,
                 )
                 if isinstance(workflow.condition.value, WorkflowValueReference):
                     self._check_workflow_reference(
                         workflow.condition.value.ref,
                         trigger_entity,
                         f"{where}.condition.value.ref",
+                        trigger_parameters,
                     )
-            self._check_workflow_steps(workflow.steps, trigger_entity, f"{where}.steps")
+            self._check_workflow_steps(
+                workflow.steps,
+                trigger_entity,
+                f"{where}.steps",
+                trigger_parameters=trigger_parameters,
+            )
 
     def _check_workflow_steps(
         self,
@@ -570,6 +725,7 @@ class Validator:
         trigger_entity: str | None,
         where: str,
         depth: int = 0,
+        trigger_parameters: set[str] | None = None,
     ) -> None:
         if depth > 8:
             self._error(where, "Zagnieżdżenie kroków workflow przekracza limit 8.")
@@ -591,26 +747,38 @@ class Validator:
                 for value in step.values.values():
                     if isinstance(value, WorkflowValueReference):
                         self._check_workflow_reference(
-                            value.ref, trigger_entity, f"{step_where}.values"
+                            value.ref,
+                            trigger_entity,
+                            f"{step_where}.values",
+                            trigger_parameters,
                         )
                 if isinstance(step, UpdateRecordStep) and isinstance(
                     step.record_id, WorkflowValueReference
                 ):
                     self._check_workflow_reference(
-                        step.record_id.ref, trigger_entity, f"{step_where}.record_id"
+                        step.record_id.ref,
+                        trigger_entity,
+                        f"{step_where}.record_id",
+                        trigger_parameters,
                     )
             elif isinstance(step, DeleteRecordStep):
                 if self.bp.entity(step.entity) is None:
                     self._error(step_where, f"Nieistniejąca encja {step.entity!r}.")
                 if isinstance(step.record_id, WorkflowValueReference):
                     self._check_workflow_reference(
-                        step.record_id.ref, trigger_entity, f"{step_where}.record_id"
+                        step.record_id.ref,
+                        trigger_entity,
+                        f"{step_where}.record_id",
+                        trigger_parameters,
                     )
             elif isinstance(step, SetVariableStep) and isinstance(
                 step.value, WorkflowValueReference
             ):
                 self._check_workflow_reference(
-                    step.value.ref, trigger_entity, f"{step_where}.value"
+                    step.value.ref,
+                    trigger_entity,
+                    f"{step_where}.value",
+                    trigger_parameters,
                 )
             elif isinstance(step, QueryRecordsStep):
                 if self.bp.entity(step.entity) is None:
@@ -618,17 +786,32 @@ class Validator:
             elif isinstance(step, ForEachStep):
                 if isinstance(step.items, WorkflowValueReference):
                     self._check_workflow_reference(
-                        step.items.ref, trigger_entity, f"{step_where}.items"
+                        step.items.ref,
+                        trigger_entity,
+                        f"{step_where}.items",
+                        trigger_parameters,
                     )
                 self._check_workflow_steps(
-                    step.steps, trigger_entity, f"{step_where}.steps", depth + 1
+                    step.steps,
+                    trigger_entity,
+                    f"{step_where}.steps",
+                    depth + 1,
+                    trigger_parameters,
                 )
             elif isinstance(step, TryCatchStep):
                 self._check_workflow_steps(
-                    step.try_steps, trigger_entity, f"{step_where}.try_steps", depth + 1
+                    step.try_steps,
+                    trigger_entity,
+                    f"{step_where}.try_steps",
+                    depth + 1,
+                    trigger_parameters,
                 )
                 self._check_workflow_steps(
-                    step.catch_steps, trigger_entity, f"{step_where}.catch_steps", depth + 1
+                    step.catch_steps,
+                    trigger_entity,
+                    f"{step_where}.catch_steps",
+                    depth + 1,
+                    trigger_parameters,
                 )
             elif isinstance(step, IntegrationCallStep):
                 # Blueprint nie deklaruje integracji, a walidator nie zna rejestru hosta,
@@ -641,26 +824,53 @@ class Validator:
                 for value in step.payload.values():
                     if isinstance(value, WorkflowValueReference):
                         self._check_workflow_reference(
-                            value.ref, trigger_entity, f"{step_where}.payload"
+                            value.ref,
+                            trigger_entity,
+                            f"{step_where}.payload",
+                            trigger_parameters,
                         )
             elif isinstance(step, BranchStep):
                 self._check_workflow_reference(
-                    step.condition.ref, trigger_entity, f"{step_where}.condition.ref"
+                    step.condition.ref,
+                    trigger_entity,
+                    f"{step_where}.condition.ref",
+                    trigger_parameters,
                 )
                 if isinstance(step.condition.value, WorkflowValueReference):
                     self._check_workflow_reference(
                         step.condition.value.ref,
                         trigger_entity,
                         f"{step_where}.condition.value.ref",
+                        trigger_parameters,
                     )
                 self._check_workflow_steps(
-                    step.then_steps, trigger_entity, f"{step_where}.then_steps", depth + 1
+                    step.then_steps,
+                    trigger_entity,
+                    f"{step_where}.then_steps",
+                    depth + 1,
+                    trigger_parameters,
                 )
                 self._check_workflow_steps(
-                    step.else_steps, trigger_entity, f"{step_where}.else_steps", depth + 1
+                    step.else_steps,
+                    trigger_entity,
+                    f"{step_where}.else_steps",
+                    depth + 1,
+                    trigger_parameters,
                 )
 
-    def _check_workflow_reference(self, ref: str, trigger_entity: str | None, where: str) -> None:
+    def _check_workflow_reference(
+        self,
+        ref: str,
+        trigger_entity: str | None,
+        where: str,
+        trigger_parameters: set[str] | None = None,
+    ) -> None:
+        parameter_prefix = "trigger.params."
+        if ref.startswith(parameter_prefix):
+            parameter_name = ref.removeprefix(parameter_prefix)
+            if parameter_name not in (trigger_parameters or set()):
+                self._error(where, f"Parametr workflow {parameter_name!r} nie jest zadeklarowany.")
+            return
         prefix = "trigger.record."
         if not ref.startswith(prefix):
             return

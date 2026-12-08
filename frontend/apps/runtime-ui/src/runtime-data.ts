@@ -56,4 +56,19 @@ export class RuntimeDataSource implements DataSource {
     const total = Number.isSafeInteger(parsedTotal) && parsedTotal >= 0 ? parsedTotal : records.length;
     return { records, total };
   };
+
+  resolveRecords = async (entity: string, ids: Array<number | string>, signal?: AbortSignal): Promise<DataRecord[]> => {
+    const recordIds = [...new Set(ids.map(Number).filter((id) => Number.isSafeInteger(id) && id > 0))].slice(0, 200);
+    if (recordIds.length === 0) return [];
+    const parameters = new URLSearchParams({ limit: String(recordIds.length), offset: "0" });
+    recordIds.forEach((id) => parameters.append("record_id", String(id)));
+    const response = await this.fetcher(
+      `/api/runtime/${encodeURIComponent(entity)}?${parameters.toString()}`,
+      { credentials: "same-origin", headers: this.getHeaders(), signal },
+    );
+    if (!response.ok) throw await responseError(response);
+    const records = await response.json() as DataRecord[];
+    if (!Array.isArray(records)) throw new Error("Runtime zwrócił nieprawidłową listę rekordów.");
+    return records;
+  };
 }

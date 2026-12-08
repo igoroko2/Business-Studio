@@ -138,7 +138,23 @@ export interface WorkflowTrigger {
   event: "manual" | "scheduled" | "record.created" | "record.updated" | "record.deleted";
   entity?: string | null;
   interval_seconds?: number | null;
+  parameters?: WorkflowParameter[];
 }
+
+export interface WorkflowParameter {
+  name: string;
+  label: string;
+  type: "text" | "number" | "boolean" | "date";
+  required?: boolean;
+}
+
+export interface WorkflowOutput {
+  name: string;
+  label: string;
+  value_type?: "text" | "number" | "boolean";
+}
+
+export type WorkflowOutputValue = string | number | boolean | null;
 
 export type WorkflowStep =
   | { type: "set_variable"; name: string; value: WorkflowValue }
@@ -159,6 +175,7 @@ export interface Workflow {
   run_as_role?: string | null;
   condition?: WorkflowCondition | null;
   steps: WorkflowStep[];
+  outputs?: WorkflowOutput[];
 }
 
 export interface Blueprint {

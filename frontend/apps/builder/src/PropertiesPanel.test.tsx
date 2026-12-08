@@ -1,0 +1,264 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+
+import { createBuiltinRegistry } from "@business-studio/components";
+import { emptyBlueprint, type Entity, type ViewNode } from "@business-studio/renderer";
+
+import { PropertiesPanel } from "./PropertiesPanel";
+
+const entity: Entity = {
+  name: "klient",
+  label: "Klient",
+  fields: [
+    { name: "nazwa", label: "Nazwa", type: "text", required: true },
+    { name: "wartosc", label: "Wartość", type: "decimal" },
+    { name: "opiekun_id", label: "Opiekun", type: "relation", target: "pracownik" },
+  ],
+};
+
+describe("PropertiesPanel field picker", () => {
+  it("shows declared manual workflow outputs for text bindings", () => {
+    const blueprint = emptyBlueprint();
+    blueprint.workflows = [{
+      id: "save_result",
+      name: "Zapisz wynik",
+      trigger: { event: "manual" },
+      steps: [{ type: "set_variable", name: "message", value: "Gotowe" }],
+      outputs: [{ name: "message", label: "Komunikat" }],
+    }];
+    const markup = renderToStaticMarkup(
+      <PropertiesPanel
+        registry={createBuiltinRegistry()}
+        blueprint={blueprint}
+        node={{
+          id: "result-text",
+          type: "text",
+          props: { content_source: "workflow_output", workflow_id: "save_result", workflow_output: "message" },
+          children: [],
+        }}
+        responsiveViewport="desktop"
+        onResponsiveChange={() => undefined}
+        onChange={() => undefined}
+        onChangeMany={() => undefined}
+      />,
+    );
+
+    expect(markup).toContain('id="prop-workflow_id"');
+    expect(markup).toContain('id="prop-workflow_output"');
+    expect(markup).toContain("Zapisz wynik");
+    expect(markup).toContain("Komunikat · message");
+    expect(markup).not.toContain('id="prop-content"');
+  });
+
+  it("lets a KPI choose only a numeric workflow output", () => {
+    const blueprint = emptyBlueprint();
+    blueprint.workflows = [{
+      id: "calculate_total",
+      name: "Oblicz sumę",
+      trigger: { event: "manual" },
+      steps: [{ type: "set_variable", name: "total", value: 42 }],
+      outputs: [
+        { name: "total", label: "Suma", value_type: "number" },
+        { name: "status", label: "Status", value_type: "text" },
+      ],
+    }];
+    const markup = renderToStaticMarkup(
+      <PropertiesPanel
+        registry={createBuiltinRegistry()}
+        blueprint={blueprint}
+        node={{
+          id: "total-stat",
+          type: "stat",
+          props: { value_source: "workflow_output", workflow_id: "calculate_total", workflow_output: "total" },
+          children: [],
+        }}
+        responsiveViewport="desktop"
+        onResponsiveChange={() => undefined}
+        onChange={() => undefined}
+        onChangeMany={() => undefined}
+      />,
+    );
+
+    expect(markup).toContain('id="prop-workflow_id"');
+    expect(markup).toContain('id="prop-workflow_output"');
+    expect(markup).toContain("Suma · total");
+    expect(markup).not.toContain("Status · status");
+    expect(markup).not.toContain("Źródło danych");
+    expect(markup).not.toContain('id="prop-aggregate"');
+  });
+
+  it("presents the entity as a data source with a field and relation summary", () => {
+    const blueprint = emptyBlueprint();
+    blueprint.entities = [entity];
+    const markup = renderToStaticMarkup(
+      <PropertiesPanel
+        registry={createBuiltinRegistry()}
+        blueprint={blueprint}
+        node={{ id: "table-klienci", type: "table", props: { entity: "klient", columns: ["nazwa"] }, children: [] }}
+        responsiveViewport="desktop"
+        onResponsiveChange={() => undefined}
+        onChange={() => undefined}
+        onChangeMany={() => undefined}
+      />,
+    );
+
+    expect(markup).toContain("Źródło danych");
+    expect(markup).toContain('id="prop-entity"');
+    expect(markup).toContain("3 pól · 1 relacji");
+    expect(markup).toContain("Zmiana encji dopasuje domyślne pola tego komponentu.");
+    expect(markup.match(/id="prop-entity"/g)).toHaveLength(1);
+  });
+
+  it("renders search, selected order controls, and relation-aware field names", () => {
+    const blueprint = emptyBlueprint();
+    blueprint.entities = [entity];
+    const node: ViewNode = {
+      id: "table-klienci",
+      type: "table",
+      props: { entity: "klient", columns: ["wartosc", "nazwa"], filter_field: "deleted_field", sort_field: "wartosc" },
+      children: [],
+    };
+
+    const markup = renderToStaticMarkup(
+      <PropertiesPanel
+        registry={createBuiltinRegistry()}
+        blueprint={blueprint}
+        node={node}
+        responsiveViewport="desktop"
+        onResponsiveChange={() => undefined}
+        onChange={() => undefined}
+        onChangeMany={() => undefined}
+      />,
+    );
+
+    expect(markup).toContain('aria-label="Szukaj pól: Kolumny"');
+    expect(markup).toContain("Szukaj pola: Pole filtra");
+    expect(markup).toContain("Szukaj pola: Sortuj według");
+    expect(markup).toContain("deleted_field · Pole nie istnieje");
+    expect(markup).toContain("Powiązane pole „deleted_field” już nie istnieje.");
+    expect(markup).toContain("Wybrane w tej kolejności");
+    expect(markup).toContain('aria-label="Przesuń wartosc w górę"');
+    expect(markup).toContain("Opiekun · opiekun_id · Relacja → pracownik");
+    expect(markup).toContain("Wybrane: 2 z 3");
+  });
+
+  it("warns when a form omits required fields", () => {
+    const blueprint = emptyBlueprint();
+    blueprint.entities = [entity];
+    const node: ViewNode = {
+      id: "form-klient",
+      type: "form",
+      props: { entity: "klient", fields: ["wartosc"] },
+      children: [],
+    };
+
+    const markup = renderToStaticMarkup(
+      <PropertiesPanel
+        registry={createBuiltinRegistry()}
+        blueprint={blueprint}
+        node={node}
+        responsiveViewport="desktop"
+        onResponsiveChange={() => undefined}
+        onChange={() => undefined}
+        onChangeMany={() => undefined}
+      />,
+    );
+
+    expect(markup).toContain('role="tab" aria-selected="true"');
+    expect(markup).toContain('role="tabpanel"');
+    expect(markup).toContain('aria-label="Sekcje właściwości"');
+    expect(markup).toContain("Formularz nie zawiera wymaganych pól: Nazwa.");
+    expect(markup).toContain("Zapis rekordu może zostać odrzucony.");
+  });
+
+  it("uses controls that match the bound field type and reports stale operators", () => {
+    const blueprint = emptyBlueprint();
+    blueprint.entities = [{
+      name: "zamowienie",
+      label: "Zamówienie",
+      fields: [
+        { name: "status", label: "Status", type: "enum", options: ["Nowe", "W realizacji"] },
+        { name: "aktywny", label: "Aktywny", type: "boolean" },
+        { name: "wartosc", label: "Wartość", type: "decimal" },
+        { name: "data", label: "Data", type: "date" },
+      ],
+    }];
+    const node: ViewNode = {
+      id: "table-zamowienia",
+      type: "table",
+      props: { entity: "zamowienie", filter_field: "status", filter_value: "Nowe", filter_operator: "contains" },
+      children: [],
+    };
+    const markup = renderToStaticMarkup(
+      <PropertiesPanel
+        registry={createBuiltinRegistry()}
+        blueprint={blueprint}
+        node={node}
+        responsiveViewport="desktop"
+        onResponsiveChange={() => undefined}
+        onChange={() => undefined}
+        onChangeMany={() => undefined}
+      />,
+    );
+
+    expect(markup).toContain('<select id="prop-filter_value"');
+    expect(markup).toContain("Wartość filtra · Status");
+    expect(markup).toContain("W realizacji");
+    expect(markup).toContain("Zawiera · nieobsługiwane dla tego pola");
+    expect(markup).toContain("To pole wymaga warunku „Równa się”.");
+  });
+
+  it("uses a boolean selector, numeric input, and date input for their filter values", () => {
+    const blueprint = emptyBlueprint();
+    blueprint.entities = [{
+      name: "zamowienie",
+      label: "Zamówienie",
+      fields: [
+        { name: "aktywny", label: "Aktywny", type: "boolean" },
+        { name: "wartosc", label: "Wartość", type: "decimal" },
+        { name: "data", label: "Data", type: "date" },
+      ],
+    }];
+    const renderFor = (filterField: string) => renderToStaticMarkup(
+      <PropertiesPanel
+        registry={createBuiltinRegistry()}
+        blueprint={blueprint}
+        node={{ id: `table-${filterField}`, type: "table", props: { entity: "zamowienie", filter_field: filterField }, children: [] }}
+        responsiveViewport="desktop"
+        onResponsiveChange={() => undefined}
+        onChange={() => undefined}
+        onChangeMany={() => undefined}
+      />,
+    );
+
+    expect(renderFor("aktywny")).toContain("<option value=\"true\">Tak</option>");
+    expect(renderFor("aktywny")).toContain("<option value=\"false\">Nie</option>");
+    expect(renderFor("wartosc")).toContain('id="prop-filter_value" type="number"');
+    expect(renderFor("wartosc")).toContain('step="any"');
+    expect(renderFor("data")).toContain('id="prop-filter_value" type="date"');
+  });
+
+  it("exposes interactive relation filters without asking the builder to enter a record id", () => {
+    const blueprint = emptyBlueprint();
+    blueprint.entities = [
+      { name: "klient", label: "Klient", fields: [{ name: "nazwa", label: "Nazwa", type: "text" }] },
+      { name: "zadanie", label: "Zadanie", fields: [{ name: "klient_id", label: "Klient", type: "relation", target: "klient" }] },
+    ];
+    const markup = renderToStaticMarkup(
+      <PropertiesPanel
+        registry={createBuiltinRegistry()}
+        blueprint={blueprint}
+        node={{ id: "table-zadania", type: "table", props: { entity: "zadanie", filter_field: "klient_id", filter_interactive: true }, children: [] }}
+        responsiveViewport="desktop"
+        onResponsiveChange={() => undefined}
+        onChange={() => undefined}
+        onChangeMany={() => undefined}
+      />,
+    );
+
+    expect(markup).toContain('id="prop-filter_interactive"');
+    expect(markup).toContain("Włącza wyszukiwany wybór rekordu powiązanej encji w tabeli.");
+    expect(markup).toContain("Wartość wybiera użytkownik w aplikacji.");
+    expect(markup).not.toContain('id="prop-filter_value"');
+  });
+});

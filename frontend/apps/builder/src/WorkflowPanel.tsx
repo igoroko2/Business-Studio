@@ -3,13 +3,109 @@ import type {
   EntityField,
   Workflow,
   WorkflowCondition,
+  WorkflowOutput,
+  WorkflowParameter,
   WorkflowStep,
   WorkflowTrigger,
   WorkflowValue,
 } from "@business-studio/renderer";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import {
+  collectWorkflowScalarOutputNames,
+  variableNamesFromReferences,
+  workflowReferencesForStep,
+  workflowTriggerReferences,
+} from "./workflowReferences";
 
 type Role = { name: string; label: string };
+
+function WorkflowOutputsEditor({
+  workflow,
+  onChange,
+}: {
+  workflow: Workflow;
+  onChange: (outputs: WorkflowOutput[]) => void;
+}) {
+  const outputs = workflow.outputs ?? [];
+  const variables = collectWorkflowScalarOutputNames(workflow.steps);
+  const isManual = workflow.trigger.event === "manual";
+
+  function addOutput() {
+    const available = variables.find((name) => !outputs.some((output) => output.name === name));
+    if (!available || outputs.length >= 25 || !isManual) return;
+    onChange([...outputs, { name: available, label: `Wynik ${outputs.length + 1}` }]);
+  }
+
+  return (
+    <section className="bs-workflow-outputs" aria-label={`Wyniki workflow ${workflow.name}`}>
+      <h3>Wyniki workflow</h3>
+      <p>Wybierz zmienne dostępne po zakończeniu. W Runtime wyświetlane są tylko wartości skalarne; wyniki nie trafiają do historii wykonań.</p>
+      {!isManual && outputs.length > 0 && (
+        <p className="bs-error" role="alert">Wyniki są dostępne tylko dla workflow ręcznych. Usuń je albo zmień wyzwalacz.</p>
+      )}
+      {outputs.map((output, index) => {
+        const valid = variables.includes(output.name);
+        const usedByOthers = new Set(outputs.filter((_, itemIndex) => itemIndex !== index).map((item) => item.name));
+        const choices = variables.filter((name) => name === output.name || !usedByOthers.has(name));
+        return (
+          <div className="bs-workflow-output-row" key={index}>
+            <label>
+              Etykieta
+              <input
+                value={output.label}
+                maxLength={120}
+                onChange={(event) => onChange(outputs.map((item, itemIndex) =>
+                  itemIndex === index ? { ...item, label: event.target.value } : item,
+                ))}
+              />
+            </label>
+            <label>
+              Zmienna końcowa
+              <select
+                aria-label={`Zmienna wyniku ${index + 1}`}
+                aria-invalid={!valid}
+                value={output.name}
+                onChange={(event) => onChange(outputs.map((item, itemIndex) =>
+                  itemIndex === index ? { ...item, name: event.target.value } : item,
+                ))}
+              >
+                {!valid && <option value={output.name} disabled>{output.name} — nie jest bezpieczną zmienną skalarną końcową</option>}
+                {choices.map((name) => <option key={name} value={name}>{name}</option>)}
+              </select>
+            </label>
+            <label>
+              Typ wartości
+              <select
+                aria-label={`Typ wyniku ${index + 1}`}
+                value={output.value_type ?? "text"}
+                onChange={(event) => onChange(outputs.map((item, itemIndex) =>
+                  itemIndex === index
+                    ? { ...item, value_type: event.target.value as WorkflowOutput["value_type"] }
+                    : item,
+                ))}
+              >
+                <option value="text">Tekst</option>
+                <option value="number">Liczba</option>
+                <option value="boolean">Tak/Nie</option>
+              </select>
+            </label>
+            <button type="button" className="bs-danger" aria-label={`Usuń wynik ${output.label}`} onClick={() =>
+              onChange(outputs.filter((_, itemIndex) => itemIndex !== index))
+            }>
+              Usuń
+            </button>
+          </div>
+        );
+      })}
+      {variables.length === 0 && (
+        <p className="bs-feature-note">Ustaw zmienną tekstową, liczbową lub logiczną poza pętlą. Wynik musi być dostępny po każdej ścieżce.</p>
+      )}
+      <button type="button" onClick={addOutput} disabled={!isManual || outputs.length >= 25 || variables.every((name) => outputs.some((output) => output.name === name))}>
+        + Dodaj wynik
+      </button>
+    </section>
+  );
+}
 
 export function WorkflowPanel({
   workflows,
@@ -54,14 +150,21 @@ export function WorkflowPanel({
     }
   }
 
-  async function runWorkflow(workflow: Workflow) {
+  async function runWorkflow(workflow: Workflow, parameters?: Record<string, unknown>) {
     if (!previewId || !previewCurrent || !previewKey) return;
     setRunBusy(true);
     setRunError(null);
     try {
       const response = await fetch(
         `/api/previews/${encodeURIComponent(previewId)}/workflows/${encodeURIComponent(workflow.id)}/run`,
-        { method: "POST", headers: { "X-Studio-Preview-Key": previewKey } },
+        {
+          method: "POST",
+          headers: {
+            "X-Studio-Preview-Key": previewKey,
+            ...(parameters === undefined ? {} : { "Content-Type": "application/json" }),
+          },
+          ...(parameters === undefined ? {} : { body: JSON.stringify({ parameters }) }),
+        },
       );
       const result = await previewJson<WorkflowRun>(response);
       setRuns((current) => [result, ...current.filter((run) => run.id !== result.id)].slice(0, 20));
@@ -163,6 +266,14 @@ export function WorkflowPanel({
                 <option value="record.deleted">Po usunięciu rekordu</option>
               </select>
             </label>
+            {workflow.trigger.event === "manual" && (
+              <ManualParameterEditor
+                parameters={workflow.trigger.parameters ?? []}
+                onChange={(parameters) => update(index, {
+                  trigger: { ...workflow.trigger, parameters },
+                })}
+              />
+            )}
             {workflow.trigger.event.startsWith("record.") && (
               <label>
                 Encja zdarzenia
@@ -209,8 +320,9 @@ export function WorkflowPanel({
             label="Warunek uruchomienia (opcjonalny)"
             value={workflow.condition ?? null}
             entityName={workflow.trigger.entity ?? ""}
+            triggerEvent={workflow.trigger.event}
             entities={entities}
-            idPrefix={`workflow-${workflow.id}`}
+            references={workflowTriggerReferences(workflow.trigger, entities)}
             onChange={(condition) => update(index, { condition })}
           />
 
@@ -218,35 +330,39 @@ export function WorkflowPanel({
             steps={workflow.steps}
             entities={entities}
             triggerEntity={workflow.trigger.entity ?? ""}
+            triggerEvent={workflow.trigger.event}
+            triggerParameters={workflow.trigger.parameters ?? []}
             triggerLabel={workflowTriggerLabel(workflow.trigger, entities)}
             onChange={(steps) => update(index, { steps })}
           />
+          <WorkflowOutputsEditor
+            workflow={workflow}
+            onChange={(outputs) => update(index, { outputs })}
+          />
           {workflow.trigger.event === "manual" && (
             <section className="bs-workflow-test" aria-label={`Test workflow ${workflow.name}`}>
-              <div className="bs-workflow-test-actions">
-                <button
-                  type="button"
-                  disabled={!previewId || !previewCurrent || !workflow.enabled || runBusy}
-                  onClick={() => void runWorkflow(workflow)}
-                >
-                  {runBusy ? "Uruchamianie…" : "Uruchom test w Live Preview"}
-                </button>
-                {!previewId ? (
-                  <span>Uruchom Live Preview, aby testować workflow na izolowanych danych.</span>
-                ) : !previewCurrent ? (
-                  <span>Blueprint zmienił się od ostatniego Preview. Odśwież Preview przed testem.</span>
-                ) : !workflow.enabled ? (
-                  <span>Aktywuj workflow, aby móc go przetestować.</span>
-                ) : null}
-              </div>
+              <WorkflowTestRunner
+                key={`${workflow.id}:${(workflow.trigger.parameters ?? []).map((item) => `${item.name}:${item.type}:${item.required}`).join("|")}`}
+                parameters={workflow.trigger.parameters ?? []}
+                busy={runBusy}
+                disabled={!previewId || !previewCurrent || !workflow.enabled || runBusy}
+                hint={!previewId
+                  ? "Uruchom Live Preview, aby testować workflow na izolowanych danych."
+                  : !previewCurrent
+                    ? "Blueprint zmienił się od ostatniego Preview. Odśwież Preview przed testem."
+                    : !workflow.enabled
+                      ? "Aktywuj workflow, aby móc go przetestować."
+                      : null}
+                onRun={(parameters) => runWorkflow(workflow, parameters)}
+              />
               {runs.filter((run) => run.workflow_id === workflow.id).length > 0 && (
                 <WorkflowRunHistory runs={runs.filter((run) => run.workflow_id === workflow.id)} />
               )}
             </section>
           )}
           <p className="bs-workflow-help">
-            Odwołania do danych używają ścieżek, np. <code>{'{"ref":"trigger.record.name"}'}</code> lub
-            <code>{'{"ref":"variables.result"}'}</code>. Dostępne formularze obejmują zmienne, operacje na danych,
+            Referencje do pól wyzwalacza i zmiennych z wcześniejszych kroków wybierzesz z listy. Własne ścieżki danych są dostępne w ustawieniach zaawansowanych.
+            Dostępne formularze obejmują zmienne, operacje na danych,
             IF/ELSE, pętle i obsługę błędów. Integracja wymaga skonfigurowanego providera.
           </p>
         </article>
@@ -395,15 +511,105 @@ function isReference(value: unknown): value is { ref: string } {
   return typeof value === "object" && value !== null && "ref" in value && typeof (value as { ref: unknown }).ref === "string";
 }
 
+function workflowReferenceLabel(reference: string): string {
+  if (reference === "trigger.event") return "Wyzwalacz: typ zdarzenia";
+  if (reference === "trigger.entity") return "Wyzwalacz: encja";
+  if (reference === "trigger.record.id") return "Wyzwalacz: identyfikator rekordu";
+  if (reference.startsWith("trigger.params.")) return `Parametr workflow: ${reference.slice("trigger.params.".length)}`;
+  if (reference.startsWith("trigger.record.")) {
+    return `Wyzwalacz: pole rekordu „${reference.slice("trigger.record.".length)}”`;
+  }
+  if (reference.startsWith("variables.")) {
+    return `Zmienna workflow: ${reference.slice("variables.".length)}`;
+  }
+  return reference;
+}
+
+function ManualParameterEditor({
+  parameters,
+  onChange,
+}: {
+  parameters: WorkflowParameter[];
+  onChange: (parameters: WorkflowParameter[]) => void;
+}) {
+  function updateParameter(index: number, patch: Partial<WorkflowParameter>) {
+    onChange(parameters.map((parameter, parameterIndex) =>
+      parameterIndex === index ? { ...parameter, ...patch } : parameter,
+    ));
+  }
+
+  function addParameter() {
+    let suffix = parameters.length + 1;
+    let name = `input_${suffix}`;
+    while (parameters.some((parameter) => parameter.name === name)) {
+      suffix += 1;
+      name = `input_${suffix}`;
+    }
+    onChange([...parameters, { name, label: `Parametr ${suffix}`, type: "text", required: true }]);
+  }
+
+  return (
+    <fieldset className="bs-workflow-parameters">
+      <legend>Parametry uruchomienia</legend>
+      <p>Runtime poprosi o te wartości. W krokach workflow będą dostępne na liście referencji.</p>
+      {parameters.map((parameter, index) => (
+        <div className="bs-workflow-parameter" key={`${parameter.name}-${index}`}>
+          <label>Nazwa techniczna
+            <input
+              value={parameter.name}
+              pattern="[a-z][a-z0-9_]{0,62}"
+              maxLength={63}
+              onChange={(event) => updateParameter(index, { name: event.target.value })}
+            />
+          </label>
+          <label>Etykieta
+            <input
+              value={parameter.label}
+              maxLength={120}
+              onChange={(event) => updateParameter(index, { label: event.target.value })}
+            />
+          </label>
+          <label>Typ
+            <select
+              value={parameter.type}
+              onChange={(event) => updateParameter(index, { type: event.target.value as WorkflowParameter["type"] })}
+            >
+              <option value="text">Tekst</option>
+              <option value="number">Liczba</option>
+              <option value="boolean">Tak/Nie</option>
+              <option value="date">Data</option>
+            </select>
+          </label>
+          <label className="bs-workflow-parameter-required">
+            <input
+              type="checkbox"
+              checked={parameter.required !== false}
+              onChange={(event) => updateParameter(index, { required: event.target.checked })}
+            />
+            Wymagany
+          </label>
+          <button type="button" aria-label={`Usuń parametr ${parameter.label}`} onClick={() => onChange(parameters.filter((_, itemIndex) => itemIndex !== index))}>
+            Usuń
+          </button>
+        </div>
+      ))}
+      <button type="button" disabled={parameters.length >= 25} onClick={addParameter}>+ Dodaj parametr</button>
+      {parameters.length >= 25 && <small>Workflow może przyjmować maksymalnie 25 parametrów.</small>}
+    </fieldset>
+  );
+}
+
 function WorkflowValueEditor({
   label,
   value,
   field,
+  references = [],
   onChange,
 }: {
   label: string;
   value: WorkflowValue | undefined;
   field?: EntityField;
+  references?: string[];
   onChange: (value: WorkflowValue | undefined) => void;
 }) {
   const reference = isReference(value);
@@ -415,8 +621,9 @@ function WorkflowValueEditor({
     return "text";
   });
   const activeKind = field
-    ? field.type === "integer" || field.type === "decimal" || field.type === "relation" ? "number"
-      : field.type === "boolean" ? "boolean" : kind === "reference" ? "reference" : "text"
+    ? kind === "reference" ? "reference"
+      : field.type === "integer" || field.type === "decimal" || field.type === "relation" ? "number"
+        : field.type === "boolean" ? "boolean" : "text"
     : kind;
 
   return (
@@ -427,7 +634,7 @@ function WorkflowValueEditor({
           <select aria-label={`${label} — typ wartości`} value={kind} onChange={(event) => {
             const next = event.target.value as typeof kind;
             setKind(next);
-            onChange(next === "reference" ? { ref: "trigger.record.id" } : next === "boolean" ? false : next === "number" ? 0 : "");
+            if (next !== "reference") onChange(next === "boolean" ? false : next === "number" ? 0 : "");
           }}>
             <option value="text">Tekst</option>
             <option value="number">Liczba</option>
@@ -436,12 +643,27 @@ function WorkflowValueEditor({
           </select>
         )}
         {activeKind === "reference" ? (
-          <input
-            aria-label={`${label} — referencja`}
-            value={reference ? value.ref : ""}
-            placeholder="trigger.record.name lub variables.result"
-            onChange={(event) => onChange({ ref: event.target.value })}
-          />
+          <div className="bs-workflow-reference-picker">
+            <select
+              aria-label={`${label} — wybierz referencję`}
+              value={reference ? value.ref : ""}
+              onChange={(event) => onChange(event.target.value ? { ref: event.target.value } : undefined)}
+            >
+              <option value="" disabled>— wybierz źródło danych —</option>
+              {references.map((item) => <option key={item} value={item}>{workflowReferenceLabel(item)}</option>)}
+              {reference && !references.includes(value.ref) && <option value={value.ref}>{workflowReferenceLabel(value.ref)} · własna ścieżka</option>}
+            </select>
+            {reference && !references.includes(value.ref) && <small role="status">Ta ścieżka nie jest wykryta w bieżącym przepływie.</small>}
+            <details className="bs-workflow-reference-advanced">
+              <summary>Własna ścieżka danych</summary>
+              <input
+                aria-label={`${label} — własna referencja`}
+                value={reference ? value.ref : ""}
+                placeholder="variables.result.field"
+                onChange={(event) => onChange(event.target.value ? { ref: event.target.value } : undefined)}
+              />
+            </details>
+          </div>
         ) : field?.type === "enum" ? (
           <select aria-label={label} value={typeof value === "string" ? value : ""} onChange={(event) => onChange(event.target.value)}>
             <option value="">Wybierz wartość</option>
@@ -470,10 +692,17 @@ function WorkflowValueEditor({
         <label className="bs-workflow-reference-toggle">
           <input
             type="checkbox"
-            checked={reference}
+            checked={activeKind === "reference"}
             onChange={(event) => {
-              if (event.target.checked) onChange({ ref: "trigger.record.id" });
-              else onChange(field.type === "boolean" ? false : field.type === "integer" || field.type === "decimal" || field.type === "relation" ? 0 : "");
+              if (event.target.checked) {
+                setKind("reference");
+                return;
+              }
+              const nextKind = field.type === "integer" || field.type === "decimal" || field.type === "relation"
+                ? "number"
+                : field.type === "boolean" ? "boolean" : "text";
+              setKind(nextKind);
+              onChange(field.type === "boolean" ? false : nextKind === "number" ? 0 : "");
             }}
           />
           Wartość z danych
@@ -487,23 +716,22 @@ function ConditionEditor({
   label,
   value,
   entityName,
+  triggerEvent,
   entities,
-  idPrefix,
+  references,
   required = false,
   onChange,
 }: {
   label: string;
   value: WorkflowCondition | null;
   entityName: string;
+  triggerEvent: WorkflowTrigger["event"];
   entities: Entity[];
-  idPrefix?: string;
+  references?: string[];
   required?: boolean;
   onChange: (value: WorkflowCondition | null) => void;
 }) {
-  const generatedId = useId().replace(/:/g, "");
-  const refsId = `${idPrefix ?? "bs-workflow-condition"}-${generatedId}`;
-  const entity = entities.find((item) => item.name === entityName);
-  const refs = ["trigger.event", "trigger.entity", ...(entity?.fields.map((field) => `trigger.record.${field.name}`) ?? [])];
+  const refs = references ?? workflowTriggerReferences({ event: triggerEvent, entity: entityName || null }, entities);
   return (
     <section className="bs-workflow-condition">
       <h4>{label}</h4>
@@ -514,8 +742,16 @@ function ConditionEditor({
           <div className="bs-workflow-condition-grid">
             <label>
               Pole / referencja
-              <input list={refsId} value={value.ref} onChange={(event) => onChange({ ...value, ref: event.target.value })} />
-              <datalist id={refsId}>{refs.map((ref) => <option key={ref} value={ref} />)}</datalist>
+              <select aria-label={`${label} — pole lub referencja`} value={value.ref} onChange={(event) => onChange({ ...value, ref: event.target.value })}>
+                {refs.map((ref) => <option key={ref} value={ref}>{workflowReferenceLabel(ref)}</option>)}
+                {!refs.includes(value.ref) && <option value={value.ref}>{workflowReferenceLabel(value.ref)} · własna ścieżka</option>}
+              </select>
+              {!refs.includes(value.ref) && (
+                <details className="bs-workflow-reference-advanced">
+                  <summary>Własna ścieżka danych</summary>
+                  <input aria-label={`${label} — własna ścieżka referencji`} value={value.ref} onChange={(event) => onChange({ ...value, ref: event.target.value })} />
+                </details>
+              )}
             </label>
             <label>
               Porównanie
@@ -534,6 +770,7 @@ function ConditionEditor({
               <WorkflowValueEditor
                 label="Wartość porównania"
                 value={value.value}
+                references={refs}
                 onChange={(next) => onChange({ ...value, value: next })}
               />
             )}
@@ -549,7 +786,10 @@ function WorkflowStepList({
   steps,
   entities,
   triggerEntity,
+  triggerEvent,
+  triggerParameters = [],
   triggerLabel,
+  inheritedVariables = [],
   onChange,
   depth = 0,
   minSteps = 0,
@@ -557,7 +797,10 @@ function WorkflowStepList({
   steps: WorkflowStep[];
   entities: Entity[];
   triggerEntity: string;
+  triggerEvent: WorkflowTrigger["event"];
+  triggerParameters?: WorkflowParameter[];
   triggerLabel?: string;
+  inheritedVariables?: string[];
   onChange: (steps: WorkflowStep[]) => void;
   depth?: number;
   minSteps?: number;
@@ -618,6 +861,14 @@ function WorkflowStepList({
             stepCount={steps.length}
             entities={entities}
             triggerEntity={triggerEntity}
+            triggerEvent={triggerEvent}
+            triggerParameters={triggerParameters}
+            references={workflowReferencesForStep(
+              { event: triggerEvent, entity: triggerEntity || null, parameters: triggerParameters },
+              entities,
+              steps.slice(0, index),
+              inheritedVariables,
+            )}
             depth={depth}
             minSteps={minSteps}
             canDelete={steps.length > minSteps}
@@ -645,6 +896,9 @@ function WorkflowStepEditor({
   stepCount,
   entities,
   triggerEntity,
+  triggerEvent,
+  triggerParameters,
+  references,
   depth,
   minSteps,
   canDelete,
@@ -657,6 +911,9 @@ function WorkflowStepEditor({
   stepCount: number;
   entities: Entity[];
   triggerEntity: string;
+  triggerEvent: WorkflowTrigger["event"];
+  triggerParameters: WorkflowParameter[];
+  references: string[];
   depth: number;
   minSteps: number;
   canDelete: boolean;
@@ -671,13 +928,13 @@ function WorkflowStepEditor({
       case "set_variable":
         return <div className="bs-workflow-grid">
           <label>Nazwa zmiennej<input value={step.name} onChange={(event) => onChange({ ...step, name: event.target.value })} /></label>
-          <WorkflowValueEditor label="Wartość" value={step.value} onChange={(value) => value !== undefined && onChange({ ...step, value })} />
+          <WorkflowValueEditor label="Wartość" value={step.value} references={references} onChange={(value) => value !== undefined && onChange({ ...step, value })} />
         </div>;
       case "create_record":
       case "update_record": {
         const values = step.values;
         const recordIdEditor = step.type === "update_record" ? (
-          <WorkflowValueEditor label="ID rekordu" value={step.record_id} onChange={(value) => value !== undefined && onChange({ ...step, record_id: value })} />
+          <WorkflowValueEditor label="ID rekordu" value={step.record_id} references={references} onChange={(value) => value !== undefined && onChange({ ...step, record_id: value })} />
         ) : null;
         return <div className="bs-workflow-grid">
           <label>Encja<select value={step.entity} onChange={(event) => {
@@ -692,6 +949,7 @@ function WorkflowStepEditor({
               label={field.label}
               field={field}
               value={values[field.name]}
+              references={references}
               onChange={(value) => {
                 const nextValues = { ...values };
                 if (value === undefined) delete nextValues[field.name];
@@ -705,7 +963,7 @@ function WorkflowStepEditor({
       case "delete_record":
         return <div className="bs-workflow-grid">
           <label>Encja<select value={step.entity} onChange={(event) => onChange({ ...step, entity: event.target.value })}>{entities.map((item) => <option key={item.name} value={item.name}>{item.label}</option>)}</select></label>
-          <WorkflowValueEditor label="ID rekordu do usunięcia" value={step.record_id} onChange={(value) => value !== undefined && onChange({ ...step, record_id: value })} />
+          <WorkflowValueEditor label="ID rekordu do usunięcia" value={step.record_id} references={references} onChange={(value) => value !== undefined && onChange({ ...step, record_id: value })} />
         </div>;
       case "query_records":
         return <div className="bs-workflow-grid">
@@ -715,22 +973,25 @@ function WorkflowStepEditor({
         </div>;
       case "branch":
         return <>
-          <ConditionEditor label="Warunek" value={step.condition} entityName={triggerEntity} entities={entities} required idPrefix={`step-${index}`} onChange={(condition) => condition && onChange({ ...step, condition })} />
+          <ConditionEditor label="Warunek" value={step.condition} entityName={triggerEntity} triggerEvent={triggerEvent} entities={entities} references={references} required onChange={(condition) => condition && onChange({ ...step, condition })} />
           <div className="bs-workflow-branch">
-            <section><h4>Jeśli warunek jest spełniony</h4><WorkflowStepList steps={step.then_steps} entities={entities} triggerEntity={triggerEntity} depth={depth + 1} onChange={(then_steps) => onChange({ ...step, then_steps })} /></section>
-            <section><h4>W przeciwnym razie</h4><WorkflowStepList steps={step.else_steps} entities={entities} triggerEntity={triggerEntity} depth={depth + 1} onChange={(else_steps) => onChange({ ...step, else_steps })} /></section>
+            <section><h4>Jeśli warunek jest spełniony</h4><WorkflowStepList steps={step.then_steps} entities={entities} triggerEntity={triggerEntity} triggerEvent={triggerEvent} triggerParameters={triggerParameters} inheritedVariables={variableNamesFromReferences(references)} depth={depth + 1} onChange={(then_steps) => onChange({ ...step, then_steps })} /></section>
+            <section><h4>W przeciwnym razie</h4><WorkflowStepList steps={step.else_steps} entities={entities} triggerEntity={triggerEntity} triggerEvent={triggerEvent} triggerParameters={triggerParameters} inheritedVariables={variableNamesFromReferences(references)} depth={depth + 1} onChange={(else_steps) => onChange({ ...step, else_steps })} /></section>
           </div>
         </>;
       case "for_each":
         return <>
           <div className="bs-workflow-grid">
-            <WorkflowValueEditor label="Lista do przejścia" value={step.items} onChange={(items) => items !== undefined && onChange({ ...step, items })} />
+            <WorkflowValueEditor label="Lista do przejścia" value={step.items} references={references} onChange={(items) => items !== undefined && onChange({ ...step, items })} />
             <label>Zmienne dla elementu<input value={step.item_variable} onChange={(event) => onChange({ ...step, item_variable: event.target.value })} /></label>
           </div>
           <WorkflowStepList
             steps={step.steps}
             entities={entities}
             triggerEntity={triggerEntity}
+            triggerEvent={triggerEvent}
+            triggerParameters={triggerParameters}
+            inheritedVariables={[...variableNamesFromReferences(references), step.item_variable]}
             depth={depth + 1}
             minSteps={1}
             onChange={(steps) => onChange({ ...step, steps })}
@@ -742,8 +1003,8 @@ function WorkflowStepEditor({
             <label>Zapisz błąd w zmiennej<input value={step.error_variable} onChange={(event) => onChange({ ...step, error_variable: event.target.value })} /></label>
           </div>
           <div className="bs-workflow-branch">
-            <section><h4>Spróbuj wykonać</h4><WorkflowStepList steps={step.try_steps} entities={entities} triggerEntity={triggerEntity} depth={depth + 1} minSteps={1} onChange={(try_steps) => onChange({ ...step, try_steps })} /></section>
-            <section><h4>Jeśli wystąpi błąd</h4><WorkflowStepList steps={step.catch_steps} entities={entities} triggerEntity={triggerEntity} depth={depth + 1} onChange={(catch_steps) => onChange({ ...step, catch_steps })} /></section>
+            <section><h4>Spróbuj wykonać</h4><WorkflowStepList steps={step.try_steps} entities={entities} triggerEntity={triggerEntity} triggerEvent={triggerEvent} triggerParameters={triggerParameters} inheritedVariables={variableNamesFromReferences(references)} depth={depth + 1} minSteps={1} onChange={(try_steps) => onChange({ ...step, try_steps })} /></section>
+            <section><h4>Jeśli wystąpi błąd</h4><WorkflowStepList steps={step.catch_steps} entities={entities} triggerEntity={triggerEntity} triggerEvent={triggerEvent} triggerParameters={triggerParameters} inheritedVariables={[...variableNamesFromReferences(references), step.error_variable ?? ""]} depth={depth + 1} onChange={(catch_steps) => onChange({ ...step, catch_steps })} /></section>
           </div>
         </>;
       default:
@@ -780,6 +1041,73 @@ function workflowTriggerLabel(trigger: WorkflowTrigger, entities: Entity[]): str
     : trigger.event === "record.updated" ? "Zmiana rekordu" : "Usunięcie rekordu";
   const entity = entities.find((item) => item.name === trigger.entity);
   return entity ? `${eventLabel} · ${entity.label}` : eventLabel;
+}
+
+function WorkflowTestRunner({
+  parameters,
+  busy,
+  disabled,
+  hint,
+  onRun,
+}: {
+  parameters: WorkflowParameter[];
+  busy: boolean;
+  disabled: boolean;
+  hint: string | null;
+  onRun: (parameters?: Record<string, unknown>) => void;
+}) {
+  const [values, setValues] = useState<Record<string, unknown>>(() => Object.fromEntries(
+    parameters.map((parameter) => [parameter.name, parameter.type === "boolean" ? false : ""]),
+  ));
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const supplied = Object.fromEntries(parameters.flatMap((parameter) => {
+      const value = values[parameter.name];
+      if (value === "" && parameter.required === false) return [];
+      return [[parameter.name, parameter.type === "number" && typeof value === "string" ? Number(value) : value]];
+    }));
+    onRun(parameters.length ? supplied : undefined);
+  }
+
+  return (
+    <form className="bs-workflow-test-actions" onSubmit={submit}>
+      {parameters.length > 0 && (
+        <div className="bs-workflow-test-parameters">
+          {parameters.map((parameter) => (
+            <label key={parameter.name}>
+              {parameter.label}
+              {parameter.type === "boolean" ? (
+                <input
+                  type="checkbox"
+                  checked={values[parameter.name] === true}
+                  disabled={disabled}
+                  onChange={(event) => setValues((current) => ({ ...current, [parameter.name]: event.target.checked }))}
+                />
+              ) : (
+                <input
+                  type={parameter.type === "number" ? "number" : parameter.type === "date" ? "date" : "text"}
+                  value={String(values[parameter.name] ?? "")}
+                  required={parameter.required !== false}
+                  maxLength={parameter.type === "text" ? 5000 : undefined}
+                  step={parameter.type === "number" ? "any" : undefined}
+                  disabled={disabled}
+                  onChange={(event) => setValues((current) => ({
+                    ...current,
+                    [parameter.name]: parameter.type === "number" && event.target.value !== ""
+                      ? Number(event.target.value)
+                      : event.target.value,
+                  }))}
+                />
+              )}
+            </label>
+          ))}
+        </div>
+      )}
+      <button type="submit" disabled={disabled}>{busy ? "Uruchamianie…" : "Uruchom test w Live Preview"}</button>
+      {hint && <span>{hint}</span>}
+    </form>
+  );
 }
 
 function stepTypeLabel(step: WorkflowStep): string {

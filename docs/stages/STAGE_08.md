@@ -1,6 +1,6 @@
 # Etap 8 — Professional Builder & UI/UX
 
-**Status:** PR #28–#38 są scalone do `main` (merge #38: `d800d8738fb4d52c68090650da4d72ea1cd0368e`). PR #37 dodał serwerową paginację, a PR #38 wybór relacji z wyszukiwaniem. Commit `aa57c09` na `codex/stage-8-table-ux` dodaje edycję i usuwanie rekordów; jest wypchnięty, ale nie znajduje się jeszcze w `main` i wymaga osobnego PR/CI. Lokalnie przeszły Vitest 133, TypeScript, buildy oraz testy API/Preview. Ręczny odbiór UI pozostaje otwarty. 8.0–8.2 ukończone, 8.3–8.6 częściowo wdrożone, a odbiór 8.7 pozostaje otwarty.
+**Status:** PR #28–#39 są scalone do `main`; użytkownik potwierdził scalanie PR #39. Bieżąca gałąź `codex/stage-8-field-picker` rozwija Inspector i Data Binding Designer. Workflow ręczny deklaruje typ wyników; Tekst wyświetla skalar, a Wskaźnik przyjmuje wyłącznie wynik typu liczbowego. Backend sprawdza zmienną końcową, typ i rozmiar, zwraca wyniki wyłącznie administratorowi w odpowiedzi i nie zapisuje ich do historii. Alias zmiennej z zapytania lub integracji jest traktowany jako potencjalna struktura. Lokalnie: backend 223 passed, 5 skipped; Vitest 173 w 23 plikach; TypeScript czterech projektów, buildy Vite obu UI, Ruff i `git diff --check` — zaliczone. Pięć testów PostgreSQL pominięto bez `TEST_DATABASE_URL`. Bieżące poprawki nie mają PR ani CI; odbiór UI pozostaje otwarty. Etap 8.8 jest w toku, Etap 8 nie jest ukończony.
 
 ## 1. Cel i granice
 
@@ -42,8 +42,8 @@ Poniższy opis dokumentuje stan repozytorium przed rozpoczęciem implementacji E
 
 ### Brakujące lub mylące zachowania
 
-- **Historia szkiców nie ma jeszcze widoku UI.** API przechowuje niezmienne rewizje, ale Builder nie pozwala ich przeglądać ani przywracać z panelu historii.
-- **Akcja przycisku jest atrapą.** Definicja komponentu zawiera `action`, ale renderer wypisuje zwykły `<button>` bez handlera. Przyciski „Zapisz” i „Wczytaj” nie uruchamiają workflow.
+- **Historia szkiców miała tylko API.** Kandydat 8.4 dodaje dialog przeglądu stron po 25 wersji i przywracanie przez istniejący endpoint; niezapisane zmiany najpierw trafiają do historii, a przywrócenie tworzy kolejną niezmienną rewizję z optymistyczną kontrolą wersji.
+- **Akcje przycisków są ograniczone.** Runtime uruchamia wskazany aktywny workflow ręczny; Builder nie przekazuje parametrów, a akcja nie skonfigurowana w Runtime była wcześniej widoczna jako aktywny przycisk bez działania. Kandydat 8.4 wyłącza takie przyciski i pokazuje wskazówkę konfiguracji. Canvas pozostaje edytorem i nie uruchamia workflow.
 - **Canvas działa częściowo.** Komponenty można dodawać kliknięciem lub przeciągnąć do dozwolonego kontenera. Brakuje bezpośredniego resize, prowadnic/snap, zoomu, wielokrotnego zaznaczania, grupowania i kopiowania.
 - **Workflow nie jest wizualny.** Kroki są listą; warunki i konfiguracje kroków edytuje się jako JSON. Brakuje test run i podglądu historii wykonania w Builderze.
 - **Paleta i Inspektor są w trakcie poprawy.** Paleta ma wyszukiwarkę, kategorie, ikony i opisy; Inspektor nadal jest płaską listą pól. Drzewo pokazuje nazwę właściwości, jeśli jest dostępna, oraz mniejszy identyfikator techniczny.
@@ -207,13 +207,55 @@ Business Studio jest wewnętrznym narzędziem firmy wdrożeniowej, nie publiczny
 - Gałąź `codex/stage-8-table-ux` dodaje klikane sortowanie nagłówkami, 250 ms debouncing wyszukiwania oraz limit długości zgodny z Runtime API. Lokalnie: Vitest **127 passed**, TypeScript czterech projektów, buildy Vite obu aplikacji, Ruff i `git diff --check` — zaliczone. PR nie został utworzony przez integrację GitHub (403); użytkownik tworzy draft PR z linku GitHub.
 - Dodatkowo tabela podaje zakres widocznych wierszy i całkowitą liczbę wyników, z osobnym stanem pustym oraz `role=status` dla technologii asystujących. Po tej zmianie: Vitest **129 passed**, TypeScript czterech projektów i buildy Vite obu aplikacji — zaliczone. Zmiana jest wypchnięta na gałąź; wizualny odbiór ręczny pozostaje niewykonany.
 - Formularz relacyjny w Runtime pobiera rekordy przez istniejący paginowany endpoint, umożliwia wyszukiwanie po polu wyświetlanym i pokazuje nawigację po 25 pozycji. Żądania są anulowane po zmianie strony/zapytania; UI nie omija uprawnień API. Test dodaje kontrolę dostępnych kontrolek i stanu ładowania, a test jednostkowy sprawdza ograniczone parametry strony i wyszukiwania. Vitest **132 passed**, TypeScript czterech pakietów i buildy obu UI — zaliczone.
-- Tabela Runtime udostępnia edycję wszystkich pól encji oraz usunięcie z potwierdzeniem. Aktualizacje konwertują lokalny czas na ISO UTC, pola opcjonalne mogą zostać wyczyszczone przez `null`, a uprawnienia pozostają egzekwowane po stronie API. Commit `aa57c09` został wypchnięty po scaleniu PR #38. Weryfikacja lokalna: Vitest **133 passed**, cztery TypeScript, oba buildy Vite, `test_runtime.py` **44 passed**, `test_previews.py` **14 passed**. Kliki w UI wymagają ręcznego odbioru; commit wymaga osobnego PR/CI.
+- PR #39 przeniósł edycję i usuwanie rekordów do `main`; backend egzekwuje uprawnienia, a usuwanie wymaga potwierdzenia. GitHub Actions i PostgreSQL integration: **5/5 kontroli zaliczonych**.
+- Kandydat 8.4 na `codex/stage-8-field-picker` dodaje wyszukiwany wybór pól, widoczną kolejność, ostrzeżenia o brakujących polach wymaganych, zakładki ARIA z obsługą klawiatury i dialog historii stronicowanej po 25 wersji. Przywracanie zapisuje niezapisany szkic jako rewizję, potem wczytuje wskazaną treść przez API z `expected_revision`; odtworzona treść staje się nową wersją, nie nadpisuje historii. Runtime wyłącza przyciski bez skonfigurowanego workflow. Weryfikacja lokalna po dalszych poprawkach: backend **213 passed, 5 skipped** (testy PostgreSQL wymagają `TEST_DATABASE_URL`), Vitest **153 passed**, cztery TypeScript, oba buildy Vite, Ruff. Test endpointu potwierdza kursor `before_revision`, limit i `has_more`; TestClient działa poza sandboxem. CI PR i ręczny odbiór UI pozostają otwarte.
 - Nie wykonano testów wizualnych; użytkownik obsługuje przeglądarkę sam.
 
 ### Stan SEC-08 po PR #35
 
 - SEC-08 jest zamknięte dla opisanej luki workflow po scaleniu PR #35.
 - PR #36 na starej gałęzi został zamknięty przez użytkownika. Nie zawierał dodatkowego kodu SEC-08 względem `main`; porównanie wykazało tylko cztery nieaktualne pliki dokumentacji, w tym konflikt `docs/PROJECT_STATUS.md`. Nie scalać tego PR.
+
+### Uzupełnienie 8.4 po scaleniu PR #39 — spójność odwołań modelu
+
+- PR #39 jest na `origin/main`; kontynuacja jest na `codex/stage-8-field-picker`.
+- Zmiana nazw encji i pól aktualizuje wyzwalacze workflow, cele kroków CRUD/query, klucze pól w operacjach zapisu oraz warunki i odwołania `trigger.record.<pole>`.
+- Rekurencyjna obsługa kroków obejmuje warunki rozgałęzień, pętle, try/catch oraz payloady integracji. Nazwy kluczy payloadu i niezwiązane referencje zmiennych zostają zachowane.
+- Edycja modelu i powiązań workflow jest jednym wpisem historii Undo/Redo.
+- Regresja sprawdza też strony, role i cele relacji. Pełny frontend: Vitest **148 passed**, cztery projekty TypeScript, buildy Vite Buildera/Runtime UI i `git diff --check` — zaliczone.
+- Backend i Ruff nie były uruchamiane ponownie, ponieważ kod backendu nie uległ zmianie. CI GitHub, ręczny odbiór przeglądarkowy i test fizycznego Raspberry Pi czekają.
+
+### Edytor filtrów zależny od typu pola
+
+- Wartości filtrów tabeli używają list dla enum i boolean, pola liczbowego dla liczb, pola daty dla dat oraz tekstu dla pozostałych typów.
+- Zmiana pola filtra czyści poprzednią wartość i dobiera `contains` tylko dla typów tekstowych; pozostałe typy dostają `equals`. Starszy Blueprint z niezgodnym operatorem pokazuje ostrzeżenie zamiast ukrywać problem.
+- Porównanie równości wartości liczbowej na Canvas normalizuje wpisany tekst do liczby, zgodnie z konwersją w Runtime API.
+- Wartość relacji porównuje identyfikator rekordu encji docelowej; w tej wersji Builder informuje o tym i nadal nie ma wizualnego selektora rekordu relacyjnego.
+- Weryfikacja: Vitest **153 passed**; TypeScript dla komponentów, renderera, Buildera i Runtime UI; buildy Vite obu UI; `git diff --check` — zaliczone. Backend bez zmian. CI i ręczny odbiór UI pozostają otwarte.
+
+### Data Binding Designer — referencje workflow
+
+- Edytor wartości workflow może przejść na tryb referencji bez wstawiania domyślnej, potencjalnie błędnej wartości. Użytkownik wybiera dostępne źródło z listy; wartości pokazują etykiety dla zdarzenia, encji, pól rekordu i zmiennych.
+- Lista pól rekordu zależy od wyzwalacza. Zmienna wyniku jest wybieralna dopiero po kroku, który ją tworzy; kroki w zagnieżdżeniu dziedziczą dostępne zmienne zgodnie z przepływem.
+- Z warunku IF/ELSE i `try/catch` na zewnątrz udostępniane są tylko zmienne gwarantowane w obu ścieżkach. Zmienna pętli jest dostępna wyłącznie w jej ciele, a zmienna błędu wyłącznie w `catch`.
+- Niezgodna lub starsza własna ścieżka pozostaje widoczna i edytowalna w trybie zaawansowanym. Ten wybór nadal opiera się na ścieżkach Blueprint; nie wykonuje SQL ani kodu dostarczonego przez użytkownika.
+- Manualny trigger przyjmuje do 25 nazwanych parametrów typu tekst, liczba, boolean i data. Edytor pokazuje formularz do testowania w Preview, a przycisk Runtime żąda tych wartości przed uruchomieniem.
+- Backend ogranicza wejście do 32 KiB i tekst do 5000 znaków, sprawdza kompletność, deklaracje i typy. Referencje `trigger.params.<name>` działają w warunkach i zagnieżdżonych krokach; niezadeklarowane parametry są odrzucane. Payload nie jest zapisywany w historii, a wartości wejściowe są maskowane, gdy provider zwraca je bezpośrednio w błędzie; inne przekształcone dane zewnętrznego providera pozostają poza zakresem maskowania.
+- Preview przekazuje parametry do odizolowanego Runtime. Zachowano obecne wymaganie roli administratora dla ręcznego uruchomienia.
+- Pełna lokalna weryfikacja po tej zmianie: backend **215 passed, 5 skipped**; Vitest **157 passed** w 22 plikach; TypeScript czterech projektów, buildy Vite obu UI, Ruff i `git diff --check` — zaliczone. Testy API i Preview wymagały lokalnych socketów; pięć testów PostgreSQL pominięto bez `TEST_DATABASE_URL`.
+- Pozostają: wizualny projektant źródeł encji/relacji, powiązanie komponentów UI z rekordami i wynikami workflow, wybór konkretnego rekordu relacji, CI, E2E i ręczny odbiór. Z tego powodu 8.8 pozostaje częściowy.
+
+### Wyniki manualnych workflow w komponencie Tekst
+
+- Workflow ręczny może jawnie zadeklarować do 25 nazwanych, typowanych wyników. Builder pozwala wybrać zmienną końcową, etykietę i typ bez edycji JSON.
+- Walidator wymaga, aby wskazana zmienna była ustawiona na każdej ścieżce. Rozgałęzienia i obsługa błędów używają przecięcia ścieżek; zmienne wyłącznie z pętli nie są uznawane za końcowe.
+- Inspektor komponentu Tekst pozwala wybrać statyczną treść albo zadeklarowany wynik aktywnego workflow ręcznego. Runtime wyświetla wartość jako tekst React, bez interpretowania HTML.
+- Endpoint zwraca jedynie typowane, zadeklarowane wartości skalarne po udanym ręcznym uruchomieniu administratora. Teksty są ograniczone do 5000 znaków; liczby muszą być skończone i bezpieczne dla JavaScript; niezgodne typy, obiekty i listy są pomijane. Wyniki pozostają w pamięci bieżącej sesji przeglądarki, są czyszczone przy zmianie testowanej roli i nie są zapisywane w historii workflow.
+- Weryfikacja: backendowe testy walidacji i endpointu sprawdzają uprawnienie administratora, niezapisywanie wyników do historii oraz limity skalarów; testy frontendu obejmują selektory Inspector, wizualny wybór wyjść i escapowanie tekstu w Rendererze.
+- Builder i walidator przenoszą ograniczenie struktur na aliasy zmiennych pośrednich z zapytań i integracji, aby edytor nie oferował wyników, które Runtime musi pominąć.
+- Pełna lokalna weryfikacja po wsparciu Wskaźnika: backend **223 passed, 5 skipped**; Vitest **173 passed** w 23 plikach; cztery projekty TypeScript, buildy Vite Buildera i Runtime UI, Ruff i `git diff --check` — zaliczone. Pięć pominiętych testów wymaga PostgreSQL przez `TEST_DATABASE_URL`; pozostały dwa ostrzeżenia deprecacyjne bibliotek.
+- Inspector Wskaźnika obsługuje źródło `workflow_output`; wybiera tylko ręczne workflow z wyjściem typu `number`. Renderer prezentuje skończone wartości liczbowe, a Blueprint odrzuca wiązanie do wyjścia tekstowego lub logicznego.
+- Ograniczenie: bezpośrednie wiązanie wyników workflow obsługuje komponenty Tekst i Wskaźnik. Powiązania formularzy, tabel, wykresów, relacji i wyników agregowanych wymagają dalszej pracy; 8.8 pozostaje częściowy.
 
 ## 7. Kryteria akceptacji Etapu 8
 
@@ -245,4 +287,15 @@ Po całym etapie integrator może bez edycji JSON:
 - Osadzone lub osobne okno Preview ma nadal uruchamiać rzeczywisty Runtime, nie imitację Canvas.
 - Makiety pokazują funkcje z kilku etapów. W Etapie 8 mogą być widoczne wyłącznie narzędzia działające lub jawnie oznaczone jako przyszłe.
 - Interaktywny browser pozostaje wyłączony na prośbę użytkownika; ręczne klikanie i odbiór UI wykonuje użytkownik.
-- Następny krok: utworzyć draft PR dla `codex/stage-8-table-ux` i zweryfikować CI. Po scaleniu dokończyć odbiór 8.7: proces mini CRM i checklistę ręczną użytkownika. Test publikacji/deploymentu pozostaje zablokowany bez bezpiecznego planu dostępu Deployment Managera; nie montować Docker socketu jako obejścia. Ręczny odbiór UI i test Raspberry Pi nie zostały wykonane.
+- Następny krok: użytkownik tworzy draft PR z `codex/stage-8-field-picker`, sprawdza CI i odbiera UI we własnej przeglądarce. Kontynuować 8.8 przez powiązania komponentów z danymi i wynikami workflow; następnie wykonać odbiór 8.7 na syntetycznym mini CRM. Test publikacji/deploymentu pozostaje zablokowany bez bezpiecznego planu dostępu Deployment Managera; nie montować Docker socketu jako obejścia. Ręczny odbiór UI i test Raspberry Pi nie zostały wykonane.
+
+### Kontynuacja 8.8 po scaleniu PR #39 — filtr i etykiety relacji w tabelach
+
+- Builder pokazuje opcję „Użytkownik wybiera rekord relacji” wyłącznie dla relacyjnego pola filtra. Przy trybie interaktywnym nie wymaga wpisywania ID; filtr stosuje dokładne porównanie ID wybranego rekordu.
+- Runtime używa paginowanego, wyszukiwanego selektora relacji z istniejącego API. Etykiety komórek tabeli pobiera przez endpoint listy z ograniczoną listą maksymalnie 200 identyfikatorów z aktualnej strony, zamiast zakładać, że rekord relacyjny mieści się na pierwszej stronie źródła danych.
+- Rozwiązywanie etykiet używa zwykłej autoryzacji Runtime. `RecordStore.query` łączy filtr ID z zakresem `all`/`own`; brak uprawnienia READ nie ujawnia etykiety, a tabela pokazuje wtedy ID.
+- Inspector pokazuje osobny panel „Źródło danych” dla tabel, formularzy, wykresów i wskaźników. Panel wybiera encję, podsumowuje liczbę pól/relacji i objaśnia, że zmiana encji dopasuje domyślne pola; właściwości pól pozostają w tej samej zakładce Dane.
+- Blueprint waliduje, że przełącznik interaktywności dotyczy istniejącego pola relacji z celem encji. API odrzuca nieprawidłowe ID i listy ponad limit.
+- Test integracyjny potwierdza, że wyszukiwanie po wskazanych ID nie ujawnia cudzych rekordów w zakresie `own`; testy frontendowe sprawdzają grupowanie i ograniczanie identyfikatorów oraz przekazywanie aktywnej roli.
+- Lokalnie: backend **217 passed, 5 skipped**; Vitest **165 passed** w 22 plikach; Ruff, `git diff --check`, TypeScript czterech projektów i buildy Vite Buildera/Runtime UI — zaliczone. Pięć testów PostgreSQL pominięto bez `TEST_DATABASE_URL`; pozostały dwa ostrzeżenia deprecacyjne. Nie wykonano CI ani ręcznego odbioru w przeglądarce.
+- 8.8 pozostaje częściowy: panel źródła encji i podstawowe selektory pól już działają, lecz brakuje m.in. powiązania komponentów z wynikami workflow/zmiennymi. Etap 8 i odbiór 8.7 pozostają otwarte.
