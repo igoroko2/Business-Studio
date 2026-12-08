@@ -3,6 +3,7 @@ WORKDIR /src
 COPY package.json ./package.json
 COPY tsconfig.base.json ./tsconfig.base.json
 COPY frontend ./frontend
+COPY blueprint ./blueprint
 RUN npm install --ignore-scripts && npm run build
 
 FROM python:3.12-slim AS studio
