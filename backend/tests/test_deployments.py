@@ -9,24 +9,28 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
 
-from runtime.licensing import canonical_payload
+from runtime.licensing import (
+    FORMAT_VERSION,
+    PRODUCT_ID,
+    SCOPE_RUNTIME,
+    TrustedKey,
+    TrustStore,
+    signing_input,
+)
 from studio.app import create_app
 from studio.deployments import BackupManager, DeploymentError, DeploymentManager
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "blueprint" / "examples" / "mini-crm.json"
+LICENSE_KEY_ID = "bs-test-a"
 
 
 @pytest.fixture
 def deployment_manager(tmp_path):
     private_key = Ed25519PrivateKey.generate()
-    public_key = private_key.public_key().public_bytes(
-        encoding=serialization.Encoding.Raw,
-        format=serialization.PublicFormat.Raw,
-    )
+    public_key = private_key.public_key().public_bytes_raw()
     commands = []
 
     def command_runner(args, *, cwd, timeout):
@@ -35,25 +39,32 @@ def deployment_manager(tmp_path):
     manager = DeploymentManager(
         tmp_path,
         "management-key-that-is-at-least-32-characters",
-        base64.b64encode(public_key).decode("ascii"),
+        TrustStore([TrustedKey(LICENSE_KEY_ID, public_key, "active")]),
         command_runner=command_runner,
         health_check=lambda _url, timeout=90: True,
     )
     document = json.loads(EXAMPLE.read_text(encoding="utf-8"))
     now = datetime.now(UTC)
     payload = {
+        "format_version": FORMAT_VERSION,
+        "product": PRODUCT_ID,
+        "key_id": LICENSE_KEY_ID,
         "license_id": "license-test",
         "customer_id": "customer-test",
+        "app_id": "",
         "installation_id": "",
+        "issued_at": (now - timedelta(days=1)).isoformat(),
         "activated_at": (now - timedelta(days=1)).isoformat(),
         "expires_at": (now + timedelta(days=365)).isoformat(),
+        "scope": SCOPE_RUNTIME,
+        "modules": [],
     }
     yield manager, document, private_key, payload, commands
 
 
 def signed_license(private_key, payload):
     payload = dict(payload)
-    signature = private_key.sign(canonical_payload(payload))
+    signature = private_key.sign(signing_input(payload))
     return {"payload": payload, "signature": base64.b64encode(signature).decode("ascii")}
 
 
@@ -117,6 +128,7 @@ def test_deployment_stages_candidate_and_leaves_old_runtime_active_on_failed_hea
     manager, document, private_key, payload, commands = deployment_manager
     app_id, created = make_app(manager, document)
     payload["installation_id"] = created["installation_id"]
+    payload["app_id"] = app_id
     first = manager.deploy(app_id, 1, signed_license(private_key, payload))
 
     assert first["health"] == "healthy"
@@ -204,6 +216,7 @@ def test_deployment_rollback_restarts_previous_isolated_database(deployment_mana
     manager, document, private_key, payload, commands = deployment_manager
     app_id, created = make_app(manager, document)
     payload["installation_id"] = created["installation_id"]
+    payload["app_id"] = app_id
     first = manager.deploy(app_id, 1, signed_license(private_key, payload))
 
     updated = dict(document)

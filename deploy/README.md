@@ -10,7 +10,8 @@ z osobną bazą PostgreSQL 16.
 - Python 3.12 i zbudowane lokalnie Studio API.
 - Dla backupów i aktualizacji istniejących wdrożeń: `age`, `age-keygen` oraz prywatny
   klucz odbiorcy z prawami `0600`.
-- Klucz publiczny Ed25519 wystawcy licencji. Klucz prywatny pozostaje poza tym repozytorium.
+- Plik trust store z kluczami publicznymi Ed25519 wystawcy licencji (eksport z narzędzia
+  wystawcy). Klucze prywatne i backupy kluczy pozostają poza tym repozytorium.
 
 Konto z dostępem do demona Dockera może uruchamiać kontenery i ma uprawnienia zbliżone
 do roota na serwerze. Ogranicz dostęp do procesu Studio i jego API.
@@ -21,7 +22,8 @@ do roota na serwerze. Ogranicz dostęp do procesu Studio i jego API.
 |---|---:|---|
 | `BUSINESS_STUDIO_DEPLOYMENT_KEY` | tak | Klucz API do endpointów wdrożeń; co najmniej 32 znaki |
 | `BUSINESS_STUDIO_DATA_ROOT` | nie | Katalog rejestru wdrożeń i konfiguracji; domyślnie `~/.business-studio` |
-| `BUSINESS_STUDIO_LICENSE_PUBLIC_KEY` | tak | Base64 surowego klucza publicznego Ed25519 |
+| `BUSINESS_STUDIO_LICENSE_TRUST_STORE` | tak | Ścieżka do pliku trust store z kluczami publicznymi wystawcy (`export-public`) |
+| `BUSINESS_STUDIO_LICENSE_TRUST_STORE_SHA256` | nie | Przypięty skrót SHA-256 pliku trust store; zalecany |
 | `BUSINESS_STUDIO_DEPLOY_BIND_HOST` | nie | Adres, na którym nasłuchują wdrożone aplikacje; domyślnie `127.0.0.1` |
 | `BUSINESS_STUDIO_DEPLOY_PUBLIC_HOST` | nie | Host używany w zwracanych linkach; domyślnie `127.0.0.1` |
 | `BUSINESS_STUDIO_BACKUP_AGE_IDENTITY` | dla backupów | Ścieżka do prywatnego klucza age |

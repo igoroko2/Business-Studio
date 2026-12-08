@@ -16,7 +16,7 @@ from starlette.staticfiles import StaticFiles
 
 from core.loader import load_document
 from runtime.api import RuntimeConfig
-from runtime.licensing import LicenseManager
+from runtime.licensing import LicenseManager, TrustStore
 from runtime.permissions import RuntimePrincipal
 from studio.app import create_app
 
@@ -34,7 +34,11 @@ def create_deployed_runtime():
         installation_id = config["installation_id"]
         workflow_activation_file = Path(config["workflow_activation_file"])
         database_url = os.environ["BUSINESS_STUDIO_DB_URL"]
-        public_key = os.environ["BUSINESS_STUDIO_LICENSE_PUBLIC_KEY"]
+        app_id = config.get("app_id")
+        trust_store = TrustStore.load(
+            Path(os.environ["BUSINESS_STUDIO_LICENSE_TRUST_STORE"]),
+            expected_sha256=os.environ.get("BUSINESS_STUDIO_LICENSE_TRUST_STORE_SHA256"),
+        )
         license_state = Path(os.environ["BUSINESS_STUDIO_LICENSE_STATE"])
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise RuntimeError("Brakuje lub jest niepoprawna konfiguracja Runtime.") from error
@@ -73,7 +77,9 @@ def create_deployed_runtime():
                 return principal
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Nieprawidłowy token.")
 
-    license_manager = LicenseManager(public_key, installation_id, storage_path=license_state)
+    license_manager = LicenseManager(
+        trust_store, installation_id, storage_path=license_state, app_id=app_id
+    )
     if not license_state.exists():
         license_manager.install(initial_license)
     engine = create_engine(database_url, future=True, pool_pre_ping=True)

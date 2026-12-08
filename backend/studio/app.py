@@ -22,7 +22,7 @@ from core.components import load_catalog
 from core.loader import load_document
 from core.validation import is_publishable
 from runtime.api import RuntimeConfig, create_runtime_router, prepare_runtime
-from runtime.licensing import LicenseManager
+from runtime.licensing import LicenseManager, load_trust_store_from_env
 from runtime.workflows import WorkflowExecutor
 from studio.deployments import DeploymentManager, create_deployment_router
 from studio.previews import PreviewManager, create_preview_router
@@ -72,7 +72,7 @@ def create_app(
                 )
             ),
             access_key=os.environ["BUSINESS_STUDIO_DEPLOYMENT_KEY"],
-            license_public_key=os.environ.get("BUSINESS_STUDIO_LICENSE_PUBLIC_KEY"),
+            license_trust_store=load_trust_store_from_env(),
             bind_host=os.environ.get("BUSINESS_STUDIO_DEPLOY_BIND_HOST", "127.0.0.1"),
             public_host=os.environ.get("BUSINESS_STUDIO_DEPLOY_PUBLIC_HOST"),
         )
