@@ -26,6 +26,43 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  postgres-arm64-smoke:
+    name: postgres:16 linux/arm64 smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+      - name: Pull PostgreSQL 16 ARM64 image
+        run: docker pull --platform linux/arm64 postgres:16
+      - name: Start and query PostgreSQL under QEMU
+        run: |
+          docker run --detach --rm --name business-studio-postgres-arm64 --platform linux/arm64 \
+            --env POSTGRES_DB=business_studio_test \
+            --env POSTGRES_USER=studio \
+            --env POSTGRES_PASSWORD=ci-only \
+            postgres:16
+          trap 'docker rm --force business-studio-postgres-arm64 >/dev/null 2>&1 || true' EXIT
+          ready=false
+          ready_count=0
+          for attempt in $(seq 1 60); do
+            if docker exec business-studio-postgres-arm64 pg_isready -U studio -d business_studio_test >/dev/null 2>&1 \
+              && docker exec business-studio-postgres-arm64 psql -qAt -v ON_ERROR_STOP=1 -U studio -d business_studio_test -c 'SELECT 1' >/dev/null; then
+              ready_count=$((ready_count + 1))
+            else
+              ready_count=0
+            fi
+            if [ "$ready_count" -ge 3 ]; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          test "$ready" = true
+          test "$(docker exec business-studio-postgres-arm64 uname -m)" = aarch64
+          docker exec business-studio-postgres-arm64 psql -v ON_ERROR_STOP=1 -U studio -d business_studio_test -c 'SELECT current_database(), version();'
+
   build:
     name: build ${{ matrix.name }}
     runs-on: ubuntu-latest
