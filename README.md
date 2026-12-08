@@ -60,8 +60,8 @@ Każdy etap to osobny Pull Request — kompletny i gotowy do rozbudowy.
 | 2 | App Blueprint v1 i rejestr komponentów | gotowe (PR #2) |
 | 3 | Builder UI i wizualny edytor | gotowe (PR #3) |
 | 4 | Data Model Builder, Runtime Engine, uprawnienia | gotowe (PR #4) |
-| 5 | Workflow Engine | w PR #5 |
-| 6 | Live Preview i licencjonowanie | — |
+| 5 | Workflow Engine | gotowe (PR #5) |
+| 6 | Live Preview i licencjonowanie | w realizacji |
 | 7 | Deployment Manager, wersjonowanie, kopie zapasowe | — |
 
 ## Workflow Engine
@@ -90,7 +90,7 @@ npm run build
 | Zestaw | Wynik |
 |---|---|
 | Ruff | zaliczony |
-| backend (`backend/tests/`) | 68 zaliczonych |
+| backend (`backend/tests/`) | 76 zaliczonych |
 | frontend (`frontend/**/*.test.ts`) | 57 zaliczonych |
 | TypeScript | zaliczony dla wszystkich pakietów |
 | build Builder i Runtime UI | zaliczony |
@@ -99,4 +99,6 @@ npm run build
 
 - [Architektura](docs/ARCHITEKTURA.md)
 - [Workflow Engine](docs/WORKFLOWS.md)
+- [Live Preview](docs/LIVE_PREVIEW.md)
+- [Licencjonowanie Runtime](docs/LICENCJE.md)
 - [Decyzje architektoniczne (ADR)](docs/adr/)

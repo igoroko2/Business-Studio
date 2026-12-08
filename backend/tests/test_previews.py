@@ -1,0 +1,126 @@
+"""Integration tests for isolated, authenticated Runtime preview instances."""
+
+from __future__ import annotations
+
+import copy
+import http.client
+import json
+import os
+import time
+from datetime import timedelta
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+from fastapi.testclient import TestClient
+
+from studio.app import create_app
+from studio.previews import PreviewError, PreviewManager
+
+EXAMPLE_BLUEPRINT = Path(__file__).resolve().parents[2] / "blueprint" / "examples" / "mini-crm.json"
+ACCESS_KEY = "preview-test-key-which-is-at-least-thirty-two-characters"
+
+
+@pytest.fixture
+def blueprint_document() -> dict:
+    return json.loads(EXAMPLE_BLUEPRINT.read_text(encoding="utf-8"))
+
+
+@pytest.fixture
+def runtime_ui_dir(tmp_path):
+    built_ui = EXAMPLE_BLUEPRINT.parents[2] / "frontend" / "apps" / "runtime-ui" / "dist"
+    if (built_ui / "index.html").is_file():
+        return built_ui
+    ui = tmp_path / "runtime-ui"
+    ui.mkdir()
+    (ui / "index.html").write_text(
+        '<!doctype html><html><div id="root"></div></html>', encoding="utf-8"
+    )
+    return ui
+
+
+def test_preview_starts_fixed_runtime_with_isolated_database_and_token(
+    tmp_path, blueprint_document, runtime_ui_dir
+):
+    root = tmp_path / "previews"
+    manager = PreviewManager(
+        ACCESS_KEY,
+        root=root,
+        runtime_ui_dir=runtime_ui_dir,
+        startup_timeout=15,
+    )
+    session = manager.create(blueprint_document)
+    try:
+        parts = urlsplit(session["preview_url"])
+        token = parse_qs(parts.fragment)["token"][0]
+        connection = http.client.HTTPConnection("127.0.0.1", session["port"], timeout=3)
+        connection.request("GET", "/api/runtime/blueprint")
+        unauthorized = connection.getresponse()
+        unauthorized.read()
+        assert unauthorized.status == 401
+
+        connection.request(
+            "GET",
+            "/api/runtime/blueprint",
+            headers={"X-Preview-Token": token},
+        )
+        response = connection.getresponse()
+        body = json.loads(response.read())
+        assert response.status == 200
+        assert body["meta"]["name"] == blueprint_document["meta"]["name"]
+        connection.request("GET", "/")
+        ui_response = connection.getresponse()
+        assert ui_response.status == 200
+        assert b'id="root"' in ui_response.read()
+        instance_dirs = list(root.glob("preview-*"))
+        assert len(instance_dirs) == 1
+        assert (instance_dirs[0] / "preview.sqlite3").is_file()
+        assert manager.get(session["id"])["status"] == "running"
+        connection.close()
+    finally:
+        manager.close()
+    assert not list(root.glob("preview-*"))
+
+
+def test_preview_key_is_required_and_invalid_blueprint_is_rejected(tmp_path, blueprint_document):
+    manager = PreviewManager(ACCESS_KEY, root=tmp_path / "previews")
+    try:
+        with TestClient(create_app(preview_manager=manager)) as client:
+            response = client.post("/api/previews", json=blueprint_document)
+            assert response.status_code == 401
+            response = client.post(
+                "/api/previews",
+                headers={"X-Studio-Preview-Key": ACCESS_KEY},
+                json={"not": "a blueprint"},
+            )
+            assert response.status_code == 422
+            assert manager.list() == []
+        invalid_component = copy.deepcopy(blueprint_document)
+        invalid_component["pages"][0]["root"]["type"] = "arbitrary_code"
+        with pytest.raises(PreviewError, match="Blueprint jest niepoprawny"):
+            manager.create(invalid_component)
+    finally:
+        manager.close()
+
+
+def test_idle_preview_is_stopped_and_removed(tmp_path, blueprint_document, runtime_ui_dir):
+    root = tmp_path / "business-studio-previews"
+    manager = PreviewManager(
+        ACCESS_KEY,
+        root=root,
+        runtime_ui_dir=runtime_ui_dir,
+        startup_timeout=15,
+        idle_timeout=timedelta(seconds=1),
+    )
+    session = manager.create(blueprint_document)
+    try:
+        activity_files = list(root.glob("preview-*/activity"))
+        assert len(activity_files) == 1
+        old = time.time() - 3
+        os.utime(activity_files[0], (old, old))
+        manager.reap_idle()
+        assert manager.list() == []
+        assert not list(root.glob("preview-*"))
+        assert session["status"] == "running"
+    finally:
+        manager.close()

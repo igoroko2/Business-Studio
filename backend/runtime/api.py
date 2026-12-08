@@ -11,6 +11,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
 from core.blueprint import Action, Blueprint, Scope
+from runtime.licensing import LicenseManager, LicenseVerificationError
 from runtime.permissions import (
     PermissionDenied,
     RuntimePrincipal,
@@ -44,6 +45,7 @@ class RuntimeConfig:
     principal_dependency: PrincipalDependency = principal_from_request
     migrate_on_startup: bool = True
     integrations: Mapping[str, Callable[[dict[str, Any], RuntimePrincipal], Any]] | None = None
+    license_manager: LicenseManager | None = None
 
 
 def _entity_or_404(blueprint: Blueprint, entity_name: str) -> None:
@@ -67,6 +69,39 @@ def create_runtime_router(config: RuntimeConfig) -> APIRouter:
     store = RecordStore(config.blueprint, config.engine)
     workflows = WorkflowExecutor(config.blueprint, config.engine, config.integrations)
     principal = Depends(config.principal_dependency)
+
+    @router.get("/license")
+    def license_status() -> dict[str, Any]:
+        if config.license_manager is None:
+            return {"status": "not_configured", "read_only": False}
+        return config.license_manager.current_status().to_dict()
+
+    @router.get("/license/history")
+    def license_history(active: RuntimePrincipal = principal) -> list[dict[str, str]]:
+        if config.license_manager is None:
+            return []
+        role = next((item for item in config.blueprint.roles if item.name == active.role), None)
+        if role is None or not role.admin:
+            raise HTTPException(
+                status_code=403,
+                detail="Historia licencji jest dostępna dla administratora.",
+            )
+        return config.license_manager.history()
+
+    @router.post("/license")
+    def install_license(
+        document: Annotated[dict[str, Any], Body()],
+        active: RuntimePrincipal = principal,
+    ) -> dict[str, Any]:
+        if config.license_manager is None:
+            raise HTTPException(status_code=404, detail="Moduł licencji nie jest skonfigurowany.")
+        role = next((item for item in config.blueprint.roles if item.name == active.role), None)
+        if role is None or not role.admin:
+            raise HTTPException(status_code=403, detail="Licencję może aktywować administrator.")
+        try:
+            return config.license_manager.install(document).to_dict()
+        except LicenseVerificationError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
 
     @router.get("/blueprint")
     def get_blueprint(active: RuntimePrincipal = principal) -> dict[str, Any]:
