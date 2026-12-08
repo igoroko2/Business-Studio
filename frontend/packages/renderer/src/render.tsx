@@ -958,6 +958,22 @@ function RelationFieldInput({
 
 function StatView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactNode {
   const entity = prop(node, "entity", "");
+  if (prop<string>(node, "value_source", "aggregate") === "workflow_output") {
+    const workflowId = node.props?.workflow_id;
+    const outputName = node.props?.workflow_output;
+    const output = typeof workflowId === "string" && typeof outputName === "string"
+      ? ctx.workflowOutputs?.[workflowId]?.[outputName]
+      : undefined;
+    const value = typeof output === "number" && Number.isFinite(output)
+      ? (Number.isInteger(output) ? String(output) : output.toFixed(2))
+      : "—";
+    return (
+      <div className="bs-stat">
+        <div className="bs-stat-value">{value}</div>
+        <div className="bs-stat-label">{prop(node, "label", "Wynik workflow")}</div>
+      </div>
+    );
+  }
   const kind = prop<Aggregate>(node, "aggregate", "count");
   const valueField = prop<string | undefined>(node, "value_field", undefined);
   const value = aggregate(ctx.data.list(entity), kind, valueField);

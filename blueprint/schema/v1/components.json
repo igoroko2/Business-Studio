@@ -145,7 +145,16 @@
       "container": false,
       "props": {
         "label": { "type": "string", "label": "Opis", "default": "" },
+        "value_source": {
+          "type": "enum",
+          "label": "Źródło wartości",
+          "group": "Dane",
+          "default": "aggregate",
+          "options": ["aggregate", "workflow_output"]
+        },
         "entity": { "type": "entity", "label": "Encja" },
+        "workflow_id": { "type": "string", "label": "Workflow ręczny", "group": "Dane" },
+        "workflow_output": { "type": "string", "label": "Wynik liczbowy", "group": "Dane" },
         "aggregate": {
           "type": "enum",
           "label": "Agregat",

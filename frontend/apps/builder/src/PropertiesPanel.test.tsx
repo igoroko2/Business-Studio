@@ -50,6 +50,43 @@ describe("PropertiesPanel field picker", () => {
     expect(markup).not.toContain('id="prop-content"');
   });
 
+  it("lets a KPI choose only a numeric workflow output", () => {
+    const blueprint = emptyBlueprint();
+    blueprint.workflows = [{
+      id: "calculate_total",
+      name: "Oblicz sumę",
+      trigger: { event: "manual" },
+      steps: [{ type: "set_variable", name: "total", value: 42 }],
+      outputs: [
+        { name: "total", label: "Suma", value_type: "number" },
+        { name: "status", label: "Status", value_type: "text" },
+      ],
+    }];
+    const markup = renderToStaticMarkup(
+      <PropertiesPanel
+        registry={createBuiltinRegistry()}
+        blueprint={blueprint}
+        node={{
+          id: "total-stat",
+          type: "stat",
+          props: { value_source: "workflow_output", workflow_id: "calculate_total", workflow_output: "total" },
+          children: [],
+        }}
+        responsiveViewport="desktop"
+        onResponsiveChange={() => undefined}
+        onChange={() => undefined}
+        onChangeMany={() => undefined}
+      />,
+    );
+
+    expect(markup).toContain('id="prop-workflow_id"');
+    expect(markup).toContain('id="prop-workflow_output"');
+    expect(markup).toContain("Suma · total");
+    expect(markup).not.toContain("Status · status");
+    expect(markup).not.toContain("Źródło danych");
+    expect(markup).not.toContain('id="prop-aggregate"');
+  });
+
   it("presents the entity as a data source with a field and relation summary", () => {
     const blueprint = emptyBlueprint();
     blueprint.entities = [entity];

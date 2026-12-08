@@ -372,6 +372,39 @@ def test_text_can_bind_a_declared_manual_workflow_output(doc):
     assert messages(doc) == []
 
 
+def test_stat_can_bind_only_a_numeric_workflow_output(doc):
+    doc["workflows"] = [{
+        "id": "calculate_total",
+        "name": "Oblicz sumę",
+        "trigger": {"event": "manual"},
+        "steps": [{"type": "set_variable", "name": "total", "value": 42}],
+        "outputs": [{
+            "name": "total",
+            "label": "Suma",
+            "value_type": "number",
+        }],
+    }]
+    doc["pages"][0]["root"]["children"].append({
+        "id": "total-stat",
+        "type": "stat",
+        "props": {
+            "value_source": "workflow_output",
+            "workflow_id": "calculate_total",
+            "workflow_output": "total",
+        },
+    })
+
+    assert messages(doc) == []
+
+    doc["workflows"][0]["outputs"][0]["value_type"] = "text"
+    result = load_document(doc)
+
+    assert any(
+        "zadeklarowanego jako liczba" in problem.message
+        for problem in errors(result.problems)
+    )
+
+
 def test_static_text_ignores_saved_workflow_binding(doc):
     doc["pages"][0]["root"]["children"].append({
         "id": "static_text",

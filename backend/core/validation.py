@@ -497,7 +497,10 @@ class Validator:
         if node.type in {"table", "form", "chart"} and "entity" not in node.props:
             self._error(where, f"Komponent {node.type!r} wymaga wskazania encji.")
 
-        if node.type == "text" and node.props.get("content_source") == "workflow_output":
+        uses_workflow_output = (
+            node.type == "text" and node.props.get("content_source") == "workflow_output"
+        ) or (node.type == "stat" and node.props.get("value_source") == "workflow_output")
+        if uses_workflow_output:
             workflow_id = node.props.get("workflow_id")
             output_name = node.props.get("workflow_output")
             workflow = next(
@@ -508,13 +511,20 @@ class Validator:
                     f"{where}.workflow_id",
                     "Wskaż aktywny workflow ręczny z zadeklarowanym wynikiem.",
                 )
-            elif not isinstance(output_name, str) or not any(
-                output.name == output_name for output in workflow.outputs
-            ):
-                self._error(
-                    f"{where}.workflow_output",
-                    "Wybierz wynik zadeklarowany w wybranym workflow.",
-                )
+            else:
+                output = next(
+                    (item for item in workflow.outputs if item.name == output_name), None
+                ) if isinstance(output_name, str) else None
+                if output is None:
+                    self._error(
+                        f"{where}.workflow_output",
+                        "Wybierz wynik zadeklarowany w wybranym workflow.",
+                    )
+                elif node.type == "stat" and output.value_type != "number":
+                    self._error(
+                        f"{where}.workflow_output",
+                        "Wskaźnik wymaga wyniku workflow zadeklarowanego jako liczba.",
+                    )
 
         if node.type == "button" and node.props.get("action") == "run_workflow":
             if not node.props.get("workflow_id"):

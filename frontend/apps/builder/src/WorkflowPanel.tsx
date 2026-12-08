@@ -73,6 +73,22 @@ function WorkflowOutputsEditor({
                 {choices.map((name) => <option key={name} value={name}>{name}</option>)}
               </select>
             </label>
+            <label>
+              Typ wartości
+              <select
+                aria-label={`Typ wyniku ${index + 1}`}
+                value={output.value_type ?? "text"}
+                onChange={(event) => onChange(outputs.map((item, itemIndex) =>
+                  itemIndex === index
+                    ? { ...item, value_type: event.target.value as WorkflowOutput["value_type"] }
+                    : item,
+                ))}
+              >
+                <option value="text">Tekst</option>
+                <option value="number">Liczba</option>
+                <option value="boolean">Tak/Nie</option>
+              </select>
+            </label>
             <button type="button" className="bs-danger" aria-label={`Usuń wynik ${output.label}`} onClick={() =>
               onChange(outputs.filter((_, itemIndex) => itemIndex !== index))
             }>

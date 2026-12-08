@@ -702,7 +702,7 @@ def test_manual_workflow_endpoint_is_admin_only_and_logs_runs(blueprint, engine)
             name="Zadanie administratora",
             trigger=WorkflowTrigger(event="manual"),
             steps=[{"type": "set_variable", "name": "done", "value": True}],
-            outputs=[{"name": "done", "label": "Gotowe"}],
+            outputs=[{"name": "done", "label": "Gotowe", "value_type": "boolean"}],
         )
     ]
     apply_schema(engine, blueprint)
@@ -737,6 +737,8 @@ def test_manual_workflow_endpoint_is_admin_only_and_logs_runs(blueprint, engine)
 
 
 def test_manual_workflow_outputs_are_bounded_and_exclude_structured_values():
+    from decimal import Decimal
+
     from core.blueprint import WorkflowOutput
     from runtime.workflows import WorkflowExecutor
 
@@ -749,15 +751,43 @@ def test_manual_workflow_outputs_are_bounded_and_exclude_structured_values():
             WorkflowOutput(name="message", label="Komunikat"),
             WorkflowOutput(name="records", label="Rekordy"),
             WorkflowOutput(name="large", label="Długi tekst"),
+            WorkflowOutput(name="count", label="Liczba", value_type="number"),
+            WorkflowOutput(name="amount", label="Kwota", value_type="number"),
+            WorkflowOutput(name="active", label="Aktywny", value_type="boolean"),
         ],
     )
 
     result = WorkflowExecutor._safe_manual_outputs(
         workflow,
-        {"message": "Gotowe", "records": [{"id": 1}], "large": "x" * 5_001},
+        {
+            "message": "Gotowe",
+            "records": [{"id": 1}],
+            "large": "x" * 5_001,
+            "count": 42,
+            "amount": Decimal("1234.50"),
+            "active": True,
+        },
     )
 
-    assert result == {"message": "Gotowe", "large": "x" * 5_000}
+    assert result == {
+        "message": "Gotowe",
+        "large": "x" * 5_000,
+        "count": 42,
+        "amount": 1234.5,
+        "active": True,
+    }
+    mismatch = WorkflowExecutor._safe_manual_outputs(
+        workflow,
+        {
+            "message": "Gotowe",
+            "records": [{"id": 1}],
+            "large": "Gotowe",
+            "count": "42",
+            "amount": Decimal("0.12345678901234567"),
+            "active": 1,
+        },
+    )
+    assert mismatch == {"message": "Gotowe", "large": "Gotowe"}
 
 
 def test_manual_workflow_parameters_are_validated_and_not_written_to_run_logs(blueprint, engine):

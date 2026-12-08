@@ -34,6 +34,34 @@ describe("layout rendered from Blueprint", () => {
     expect(html).not.toContain("<b>Gotowe</b>");
   });
 
+  it("renders a numeric workflow output in a KPI", () => {
+    const root: ViewNode = {
+      id: "total",
+      type: "stat",
+      props: {
+        label: "Suma zamówień",
+        value_source: "workflow_output",
+        workflow_id: "calculate_total",
+        workflow_output: "total",
+      },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{
+          data: new SampleDataSource([]),
+          entities: [],
+          mode: "runtime",
+          workflowOutputs: { calculate_total: { total: 124.5 } },
+        }}
+      />,
+    );
+
+    expect(html).toContain('<div class="bs-stat-value">124.50</div>');
+    expect(html).toContain("Suma zamówień");
+  });
+
   it("snaps Canvas dimensions to the configured grid and respects limits", () => {
     expect(snapCanvasDimension(38, 5, 10, 100, true)).toBe(40);
     expect(snapCanvasDimension(107, 8, 0, 2000, true)).toBe(104);

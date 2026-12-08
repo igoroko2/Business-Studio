@@ -151,6 +151,7 @@ export interface WorkflowParameter {
 export interface WorkflowOutput {
   name: string;
   label: string;
+  value_type?: "text" | "number" | "boolean";
 }
 
 export type WorkflowOutputValue = string | number | boolean | null;

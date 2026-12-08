@@ -38,6 +38,14 @@ function fieldOptions(blueprint: Blueprint, entityName: unknown, allowedTypes?: 
     : [];
 }
 
+function usesWorkflowOutput(node: ViewNode): boolean {
+  return (
+    node.type === "text" && node.props?.content_source === "workflow_output"
+  ) || (
+    node.type === "stat" && node.props?.value_source === "workflow_output"
+  );
+}
+
 function PropEditor({
   name,
   def,
@@ -58,11 +66,14 @@ function PropEditor({
   const id = `prop-${name}`;
   const shownValue = value === undefined ? def.default : value;
 
-  if (node.type === "text" && name === "workflow_id") {
+  if ((node.type === "text" || node.type === "stat") && name === "workflow_id") {
+    const requiredOutputType = node.type === "stat" ? "number" : undefined;
     const workflows = (blueprint.workflows ?? []).filter((workflow) =>
       workflow.enabled !== false &&
       workflow.trigger.event === "manual" &&
-      (workflow.outputs?.length ?? 0) > 0,
+      (workflow.outputs ?? []).some((output) =>
+        requiredOutputType === undefined || (output.value_type ?? "text") === requiredOutputType,
+      ),
     );
     return (
       <label htmlFor={id} className="bs-prop">
@@ -72,9 +83,12 @@ function PropEditor({
           value={typeof shownValue === "string" ? shownValue : ""}
           onChange={(event) => {
             const workflow = workflows.find((item) => item.id === event.target.value);
+            const output = workflow?.outputs?.find((item) =>
+              requiredOutputType === undefined || (item.value_type ?? "text") === requiredOutputType,
+            );
             onChangeMany({
               workflow_id: event.target.value || undefined,
-              workflow_output: workflow?.outputs?.[0]?.name,
+              workflow_output: output?.name,
             });
           }}
         >
@@ -85,9 +99,11 @@ function PropEditor({
     );
   }
 
-  if (node.type === "text" && name === "workflow_output") {
+  if ((node.type === "text" || node.type === "stat") && name === "workflow_output") {
     const workflow = blueprint.workflows?.find((item) => item.id === node.props?.workflow_id);
-    const outputs = workflow?.outputs ?? [];
+    const outputs = (workflow?.outputs ?? []).filter((output) =>
+      node.type !== "stat" || (output.value_type ?? "text") === "number",
+    );
     return (
       <label htmlFor={id} className="bs-prop">
         <span>{def.label}</span>
@@ -551,15 +567,16 @@ export function PropertiesPanel({
   if (!definition) {
     return <p className="bs-empty">Nieznany komponent: {node.type}</p>;
   }
-  const hasEntitySource = Boolean(definition.props.entity);
+  const workflowOutputBinding = usesWorkflowOutput(node);
+  const hasEntitySource = Boolean(definition.props.entity) && !(node.type === "stat" && workflowOutputBinding);
   const entries = Object.entries(definition.props).filter(
     ([name]) =>
       name !== "entity" &&
       (name !== "workflow_id" || node.props?.action === "run_workflow" || (
-        node.type === "text" && node.props?.content_source === "workflow_output"
+        workflowOutputBinding && (node.type === "text" || node.type === "stat")
       )) &&
       (name !== "workflow_output" || (
-        node.type === "text" && node.props?.content_source === "workflow_output"
+        workflowOutputBinding && (node.type === "text" || node.type === "stat")
       )) &&
       (name !== "content" || (
         node.type !== "text" || node.props?.content_source !== "workflow_output"
@@ -570,6 +587,7 @@ export function PropertiesPanel({
           field.name === node.props?.filter_field && field.type === "relation",
         )
       )) &&
+      !(node.type === "stat" && workflowOutputBinding && (name === "aggregate" || name === "value_field")) &&
       !(node.type === "stat" && name === "value_field" && (node.props?.aggregate ?? "count") === "count"),
   );
   const breakpoint = responsiveViewport === "desktop" ? null : responsiveViewport;

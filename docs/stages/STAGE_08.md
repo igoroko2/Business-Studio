@@ -1,6 +1,6 @@
 # Etap 8 — Professional Builder & UI/UX
 
-**Status:** PR #28–#39 są scalone do `main`; użytkownik potwierdził scalanie PR #39. Bieżąca gałąź `codex/stage-8-field-picker` rozwija Inspector i Data Binding Designer. Komponent Tekst może wyświetlić jawnie zadeklarowany wynik aktywnego manualnego workflow; backend waliduje dostępność zmiennej na każdej ścieżce, ogranicza odpowiedź do wartości skalarnych i nie zapisuje jej w historii. Alias zmiennej z wyniku zapytania lub integracji jest traktowany jako potencjalna struktura i nie jest proponowany jako wyjście skalarne. Lokalnie: backend 222 passed, 5 skipped; Vitest 171 w 23 plikach; TypeScript czterech projektów, buildy Vite obu UI, Ruff i `git diff --check` — zaliczone. Pięć testów PostgreSQL pominięto bez `TEST_DATABASE_URL`. Bieżące poprawki nie mają PR ani CI; odbiór UI pozostaje otwarty. Etap 8.8 jest w toku, Etap 8 nie jest ukończony.
+**Status:** PR #28–#39 są scalone do `main`; użytkownik potwierdził scalanie PR #39. Bieżąca gałąź `codex/stage-8-field-picker` rozwija Inspector i Data Binding Designer. Workflow ręczny deklaruje typ wyników; Tekst wyświetla skalar, a Wskaźnik przyjmuje wyłącznie wynik typu liczbowego. Backend sprawdza zmienną końcową, typ i rozmiar, zwraca wyniki wyłącznie administratorowi w odpowiedzi i nie zapisuje ich do historii. Alias zmiennej z zapytania lub integracji jest traktowany jako potencjalna struktura. Lokalnie: backend 223 passed, 5 skipped; Vitest 173 w 23 plikach; TypeScript czterech projektów, buildy Vite obu UI, Ruff i `git diff --check` — zaliczone. Pięć testów PostgreSQL pominięto bez `TEST_DATABASE_URL`. Bieżące poprawki nie mają PR ani CI; odbiór UI pozostaje otwarty. Etap 8.8 jest w toku, Etap 8 nie jest ukończony.
 
 ## 1. Cel i granice
 
@@ -247,14 +247,15 @@ Business Studio jest wewnętrznym narzędziem firmy wdrożeniowej, nie publiczny
 
 ### Wyniki manualnych workflow w komponencie Tekst
 
-- Workflow ręczny może jawnie zadeklarować do 25 nazwanych wyników. Builder pozwala wybrać zmienną końcową i etykietę bez edycji JSON.
+- Workflow ręczny może jawnie zadeklarować do 25 nazwanych, typowanych wyników. Builder pozwala wybrać zmienną końcową, etykietę i typ bez edycji JSON.
 - Walidator wymaga, aby wskazana zmienna była ustawiona na każdej ścieżce. Rozgałęzienia i obsługa błędów używają przecięcia ścieżek; zmienne wyłącznie z pętli nie są uznawane za końcowe.
 - Inspektor komponentu Tekst pozwala wybrać statyczną treść albo zadeklarowany wynik aktywnego workflow ręcznego. Runtime wyświetla wartość jako tekst React, bez interpretowania HTML.
-- Endpoint zwraca jedynie zadeklarowane wartości skalarne po udanym ręcznym uruchomieniu administratora. Teksty są ograniczone do 5000 znaków; obiekty i listy są pomijane. Wyniki pozostają w pamięci bieżącej sesji przeglądarki, są czyszczone przy zmianie testowanej roli i nie są zapisywane w historii workflow.
+- Endpoint zwraca jedynie typowane, zadeklarowane wartości skalarne po udanym ręcznym uruchomieniu administratora. Teksty są ograniczone do 5000 znaków; liczby muszą być skończone i bezpieczne dla JavaScript; niezgodne typy, obiekty i listy są pomijane. Wyniki pozostają w pamięci bieżącej sesji przeglądarki, są czyszczone przy zmianie testowanej roli i nie są zapisywane w historii workflow.
 - Weryfikacja: backendowe testy walidacji i endpointu sprawdzają uprawnienie administratora, niezapisywanie wyników do historii oraz limity skalarów; testy frontendu obejmują selektory Inspector, wizualny wybór wyjść i escapowanie tekstu w Rendererze.
 - Builder i walidator przenoszą ograniczenie struktur na aliasy zmiennych pośrednich z zapytań i integracji, aby edytor nie oferował wyników, które Runtime musi pominąć.
-- Pełna lokalna weryfikacja: backend **222 passed, 5 skipped**; Vitest **171 passed** w 23 plikach; cztery projekty TypeScript, buildy Vite Buildera i Runtime UI, Ruff i `git diff --check` — zaliczone. Pięć pominiętych testów wymaga PostgreSQL przez `TEST_DATABASE_URL`; pozostały dwa ostrzeżenia deprecacyjne bibliotek.
-- Ograniczenie: to pierwsze wiązanie wyniku workflow obsługuje komponent Tekst i wartości skalarne. Powiązania formularzy, tabel, wykresów, agregatów i relacji wymagają dalszej pracy; 8.8 pozostaje częściowy.
+- Pełna lokalna weryfikacja po wsparciu Wskaźnika: backend **223 passed, 5 skipped**; Vitest **173 passed** w 23 plikach; cztery projekty TypeScript, buildy Vite Buildera i Runtime UI, Ruff i `git diff --check` — zaliczone. Pięć pominiętych testów wymaga PostgreSQL przez `TEST_DATABASE_URL`; pozostały dwa ostrzeżenia deprecacyjne bibliotek.
+- Inspector Wskaźnika obsługuje źródło `workflow_output`; wybiera tylko ręczne workflow z wyjściem typu `number`. Renderer prezentuje skończone wartości liczbowe, a Blueprint odrzuca wiązanie do wyjścia tekstowego lub logicznego.
+- Ograniczenie: bezpośrednie wiązanie wyników workflow obsługuje komponenty Tekst i Wskaźnik. Powiązania formularzy, tabel, wykresów, relacji i wyników agregowanych wymagają dalszej pracy; 8.8 pozostaje częściowy.
 
 ## 7. Kryteria akceptacji Etapu 8
 

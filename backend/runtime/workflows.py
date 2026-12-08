@@ -13,6 +13,7 @@ import re
 from collections import deque
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
@@ -242,15 +243,25 @@ class WorkflowExecutor:
         outputs: dict[str, Any] = {}
         for output in workflow.outputs:
             value = variables.get(output.name)
-            if value is None or isinstance(value, bool):
+            if value is None:
                 outputs[output.name] = value
-            elif isinstance(value, str):
+            elif output.value_type == "text" and isinstance(value, str):
                 outputs[output.name] = value[:MAX_WORKFLOW_OUTPUT_STRING_CHARS]
-            elif isinstance(value, int):
-                outputs[output.name] = (
-                    value if abs(value) <= 9_007_199_254_740_991 else str(value)
-                )
-            elif isinstance(value, float) and math.isfinite(value):
+            elif output.value_type == "number":
+                if isinstance(value, int) and not isinstance(value, bool):
+                    if abs(value) <= 9_007_199_254_740_991:
+                        outputs[output.name] = value
+                elif isinstance(value, float) and math.isfinite(value):
+                    outputs[output.name] = value
+                elif isinstance(value, Decimal) and value.is_finite():
+                    numeric = float(value)
+                    if (
+                        abs(value) <= Decimal(9_007_199_254_740_991)
+                        and math.isfinite(numeric)
+                        and Decimal(str(numeric)) == value
+                    ):
+                        outputs[output.name] = numeric
+            elif output.value_type == "boolean" and isinstance(value, bool):
                 outputs[output.name] = value
         return outputs
 

@@ -206,6 +206,7 @@ class WorkflowOutput(StrictModel):
 
     name: str = Field(pattern=IDENTIFIER)
     label: str = Field(min_length=1, max_length=120)
+    value_type: Literal["text", "number", "boolean"] = "text"
 
 
 class WorkflowTrigger(StrictModel):
