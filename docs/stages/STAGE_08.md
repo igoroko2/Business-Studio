@@ -302,7 +302,7 @@ Po całym etapie integrator może bez edycji JSON:
 
 ### Kontynuacja 8.8 — wyniki workflow jako wartości początkowe formularza
 
-- Na gałęzi `codex/stage-8-form-output-binding` Inspector udostępnia wybór aktywnego workflow ręcznego i jego zadeklarowanego wyniku osobno dla każdego wybranego pola formularza.
+- Na wypchniętej gałęzi `codex/stage-8-form-output-binding` Inspector udostępnia wybór aktywnego workflow ręcznego i jego zadeklarowanego wyniku osobno dla każdego wybranego pola formularza; czeka na draft PR i CI.
 - Katalog i walidator Blueprintu wymagają zgodnego typu: tekst do pól tekstowych, liczba do pól integer/decimal, boolean do boolean. Nie są obsługiwane pola relacyjne, enum, data ani datetime; mapowanie ID relacji i walidacja dowolnych wartości enum wymagają osobnego projektu.
 - Renderer używa wartości tylko wtedy, gdy jest ona zgodna z typem i ograniczeniami długości/zakresu. Wartość trafia do formularza jako początkowa; po ręcznej edycji przez użytkownika późniejsze wyniki workflow nie nadpisują wpisu. Po zapisie formularz wraca do swoich domyślnych wartości.
 - Powiązania odnoszą się wyłącznie do jawnych wyjść ręcznych i nie odczytują historii workflow. Wartości są nadal odpowiedzią bieżącej sesji Preview; nie są zapisywane w Blueprintu, bazie ani historii.
