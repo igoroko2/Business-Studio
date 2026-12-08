@@ -323,17 +323,32 @@ class ProjectStore:
         assert row is not None
         return self._detail(row)
 
-    def revisions(self, project_id: str, *, limit: int = 100) -> list[dict[str, Any]]:
+    def revisions(
+        self,
+        project_id: str,
+        *,
+        limit: int = 100,
+        before_revision: int | None = None,
+    ) -> list[dict[str, Any]]:
         with self._session() as connection:
             exists = connection.execute(
                 "SELECT 1 FROM studio_projects WHERE project_id=?", (project_id,)
             ).fetchone()
             if exists is None:
                 raise ProjectNotFound("Nie znaleziono projektu.")
-            rows = connection.execute(
+            query = (
                 "SELECT revision, sha256, change_note, created_at "
-                "FROM studio_project_revisions WHERE project_id=? ORDER BY revision DESC LIMIT ?",
-                (project_id, limit),
+                "FROM studio_project_revisions WHERE project_id=?"
+            )
+            parameters: list[Any] = [project_id]
+            if before_revision is not None:
+                query += " AND revision < ?"
+                parameters.append(before_revision)
+            query += " ORDER BY revision DESC LIMIT ?"
+            parameters.append(limit)
+            rows = connection.execute(
+                query,
+                parameters,
             ).fetchall()
         return [dict(row) for row in rows]
 
@@ -448,9 +463,15 @@ def create_projects_router(store: ProjectStore) -> APIRouter:
     def list_revisions(
         project_id: str,
         limit: int = Query(default=100, ge=1, le=500),
+        before_revision: int | None = Query(default=None, ge=1),
     ) -> dict[str, Any]:
         try:
-            return {"revisions": store.revisions(project_id, limit=limit)}
+            page = store.revisions(
+                project_id,
+                limit=limit + 1,
+                before_revision=before_revision,
+            )
+            return {"revisions": page[:limit], "has_more": len(page) > limit}
         except ProjectNotFound as error:
             raise HTTPException(status_code=404, detail=str(error)) from error
 

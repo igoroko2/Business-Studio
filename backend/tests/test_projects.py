@@ -165,6 +165,30 @@ def test_project_store_survives_recreating_store_instance(tmp_path):
     assert reopened == created
 
 
+def test_revision_history_pages_older_revisions_without_duplicates(tmp_path):
+    store = ProjectStore(tmp_path / "projects.sqlite3")
+    created = store.create(example_blueprint(), "Utworzenie")
+    project_id = created["project"]["id"]
+    store.save(
+        project_id,
+        created["blueprint"] | {"meta": {"name": "Wersja 2", "description": ""}},
+        1,
+        "Zapis 2",
+    )
+    store.save(
+        project_id,
+        created["blueprint"] | {"meta": {"name": "Wersja 3", "description": ""}},
+        2,
+        "Zapis 3",
+    )
+
+    newest = store.revisions(project_id, limit=2)
+    older = store.revisions(project_id, limit=2, before_revision=newest[-1]["revision"])
+
+    assert [item["revision"] for item in newest] == [3, 2]
+    assert [item["revision"] for item in older] == [1]
+
+
 def test_store_raises_typed_conflict_for_stale_revision(tmp_path):
     store = ProjectStore(tmp_path / "projects.sqlite3")
     created = store.create(example_blueprint(), "Utworzenie")

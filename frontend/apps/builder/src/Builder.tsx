@@ -25,6 +25,7 @@ import { WorkflowPanel } from "./WorkflowPanel";
 import { RolesPanel } from "./RolesPanel";
 import { ThemePanel } from "./ThemePanel";
 import { PropertiesPanel } from "./PropertiesPanel";
+import { ProjectHistoryDialog } from "./ProjectHistoryDialog";
 import {
   canSetPageMenuParent,
   createReducer,
@@ -46,9 +47,12 @@ import { TreePanel } from "./TreePanel";
 import {
   createProject as createSavedProject,
   getProject,
+  listProjectRevisions,
   listProjects,
   ProjectRequestError,
+  restoreProjectRevision,
   saveProject,
+  type ProjectRevision,
   type ProjectSummary,
 } from "./projects";
 
@@ -67,6 +71,14 @@ export function Builder({ initial }: { initial?: Blueprint }) {
     initial ? "saved" : "loading",
   );
   const [showCreateProject, setShowCreateProject] = useState(false);
+  const [showProjectHistory, setShowProjectHistory] = useState(false);
+  const [historyProject, setHistoryProject] = useState<ProjectSummary | null>(null);
+  const [projectRevisions, setProjectRevisions] = useState<ProjectRevision[] | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyLoadingMore, setHistoryLoadingMore] = useState(false);
+  const [historyHasMore, setHistoryHasMore] = useState(false);
+  const [historyBusy, setHistoryBusy] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
   const [newProjectName, setNewProjectName] = useState("");
   const [copyCurrentProject, setCopyCurrentProject] = useState(false);
   const [validation, setValidation] = useState<ValidationResult | null>(null);
@@ -444,6 +456,95 @@ export function Builder({ initial }: { initial?: Blueprint }) {
     }
   }
 
+  async function openProjectHistory() {
+    const project = activeProjectRef.current;
+    if (!project) return;
+    setHistoryProject(project);
+    setShowProjectHistory(true);
+    setProjectRevisions(null);
+    setHistoryHasMore(false);
+    setHistoryError(null);
+    setHistoryLoading(true);
+    try {
+      const page = await listProjectRevisions(project.id);
+      if (activeProjectRef.current?.id === project.id) {
+        setProjectRevisions(page.revisions);
+        setHistoryHasMore(page.has_more);
+      }
+    } catch (error) {
+      if (activeProjectRef.current?.id === project.id) {
+        setHistoryError(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      setHistoryLoading(false);
+    }
+  }
+
+  async function loadOlderProjectRevisions() {
+    const project = historyProject;
+    const beforeRevision = projectRevisions?.[projectRevisions.length - 1]?.revision;
+    if (!project || beforeRevision === undefined || historyLoadingMore || !historyHasMore) return;
+    setHistoryLoadingMore(true);
+    setHistoryError(null);
+    try {
+      const page = await listProjectRevisions(project.id, 25, beforeRevision);
+      setProjectRevisions((current) => current ? [...current, ...page.revisions] : page.revisions);
+      setHistoryHasMore(page.has_more);
+    } catch (error) {
+      setHistoryError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setHistoryLoadingMore(false);
+    }
+  }
+
+  function closeProjectHistory() {
+    if (historyBusy) return;
+    setShowProjectHistory(false);
+    setHistoryProject(null);
+    window.setTimeout(() => document.getElementById("bs-project-history-button")?.focus(), 0);
+  }
+
+  async function restoreDraftRevision(revision: number) {
+    const project = activeProjectRef.current;
+    if (!project || project.id !== historyProject?.id) return;
+    const confirmed = window.confirm(
+      `Przywrócić wersję ${revision} projektu „${project.name}”? Niezapisane zmiany zostaną najpierw zachowane jako wersja, a potem zastąpione przywróconą treścią.`,
+    );
+    if (!confirmed) return;
+
+    setHistoryBusy(true);
+    setHistoryError(null);
+    try {
+      if (stateRef.current.dirty) await queueSave(project.id, stateRef.current.blueprint);
+      await saveQueueRef.current;
+      const currentProject = activeProjectRef.current;
+      if (!currentProject || currentProject.id !== project.id) throw new Error("Aktywny projekt zmienił się podczas przywracania.");
+      const restored = await restoreProjectRevision(
+        currentProject.id,
+        revision,
+        currentProject.revision,
+      );
+      revisionsRef.current.set(restored.project.id, restored.project.revision);
+      activeProjectRef.current = restored.project;
+      setActiveProject(restored.project);
+      setProjects((current) => current.map((item) => item.id === restored.project.id ? restored.project : item));
+      setBaselineEntities(restored.blueprint.entities);
+      dispatch({ type: "load", blueprint: restored.blueprint });
+      setSaveError(null);
+      setSaveStatus("saved");
+      setShowProjectHistory(false);
+      setHistoryProject(null);
+      window.setTimeout(() => document.getElementById("bs-project-history-button")?.focus(), 0);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      setHistoryError(message);
+      setSaveError(message);
+      setSaveStatus(error instanceof ProjectRequestError && error.status === 409 ? "conflict" : "error");
+    } finally {
+      setHistoryBusy(false);
+    }
+  }
+
   if (!initial && workspaceLoading && !activeProject) {
     return (
       <div className="bs-project-home" data-theme={preferences.theme} role="status" aria-live="polite">
@@ -527,6 +628,7 @@ export function Builder({ initial }: { initial?: Blueprint }) {
         saveError={saveError}
         onOpenProject={openProject}
         onCreateProject={() => beginCreateProject()}
+        onOpenHistory={() => void openProjectHistory()}
         onCreateCopy={() => beginCreateProject(true)}
         onReloadServerVersion={() => void reloadServerVersion()}
         onRetrySave={() => void retryCurrentSave()}
@@ -862,6 +964,21 @@ export function Builder({ initial }: { initial?: Blueprint }) {
           busy={workspaceLoading}
         />
       )}
+      {showProjectHistory && historyProject && (
+        <ProjectHistoryDialog
+          projectName={historyProject.name}
+          currentRevision={activeProject?.revision ?? historyProject.revision}
+          revisions={projectRevisions}
+          loading={historyLoading}
+          loadingMore={historyLoadingMore}
+          hasMore={historyHasMore}
+          busy={historyBusy}
+          error={historyError}
+          onClose={closeProjectHistory}
+          onLoadMore={() => void loadOlderProjectRevisions()}
+          onRestore={(revision) => void restoreDraftRevision(revision)}
+        />
+      )}
     </div>
   );
 }
@@ -895,6 +1012,7 @@ function Toolbar({
   saveError,
   onOpenProject,
   onCreateProject,
+  onOpenHistory,
   onCreateCopy,
   onReloadServerVersion,
   onRetrySave,
@@ -927,6 +1045,7 @@ function Toolbar({
   saveError: string | null;
   onOpenProject: (projectId: string) => void;
   onCreateProject: () => void;
+  onOpenHistory: () => void;
   onCreateCopy: () => void;
   onReloadServerVersion: () => void;
   onRetrySave: () => void;
@@ -966,6 +1085,9 @@ function Toolbar({
           </select>
           <button type="button" onClick={onCreateProject} aria-label="Utwórz nowy projekt">
             + Projekt
+          </button>
+          <button type="button" id="bs-project-history-button" onClick={onOpenHistory}>
+            Historia
           </button>
         </div>
       )}

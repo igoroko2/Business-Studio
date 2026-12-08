@@ -1472,6 +1472,69 @@ a:focus-visible {
   margin-top: 12px;
 }
 
+.bs-history-dialog {
+  width: min(100%, 620px);
+  max-height: min(82vh, 760px);
+  overflow: auto;
+}
+
+.bs-history-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.bs-history-heading h2 {
+  margin-bottom: 4px;
+}
+
+.bs-history-heading p,
+.bs-history-note {
+  margin: 0 0 16px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.bs-history-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bs-history-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.bs-history-list li > div {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.bs-history-list li span,
+.bs-history-list li time {
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.bs-history-list button {
+  flex: 0 0 auto;
+}
+
+.bs-history-load-more {
+  margin-top: 12px;
+}
+
 .bs-danger {
   color: var(--danger);
   border-color: var(--danger);

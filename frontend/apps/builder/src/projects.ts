@@ -14,6 +14,18 @@ export interface SavedProject {
   blueprint: Blueprint;
 }
 
+export interface ProjectRevision {
+  revision: number;
+  sha256: string;
+  change_note: string;
+  created_at: string;
+}
+
+export interface ProjectRevisionPage {
+  revisions: ProjectRevision[];
+  has_more: boolean;
+}
+
 export class ProjectRequestError extends Error {
   constructor(
     message: string,
@@ -80,5 +92,27 @@ export function saveProject(
   return request<SavedProject>(`/api/projects/${encodeURIComponent(projectId)}`, {
     method: "PUT",
     body: JSON.stringify({ blueprint, expected_revision: expectedRevision }),
+  });
+}
+
+export async function listProjectRevisions(
+  projectId: string,
+  limit = 25,
+  beforeRevision?: number,
+): Promise<ProjectRevisionPage> {
+  const cursor = beforeRevision === undefined ? "" : `&before_revision=${encodeURIComponent(String(beforeRevision))}`;
+  return request<ProjectRevisionPage>(
+    `/api/projects/${encodeURIComponent(projectId)}/revisions?limit=${encodeURIComponent(String(limit))}${cursor}`,
+  );
+}
+
+export function restoreProjectRevision(
+  projectId: string,
+  revision: number,
+  expectedRevision: number,
+): Promise<SavedProject> {
+  return request<SavedProject>(`/api/projects/${encodeURIComponent(projectId)}/restore`, {
+    method: "POST",
+    body: JSON.stringify({ revision, expected_revision: expectedRevision }),
   });
 }
