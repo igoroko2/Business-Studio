@@ -95,11 +95,13 @@ def test_synthetic_crm_project_runs_in_an_isolated_preview(tmp_path):
                 path: str,
                 payload: dict | None = None,
                 role: str = "admin",
+                preview_token: str | None = token,
             ):
                 headers = {
-                    "X-Preview-Token": token,
                     "X-Preview-Role": role,
                 }
+                if preview_token is not None:
+                    headers["X-Preview-Token"] = preview_token
                 body = None
                 if payload is not None:
                     headers["Content-Type"] = "application/json"
@@ -113,6 +115,24 @@ def test_synthetic_crm_project_runs_in_an_isolated_preview(tmp_path):
             ui = connection.getresponse()
             assert ui.status == 200
             assert b'id="root"' in ui.read()
+
+            status, _ = request_json(
+                "GET", "/api/runtime/klient", preview_token=None
+            )
+            assert status == 401
+
+            status, _ = request_json(
+                "GET", "/api/runtime/klient", role="nieznana-rola"
+            )
+            assert status == 403
+
+            status, _ = request_json(
+                "POST",
+                "/api/runtime/klient",
+                {"nazwa": "Niedozwolony klient", "status": "aktywny"},
+                role="podglad",
+            )
+            assert status == 403
 
             status, client_record = request_json(
                 "POST",

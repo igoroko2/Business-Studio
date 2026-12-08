@@ -338,7 +338,9 @@ Po całym etapie integrator może bez edycji JSON:
 
 - Nowy test tworzy projekt z `blueprint/examples/mini-crm.json`, zapisuje nową rewizję i otwiera ponownie zapisany Blueprint. Backend potwierdza, że Blueprint jest publikowalny.
 - Test uruchamia rzeczywisty proces Runtime Preview z oddzielną bazą SQLite, wykonuje create/read/update/delete rekordu klienta, zmienia testowaną rolę na `podglad` i sprawdza blokadę zapisu oraz uruchomienia workflow. Ręczny workflow przyjmuje parametr, zwraca zadeklarowany wynik, a test kończy się zatrzymaniem i sprzątnięciem Preview.
+- Test dodatkowo odrzuca brak tokenu Preview i niezdefiniowaną rolę oraz potwierdza, że rola `podglad` nie może utworzyć rekordu.
 - Jest to test integracyjny warstwy API/Runtime. Nie klika interfejsu Buildera, nie buduje ani nie wdraża kontenera klienta i nie zastępuje ręcznego odbioru UI.
+- Po rozszerzeniu kontroli dostępu: `backend/tests/test_acceptance.py` — **1 passed** (wymaga loopback, uruchomiono lokalnie poza sandboxem). Dwa ostrzeżenia deprecacyjne bibliotek pozostają.
 - Pozostają: utworzenie draft PR i GitHub CI; ręczny odbiór UI; test publikacji i rzeczywistego testowego wdrożenia z health check oraz rollbackiem. W Compose Preview nie ma Deployment Managera; nie montować Docker socketu jako obejścia.
 
 - 8.8 jest częściowo ukończony: Builder wybiera encje, pola, filtry, sortowanie i agregacje oraz wiąże skalarne wyniki workflow z tekstem, wskaźnikami i formularzami. Pozostają bogatsze filtry/wiele źródeł oraz kolekcje wyników workflow dla tabel i wykresów. 8.7 i końcowy odbiór Etapu 8 pozostają otwarte.
