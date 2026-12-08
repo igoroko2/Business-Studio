@@ -1,10 +1,11 @@
 FROM node:22-bookworm-slim AS frontend-build
 WORKDIR /src
 COPY package.json ./package.json
+COPY package-lock.json ./package-lock.json
 COPY tsconfig.base.json ./tsconfig.base.json
 COPY frontend ./frontend
 COPY blueprint ./blueprint
-RUN npm install --ignore-scripts && npm run build
+RUN npm ci --ignore-scripts && npm run build
 
 FROM python:3.12-slim AS studio
 ENV PYTHONDONTWRITEBYTECODE=1 \

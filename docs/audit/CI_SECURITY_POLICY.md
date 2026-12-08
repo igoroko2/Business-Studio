@@ -4,15 +4,15 @@ Stan: **tryb raportowania**. Docelowo: **blokowanie nowych podatności HIGH/CRIT
 
 ## 1. Stan obecny (po tym PR)
 
-- Job `security-scan` w `.github/workflows/ci.yml` uruchamia `pip-audit` (zależności Pythona z `requirements-dev.txt`) oraz `npm audit --audit-level=high` (zależności npm).
+- Job `security-scan` w `.github/workflows/ci.yml` uruchamia przypięty `pip-audit==2.10.1` dla zależności z `requirements-dev.txt` oraz `npm audit` dla wszystkich poziomów z repozytoryjnego `package-lock.json`.
 - Znaleziska **nie blokują** CI. Są zapisywane w podsumowaniu jobu (`$GITHUB_STEP_SUMMARY`) i w artefakcie `security-scan-reports` (30 dni).
-- **Awaria samego narzędzia** (brak lub nieczytelny raport JSON) kończy job błędem. Nie ma bezwarunkowego `continue-on-error`.
+- **Awaria samego narzędzia** (brak lub nieczytelny raport JSON) kończy job błędem. Kod wyjścia oznaczający znalezione podatności jest jawnie przechwytywany wyłącznie po zapisaniu poprawnego JSON, aby tryb raportowania nie blokował CI; nie używamy bezwarunkowego continue-on-error.
 - Wszystkie akcje są przypięte do pełnych SHA z komentarzem `# vX`. Każdy job ma `timeout-minutes`. Uprawnienia: `contents: read` na poziomie workflow.
 - Używamy tylko darmowych narzędzi (pip-audit, npm audit). Nic nie zależy od płatnych usług, więc te same kroki można uruchomić lokalnie lub na własnym runnerze.
 
 ## 2. Stan zależności
 
-- **npm**: w repozytorium **nie ma `package-lock.json`**, dlatego CI używa `npm install`, a nie `npm ci`. Skan npm generuje lockfile tylko na runnerze (`--package-lock-only --ignore-scripts`). Wersje w `package.json` są przypięte dokładnie, ale zależności pośrednie nie są. Zalecenie: dodać `package-lock.json` do repozytorium (osobny PR) i przejść na `npm ci`.
+- **npm**: `package-lock.json` jest wersjonowany. CI i oba obrazy budują frontend poleceniem `npm ci`, więc instalują dokładne wersje bez modyfikowania lockfile. `npm audit` skanuje ten sam lockfile.
 - **Python**: `requirements.txt` ma wersje przypięte (`==`) dla `fastapi`, `uvicorn`, `SQLAlchemy`, `psycopg`; zakresy dla `pydantic`, `jsonschema`, `cryptography`. `requirements-dev.txt`: `ruff==` przypięty, `pytest` i `httpx` w zakresach. Niczego nie przepinano. Brak pliku z hashami ani lockfile Pythona.
 
 ## 3. Polityka docelowa
@@ -45,12 +45,12 @@ Opisy trafiają do `docs/audit/` (lub osobnego pliku klasyfikacji) i są linkowa
 
 ## 6. Plan przejścia: raportowanie → blokowanie
 
-1. **Etap 1 (ten PR)**: skanery w trybie raportowania, raporty w artefaktach.
-2. **Etap 2**: przejrzeć pierwsze raporty z CI, sklasyfikować każde znalezisko HIGH/CRITICAL (pkt 5), naprawić lub wpisać wyjątki. Dodać `package-lock.json` i zmienić `npm install` na `npm ci`.
-3. **Etap 3**: gdy brak niesklasyfikowanych HIGH/CRITICAL, zmienić krok skanera tak, by kod wyjścia znalezisk (po odjęciu aktywnych wyjątków) kończył job błędem. Dodać `security-scan` do wymaganych sprawdzeń gałęzi `main`.
-4. **Etap 4**: automatyczne sprawdzanie dat wygaśnięcia wyjątków w CI.
+1. **Etap 1 (PR #22)**: dodano skanery raportujące do podsumowania i artefaktu; ten tryb nadal obowiązuje.
+2. **Etap 2 (ten follow-up)**: sklasyfikowano bazowe advisories, zaktualizowano vite, vitest i plugin React, dodano package-lock.json, a CI i obrazy przeszły na npm ci. Skan na aktualnych wersjach wykazał zero podatności npm i pip-audit.
+3. **Etap 3 (przyszły)**: po co najmniej dwóch kolejnych przebiegach CI bez niesklasyfikowanych HIGH/CRITICAL zdecydować o blokowaniu nowych znalezisk (po odjęciu aktywnych wyjątków) i dodać security-scan do wymaganych sprawdzeń gałęzi main. Skanery pozostają raportujące do jawnej zmiany tej polityki.
+4. **Etap 4 (przyszły)**: automatycznie sprawdzać daty wygaśnięcia wyjątków w CI.
 
-Kryterium przejścia do etapu 3: raport z kolejnych dwóch przebiegów CI bez niesklasyfikowanych znalezisk HIGH/CRITICAL.
+Kryterium przejścia do etapu 3: dwa kolejne przebiegi CI na lockfile z repozytorium bez niesklasyfikowanych znalezisk HIGH/CRITICAL.
 
 ## 7. Lokalne CI/CD w przyszłości
 
