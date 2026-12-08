@@ -1,6 +1,6 @@
 # Etap 8 — Professional Builder & UI/UX
 
-**Status:** PR #28–#30 zostały scalone do `main` (commit `8dcf26058ae24563bae1117e0f46a5482b6a83a9`). CI PR #30 (CI i PostgreSQL integration) przeszło. Dalsze zakładki Inspectora i zamaskowane pole klucza Live Preview są lokalnym, jeszcze nieopublikowanym diffem gałęzi `codex/stage-8-inspector-tabs`. Etap 8 pozostaje otwarty do ręcznego odbioru oraz testu publikacji i wdrożenia.
+**Status:** PR #28–#31 są scalone do `main` (commit `90f708cdd1a0c8dc40a91bc4119c39caceafa0b8`); wszystkie checki PR #31 przeszły. Bieżący projektant stron i menu jest wypchnięty na gałąź `codex/stage-8-page-navigation`; lokalne testy, typecheck i buildy przeszły. Draft PR oczekuje na utworzenie ręczne, ponieważ integracja GitHub odrzuciła żądanie API kodem 403. Etap 8 pozostaje otwarty do dalszej nawigacji, ręcznego odbioru oraz bezpiecznego testu publikacji i wdrożenia.
 
 ## 1. Cel i granice
 
@@ -166,6 +166,15 @@ Business Studio jest wewnętrznym narzędziem firmy wdrożeniowej, nie publiczny
 - W Blueprint v1 dodano ograniczone nadpisania `tablet` i `mobile` dla szerokości, wysokości minimalnej i układu kontenerów. Inspector edytuje nadpisania, Toolbar przełącza rozmiar Canvas, a współdzielony Renderer stosuje je jednakowo w Builderze i Runtime. Ustawienia desktopowe pozostają bazowe.
 - Weryfikacja: backend 119 testów, w tym 51 testów Blueprint; Ruff bez uwag; TypeScript dla czterech pakietów bez diagnostyk. Vitest/Vite nie uruchomiono, ponieważ brakuje lokalnych `node`/`npm`; ręczny odbiór wizualny pozostaje po stronie użytkownika.
 
+### Bieżące uzupełnienie — projektant stron i menu
+
+- Lista stron pozwala zmieniać kolejność, etykietę menu i widoczność pozycji w menu Runtime. Zmiany treści trafiają do Blueprintu i obsługują Undo/Redo.
+- UI rozdziela widoczność pozycji menu od uprawnień roli. Runtime API nadal zwraca wyłącznie strony dozwolone dla aktywnej roli.
+- Reducer czyści odniesienia do usuniętej strony w jawnych listach dostępu ról.
+- Do dalszej realizacji pozostają grupy i podmenu, ikony, routing i parametry stron oraz role konfigurowane bezpośrednio w projektancie menu.
+- Weryfikacja bieżącej gałęzi: **114 testów frontendowych passed**; TypeScript czterech projektów oraz produkcyjne buildy obu aplikacji — zaliczone. `npm` nie ma w środowisku, a `pnpm` blokuje się przy tworzeniu symlinka workspace; komendy uruchomiono bezpośrednio przez Node i lokalne zależności.
+- Ręczny odbiór w przeglądarce pominięto na prośbę użytkownika. Gałąź jest wypchnięta; oczekuje na ręczne utworzenie PR i GitHub Actions.
+
 ### 8.7 — Testy użytkowe i odbiór Etapu 8
 
 - Dodać testy E2E głównego procesu tworzenia CRM na danych syntetycznych.
@@ -174,10 +183,9 @@ Business Studio jest wewnętrznym narzędziem firmy wdrożeniowej, nie publiczny
 - Zrzuty przed/po wykonywać bez otwierania przeglądarki przez agenta, chyba że użytkownik później zmieni tę instrukcję; można użyć lokalnych artefaktów testów, o ile nie przejmują jego sesji przeglądarki.
 - Kryterium: kryteria 8.15 są spełnione albo każde ograniczenie jest jawnie udokumentowane i uzgodnione.
 
-### Aktualizacja po scaleniu PR #28–#30
+### Aktualizacja po scaleniu PR #28–#31
 
-- PR #28–#30 są scalone; CI PR #30 przeszło. Lokalny diff dalszych zakładek Inspectora jest oparty na scalonym commicie #30.
-- Dla lokalnych zmian: Inspector ma sekcje właściwości, a klucz Preview jest wpisywany w maskowanym polu bez natywnego promptu i nie trafia do projektu. 110 testów Vitest, TypeScript czterech projektów oraz buildy obu aplikacji Vite — zaliczone; diff nie był jeszcze wypchnięty ani sprawdzony przez GitHub Actions.
+- PR #28–#31 są scalone; wszystkie checki PR #31 przeszły. Zakładki Inspectora i zamaskowane pole klucza Preview zostały scalone w PR #31.
 - Kodowe testy nie zastępują ręcznego sprawdzenia procesu w UI. Browser pozostaje nieużywany na prośbę użytkownika; odbiór wizualny wykonuje użytkownik.
 - Test wdrożeniowy jest zablokowany bez bezpiecznego planu dostępu Deployment Managera. Compose na urządzeniu testowym nie udostępnia Deployment Managera ani Docker socketu; nie należy włączać socketu hosta jako skrótu.
 

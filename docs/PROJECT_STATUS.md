@@ -3,8 +3,8 @@
 ## Aktualny etap
 
 - **Etap:** 8 — Professional Builder & UI/UX.
-- **Podetap:** 8.4 — Inspector i powiązania danych. PR #28–#30 są scalone. Zakładki Inspectora i konfiguracja klucza Preview bez natywnego promptu są w lokalnym diffie gałęzi `codex/stage-8-inspector-tabs`; testy lokalne przechodzą, PR i CI dla tego diffu jeszcze nie istnieją.
-- **Baza audytu:** `main` po scaleniu PR #30, commit `8dcf26058ae24563bae1117e0f46a5482b6a83a9`.
+- **Podetap:** 8 — Professional Builder & UI/UX. PR #28–#31 są scalone; bieżący zakres to projektant stron i menu na gałęzi `codex/stage-8-page-navigation`.
+- **Baza audytu:** `main` po scaleniu PR #31, commit `90f708cdd1a0c8dc40a91bc4119c39caceafa0b8`.
 - **Zakres zatwierdzony przez użytkownika:** realizacja etapów 8–15 etapami.
 
 Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audyt potwierdził działanie podstawowego Runtime, Blueprintu, workflow backendowego, licencji, Live Preview i API Deployment Managera w zakresie objętym istniejącymi testami. Nie oznacza to jeszcze, że wszystkie te możliwości mają kompletny interfejs Buildera ani że wszystkie scenariusze produkcyjne zostały odebrane.
@@ -15,6 +15,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 - Tailscale na Raspberry Pi kieruje port `8444` do Buildera (`8770`), a `8445` do Preview (`8790`).
 - Builder, Runtime i backend korzystają z App Blueprint; ten sam renderer obsługuje Canvas i Runtime.
 - Backend ma testy modeli danych, workflow, licencjonowania, Preview i Deployment Managera.
+- Wszystkie pięć checków GitHub Actions PR #31 (security-scan, frontend, backend, backend-postgres, runtime-image) zakończyło się powodzeniem.
 
 ## Wyniki audytu bazowego
 
@@ -57,13 +58,22 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 - `npm` nie jest zainstalowany. Testy, typecheck i buildy frontendu uruchomiono bezpośrednio z `node_modules/.bin`; `pnpm` nie wykonał testów z powodu EPERM podczas próby utworzenia symlinka workspace w sandboxie.
 - Nie wykonano ręcznego odbioru Buildera, testów E2E ani testu na Raspberry Pi; użytkownik prosił, by nie używać przeglądarki.
 
-## Weryfikacja po scaleniu PR #28–#30 oraz zmianach Inspectora
+## Weryfikacja po scaleniu PR #28–#31 oraz zmianach Inspectora
 
-- PR #28–#30 scalono do `main`; aktualna baza to commit `8dcf26058ae24563bae1117e0f46a5482b6a83a9`. CI PR #30 zakończyło się powodzeniem w workflow `CI` i `PostgreSQL integration`.
+- PR #28–#31 scalono do `main`; aktualna baza to commit `90f708cdd1a0c8dc40a91bc4119c39caceafa0b8`. Wszystkie checki PR #31 zakończyły się powodzeniem.
 - Commit PR #30: backend **194 passed, 5 skipped**; frontend **108 passed**; TypeScript dla components, renderer, Buildera i Runtime UI; oba buildy Vite; Ruff — zaliczone.
-- Lokalny diff dodaje zakładki Inspectora i zamaskowane pole klucza Preview, które działa wyłącznie w pamięci bieżącej sesji. Ma **110 passed** w Vitest; TypeScript czterech projektów i oba buildy Vite są zaliczone. Backend bez zmian od testowanego commita PR #30.
+- PR #31 wprowadził zakładki Inspectora i zamaskowane pole klucza Preview działające wyłącznie w pamięci bieżącej sesji.
 - Testy obejmują etykiety i typy pól, domyślne powiązania przy zmianie encji, czyszczenie starych powiązań, błędne metadane katalogu, walidację wykresów/agregatów i mapowanie właściwości do sekcji Inspectora.
 - Ręczny odbiór UI, E2E oraz test wdrożenia pozostają niewykonane. Nie użyto przeglądarki.
+
+## Bieżące zmiany — projektant stron i menu
+
+- Gałąź `codex/stage-8-page-navigation` opiera się na scalonym PR #31.
+- Builder pozwala zmieniać etykietę strony w menu, ukryć ją w menu oraz przesuwać strony wyżej i niżej. Kolejność Blueprintu jest zachowywana przez Runtime.
+- Widoczność w menu nie zmienia uprawnień. API Runtime nadal filtruje Blueprint według roli; narzędzie Uprawnienia pozostaje miejscem konfiguracji dostępu.
+- Usunięcie strony czyści jej ID z jawnych list stron ról, by nie zostawić błędnego odwołania w Blueprint.
+- Lokalnie: Vitest **114 passed**; TypeScript czterech projektów oraz buildy Vite Buildera i Runtime UI — zaliczone. Testy wykonano bezpośrednio przez Node z istniejącego `node_modules`, ponieważ `npm` nie jest zainstalowany, a `pnpm` blokuje się na utworzeniu symlinka workspace.
+- Gałąź została wypchnięta. PR i GitHub Actions dla bieżących zmian jeszcze nie istnieją; integracja GitHub odrzuciła próbę utworzenia PR kodem 403, więc użytkownik otworzy draft PR z podanego linku. Nie wykonano ręcznego odbioru wizualnego zgodnie z instrukcją użytkownika.
 
 ## Postęp 8.3
 
@@ -133,4 +143,4 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Otworzyć draft PR dla lokalnych zakładek Inspectora, przejrzeć po zielonym CI, a następnie przygotować checklistę ręcznego odbioru Buildera oraz bezpieczny test publikacji/wdrożenia. Deployment Manager nie jest włączony w Compose urządzenia testowego; nie montować Docker socketu jako obejścia. Nie wykonano testu wizualnego w przeglądarce ani testu Raspberry Pi.
+Utworzyć draft PR dla wypchniętej gałęzi i sprawdzić jego CI. Po zielonym CI kontynuować projektowanie nawigacji (hierarchia, parametry i routing), a następnie przygotować checklistę odbioru Buildera oraz bezpieczny test publikacji/wdrożenia. Deployment Manager nie jest włączony w Compose urządzenia testowego; nie montować Docker socketu jako obejścia. Nie wykonano testu wizualnego w przeglądarce ani testu Raspberry Pi.

@@ -43,6 +43,8 @@ export type BuilderAction =
   | { type: "selectPage"; pageId: string }
   | { type: "select"; nodeId: string | null; additive?: boolean }
   | { type: "addPage"; title: string }
+  | { type: "updatePage"; pageId: string; changes: Partial<Pick<Page, "title" | "in_menu">> }
+  | { type: "movePage"; pageId: string; delta: -1 | 1 }
   | { type: "removePage"; pageId: string }
   | { type: "setEntities"; entities: Blueprint["entities"] }
   | { type: "setRoles"; roles: Blueprint["roles"] }
@@ -295,10 +297,37 @@ export function createReducer(registry: ComponentRegistry) {
         );
       }
 
+      case "updatePage": {
+        const page = state.blueprint.pages.find((item) => item.id === action.pageId);
+        if (!page) return state;
+        const changes = { ...action.changes };
+        if (typeof changes.title === "string") {
+          changes.title = changes.title.trim();
+          if (!changes.title) return state;
+        }
+        if (Object.entries(changes).every(([key, value]) => page[key as keyof Page] === value)) return state;
+        const pages = state.blueprint.pages.map((item) =>
+          item.id === action.pageId ? { ...item, ...changes } : item,
+        );
+        return commit(state, { ...state.blueprint, pages });
+      }
+
+      case "movePage": {
+        const index = state.blueprint.pages.findIndex((page) => page.id === action.pageId);
+        const target = index + action.delta;
+        if (index < 0 || target < 0 || target >= state.blueprint.pages.length) return state;
+        const pages = [...state.blueprint.pages];
+        [pages[index], pages[target]] = [pages[target]!, pages[index]!];
+        return commit(state, { ...state.blueprint, pages });
+      }
+
       case "removePage": {
         const pages = state.blueprint.pages.filter((p) => p.id !== action.pageId);
         const pageId = state.pageId === action.pageId ? (pages[0]?.id ?? null) : state.pageId;
-        return commit(state, { ...state.blueprint, pages }, { pageId, selectedId: null, selectedIds: [] });
+        const roles = state.blueprint.roles.map((role) =>
+          role.pages ? { ...role, pages: role.pages.filter((id) => id !== action.pageId) } : role,
+        );
+        return commit(state, { ...state.blueprint, pages, roles }, { pageId, selectedId: null, selectedIds: [] });
       }
 
       case "addComponent": {
