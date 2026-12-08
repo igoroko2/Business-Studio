@@ -38,6 +38,10 @@ describe("WorkflowPanel visual configuration", () => {
     expect(markup).toContain("Pole / referencja");
     expect(markup).toContain("Wartość z danych");
     expect(markup).toContain("Jeśli warunek jest spełniony");
+    expect(markup).toContain("Początek workflow: Utworzenie rekordu · Klient");
+    expect(markup).toContain("Przepływ automatyzacji");
+    expect(markup).toContain("Koniec workflow");
+    expect(markup).toContain('aria-label="Przenieś krok 1 w dół"');
     expect(markup).not.toContain("Konfiguracja kroku");
   });
 
@@ -59,7 +63,35 @@ describe("WorkflowPanel visual configuration", () => {
       />,
     );
     expect(markup).toContain("Zaawansowana konfiguracja kroku");
-    expect(markup).toContain("providerów");
+    expect(markup).toContain("providera");
+  });
+
+  it("configures loops and error handling with nested visual steps", () => {
+    const markup = renderToStaticMarkup(
+      <WorkflowPanel
+        workflows={[{
+          id: "batch",
+          name: "Przetwarzanie partii",
+          trigger: { event: "manual" },
+          steps: [
+            { type: "for_each", items: { ref: "variables.records" }, item_variable: "item", steps: [{ type: "set_variable", name: "result", value: true }] },
+            { type: "try_catch", error_variable: "error", try_steps: [{ type: "set_variable", name: "result", value: true }], catch_steps: [] },
+          ],
+        }]}
+        entities={entities}
+        roles={[]}
+        previewId={null}
+        previewKey=""
+        previewCurrent={false}
+        onChange={() => undefined}
+      />,
+    );
+
+    expect(markup).toContain("Lista do przejścia");
+    expect(markup).toContain("Zmienne dla elementu");
+    expect(markup).toContain("Spróbuj wykonać");
+    expect(markup).toContain("Jeśli wystąpi błąd");
+    expect(markup).not.toContain("Zaawansowana konfiguracja kroku integracji");
   });
 
   it("keeps test execution disabled until the current blueprint has an active preview", () => {

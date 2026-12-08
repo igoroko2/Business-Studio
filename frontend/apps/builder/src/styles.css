@@ -624,7 +624,7 @@ body {
 
 .bs-workflow-step-list {
   display: grid;
-  gap: 10px;
+  gap: 14px;
 }
 
 .bs-workflow-steps-header > div {
@@ -632,6 +632,18 @@ body {
   flex-wrap: wrap;
   align-items: end;
   gap: 8px;
+}
+
+.bs-workflow-steps-header > div:first-child {
+  display: grid;
+  align-items: start;
+  gap: 4px;
+}
+
+.bs-workflow-steps-header p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .bs-workflow-add-step {
@@ -651,22 +663,125 @@ body {
 }
 
 .bs-workflow-step {
+  position: relative;
   display: grid;
   gap: 14px;
+  width: min(100%, 860px);
+  margin: 0 auto;
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--panel);
 }
 
+.bs-workflow-flow {
+  display: grid;
+  gap: 28px;
+  justify-items: center;
+}
+
+.bs-workflow-terminal-start {
+  margin-bottom: 14px;
+}
+
+.bs-workflow-terminal-end {
+  margin-top: 14px;
+}
+
+.bs-workflow-flow > .bs-workflow-step:not(:first-child)::before,
+.bs-workflow-flow > .bs-workflow-step:not(:last-child)::after {
+  position: absolute;
+  left: 50%;
+  width: 2px;
+  height: 28px;
+  content: "";
+  background: var(--accent);
+  opacity: 0.55;
+  transform: translateX(-50%);
+}
+
+.bs-workflow-flow > .bs-workflow-step:not(:first-child)::before {
+  top: -28px;
+}
+
+.bs-workflow-flow > .bs-workflow-step:not(:last-child)::after {
+  bottom: -28px;
+}
+
 .bs-workflow-step-heading {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
 }
 
-.bs-workflow-step-heading strong {
+.bs-workflow-step-title {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
   flex: 1;
+}
+
+.bs-workflow-step-title small,
+.bs-workflow-terminal small {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.bs-workflow-step-heading button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.bs-workflow-terminal {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(100%, 420px);
+  margin: 0 auto;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--panel-muted);
+}
+
+.bs-workflow-terminal > span {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 auto;
+  place-items: center;
+  color: var(--accent);
+  border: 1px solid var(--border);
+  border-radius: 50%;
+}
+
+.bs-workflow-terminal > div {
+  display: grid;
+  gap: 3px;
+}
+
+.bs-workflow-terminal-start::after,
+.bs-workflow-terminal-end::before {
+  position: absolute;
+  left: 50%;
+  width: 2px;
+  height: 28px;
+  content: "";
+  background: var(--accent);
+  opacity: 0.55;
+  transform: translateX(-50%);
+}
+
+.bs-workflow-terminal-start::after {
+  bottom: -28px;
+}
+
+.bs-workflow-terminal-end::before {
+  top: -28px;
 }
 
 .bs-workflow-value {

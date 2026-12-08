@@ -3,7 +3,7 @@
 ## Aktualny etap
 
 - **Etap:** 8 — Professional Builder & UI/UX.
-- **Podetap:** 8.7 — testy użytkowe i odbiór. Funkcjonalności 8.1–8.6 są wprowadzone lokalnie; pełny odbiór przez użytkownika i test wdrożeniowy pozostają otwarte.
+- **Podetap:** 8.7 — testy użytkowe i odbiór. Implementacja 8.1–8.6 znajduje się w otwartym draft PR #29; pełny odbiór przez użytkownika i test wdrożeniowy pozostają otwarte.
 - **Baza audytu:** `main` po scaleniu PR #27, commit `45327e6b397e6d773f8076d47be77b55fc888b64`.
 - **Zakres zatwierdzony przez użytkownika:** realizacja etapów 8–15 etapami.
 
@@ -49,7 +49,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 ## Weryfikacja bieżąca — podetapy 8.1–8.6
 
 - Backend: **185 passed, 5 skipped** w `pytest backend/tests`. Pięć pominiętych testów wymagają `TEST_DATABASE_URL` wskazującego PostgreSQL; Preview i TestClient uruchomiono lokalnie z dostępem do loopback.
-- Frontend: **103 passed** w Vitest.
+- Frontend: **104 passed** w Vitest po zmianach Workflow Designer.
 - TypeScript: cztery projekty (components, renderer, Builder, Runtime UI) — bez diagnostyk.
 - Buildy Vite Buildera i Runtime UI — zaliczone.
 - Ruff: `ruff check backend` — wszystkie kontrole przeszły.
@@ -84,7 +84,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 - Model danych pokazuje diagram encji i relacji oraz listę relacji. Wybór encji na diagramie przełącza formularz edycji.
 - Builder porównuje model z wersją Blueprintu załadowaną przy otwarciu projektu i ostrzega o usuniętych encjach/polach oraz zmianach wymagających migracji.
 - Panel jawnie mówi, że przegląd dotyczy Blueprintu i nie odczytuje bieżącej bazy. Runtime nadal wykonuje własne sprawdzenie i blokuje niebezpieczne automatyczne migracje.
-- Typowe warunki i kroki workflow mają teraz pola formularza. `for_each`, `try_catch` i wywołania integracji pozostają jawnie oznaczone jako zaawansowany JSON, bo nie istnieje jeszcze dla nich bezpieczny konfigurator integracji.
+- Typowe warunki i kroki workflow mają pola formularza. `for_each` i `try_catch` udostępniają formularze oraz zagnieżdżone podprzepływy. Wywołania integracji pozostają jawnie oznaczone jako zaawansowany JSON, bo konfigurator wymaga rejestru providerów z Etapu 10.
 - Testy ręcznego workflow oraz historia wykonania używają chronionego API Studio, które przekazuje do Runtime wyłącznie stałe ścieżki i administratora Preview. UI wymaga aktywnej instancji z aktualnym Blueprintem.
 
 ## Postęp 8.6 — role, motyw i widoki responsywne
@@ -109,7 +109,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 1. Canvas nie ma współrzędnego freeform. Ustawienia lock/hide są lokalne dla przeglądarki, nie synchronizują się między urządzeniami.
 2. Przycisk uruchamia ręczne workflow tylko jako administrator. Inne akcje, argumenty workflow i powiązanie ze zdarzeniami formularzy pozostają do zaprojektowania.
-3. Workflow Builder pozostaje listą kroków, nie diagramem węzłów. Najczęstsze warunki i typy kroków mają formularze, a rzadsze kroki są zaawansowanym JSON. Test i historia w UI są ograniczone do aktywnych workflow ręcznych w bieżącym Preview.
+3. Workflow Designer pokazuje wyzwalacz, sekwencję kroków i rozgałęzienia IF/ELSE w układzie zgodnym z drzewiastym Blueprintem; kroki można przesuwać góra/dół, a ich konfigurację zwijać. Nie ma dowolnego łączenia węzłów ani osobnego modelu krawędzi. `for_each` i `try_catch` mają formularze; integracje nadal wymagają zaawansowanego JSON. Test i historia w UI są ograniczone do aktywnych workflow ręcznych w bieżącym Preview.
 4. Motyw klienta i responsywne nadpisania są już dostępne; wymagają jeszcze ręcznego sprawdzenia wizualnego po stronie użytkownika.
 5. ERD jest podglądem relacji, a nie edytorem ich kierunku/kardynalności. Ostrzeżenia schematu są Blueprint diffem, nie planem względem konkretnej bazy wdrożenia.
 6. Brakuje rejestru modułów i biblioteki szablonów. To zakres Etapu 9, nie bieżącej implementacji Etapu 8.

@@ -1,6 +1,6 @@
 # Etap 8 — Professional Builder & UI/UX
 
-**Status:** Implementacja 8.1–8.6 jest lokalnie wprowadzona; odbiór Etapu 8 pozostaje otwarty. Dostępne są formularze workflow, Live Preview test/history, Theme Designer i responsywne nadpisania. Aktualna lokalna weryfikacja po bazie `origin/main` z PR #27: backend 185 passed i 5 skipped, Ruff zaliczony, Vitest 103 passed, cztery komendy TypeScript i buildy Vite Buildera/Runtime UI zaliczone. Nadal brakuje odbioru użytkownika w przeglądarce oraz pełnego testu procesu publikacji i wdrożenia.
+**Status:** Implementacja 8.1–8.6 jest w otwartym draft PR #29; odbiór Etapu 8 pozostaje otwarty. PR bazuje na `main` po scaleniu PR #27. Dostępne są formularze workflow, wizualny przepływ sekwencyjny z gałęziami, Live Preview test/history, Theme Designer i responsywne nadpisania. CI dla PR #29 (backend, PostgreSQL, frontend i obrazy) przeszło. Nadal brakuje odbioru użytkownika w przeglądarce oraz pełnego testu procesu publikacji i wdrożenia.
 
 ## 1. Cel i granice
 
@@ -149,9 +149,10 @@ Business Studio jest wewnętrznym narzędziem firmy wdrożeniowej, nie publiczny
 
 - Model danych pokazuje diagram encji i relacji oraz listę relacji. Wybór encji przełącza formularz edycji.
 - Przegląd zmian porównuje aktualny model do wersji Blueprintu wczytanej przy otwarciu/utworzeniu projektu. To nie jest odczyt bazy ani plan migracji dla konkretnej instalacji; Runtime pozostaje źródłem kontroli migracji.
-- Typowe warunki i kroki mają formularze (zmienne, CRUD, odczyt rekordów, IF/ELSE); pętle, try/catch i kroki integracji są jawnie oznaczone jako zaawansowany JSON.
+- Typowe warunki i kroki mają formularze (zmienne, CRUD, odczyt rekordów, IF/ELSE, pętle i try/catch). Krok integracji jest jawnie oznaczony jako zaawansowany JSON, bo wymaga rejestru providerów z Etapu 10.
 - Builder uruchamia aktywne workflow ręczne w Runtime Preview i odczytuje ograniczoną historię przez chronione API Studio. Przy niezgodnym Blueprintie przyciski pozostają zablokowane do odświeżenia Preview.
-- Panel kroków pozostaje listą, nie diagramem węzłów. Test integracyjny backendowego proxy uruchomiono i przeszedł razem z pełnym zestawem backendu.
+- Panel pokazuje wyzwalacz, uporządkowane węzły kroków i koniec przepływu. Gałąź IF/ELSE rozdziela się na dwa widoczne tory; kolejność kroków można zmieniać przyciskami góra/dół, a konfigurację węzła zwijać. Testy i historia nadal korzystają z chronionego API bieżącego Preview.
+- Diagram odzwierciedla drzewo kroków z Blueprintu i rzeczywistą kolejność interpretera. Nie obsługuje dowolnego łączenia węzłów ani osobnego modelu krawędzi. `for_each` i `try_catch` mają formularze oraz edytowalne podprzepływy. Wywołania integracji nadal wymagają zaawansowanego JSON, dopóki Etap 10 nie dostarczy rejestru providerów.
 - Blueprint obsługuje relacje wiele-do-jednego; ERD nie deklaruje kardynalności 1:1, N:M ani indeksów, których model/runtime jeszcze nie wspierają.
 
 ### 8.6 — Role, motyw i rozmiary ekranów — w toku
@@ -187,7 +188,7 @@ Po całym etapie integrator może bez edycji JSON:
 
 - Audyt bazowy: backend 93 testy, frontend 57 testów, cztery komendy TypeScript, Ruff, TestClient Builder/API oraz GitHub Actions (backend, frontend, obrazy Docker).
 - Bieżący backend: **185 passed, 5 skipped** w `pytest backend/tests`; pominięte testy wymagają `TEST_DATABASE_URL` wskazującego PostgreSQL. Testy wymagające loopback uruchomiono w lokalnym środowisku z dozwolonym dostępem do loopback.
-- Bieżący frontend: **103 passed** w Vitest; cztery komendy TypeScript i buildy Vite obu aplikacji przeszły. Uruchomiono lokalne pliki `.cmd` z `node_modules/.bin`, ponieważ `npm` nie jest zainstalowany, a `pnpm` próbuje przygotować link workspace i otrzymuje EPERM w sandboxie.
+- Bieżący frontend po edycji Workflow Designer: **104 passed** w Vitest; cztery komendy TypeScript i buildy Vite obu aplikacji przeszły. Uruchomiono lokalne pliki `.cmd` z `node_modules/.bin`, ponieważ `npm` nie jest zainstalowany, a `pnpm` próbuje przygotować link workspace i otrzymuje EPERM w sandboxie.
 - Ruff: `ruff check backend` — zaliczone. Pozostały ostrzeżenia deprecacyjne z OpenTelemetry i Starlette/httpx; nie powodują błędów testów.
 - Zbudowany frontend został sprawdzony produkcyjnym Vite, ale nie uruchomiono go w przeglądarce. Nie wykonano testów E2E, wizualnego odbioru użytkownika ani testu na fizycznym Raspberry Pi.
 - Wymagany odbiór użytkownika: utworzenie i ponowne otwarcie projektu, zmiana rozmiaru/układu, tabela i formularz, workflow, role i motyw, Preview z danymi testowymi, publikacja oraz testowe wdrożenie z health check i rollback. Dostępne zrzuty makiet nie zastępują tego odbioru.
