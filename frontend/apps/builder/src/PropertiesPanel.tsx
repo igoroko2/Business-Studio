@@ -501,8 +501,10 @@ export function PropertiesPanel({
   if (!definition) {
     return <p className="bs-empty">Nieznany komponent: {node.type}</p>;
   }
+  const hasEntitySource = Boolean(definition.props.entity);
   const entries = Object.entries(definition.props).filter(
     ([name]) =>
+      name !== "entity" &&
       (name !== "workflow_id" || node.props?.action === "run_workflow") &&
       (name !== "filter_interactive" || (
         node.type === "table" &&
@@ -631,6 +633,15 @@ export function PropertiesPanel({
           </div>
         </details>
       ) : (
+        <>
+        {selectedSection === "data" && hasEntitySource && (
+          <EntitySourceBinding
+            blueprint={blueprint}
+            node={node}
+            disabled={readOnly}
+            onChangeMany={onChangeMany}
+          />
+        )}
         <fieldset className="bs-inspector-fields" disabled={readOnly}>
           {selectedProperties.map(([name, def]) => (
             <PropEditor
@@ -645,9 +656,50 @@ export function PropertiesPanel({
             />
           ))}
         </fieldset>
+        </>
       )}
       </div>
     </div>
+  );
+}
+
+function EntitySourceBinding({ blueprint, node, disabled, onChangeMany }: {
+  blueprint: Blueprint;
+  node: ViewNode;
+  disabled: boolean;
+  onChangeMany: (values: Record<string, unknown>) => void;
+}) {
+  const id = "prop-entity";
+  const selectedEntity = blueprint.entities.find((entity) => entity.name === node.props?.entity);
+  return (
+    <fieldset className="bs-data-source-card" disabled={disabled}>
+      <legend>Źródło danych</legend>
+      <label htmlFor={id} className="bs-prop">
+        <span>Encja źródłowa</span>
+        <select
+          id={id}
+          value={selectedEntity?.name ?? ""}
+          onChange={(event) => {
+            const next = blueprint.entities.find((entity) => entity.name === event.target.value);
+            onChangeMany(next ? getEntityBindingDefaults(node.type, next) : clearedEntityBindings(node.type));
+          }}
+        >
+          <option value="">— wybierz encję —</option>
+          {entityOptions(blueprint).map((option) => (
+            <option key={option.value} value={option.value}>{option.label}</option>
+          ))}
+        </select>
+      </label>
+      {selectedEntity ? (
+        <p className="bs-data-source-summary" role="status">
+          <strong>{selectedEntity.label}</strong>
+          <span>{selectedEntity.fields.length} pól · {selectedEntity.fields.filter((field) => field.type === "relation").length} relacji</span>
+        </p>
+      ) : (
+        <p className="bs-data-source-empty">Wybierz encję, aby dobrać pola, filtry i sortowanie.</p>
+      )}
+      <small>Zmiana encji dopasuje domyślne pola tego komponentu.</small>
+    </fieldset>
   );
 }
 

@@ -17,6 +17,28 @@ const entity: Entity = {
 };
 
 describe("PropertiesPanel field picker", () => {
+  it("presents the entity as a data source with a field and relation summary", () => {
+    const blueprint = emptyBlueprint();
+    blueprint.entities = [entity];
+    const markup = renderToStaticMarkup(
+      <PropertiesPanel
+        registry={createBuiltinRegistry()}
+        blueprint={blueprint}
+        node={{ id: "table-klienci", type: "table", props: { entity: "klient", columns: ["nazwa"] }, children: [] }}
+        responsiveViewport="desktop"
+        onResponsiveChange={() => undefined}
+        onChange={() => undefined}
+        onChangeMany={() => undefined}
+      />,
+    );
+
+    expect(markup).toContain("Źródło danych");
+    expect(markup).toContain('id="prop-entity"');
+    expect(markup).toContain("3 pól · 1 relacji");
+    expect(markup).toContain("Zmiana encji dopasuje domyślne pola tego komponentu.");
+    expect(markup.match(/id="prop-entity"/g)).toHaveLength(1);
+  });
+
   it("renders search, selected order controls, and relation-aware field names", () => {
     const blueprint = emptyBlueprint();
     blueprint.entities = [entity];

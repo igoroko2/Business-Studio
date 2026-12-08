@@ -2071,6 +2071,58 @@ a:focus-visible {
   border: 0;
 }
 
+.bs-data-source-card {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0 0 14px;
+  padding: 10px 12px 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--panel-muted);
+}
+
+.bs-data-source-card legend {
+  padding: 0 4px;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.bs-data-source-card .bs-prop {
+  margin: 0;
+}
+
+.bs-data-source-card .bs-prop select {
+  min-height: 34px;
+  background: var(--panel);
+}
+
+.bs-data-source-card > small,
+.bs-data-source-empty {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.bs-data-source-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.bs-data-source-summary strong {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .bs-responsive-group {
   margin-top: 12px;
 }
