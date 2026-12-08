@@ -45,8 +45,15 @@ jobs:
             postgres:16
           trap 'docker rm --force business-studio-postgres-arm64 >/dev/null 2>&1 || true' EXIT
           ready=false
-          for attempt in $(seq 1 30); do
-            if docker exec business-studio-postgres-arm64 pg_isready -U studio -d business_studio_test; then
+          ready_count=0
+          for attempt in $(seq 1 60); do
+            if docker exec business-studio-postgres-arm64 pg_isready -U studio -d business_studio_test >/dev/null 2>&1 \
+              && docker exec business-studio-postgres-arm64 psql -qAt -v ON_ERROR_STOP=1 -U studio -d business_studio_test -c 'SELECT 1' >/dev/null; then
+              ready_count=$((ready_count + 1))
+            else
+              ready_count=0
+            fi
+            if [ "$ready_count" -ge 3 ]; then
               ready=true
               break
             fi
