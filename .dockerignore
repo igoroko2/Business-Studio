@@ -13,3 +13,8 @@ node_modules
 .env
 .env.*
 .business-studio
+tools/license_issuer
+**/*.key.json
+**/*.bsbackup
+**/BusinessStudioKeys
+**/.business-studio-keys

@@ -27,7 +27,12 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from core.loader import load_document
-from runtime.licensing import LicenseManager
+from runtime.licensing import (
+    LicenseManager,
+    TrustStore,
+    TrustStoreError,
+    check_trust_store_transition,
+)
 
 RUNTIME_VERSION = "0.2.0"
 
@@ -538,7 +543,7 @@ class DeploymentManager:
         self,
         root: Path,
         access_key: str,
-        license_public_key: str | None,
+        license_trust_store: TrustStore | None,
         *,
         bind_host: str = "127.0.0.1",
         public_host: str | None = None,
@@ -555,7 +560,7 @@ class DeploymentManager:
         if os.name != "nt":
             self.root.chmod(0o700)
         self.access_key = access_key
-        self.license_public_key = license_public_key
+        self.license_trust_store = license_trust_store
         self.bind_host = bind_host
         self.public_host = public_host or "127.0.0.1"
         self.repository_root = repository_root or Path(__file__).resolve().parents[2]
@@ -656,19 +661,24 @@ class DeploymentManager:
         app = self.store.get_app(app_id)
         if app is None:
             raise DeploymentError("Nie znaleziono aplikacji.")
-        if not self.license_public_key:
-            raise DeploymentError("Studio nie ma skonfigurowanego klucza publicznego licencji.")
+        if self.license_trust_store is None:
+            raise DeploymentError(
+                "Studio nie ma skonfigurowanego magazynu zaufanych kluczy licencji."
+            )
         try:
-            candidate = LicenseManager(self.license_public_key, app["installation_id"])
+            candidate = LicenseManager(
+                self.license_trust_store, app["installation_id"], app_id=app_id
+            )
             result = candidate.install(document)
         except (ValueError, TypeError) as error:
             raise DeploymentError("Licencja nie przeszła weryfikacji.") from error
         if result.read_only:
             raise DeploymentError("Licencja jest nieaktywna, nieprawidłowa lub wygasła.")
         manager = LicenseManager(
-            self.license_public_key,
+            self.license_trust_store,
             app["installation_id"],
             storage_path=self.root / "apps" / app_id / "license-store.json",
+            app_id=app_id,
         )
         return manager.install(document).to_dict()
 
@@ -685,8 +695,10 @@ class DeploymentManager:
                 raise DeploymentError("Nie znaleziono aplikacji lub wersji Blueprintu.")
             if release["status"] != "published":
                 raise DeploymentError("Do wdrożenia Blueprint musi być opublikowany.")
-            if not self.license_public_key:
-                raise DeploymentError("Studio nie ma skonfigurowanego klucza publicznego licencji.")
+            if self.license_trust_store is None:
+                raise DeploymentError(
+                    "Studio nie ma skonfigurowanego magazynu zaufanych kluczy licencji."
+                )
             app_root = self.root / "apps" / app_id
             app_root.mkdir(parents=True, exist_ok=True)
             if os.name != "nt":
@@ -705,9 +717,10 @@ class DeploymentManager:
                 license_status = self.activate_license(app_id, license_document)
             else:
                 stored_license = LicenseManager(
-                    self.license_public_key,
+                    self.license_trust_store,
                     app["installation_id"],
                     storage_path=app_root / "license-store.json",
+                    app_id=app_id,
                 )
                 license_status = stored_license.current_status()
                 if license_status.read_only:
@@ -728,6 +741,7 @@ class DeploymentManager:
             if os.name != "nt":
                 version_root.chmod(0o700)
             login_urls, auth_snapshot, token_registry = self._prepare_auth(app_root, roles)
+            self._stage_trust_store(app_root, version_root)
             self._write_readonly(version_root / "auth.json", json.dumps(auth_snapshot, indent=2))
             blueprint_path = version_root / "blueprint.json"
             self._write_readonly(blueprint_path, json.dumps(release["blueprint"], indent=2))
@@ -741,6 +755,7 @@ class DeploymentManager:
                 json.dumps(
                     {
                         "installation_id": app["installation_id"],
+                        "app_id": app_id,
                         "workflow_activation_file": activation_marker,
                     },
                     indent=2,
@@ -1157,6 +1172,10 @@ class DeploymentManager:
         def quote(value: Any) -> str:
             return json.dumps(str(value).replace("\\", "/"))
 
+        trust_store_digest = hashlib.sha256(
+            (version_root / "license-trust-store.json").read_bytes()
+        ).hexdigest()
+
         path.write_text(
             "\n".join(
                 [
@@ -1183,7 +1202,8 @@ class DeploymentManager:
                     "    environment:",
                     "      BUSINESS_STUDIO_RUNTIME_CONFIG: /config/runtime.json",
                     "      BUSINESS_STUDIO_DB_URL: postgresql+psycopg://studio:${DB_PASSWORD}@db:5432/business_studio",
-                    "      BUSINESS_STUDIO_LICENSE_PUBLIC_KEY: ${LICENSE_PUBLIC_KEY}",
+                    "      BUSINESS_STUDIO_LICENSE_TRUST_STORE: /config/license-trust-store.json",
+                    f"      BUSINESS_STUDIO_LICENSE_TRUST_STORE_SHA256: {trust_store_digest}",
                     "      BUSINESS_STUDIO_LICENSE_STATE: /state/license-store.json",
                     "      BUSINESS_STUDIO_INITIAL_LICENSE: /config/initial-license.json",
                     "      BUSINESS_STUDIO_RUNTIME_UI_DIR: /app/runtime-ui",
@@ -1192,6 +1212,8 @@ class DeploymentManager:
                     f"      - {quote(version_root / 'blueprint.json')}:/config/blueprint.json:ro",
                     f"      - {quote(version_root / 'initial-license.json')}"
                     ":/config/initial-license.json:ro",
+                    f"      - {quote(version_root / 'license-trust-store.json')}"
+                    ":/config/license-trust-store.json:ro",
                     f"      - {quote(version_root / 'auth.json')}:/config/auth.json:ro",
                     "      - license-state:/state",
                     "    ports:",
@@ -1229,25 +1251,42 @@ class DeploymentManager:
             temporary.chmod(0o600)
         os.replace(temporary, path)
 
+    def _stage_trust_store(self, app_root: Path, version_root: Path) -> None:
+        """Copy the trusted public keys into the release, allowing only controlled rotation.
+
+        The copy mounted into the Runtime is read-only and pinned by SHA-256. The last applied
+        store is remembered per application, so a later deployment can add keys or move them
+        forward (active -> retired -> distrusted) but never silently swap or re-trust a key.
+        """
+        assert self.license_trust_store is not None
+        applied = app_root / "license-trust-store.json"
+        if applied.exists():
+            try:
+                check_trust_store_transition(TrustStore.load(applied), self.license_trust_store)
+            except TrustStoreError as error:
+                raise DeploymentError(
+                    f"Zmiana magazynu zaufanych kluczy odrzucona: {error}"
+                ) from error
+        content = self.license_trust_store.serialize()
+        self._write_readonly(version_root / "license-trust-store.json", content)
+        self._write_readonly(applied, content)
+
     def _ensure_environment(self, path: Path) -> None:
         values: dict[str, str] = {}
         if path.exists():
             try:
                 for line in path.read_text(encoding="utf-8").splitlines():
                     key, separator, value = line.partition("=")
-                    if separator and key in {"DB_PASSWORD", "LICENSE_PUBLIC_KEY"}:
+                    if separator and key == "DB_PASSWORD":
                         values[key] = value
             except OSError as error:
                 raise DeploymentError("Nie można odczytać sekretów aplikacji.") from error
         password = values.get("DB_PASSWORD", "")
         if password and not re.fullmatch(r"[A-Za-z0-9_-]{32,100}", password):
             raise DeploymentError("Hasło PostgreSQL w konfiguracji jest nieprawidłowe.")
-        existing_key = values.get("LICENSE_PUBLIC_KEY")
-        if existing_key and existing_key != self.license_public_key:
-            raise DeploymentError("Zmiana klucza licencji wymaga osobnego procesu rotacji klucza.")
         if not password:
             password = secrets.token_urlsafe(32)
-        content = f"DB_PASSWORD={password}\nLICENSE_PUBLIC_KEY={self.license_public_key}\n"
+        content = f"DB_PASSWORD={password}\n"
         self._write_private(path, content)
 
     @staticmethod
