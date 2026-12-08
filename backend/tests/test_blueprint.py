@@ -481,6 +481,27 @@ def test_form_can_bind_a_declared_date_workflow_output(doc):
     assert messages(doc) == []
 
 
+def test_form_can_bind_a_text_workflow_output_to_enum_field(doc):
+    doc["workflows"] = [{
+        "id": "status_default",
+        "name": "Ustaw status",
+        "trigger": {"event": "manual"},
+        "steps": [{"type": "set_variable", "name": "status", "value": "aktywny"}],
+        "outputs": [{"name": "status", "label": "Status", "value_type": "text"}],
+    }]
+    doc["pages"][0]["root"]["children"].append({
+        "id": "status-form",
+        "type": "form",
+        "props": {
+            "entity": "klient",
+            "fields": ["status"],
+            "workflow_defaults": {"status": {"workflow_id": "status_default", "output": "status"}},
+        },
+    })
+
+    assert messages(doc) == []
+
+
 def test_form_rejects_a_non_date_workflow_output_for_date_field(doc):
     doc["entities"][0]["fields"].append({"name": "data", "label": "Data", "type": "date"})
     doc["workflows"] = [{
@@ -505,7 +526,7 @@ def test_form_rejects_a_non_date_workflow_output_for_date_field(doc):
 
 @pytest.mark.parametrize(
     ("field_name", "output_type"),
-    [("status", "text"), ("nazwa", "number"), ("nazwa", "boolean")],
+    [("status", "number"), ("status", "boolean"), ("nazwa", "number"), ("nazwa", "boolean")],
 )
 def test_form_rejects_incompatible_workflow_output_types(doc, field_name, output_type):
     doc["workflows"] = [{

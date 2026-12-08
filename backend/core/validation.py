@@ -509,6 +509,7 @@ class Validator:
                 "long_text": {"text"},
                 "email": {"text"},
                 "phone": {"text"},
+                "enum": {"text"},
                 "integer": {"number"},
                 "decimal": {"number"},
                 "boolean": {"boolean"},

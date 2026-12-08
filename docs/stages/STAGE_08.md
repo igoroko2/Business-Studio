@@ -1,6 +1,6 @@
 # Etap 8 — Professional Builder & UI/UX
 
-**Status:** PR #28–#43 są scalone do `main`. PR #42 dodaje typowane daty ISO jako wyniki workflow/formularzy, PR #43 agregacje wykresów i osobne renderery słupkowy, liniowy i kołowy. `origin/main` wskazuje `568a1f4`; jego drzewo plików jest identyczne z merge #43 (`11008df`). Bieżąca gałąź `codex/stage-8-schema-deletion-guard-pr` przenosi na tę bazę dialog blokujący usunięcie używanych encji/pól. Po poprawce wykrywania wszystkich pól katalogu: Vitest **197 passed** w 26 plikach, TypeScript czterech projektów, buildy obu UI i `git diff --check` — zaliczone. Zmiana backendowa nie występuje; testy backendu, Ruff, CI i ręczny odbiór UI nie były wykonywane. Gałąź wymaga PR. 8.8 i odbiór 8.7 pozostają otwarte; Etap 8 nie jest ukończony.
+**Status:** PR #28–#44 są scalone do `main`. PR #44 zabezpiecza usuwanie encji i pól używanych przez Blueprint. Bieżąca gałąź `codex/stage-8-binding-completion` dodaje binding tekstowych wyników workflow do pól enum formularza i wymaga push/PR/CI. Lokalna weryfikacja tej gałęzi: backend **235 passed, 5 skipped**, Vitest **197 passed** w 26 plikach, Ruff, TypeScript czterech projektów, oba buildy Vite oraz `git diff --check` — zaliczone. Pięć testów wymaga PostgreSQL przez `TEST_DATABASE_URL`; dwa ostrzeżenia deprecacyjne pozostają. Brak ręcznego odbioru UI i testu na fizycznym Raspberry Pi. 8.8, odbiór 8.7 i cały Etap 8 pozostają otwarte.
 
 ## 1. Cel i granice
 
@@ -287,7 +287,7 @@ Po całym etapie integrator może bez edycji JSON:
 - Osadzone lub osobne okno Preview ma nadal uruchamiać rzeczywisty Runtime, nie imitację Canvas.
 - Makiety pokazują funkcje z kilku etapów. W Etapie 8 mogą być widoczne wyłącznie narzędzia działające lub jawnie oznaczone jako przyszłe.
 - Interaktywny browser pozostaje wyłączony na prośbę użytkownika; ręczne klikanie i odbiór UI wykonuje użytkownik.
-- Następny krok: wypchnąć `codex/stage-8-schema-deletion-guard-pr`, przygotować draft PR i przeanalizować CI; merge pozostaje ręczną decyzją użytkownika. Następnie kontynuować nieukończone wiązania danych 8.8 oraz formalny odbiór 8.7 na syntetycznym mini CRM. Test publikacji/deploymentu wymaga bezpiecznego dostępu do Deployment Managera; nie montować Docker socketu jako obejścia. Ręczny odbiór UI i test na fizycznym Raspberry Pi nie zostały wykonane.
+- PR #44 z ochroną usuwania encji i pól został scalony do `main`; GitHub Actions CI i testy integracji PostgreSQL zakończyły się powodzeniem.
 
 ### Kontynuacja 8.8 po scaleniu PR #39 — filtr i etykiety relacji w tabelach
 
@@ -324,4 +324,12 @@ Po całym etapie integrator może bez edycji JSON:
 - Referencje właściwości komponentów są rozpoznawane z katalogu typów `field` i `field_list`; obejmuje to kolumny, filtry i sortowanie tabel oraz pola wykresów, formularzy i wskaźników.
 - Analiza workflow sprawdza wyzwalacze, kroki CRUD/query, warunki, referencje rekordów i przenoszenie zmiennych przez kroki zagnieżdżone. Dialog nie odczytuje ani nie modyfikuje bazy danych; wdrożenie Blueprintu nadal podlega walidacji migracji Runtime.
 - Usunięcie pola wyświetlania wybiera prawidłowe pole zastępcze, a usunięcie jedynego pola encji jest zablokowane.
-- Oryginalna `codex/stage-8-schema-deletion-guard` pozostała zachowana; ta gałąź (`codex/stage-8-schema-deletion-guard-pr`) opiera się na aktualnym `origin/main`. Weryfikacja: Vitest **197 passed**, TypeScript czterech projektów, buildy Vite obu UI, `git diff --check` — zaliczone. Nie było zmian backendu. PR/CI i odbiór interfejsu pozostają do wykonania.
+- Oryginalna `codex/stage-8-schema-deletion-guard` nadal istnieje na GitHubie, ale równoważne poprawki są już w scalonym PR #44. Gałąź jest nieaktualna i można ją bezpiecznie usunąć.
+
+### Kontynuacja 8.8 — domyślne wartości workflow dla pól enum
+
+- Tekstowy wynik aktywnego workflow ręcznego może ustawić początkową wartość pola enum formularza.
+- Runtime przyjmuje wartość tylko wtedy, gdy dokładnie odpowiada opcji pola. Backend dopuszcza deklarację wyjścia tekstowego dla enum; Renderer odrzuca brak opcji, nieznane wartości i wartości innego typu.
+- Lokalnie: backend **235 passed, 5 skipped**; Vitest **197 passed** w 26 plikach; Ruff, TypeScript czterech projektów, buildy Vite Buildera i Runtime UI oraz `git diff --check` — zaliczone. Testy PostgreSQL zostały pominięte bez `TEST_DATABASE_URL`; dwa ostrzeżenia deprecacyjne pozostają. Brak testu na fizycznym Raspberry Pi.
+- Ta kontynuacja jest lokalna na `codex/stage-8-binding-completion`; push i CI są jeszcze do wykonania.
+- 8.8 nadal jest częściowy. Pozostają pełniejsze wizualne wybory źródeł, powiązania tabel i wykresów z filtrami/sortowaniem/agregacją oraz zmiennymi i wynikami workflow; wymagany jest też odbiór użytkowy. Etap 8 wymaga ponadto testu publikacji i wdrożenia testowego.

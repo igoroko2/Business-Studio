@@ -3,9 +3,9 @@
 ## Aktualny etap
 
 - **Etap:** 8 — Professional Builder & UI/UX.
-- **Podetap:** 8.8 — Data Binding Designer, częściowo wdrożony. PR #28–#43 są scalone; odbiór 8.7 i cały Etap 8 pozostają otwarte.
-- **Baza audytu:** `origin/main` na `568a1f4d6e3aa92ee2121f2140644f65f0e48179`. Drzewo plików jest identyczne z merge PR #43 (`11008dfd8dd523a2a2533f7bfa729fd630f2484c`); późniejszy commit nie wnosi zmian plików.
-- **Bieżąca gałąź:** `codex/stage-8-schema-deletion-guard-pr`, oparta na aktualnym `origin/main`. Dialog blokuje usuwanie encji/pól z referencjami w stronach, rolach, relacjach i workflow; rozpoznawanie pól komponentu korzysta z typów w rejestrze. Testy: Vitest **197 passed** w 26 plikach, TypeScript czterech projektów, buildy Vite obu UI i `git diff --check` — zaliczone. Backend i Ruff nie były uruchamiane, bo zmiana dotyczy Buildera. Gałąź wymaga wypchnięcia i PR/CI.
+- **Podetap:** 8.8 — Data Binding Designer, częściowo wdrożony. PR #28–#44 są scalone; odbiór 8.7 i cały Etap 8 pozostają otwarte.
+- **Baza audytu:** `origin/main` na merge commicie PR #44 (`13ac34c2e7fe42e7ddeb7e2925f3d7ca1852a998`).
+- **Bieżąca gałąź:** `codex/stage-8-binding-completion`, oparta na `origin/main`. Zawiera lokalną kontynuację wiązania tekstowych wyników workflow z polami enum formularza; zmiany są przetestowane, ale nie zostały jeszcze wypchnięte ani objęte PR.
 - **PR #43:** scalony do `main` merge commitem `11008df`; dodaje agregacje wykresów i renderowanie liniowe/kołowe we wspólnym rendererze.
 - **PR #42:** scalony do `main` merge commitem `e4bbff1`; obsługuje daty ISO jako wyniki workflow i wartości początkowe pól formularza.
 - **PR #41:** scalony do `main`; GitHub Actions CI `48168099603` oraz PostgreSQL integration `48168099650` zakończyły się sukcesem.
@@ -14,6 +14,7 @@
 - **PR #38:** scalony 2026-12-08; commit `813c42d` jest przodkiem `origin/main`. CI run `48109534088` oraz PostgreSQL integration run `48109534147` przeszły.
 - **PR #39:** scalony 2026-12-08 do `c6dbc59`. CI run `48112753427` oraz PostgreSQL integration run `48112753418` przeszły; 5/5 kontroli zakończonych sukcesem.
 - **PR #40:** scalony do `origin/main` commitem `99b3d61`. CI run `48163369265` (backend, frontend, runtime-image, security-scan) oraz PostgreSQL 16 run `48163369258` zakończyły się powodzeniem.
+- **PR #44:** scalony do `main` merge commitem `13ac34c`; 5 kontroli GitHub zakończyło się powodzeniem. Dodaje ochronę przed usuwaniem encji i pól używanych przez Blueprint.
 - **PR #36:** zamknięty przez użytkownika 2026-12-08; SEC-08 jest już w scalonym PR #35. PR #36 zawierał wyłącznie nieaktualne dokumenty i miał konflikt w `docs/PROJECT_STATUS.md`; nie scalać.
 - **Roadmap źródłowy:** [MASTER_ROADMAP.md](MASTER_ROADMAP.md) — śledzona w repozytorium kopia zatwierdzonego planu etapów 8–15.
 - **Zakres zatwierdzony przez użytkownika:** realizacja etapów 8–15 etapami.
@@ -182,7 +183,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Wypchnąć `codex/stage-8-schema-deletion-guard-pr` i przygotować draft PR; po sprawdzeniu CI użytkownik wykonuje merge. Następnie kontynuować pozostałe wiązania danych w 8.8 i odbiór 8.7 na syntetycznym mini CRM. Przygotować checklistę publikacji/testowego wdrożenia. Deployment Manager nie jest włączony w Compose urządzenia testowego; nie montować Docker socketu jako obejścia. Ręczny odbiór w przeglądarce i test na fizycznym Raspberry Pi pozostają niewykonane.
+Wypchnąć i zweryfikować PR dla bieżącej kontynuacji bindingów enum. Potem uzupełniać pozostałe wymagane wiązania 8.8 oraz przygotować syntetyczny scenariusz CRM do akceptacji 8.7. Odbiór użytkowy interfejsu nadal wymaga użytkownika; przeglądarki nie używam zgodnie z jego instrukcją. Test publikacji/deploymentu wymaga bezpiecznego środowiska; nie montować Docker socketu jako obejścia. Test na fizycznym Raspberry Pi pozostaje niewykonany.
 
 ## Postęp po scaleniu PR #39 — Inspector i spójność modelu
 

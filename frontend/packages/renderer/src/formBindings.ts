@@ -8,7 +8,7 @@ export interface WorkflowFieldBinding {
 export type WorkflowFieldBindings = Record<string, WorkflowFieldBinding>;
 
 export function outputTypeForFormField(field: EntityField): "text" | "number" | "boolean" | "date" | null {
-  if (["text", "long_text", "email", "phone"].includes(field.type)) return "text";
+  if (["text", "long_text", "email", "phone", "enum"].includes(field.type)) return "text";
   if (["integer", "decimal"].includes(field.type)) return "number";
   if (field.type === "boolean") return "boolean";
   if (field.type === "date") return "date";
@@ -35,8 +35,9 @@ export function formWorkflowValueIsCompatible(
   if (value === undefined || value === null) return false;
   switch (outputTypeForFormField(field)) {
     case "text":
-      return typeof value === "string" &&
-        (field.max_length === undefined || field.max_length === null || value.length <= field.max_length);
+      if (typeof value !== "string") return false;
+      if (field.type === "enum") return field.options?.includes(value) === true;
+      return field.max_length === undefined || field.max_length === null || value.length <= field.max_length;
     case "number":
       if (typeof value !== "number" || !Number.isFinite(value)) return false;
       if (field.type === "integer" && !Number.isSafeInteger(value)) return false;
