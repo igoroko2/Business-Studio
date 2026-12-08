@@ -1203,21 +1203,84 @@ function Pages({
 }) {
   const [addingPage, setAddingPage] = useState(false);
   const [title, setTitle] = useState("");
+  const selectedPage = state.blueprint.pages.find((page) => page.id === state.pageId);
+  const [pageTitle, setPageTitle] = useState(selectedPage?.title ?? "");
+
+  useEffect(() => {
+    setPageTitle(selectedPage?.title ?? "");
+  }, [selectedPage?.id, selectedPage?.title]);
+
   return (
     <div className="bs-pages">
-      <ul>
-        {state.blueprint.pages.map((p) => (
-          <li key={p.id}>
+      <h4>Strony i menu</h4>
+      <ul className="bs-page-list">
+        {state.blueprint.pages.map((p, index) => (
+          <li className="bs-page-row" key={p.id}>
             <button
               type="button"
               className={p.id === state.pageId ? "bs-selected" : ""}
+              aria-current={p.id === state.pageId ? "page" : undefined}
               onClick={() => dispatch({ type: "selectPage", pageId: p.id })}
             >
-              {p.title} <code>{p.path}</code>
+              <span>{p.title}</span>
+              <code>{p.path}</code>
+              {p.in_menu === false && <small>Poza menu</small>}
             </button>
+            <div className="bs-page-order" aria-label={`Kolejność strony ${p.title}`}>
+              <button
+                type="button"
+                aria-label={`Przenieś stronę ${p.title} wyżej`}
+                title="Przenieś wyżej w menu"
+                disabled={index === 0}
+                onClick={() => dispatch({ type: "movePage", pageId: p.id, delta: -1 })}
+              >↑</button>
+              <button
+                type="button"
+                aria-label={`Przenieś stronę ${p.title} niżej`}
+                title="Przenieś niżej w menu"
+                disabled={index === state.blueprint.pages.length - 1}
+                onClick={() => dispatch({ type: "movePage", pageId: p.id, delta: 1 })}
+              >↓</button>
+            </div>
           </li>
         ))}
       </ul>
+      {selectedPage && (
+        <form
+          className="bs-page-settings"
+          onSubmit={(event) => {
+            event.preventDefault();
+            dispatch({ type: "updatePage", pageId: selectedPage.id, changes: { title: pageTitle } });
+          }}
+        >
+          <h5>Ustawienia strony</h5>
+          <label htmlFor="bs-page-title">Nazwa w menu</label>
+          <input
+            id="bs-page-title"
+            maxLength={120}
+            required
+            value={pageTitle}
+            onChange={(event) => setPageTitle(event.target.value)}
+          />
+          <p className="bs-page-help">Nagłówek zawartości edytujesz bezpośrednio na Canvas.</p>
+          <label className="bs-page-menu-toggle">
+            <input
+              type="checkbox"
+              checked={selectedPage.in_menu !== false}
+              onChange={(event) => dispatch({
+                type: "updatePage",
+                pageId: selectedPage.id,
+                changes: { in_menu: event.target.checked },
+              })}
+            />
+            Pokaż w menu aplikacji
+          </label>
+          <p className="bs-page-help">Widoczność w menu nie nadaje dostępu. Dostęp strony ustawisz w narzędziu „Uprawnienia”.</p>
+          <button type="submit" disabled={!pageTitle.trim() || pageTitle.trim() === selectedPage.title}>
+            Zapisz nazwę
+          </button>
+        </form>
+      )}
       <button
         type="button"
         onClick={() => setAddingPage((current) => !current)}

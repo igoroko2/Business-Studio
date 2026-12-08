@@ -28,11 +28,43 @@ describe("strony", () => {
     expect(state.blueprint.pages[1]?.path).toBe("/klienci-2");
   });
 
+  it("zmienia nazwę i widoczność strony w menu jako jedną zmianę historii", () => {
+    let state = withPage();
+    state = reducer(state, { type: "updatePage", pageId: "klienci", changes: { title: "Baza klientów", in_menu: false } });
+    expect(state.blueprint.pages[0]).toMatchObject({ title: "Baza klientów", in_menu: false });
+    expect(state.past).toHaveLength(2);
+    expect(reducer(state, { type: "undo" }).blueprint.pages[0]).toMatchObject({ title: "Klienci", in_menu: true });
+  });
+
+  it("odrzuca pustą nazwę strony", () => {
+    const state = withPage();
+    expect(reducer(state, { type: "updatePage", pageId: "klienci", changes: { title: "  " } })).toBe(state);
+  });
+
+  it("zmienia kolejność stron bez zmiany ich identyfikatorów", () => {
+    let state = withPage();
+    state = reducer(state, { type: "addPage", title: "Oferty" });
+    state = reducer(state, { type: "movePage", pageId: "oferty", delta: -1 });
+    expect(state.blueprint.pages.map((page) => page.id)).toEqual(["oferty", "klienci"]);
+    expect(state.pageId).toBe("oferty");
+  });
+
   it("usunięcie bieżącej strony przełącza na pierwszą", () => {
     let state = withPage();
     state = reducer(state, { type: "addPage", title: "Oferty" });
     state = reducer(state, { type: "removePage", pageId: "oferty" });
     expect(state.pageId).toBe("klienci");
+  });
+
+  it("usuwa skasowaną stronę z jawnych list dostępu ról", () => {
+    let state = withPage();
+    state = reducer(state, { type: "addPage", title: "Oferty" });
+    state = reducer(state, {
+      type: "setRoles",
+      roles: [{ name: "sprzedawca", label: "Sprzedawca", pages: ["klienci", "oferty"] }],
+    });
+    state = reducer(state, { type: "removePage", pageId: "oferty" });
+    expect(state.blueprint.roles[0]?.pages).toEqual(["klienci"]);
   });
 });
 

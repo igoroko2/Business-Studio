@@ -1676,6 +1676,97 @@ a:focus-visible {
   margin-bottom: 4px;
 }
 
+.bs-pages > h4 {
+  margin: 0 0 8px;
+}
+
+.bs-page-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px;
+  align-items: start;
+}
+
+.bs-page-row > button {
+  display: grid !important;
+  gap: 3px;
+  min-width: 0;
+  margin-bottom: 4px;
+}
+
+.bs-page-row > button code,
+.bs-page-row > button small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.bs-page-order {
+  display: flex;
+  gap: 3px;
+}
+
+.bs-page-order button {
+  display: grid !important;
+  width: 28px !important;
+  min-height: 28px;
+  place-items: center;
+  padding: 2px !important;
+  margin: 0 !important;
+}
+
+.bs-page-order button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.bs-page-settings {
+  display: grid;
+  gap: 7px;
+  margin: 10px 0;
+  padding: 10px;
+  background: var(--panel-muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.bs-page-settings h5 {
+  margin: 0 0 2px;
+  font-size: 12px;
+}
+
+.bs-page-settings > label:not(.bs-page-menu-toggle) {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.bs-page-settings > input {
+  min-width: 0;
+  padding: 7px 8px;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  font: inherit;
+}
+
+.bs-page-menu-toggle {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  font-size: 12px;
+}
+
+.bs-page-help {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.bs-page-settings > button {
+  justify-self: start;
+}
+
 .bs-pages li button.bs-selected,
 .bs-tree-row.bs-selected {
   border-color: var(--accent);
