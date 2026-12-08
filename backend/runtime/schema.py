@@ -249,18 +249,22 @@ def plan_schema(connection: Connection, blueprint: Blueprint) -> SchemaPlan:
                 f"{table.name}.{column}: dodanie relacji do {target_table}.{target_column} "
                 "wymaga jawnej migracji"
             )
+        enum_columns = {
+            column.name for column in table.columns if isinstance(column.type, SqlEnum)
+        }
         expected_checks = {
-            _normalize_sql(
+            _check_constraint_signature(
                 constraint.sqltext.compile(
                     dialect=connection.dialect,
                     compile_kwargs={"literal_binds": True, "render_postcompile": True},
-                )
-            ).replace(_normalize_sql(f"{table.name}."), "")
+                ),
+                enum_columns,
+            )
             for constraint in table.constraints
             if isinstance(constraint, CheckConstraint)
         }
         actual_checks = {
-            _normalize_sql(item.get("sqltext") or "")
+            _check_constraint_signature(item.get("sqltext") or "", enum_columns)
             for item in inspector.get_check_constraints(table.name)
         }
         if expected_checks != actual_checks:
@@ -271,6 +275,32 @@ def plan_schema(connection: Connection, blueprint: Blueprint) -> SchemaPlan:
 
 def _normalize_sql(expression: Any) -> str:
     return re.sub(r'[\s"`\[\]]+', "", str(expression)).lower()
+
+
+def _check_constraint_signature(expression: Any, enum_columns: set[str]) -> tuple[Any, ...]:
+    """Normalize SQLAlchemy enum checks across SQLite and PostgreSQL dialects.
+
+    PostgreSQL rewrites ``column IN (...)`` to ``column = ANY (ARRAY[...])``
+    when reflecting a CHECK constraint. Compare the constrained column and its
+    allowed values so an unchanged schema is not mistaken for a migration.
+    Other check expressions retain their normalized SQL representation.
+    """
+    sql = str(expression)
+    normalized = _normalize_sql(sql)
+    without_literals = re.sub(r"'(?:''|[^'])*'", "", sql)
+    tokens = [
+        token.strip('"').lower()
+        for token in re.findall(r'"?[A-Za-z_][A-Za-z0-9_]*"?', without_literals)
+    ]
+    column = next((token for token in tokens if token in enum_columns), None)
+    values = tuple(
+        sorted(value.replace("''", "'") for value in re.findall(r"'((?:''|[^'])*)'", sql))
+    )
+    is_in = re.search(r"(?<!not)in\(", normalized) is not None
+    is_any = re.search(r"(?<![<>!])=any\(", normalized) is not None
+    if column and values and (is_in or is_any):
+        return ("enum", column, values)
+    return ("sql", normalized)
 
 
 def _migration_table(metadata: MetaData) -> Table:
