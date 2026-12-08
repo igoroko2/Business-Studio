@@ -8,7 +8,7 @@ import type { ComponentRegistry, PropDefinition } from "@business-studio/compone
 import type { Blueprint, EntityField, ResponsiveLayout, ResponsiveSettings, ViewNode } from "@business-studio/renderer";
 import { useState } from "react";
 import { clearedEntityBindings, fieldOptionLabel, getEntityBindingDefaults } from "./bindings";
-import { findAvailableFields, moveSelectedField, toggleSelectedField } from "./fieldList";
+import { findAvailableFields, moveSelectedField, searchEntityFields, toggleSelectedField } from "./fieldList";
 import { buildInspectorSections, INSPECTOR_SECTIONS, type InspectorSectionId } from "./inspectorSections";
 import type { BuilderViewport } from "./preferences";
 
@@ -118,6 +118,22 @@ function PropEditor({
               : (blueprint.workflows ?? [])
                   .filter((workflow) => workflow.enabled !== false && workflow.trigger.event === "manual")
                   .map((workflow) => ({ value: workflow.id, label: workflow.name }));
+      if (def.type === "field") {
+        return (
+          <SearchableFieldBinding
+            key={`${node.id}:${node.props?.entity ?? ""}:${name}`}
+            id={id}
+            label={def.label}
+            fields={fieldOptions(
+              blueprint,
+              node.props?.entity,
+              def.field_types ?? (node.type === "stat" && name === "value_field" ? ["integer", "decimal"] : undefined),
+            )}
+            value={typeof shownValue === "string" ? shownValue : ""}
+            onChange={(next) => onChange(name, next || undefined)}
+          />
+        );
+      }
       return (
         <label htmlFor={id} className="bs-prop">
           <span>{def.label}</span>
@@ -171,6 +187,62 @@ function PropEditor({
         </label>
       );
   }
+}
+
+function SearchableFieldBinding({
+  id,
+  label,
+  fields,
+  value,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  fields: EntityField[];
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const matchingFields = searchEntityFields(fields, query);
+  const selected = fields.find((field) => field.name === value);
+  const staleValue = Boolean(value) && !selected;
+  const visibleFields = selected && !matchingFields.some((field) => field.name === selected.name)
+    ? [selected, ...matchingFields]
+    : matchingFields;
+  return (
+    <div className="bs-field-binding">
+      <label htmlFor={`${id}-search`} className="bs-prop">
+        <span>Szukaj pola: {label}</span>
+        <input
+          id={`${id}-search`}
+          type="search"
+          maxLength={100}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Nazwa, typ lub relacja"
+        />
+      </label>
+      <label htmlFor={id} className="bs-prop">
+        <span>{label}</span>
+        <select id={id} value={value} onChange={(event) => onChange(event.target.value)}>
+          <option value="">— wybierz pole —</option>
+          {staleValue && <option value={value}>{value} · Pole nie istnieje</option>}
+          {visibleFields.map((field) => (
+            <option key={field.name} value={field.name}>{fieldOptionLabel(field)}</option>
+          ))}
+        </select>
+      </label>
+      {staleValue && (
+        <small className="bs-field-list-missing" role="status">
+          Powiązane pole „{value}” już nie istnieje. Wybierz dostępne pole albo wyczyść powiązanie.
+        </small>
+      )}
+      {fields.length === 0 && <small>Najpierw wybierz encję z odpowiednimi polami.</small>}
+      {fields.length > 0 && query.trim() && matchingFields.length === 0 && (
+        <small role="status">Brak pasujących pól. Aktualnie wybrane pole pozostaje dostępne.</small>
+      )}
+    </div>
+  );
 }
 
 function FieldListEditor({

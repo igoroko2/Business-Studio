@@ -23,7 +23,7 @@ describe("PropertiesPanel field picker", () => {
     const node: ViewNode = {
       id: "table-klienci",
       type: "table",
-      props: { entity: "klient", columns: ["wartosc", "nazwa"] },
+      props: { entity: "klient", columns: ["wartosc", "nazwa"], filter_field: "deleted_field", sort_field: "wartosc" },
       children: [],
     };
 
@@ -40,6 +40,10 @@ describe("PropertiesPanel field picker", () => {
     );
 
     expect(markup).toContain('aria-label="Szukaj pól: Kolumny"');
+    expect(markup).toContain("Szukaj pola: Pole filtra");
+    expect(markup).toContain("Szukaj pola: Sortuj według");
+    expect(markup).toContain("deleted_field · Pole nie istnieje");
+    expect(markup).toContain("Powiązane pole „deleted_field” już nie istnieje.");
     expect(markup).toContain("Wybrane w tej kolejności");
     expect(markup).toContain('aria-label="Przesuń wartosc w górę"');
     expect(markup).toContain("Opiekun · opiekun_id · Relacja → pracownik");

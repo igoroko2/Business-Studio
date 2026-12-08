@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { EntityField } from "@business-studio/renderer";
-import { findAvailableFields, moveSelectedField, toggleSelectedField } from "./fieldList";
+import { findAvailableFields, moveSelectedField, searchEntityFields, toggleSelectedField } from "./fieldList";
 
 const fields: EntityField[] = [
   { name: "nazwa", label: "Nazwa", type: "text" },
@@ -29,6 +29,10 @@ describe("wybór i kolejność pól w Inspectorze", () => {
     expect(findAvailableFields(fields, [], "PRACOWNIK").map((field) => field.name)).toEqual([
       "opiekun_id",
     ]);
+  });
+
+  it("wyszukuje także aktualnie wybrane pole dla pojedynczego powiązania", () => {
+    expect(searchEntityFields(fields, "wartosc").map((field) => field.name)).toEqual(["wartosc"]);
   });
 
   it("nie pokazuje już wybranych pól ponownie na liście dostępnych", () => {

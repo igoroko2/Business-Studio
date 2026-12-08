@@ -29,13 +29,22 @@ export function findAvailableFields(
   query: string,
 ): EntityField[] {
   const selectedNames = new Set(selected);
-  const term = fold(query.trim());
   return fields.filter((field) => {
     if (selectedNames.has(field.name)) return false;
-    if (!term) return true;
-    const searchable = fold([field.label, field.name, field.type, field.target].filter(Boolean).join(" "));
-    return searchable.includes(term);
+    return matchesFieldQuery(field, query);
   });
+}
+
+/** Searches all fields, including an already-selected value in a single binding. */
+export function searchEntityFields(fields: readonly EntityField[], query: string): EntityField[] {
+  return fields.filter((field) => matchesFieldQuery(field, query));
+}
+
+function matchesFieldQuery(field: EntityField, query: string): boolean {
+  const term = fold(query.trim());
+  if (!term) return true;
+  const searchable = fold([field.label, field.name, field.type, field.target].filter(Boolean).join(" "));
+  return searchable.includes(term);
 }
 
 function fold(value: string): string {
