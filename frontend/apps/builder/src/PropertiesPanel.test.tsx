@@ -21,7 +21,7 @@ describe("PropertiesPanel field picker", () => {
     const blueprint = emptyBlueprint();
     blueprint.entities = [{
       ...entity,
-      fields: [...entity.fields, { name: "aktywny", label: "Aktywny", type: "boolean" }],
+      fields: [...entity.fields, { name: "aktywny", label: "Aktywny", type: "boolean" }, { name: "data", label: "Data", type: "date" }],
     }];
     blueprint.workflows = [
       {
@@ -46,6 +46,13 @@ describe("PropertiesPanel field picker", () => {
         outputs: [{ name: "active", label: "Aktywny", value_type: "boolean" }],
       },
       {
+        id: "date-defaults",
+        name: "Domyślna data",
+        trigger: { event: "manual" },
+        steps: [{ type: "set_variable", name: "date", value: "2024-02-29" }],
+        outputs: [{ name: "date", label: "Data", value_type: "date" }],
+      },
+      {
         id: "disabled-workflow",
         name: "Wyłączony workflow",
         enabled: false,
@@ -61,7 +68,7 @@ describe("PropertiesPanel field picker", () => {
         node={{
           id: "form-klient",
           type: "form",
-          props: { entity: "klient", fields: ["nazwa", "wartosc", "aktywny"], workflow_defaults: {} },
+          props: { entity: "klient", fields: ["nazwa", "wartosc", "aktywny", "data"], workflow_defaults: {} },
           children: [],
         }}
         responsiveViewport="desktop"
@@ -75,9 +82,11 @@ describe("PropertiesPanel field picker", () => {
     expect(markup).toContain('id="prop-workflow_defaults-nazwa-workflow"');
     expect(markup).toContain('id="prop-workflow_defaults-wartosc-workflow"');
     expect(markup).toContain('id="prop-workflow_defaults-aktywny-workflow"');
+    expect(markup).toContain('id="prop-workflow_defaults-data-workflow"');
     expect(markup).toContain("Domyślna nazwa");
     expect(markup).toContain("Domyślna kwota");
     expect(markup).toContain("Domyślny status");
+    expect(markup).toContain("Domyślna data");
     expect(markup).not.toContain("Wyłączony workflow");
   });
 

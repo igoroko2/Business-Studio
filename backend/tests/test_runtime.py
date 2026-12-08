@@ -790,6 +790,38 @@ def test_manual_workflow_outputs_are_bounded_and_exclude_structured_values():
     assert mismatch == {"message": "Gotowe", "large": "Gotowe"}
 
 
+def test_manual_workflow_date_outputs_require_canonical_iso_dates():
+    from core.blueprint import WorkflowOutput
+    from runtime.workflows import WorkflowExecutor
+
+    workflow = Workflow(
+        id="date_outputs",
+        name="Wyniki dat",
+        trigger=WorkflowTrigger(event="manual"),
+        steps=[{"type": "set_variable", "name": "result", "value": "ok"}],
+        outputs=[
+            WorkflowOutput(name="valid", label="Poprawna", value_type="date"),
+            WorkflowOutput(name="impossible", label="Niepoprawna", value_type="date"),
+            WorkflowOutput(name="datetime", label="Data i czas", value_type="date"),
+            WorkflowOutput(name="noncanonical", label="Niekanoniczna", value_type="date"),
+            WorkflowOutput(name="not_text", label="Nie tekst", value_type="date"),
+        ],
+    )
+
+    result = WorkflowExecutor._safe_manual_outputs(
+        workflow,
+        {
+            "valid": "2024-02-29",
+            "impossible": "2025-02-29",
+            "datetime": "2024-02-29T00:00:00Z",
+            "noncanonical": "20240229",
+            "not_text": 20240229,
+        },
+    )
+
+    assert result == {"valid": "2024-02-29"}
+
+
 def test_manual_workflow_parameters_are_validated_and_not_written_to_run_logs(blueprint, engine):
     from core.blueprint import (
         CreateRecordStep,

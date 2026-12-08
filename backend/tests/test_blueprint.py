@@ -459,6 +459,50 @@ def test_form_can_bind_compatible_manual_workflow_outputs(doc):
     assert messages(doc) == []
 
 
+def test_form_can_bind_a_declared_date_workflow_output(doc):
+    doc["entities"][0]["fields"].append({"name": "data", "label": "Data", "type": "date"})
+    doc["workflows"] = [{
+        "id": "date_default",
+        "name": "Ustaw datę",
+        "trigger": {"event": "manual"},
+        "steps": [{"type": "set_variable", "name": "date", "value": "2024-02-29"}],
+        "outputs": [{"name": "date", "label": "Data", "value_type": "date"}],
+    }]
+    doc["pages"][0]["root"]["children"].append({
+        "id": "date-form",
+        "type": "form",
+        "props": {
+            "entity": "klient",
+            "fields": ["data"],
+            "workflow_defaults": {"data": {"workflow_id": "date_default", "output": "date"}},
+        },
+    })
+
+    assert messages(doc) == []
+
+
+def test_form_rejects_a_non_date_workflow_output_for_date_field(doc):
+    doc["entities"][0]["fields"].append({"name": "data", "label": "Data", "type": "date"})
+    doc["workflows"] = [{
+        "id": "number_default",
+        "name": "Niepoprawna data",
+        "trigger": {"event": "manual"},
+        "steps": [{"type": "set_variable", "name": "value", "value": 20241208}],
+        "outputs": [{"name": "value", "label": "Wartość", "value_type": "number"}],
+    }]
+    doc["pages"][0]["root"]["children"].append({
+        "id": "date-form",
+        "type": "form",
+        "props": {
+            "entity": "klient",
+            "fields": ["data"],
+            "workflow_defaults": {"data": {"workflow_id": "number_default", "output": "value"}},
+        },
+    })
+
+    assert any("nie pasuje do pola typu" in message for message in messages(doc))
+
+
 @pytest.mark.parametrize(
     ("field_name", "output_type"),
     [("status", "text"), ("nazwa", "number"), ("nazwa", "boolean")],

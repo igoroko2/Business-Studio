@@ -1,6 +1,6 @@
 # Etap 8 — Professional Builder & UI/UX
 
-**Status:** PR #28–#41 są scalone do `main`; CI i testy PostgreSQL PR #41 przeszły. Bieżąca gałąź `codex/stage-8-chart-aggregation` (commit `cd00ba8`) dodaje wybór agregacji wykresu i walidację konfiguracji; jest wypchnięta, ale nie ma jeszcze PR ani CI. Lokalnie: backend 230 passed, 5 skipped; Vitest 185 w 24 plikach; TypeScript czterech projektów, buildy obu UI, Ruff i `git diff --check` — zaliczone. Pięć testów PostgreSQL wymaga `TEST_DATABASE_URL`; pozostały dwa ostrzeżenia deprecacyjne zależności. Oddzielna gałąź `codex/stage-8-date-output-binding` (commit `d313003`) jest również wypchnięta bez PR. Odbiór UI w przeglądarce pozostaje otwarty. Etap 8.8 jest w toku, Etap 8 nie jest ukończony.
+**Status:** PR #28–#41 są scalone do `main`; PR #41 oraz jego GitHub Actions CI i PostgreSQL integration przeszły. Bieżąca lokalna gałąź `codex/stage-8-date-output-binding` dodaje typowane, kanoniczne daty ISO jako wyjścia ręcznych workflow i wartości początkowe pól formularza. Lokalnie: backend **231 passed, 5 skipped**, Vitest **180 passed** w 24 plikach, TypeScript czterech projektów, buildy Vite obu UI, Ruff i `git diff --check` — zaliczone. Pominięte testy wymagają PostgreSQL przez `TEST_DATABASE_URL`; pozostały dwa ostrzeżenia deprecacyjne zależności. Gałąź nie została wypchnięta i nie ma PR. Odbiór UI w przeglądarce pozostaje otwarty. Etap 8.8 jest w toku, Etap 8 nie jest ukończony.
 
 ## 1. Cel i granice
 
@@ -287,7 +287,7 @@ Po całym etapie integrator może bez edycji JSON:
 - Osadzone lub osobne okno Preview ma nadal uruchamiać rzeczywisty Runtime, nie imitację Canvas.
 - Makiety pokazują funkcje z kilku etapów. W Etapie 8 mogą być widoczne wyłącznie narzędzia działające lub jawnie oznaczone jako przyszłe.
 - Interaktywny browser pozostaje wyłączony na prośbę użytkownika; ręczne klikanie i odbiór UI wykonuje użytkownik.
-- Następny krok: użytkownik tworzy draft PR-y z obu wypchniętych gałęzi i sprawdza CI. Po scaleniu oczekujących zmian kontynuować 8.8 przez pozostałe powiązania komponentów z danymi, a następnie wykonać odbiór 8.7 na syntetycznym mini CRM. Test publikacji/deploymentu pozostaje zablokowany bez bezpiecznego planu dostępu Deployment Managera; nie montować Docker socketu jako obejścia. Ręczny odbiór UI i test Raspberry Pi nie zostały wykonane.
+- Następny krok: użytkownik tworzy draft PR z `codex/stage-8-field-picker`, sprawdza CI i odbiera UI we własnej przeglądarce. Kontynuować 8.8 przez powiązania komponentów z danymi i wynikami workflow; następnie wykonać odbiór 8.7 na syntetycznym mini CRM. Test publikacji/deploymentu pozostaje zablokowany bez bezpiecznego planu dostępu Deployment Managera; nie montować Docker socketu jako obejścia. Ręczny odbiór UI i test Raspberry Pi nie zostały wykonane.
 
 ### Kontynuacja 8.8 po scaleniu PR #39 — filtr i etykiety relacji w tabelach
 
@@ -300,21 +300,20 @@ Po całym etapie integrator może bez edycji JSON:
 - Lokalnie: backend **217 passed, 5 skipped**; Vitest **165 passed** w 22 plikach; Ruff, `git diff --check`, TypeScript czterech projektów i buildy Vite Buildera/Runtime UI — zaliczone. Pięć testów PostgreSQL pominięto bez `TEST_DATABASE_URL`; pozostały dwa ostrzeżenia deprecacyjne. Nie wykonano CI ani ręcznego odbioru w przeglądarce.
 - 8.8 pozostaje częściowy: panel źródła encji i podstawowe selektory pól już działają, lecz brakuje m.in. powiązania komponentów z wynikami workflow/zmiennymi. Etap 8 i odbiór 8.7 pozostają otwarte.
 
-### Kontynuacja 8.8 — wyniki workflow jako wartości początkowe formularza
+### Kontynuacja 8.8 — wyniki workflow jako wartości początkowe formularza (PR #41)
 
-- Na wypchniętej gałęzi `codex/stage-8-form-output-binding` Inspector udostępnia wybór aktywnego workflow ręcznego i jego zadeklarowanego wyniku osobno dla każdego wybranego pola formularza; czeka na draft PR i CI.
-- Katalog i walidator Blueprintu wymagają zgodnego typu: tekst do pól tekstowych, liczba do pól integer/decimal, boolean do boolean. Nie są obsługiwane pola relacyjne, enum, data ani datetime; mapowanie ID relacji i walidacja dowolnych wartości enum wymagają osobnego projektu.
+- PR #41 z gałęzi `codex/stage-8-form-output-binding` został scalony do `main`. Inspector udostępnia wybór aktywnego workflow ręcznego i jego zadeklarowanego wyniku osobno dla każdego wybranego pola formularza.
+- Katalog i walidator Blueprintu wymagają zgodnego typu: tekst do pól tekstowych, liczba do pól integer/decimal, boolean do boolean. PR #41 nie obejmował dat; ich obsługa jest przedmiotem bieżącej kontynuacji poniżej. Pola relacyjne, enum i datetime pozostają nieobsługiwane; mapowanie ID relacji i walidacja wartości enum wymagają osobnego projektu.
 - Renderer używa wartości tylko wtedy, gdy jest ona zgodna z typem i ograniczeniami długości/zakresu. Wartość trafia do formularza jako początkowa; po ręcznej edycji przez użytkownika późniejsze wyniki workflow nie nadpisują wpisu. Po zapisie formularz wraca do swoich domyślnych wartości.
 - Powiązania odnoszą się wyłącznie do jawnych wyjść ręcznych i nie odczytują historii workflow. Wartości są nadal odpowiedzią bieżącej sesji Preview; nie są zapisywane w Blueprintu, bazie ani historii.
 - Dodano testy walidacji poprawnych/niezgodnych powiązań, selektorów Inspectora, filtracji workflow, zgodności wartości w Rendererze oraz zachowania powiązań po usunięciu pola z formularza.
 - Lokalnie: backend **228 passed, 5 skipped**; Vitest **180 passed** w 24 plikach; TypeScript czterech projektów, buildy Vite obu UI i Ruff — zaliczone. Pominięte testy wymagają PostgreSQL przez `TEST_DATABASE_URL`; CI i odbiór wizualny pozostają niewykonane.
 - 8.8 pozostaje częściowy. Dalsza praca obejmuje test aktualizacji wartości bez utraty ręcznego wpisu, pozostałe wiązania komponentów/źródeł danych oraz odbiór całego 8.8; Etap 8 i odbiór 8.7 pozostają otwarte.
 
-### Kontynuacja 8.8 — agregacje danych wykresu
+### Kontynuacja 8.8 — typowane daty jako wyniki workflow
 
-- Bieżąca gałąź `codex/stage-8-chart-aggregation` dodaje wybór agregacji `count`, `sum`, `avg`, `min` i `max` do wspólnego katalogu komponentów.
-- Builder pokazuje pole wartości tylko dla agregacji liczbowych. Przy zmianie encji dobiera `sum`, jeśli jest dostępne pole liczbowe, albo `count`, jeśli encja ma wyłącznie pola nieliczbowe. Zmiana na `count` czyści pole wartości; wybór agregacji liczbowej dobiera pierwsze pole liczbowe, jeśli żadne nie było wybrane.
-- Blueprint wymaga pola liczbowego dla agregacji innych niż `count`. Renderer oblicza wartość dla każdej grupy; zachowuje zgodność ze starszym Blueprintem bez `aggregate` (suma z polem wartości, licznik bez pola).
-- Testy obejmują obliczenia grup, zerowanie niefinitywnych danych liczbowych, zachowanie zgodności wstecznej, walidację Blueprintu, ustawienia domyślne i widok Inspectora.
-- Lokalnie: backend **230 passed, 5 skipped**, Vitest **185 passed** w 24 plikach, TypeScript czterech projektów, buildy Vite obu UI, Ruff i `git diff --check` — zaliczone. Pięć testów wymaga `TEST_DATABASE_URL`; pozostały dwa ostrzeżenia deprecacyjne zależności. Gałąź nie ma jeszcze PR ani CI.
-- Etap 8.8 pozostaje częściowy; wymagane są dalsze wiązania komponentów z rekordami/relacjami, CI oraz ręczny odbiór UI.
+- Bieżąca gałąź `codex/stage-8-date-output-binding` opiera się na scalonym PR #41 (merge commit `21bfd9a`).
+- Dodano typ `date` do kontraktu wyników Blueprint i selektora Buildera. Runtime ujawnia tylko kanoniczne daty `YYYY-MM-DD`, które można sparsować jako rzeczywisty dzień kalendarzowy; daty niemożliwe, znaczniki czasu, zapisy niekanoniczne i wartości o innym typie są pomijane.
+- Data może być wiązana tylko z polem typu `date`; Renderer dodatkowo sprawdza wartość przed wstawieniem jej do kontrolki HTML `input type="date"`.
+- Testy regresyjne obejmują kontrakt Blueprint, sanitizację Runtime, wybór i walidację po stronie frontendu, Inspector oraz Renderer. Pełna lokalna weryfikacja: backend **231 passed, 5 skipped**, Vitest **180 passed** w 24 plikach, TypeScript czterech projektów, buildy Vite obu UI, Ruff i `git diff --check` — zaliczone. Pominięte testy wymagają PostgreSQL przez `TEST_DATABASE_URL`; pozostały dwa ostrzeżenia deprecacyjne zależności.
+- Etap 8.8 pozostaje częściowy; wiązania encji/relacji, inne źródła danych, CI dla tej gałęzi i ręczny odbiór UI nadal wymagają pracy.

@@ -199,11 +199,12 @@ describe("layout rendered from Blueprint", () => {
       type: "form",
       props: {
         entity: "client",
-        fields: ["name", "amount", "active"],
+        fields: ["name", "amount", "active", "started"],
         workflow_defaults: {
           name: { workflow_id: "defaults", output: "name" },
           amount: { workflow_id: "defaults", output: "amount" },
           active: { workflow_id: "defaults", output: "active" },
+          started: { workflow_id: "defaults", output: "started" },
         },
       },
       children: [],
@@ -220,10 +221,11 @@ describe("layout rendered from Blueprint", () => {
               { name: "name", label: "Nazwa", type: "text" },
               { name: "amount", label: "Kwota", type: "decimal" },
               { name: "active", label: "Aktywny", type: "boolean" },
+              { name: "started", label: "Data rozpoczęcia", type: "date" },
             ],
           }],
           mode: "runtime",
-          workflowOutputs: { defaults: { name: "Nowy klient", amount: 125.5, active: true } },
+          workflowOutputs: { defaults: { name: "Nowy klient", amount: 125.5, active: true, started: "2024-02-29" } },
         }}
       />,
     );
@@ -231,6 +233,7 @@ describe("layout rendered from Blueprint", () => {
     expect(html).toContain('name="name" type="text" value="Nowy klient"');
     expect(html).toContain('name="amount" type="number" step="any" value="125.5"');
     expect(html).toContain('name="active" type="checkbox" checked=""');
+    expect(html).toContain('name="started" type="date" value="2024-02-29"');
   });
 
   it("snaps Canvas dimensions to the configured grid and respects limits", () => {
