@@ -1,0 +1,84 @@
+import type { Entity, WorkflowStep, WorkflowTrigger } from "@business-studio/renderer";
+
+const VARIABLE_NAME = /^[a-z][a-z0-9_]{0,62}$/;
+
+function addIfValid(target: Set<string>, value: string | null | undefined): void {
+  if (typeof value === "string" && VARIABLE_NAME.test(value)) target.add(value);
+}
+
+function collectFromSequence(steps: WorkflowStep[]): Set<string> {
+  const names = new Set<string>();
+  for (const step of steps) {
+    for (const name of collectGuaranteedFromStep(step)) names.add(name);
+  }
+  return names;
+}
+
+function intersection(left: Set<string>, right: Set<string>): Set<string> {
+  return new Set([...left].filter((name) => right.has(name)));
+}
+
+function collectGuaranteedFromStep(step: WorkflowStep): Set<string> {
+  const names = new Set<string>();
+  switch (step.type) {
+    case "set_variable":
+      addIfValid(names, step.name);
+      break;
+    case "query_records":
+      addIfValid(names, step.variable);
+      break;
+    case "integration_call":
+      addIfValid(names, step.result_variable);
+      break;
+    case "branch": {
+      return intersection(collectFromSequence(step.then_steps), collectFromSequence(step.else_steps));
+    }
+    case "for_each":
+      // The loop can run zero times, so its body does not guarantee values afterward.
+      break;
+    case "try_catch":
+      // Either branch may run; only variables assigned on both paths are guaranteed.
+      return intersection(collectFromSequence(step.try_steps), collectFromSequence(step.catch_steps));
+    case "create_record":
+    case "update_record":
+    case "delete_record":
+      break;
+  }
+  return names;
+}
+
+export function collectWorkflowVariableNames(steps: WorkflowStep[]): string[] {
+  return [...collectFromSequence(steps)];
+}
+
+export function workflowTriggerReferences(trigger: WorkflowTrigger, entities: Entity[]): string[] {
+  const references = ["trigger.event"];
+  if (trigger.event.startsWith("record.") && trigger.entity) {
+    references.push("trigger.entity", "trigger.record.id");
+    const entity = entities.find((candidate) => candidate.name === trigger.entity);
+    for (const field of entity?.fields ?? []) references.push(`trigger.record.${field.name}`);
+  }
+  return references;
+}
+
+export function workflowReferencesForStep(
+  trigger: WorkflowTrigger,
+  entities: Entity[],
+  previousSteps: WorkflowStep[],
+  inheritedVariables: string[] = [],
+): string[] {
+  const variables = new Set<string>();
+  inheritedVariables.forEach((name) => addIfValid(variables, name));
+  collectWorkflowVariableNames(previousSteps).forEach((name) => addIfValid(variables, name));
+  return [
+    ...workflowTriggerReferences(trigger, entities),
+    ...[...variables].map((name) => `variables.${name}`),
+  ];
+}
+
+export function variableNamesFromReferences(references: string[]): string[] {
+  return [...new Set(references.flatMap((reference) => {
+    const match = /^variables\.([a-z][a-z0-9_]{0,62})(?:\.|$)/.exec(reference);
+    return match?.[1] ? [match[1]] : [];
+  }))];
+}

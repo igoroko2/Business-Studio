@@ -22,7 +22,7 @@ describe("WorkflowPanel visual configuration", () => {
           enabled: true,
           trigger: { event: "record.created", entity: "customer" },
           steps: [
-            { type: "create_record", entity: "customer", values: { name: { ref: "trigger.record.name" } } },
+            { type: "create_record", entity: "customer", values: { name: { ref: "trigger.record.name" }, active: { ref: "trigger.record.active" } } },
             { type: "branch", condition: { ref: "trigger.record.active", operator: "eq", value: true }, then_steps: [], else_steps: [] },
           ],
         }]}
@@ -37,6 +37,7 @@ describe("WorkflowPanel visual configuration", () => {
 
     expect(markup).toContain("Pole / referencja");
     expect(markup).toContain("Wartość z danych");
+    expect(markup).toContain('aria-label="Aktywny — wybierz referencję"');
     expect(markup).toContain("Jeśli warunek jest spełniony");
     expect(markup).toContain("Początek workflow: Utworzenie rekordu · Klient");
     expect(markup).toContain("Przepływ automatyzacji");
@@ -92,6 +93,37 @@ describe("WorkflowPanel visual configuration", () => {
     expect(markup).toContain("Spróbuj wykonać");
     expect(markup).toContain("Jeśli wystąpi błąd");
     expect(markup).not.toContain("Zaawansowana konfiguracja kroku integracji");
+  });
+
+  it("offers trigger fields and variables produced by earlier workflow steps", () => {
+    const markup = renderToStaticMarkup(
+      <WorkflowPanel
+        workflows={[{
+          id: "manual-data",
+          name: "Dane do kroku",
+          trigger: { event: "manual" },
+          steps: [
+            { type: "query_records", entity: "customer", variable: "customers", limit: 10 },
+            { type: "set_variable", name: "result", value: { ref: "variables.customers" } },
+            { type: "branch", condition: { ref: "variables.customers", operator: "is_set" }, then_steps: [], else_steps: [] },
+          ],
+        }]}
+        entities={entities}
+        roles={[]}
+        previewId={null}
+        previewKey=""
+        previewCurrent={false}
+        onChange={() => undefined}
+      />,
+    );
+
+    expect(markup).toContain('aria-label="Wartość — wybierz referencję"');
+    expect(markup).toContain('value="variables.customers"');
+    expect(markup).toContain("Zmienna workflow: customers");
+    expect(markup).toContain("Wyzwalacz: typ zdarzenia");
+    expect(markup).toContain('aria-label="Warunek — pole lub referencja"');
+    expect(markup).toContain("Własna ścieżka danych");
+    expect(markup).not.toContain('value="trigger.record.id"');
   });
 
   it("keeps test execution disabled until the current blueprint has an active preview", () => {

@@ -814,6 +814,29 @@ body {
   font-size: 12px;
 }
 
+.bs-workflow-reference-picker {
+  display: grid;
+  gap: 6px;
+}
+
+.bs-workflow-reference-picker > small {
+  color: var(--warning-text, var(--muted));
+}
+
+.bs-workflow-reference-advanced {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.bs-workflow-reference-advanced summary {
+  cursor: pointer;
+}
+
+.bs-workflow-reference-advanced input {
+  width: 100%;
+  margin-top: 6px;
+}
+
 .bs-workflow-reference-toggle {
   display: flex;
   align-items: center;

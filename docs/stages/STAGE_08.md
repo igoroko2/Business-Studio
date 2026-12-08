@@ -1,6 +1,6 @@
 # Etap 8 — Professional Builder & UI/UX
 
-**Status:** PR #28–#39 są scalone do `main` (merge #39: `c6dbc59a18cbff4d0c6cc583f83bf48208f04016`). PR #37 dodał serwerową paginację, PR #38 wybór relacji z wyszukiwaniem, a PR #39 edycję i usuwanie rekordów. Wszystkie 5 kontroli PR #39 przeszło. Gałąź `codex/stage-8-field-picker` usprawnia Inspector, wyłącza nieaktywne przyciski w Runtime i dodaje paginowaną historię rewizji projektu. Lokalnie: backend 213 passed, 5 skipped (testy wymagają `TEST_DATABASE_URL`), Vitest 148, TypeScript czterech projektów, oba buildy Vite i Ruff — zaliczone. TestClient wymaga dostępu do loopback; poza sandboxem działa poprawnie. Kandydat nie ma jeszcze PR/CI. Ręczny odbiór UI pozostaje otwarty. 8.0–8.2 ukończone, 8.3–8.6 częściowo wdrożone, a odbiór 8.7 pozostaje otwarty.
+**Status:** PR #28–#39 są scalone do `main`; użytkownik potwierdził scalanie PR #39. Bieżąca gałąź `codex/stage-8-field-picker` rozwija Inspector i Data Binding Designer: dostępne klawiaturą zakładki, historię rewizji, typowane filtry tabeli i wizualny wybór referencji workflow. Frontend lokalnie: Vitest 157, TypeScript czterech projektów, buildy Vite obu UI i `git diff --check` — zaliczone. Backend i Ruff nie były ponownie uruchamiane po bieżących zmianach frontendu; wcześniejsze testy tej gałęzi: backend 213 passed, 5 skipped (PostgreSQL wymaga `TEST_DATABASE_URL`), Ruff zaliczone. Nie utworzono PR ani nie uruchomiono CI; odbiór UI pozostaje otwarty. Etap 8.8 jest w toku, Etap 8 nie jest ukończony.
 
 ## 1. Cel i granice
 
@@ -233,6 +233,15 @@ Business Studio jest wewnętrznym narzędziem firmy wdrożeniowej, nie publiczny
 - Wartość relacji porównuje identyfikator rekordu encji docelowej; w tej wersji Builder informuje o tym i nadal nie ma wizualnego selektora rekordu relacyjnego.
 - Weryfikacja: Vitest **153 passed**; TypeScript dla komponentów, renderera, Buildera i Runtime UI; buildy Vite obu UI; `git diff --check` — zaliczone. Backend bez zmian. CI i ręczny odbiór UI pozostają otwarte.
 
+### Data Binding Designer — referencje workflow
+
+- Edytor wartości workflow może przejść na tryb referencji bez wstawiania domyślnej, potencjalnie błędnej wartości. Użytkownik wybiera dostępne źródło z listy; wartości pokazują etykiety dla zdarzenia, encji, pól rekordu i zmiennych.
+- Lista pól rekordu zależy od wyzwalacza. Zmienna wyniku jest wybieralna dopiero po kroku, który ją tworzy; kroki w zagnieżdżeniu dziedziczą dostępne zmienne zgodnie z przepływem.
+- Z warunku IF/ELSE i `try/catch` na zewnątrz udostępniane są tylko zmienne gwarantowane w obu ścieżkach. Zmienna pętli jest dostępna wyłącznie w jej ciele, a zmienna błędu wyłącznie w `catch`.
+- Niezgodna lub starsza własna ścieżka pozostaje widoczna i edytowalna w trybie zaawansowanym. Ten wybór nadal opiera się na ścieżkach Blueprint; nie wykonuje SQL ani kodu dostarczonego przez użytkownika.
+- Weryfikacja lokalna: Vitest **157 passed** w 22 plikach; TypeScript components, renderer, Builder i Runtime UI; buildy Vite obu UI; `git diff --check` — zaliczone. Backend i Ruff nie były ponownie uruchamiane, bo bieżąca zmiana dotyczy frontendu.
+- Pozostają: wizualny projektant źródeł encji/relacji, wiązanie komponentów UI z parametrami i wynikami workflow, wybór konkretnego rekordu relacji oraz ręczny odbiór. Z tego powodu 8.8 pozostaje częściowy.
+
 ## 7. Kryteria akceptacji Etapu 8
 
 Po całym etapie integrator może bez edycji JSON:
@@ -263,4 +272,4 @@ Po całym etapie integrator może bez edycji JSON:
 - Osadzone lub osobne okno Preview ma nadal uruchamiać rzeczywisty Runtime, nie imitację Canvas.
 - Makiety pokazują funkcje z kilku etapów. W Etapie 8 mogą być widoczne wyłącznie narzędzia działające lub jawnie oznaczone jako przyszłe.
 - Interaktywny browser pozostaje wyłączony na prośbę użytkownika; ręczne klikanie i odbiór UI wykonuje użytkownik.
-- Następny krok: utworzyć draft PR dla `codex/stage-8-table-ux` i zweryfikować CI. Po scaleniu dokończyć odbiór 8.7: proces mini CRM i checklistę ręczną użytkownika. Test publikacji/deploymentu pozostaje zablokowany bez bezpiecznego planu dostępu Deployment Managera; nie montować Docker socketu jako obejścia. Ręczny odbiór UI i test Raspberry Pi nie zostały wykonane.
+- Następny krok: użytkownik tworzy draft PR z `codex/stage-8-field-picker`, sprawdza CI i odbiera UI we własnej przeglądarce. Po scaleniu dokończyć 8.8 (wizualne źródła encji/relacji, wiązania komponentów z workflow i selektor rekordów relacyjnych), a następnie wymagany odbiór 8.7 na syntetycznym mini CRM. Test publikacji/deploymentu pozostaje zablokowany bez bezpiecznego planu dostępu Deployment Managera; nie montować Docker socketu jako obejścia. Ręczny odbiór UI i test Raspberry Pi nie zostały wykonane.

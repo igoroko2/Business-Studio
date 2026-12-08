@@ -3,9 +3,9 @@
 ## Aktualny etap
 
 - **Etap:** 8 — Professional Builder & UI/UX.
-- **Podetap:** 8.4 — ergonomia Inspectora i powiązań danych. PR #28–#39 są scalone; 8.0–8.2 ukończone, 8.3–8.6 częściowo wdrożone, 8.7 (odbiór) otwarty.
+- **Podetap:** 8.8 — Data Binding Designer, częściowo wdrożony. PR #28–#39 są scalone; użytkownik potwierdził scalanie PR #39. Etap 8 i odbiór 8.7 pozostają otwarte.
 - **Baza audytu:** `main` po scaleniu PR #39, commit `c6dbc59a18cbff4d0c6cc583f83bf48208f04016`.
-- **Bieżąca gałąź:** `codex/stage-8-field-picker` rozwija Inspector: wyszukiwany wybór pól, jawna kolejność, ostrzeżenia formularza i dostępne klawiaturą zakładki ARIA. Wartość filtra tabeli dobiera kontrolkę do typu pola, a wybór pola resetuje starą wartość i ustawia zgodny operator. Lokalny Canvas porównuje liczby tak jak Runtime API. Runtime wyłącza przyciski bez akcji. Historia projektu przegląda i przywraca niezmienne rewizje stronicowane po 25 pozycji. Lokalnie: backend 213 passed, 5 skipped (testy wymagają `TEST_DATABASE_URL`), Vitest 153, TypeScript czterech projektów, buildy Vite obu UI, Ruff. TestClient wymaga dostępu do loopback; w sandboxie blokował się podczas inicjalizacji Windows Proactor socketpair, poza sandboxem działa poprawnie. PR i CI tej gałęzi nie istnieją; ręczny odbiór UI pozostaje otwarty.
+- **Bieżąca gałąź:** `codex/stage-8-field-picker` rozwija Inspector i wiązania workflow: wyszukiwany wybór pól, jawna kolejność, ostrzeżenia formularza, dostępne klawiaturą zakładki ARIA, typowane filtry tabeli oraz listy referencji z wyzwalacza i wcześniejszych kroków. Wybór referencji pokazuje nazwy zrozumiałe dla użytkownika; własna ścieżka pozostaje w zaawansowanym edytorze. Zasięg uwzględnia zmienne dostępne w obu gałęziach warunku, element pętli i zmienną błędu w catch. Runtime wyłącza przyciski bez akcji, a historia projektu przywraca niezmienne rewizje stronicowane po 25 pozycji. Najnowsza lokalna weryfikacja frontendu: Vitest 157, TypeScript czterech projektów, buildy Vite obu UI i `git diff --check` — zaliczone. Backend i Ruff nie były ponownie uruchamiane po zmianach wyłącznie w Builderze; wcześniejszy wynik gałęzi: backend 213 passed, 5 skipped (testy PostgreSQL wymagają `TEST_DATABASE_URL`) oraz Ruff zaliczone. TestClient wymaga dostępu do loopback; w sandboxie blokował się podczas inicjalizacji Windows Proactor socketpair, poza sandboxem działa poprawnie. Nie utworzono PR ani nie uruchomiono CI; ręczny odbiór UI pozostaje otwarty.
 - **PR #37:** scalony 2026-12-08. CI #132 oraz PostgreSQL integration #27 przeszły.
 - **PR #38:** scalony 2026-12-08; commit `813c42d` jest przodkiem `origin/main`. CI run `48109534088` oraz PostgreSQL integration run `48109534147` przeszły.
 - **PR #39:** scalony 2026-12-08 do `c6dbc59`. CI run `48112753427` oraz PostgreSQL integration run `48112753418` przeszły; 5/5 kontroli zakończonych sukcesem.
@@ -177,7 +177,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Użytkownik tworzy draft PR z gałęzi `codex/stage-8-field-picker` i sprawdza jego CI oraz UI w swojej przeglądarce. Po scaleniu kontynuować pozostałe poprawki 8.4–8.6, a potem przygotować odbiór 8.7 na syntetycznym mini CRM. Przygotować checklistę publikacji i testowego wdrożenia. Deployment Manager nie jest włączony w Compose urządzenia testowego; nie montować Docker socketu jako obejścia. Nie wykonano testu wizualnego w przeglądarce ani testu Raspberry Pi.
+Użytkownik tworzy draft PR z gałęzi `codex/stage-8-field-picker`, sprawdza CI i odbiera UI we własnej przeglądarce. Po scaleniu kontynuować 8.8: wizualne źródła encji/relacji, wiązanie komponentów z workflow i selektor rekordów relacyjnych. Następnie zamknąć pozostałe kryteria Etapu 8 oraz przeprowadzić odbiór 8.7 na syntetycznym mini CRM. Przygotować checklistę publikacji i testowego wdrożenia. Deployment Manager nie jest włączony w Compose urządzenia testowego; nie montować Docker socketu jako obejścia. Nie wykonano testu wizualnego w przeglądarce ani testu Raspberry Pi.
 
 ## Postęp po scaleniu PR #39 — Inspector i spójność modelu
 
@@ -188,3 +188,11 @@ Użytkownik tworzy draft PR z gałęzi `codex/stage-8-field-picker` i sprawdza j
 - Build Vite uruchomiony początkowo z katalogu repozytorium zakończył się błędem braku `index.html`; po uruchomieniu z katalogów obu aplikacji buildy przeszły. Nie jest to błąd produktu.
 - Nie uruchomiono CI, nie utworzono PR i nie wykonano odbioru w przeglądarce. Następny krok GitHub wykonuje użytkownik.
 - Zmiana jest zgodna z bazowymi TXT: Business Studio pozostaje niezależną platformą, używa wspólnego wersjonowanego Blueprintu, a żadna zmiana nie dotyczy CCRM, Smart Home Registry, produkcyjnych danych ani infrastruktury.
+
+## Postęp Data Binding Designer — gałąź po PR #39
+
+- PR #39 został scalony przez użytkownika. Bieżące poprawki nadal są na `codex/stage-8-field-picker`; nie utworzono ani nie scalono PR.
+- Wartości workflow można przełączać na tryb referencji, a wybór prezentuje etykiety dla typu zdarzenia, encji, ID/pól rekordu wyzwalacza i zmiennych workflow. Własne ścieżki pozostają edytowalne w sekcji zaawansowanej.
+- Lista uwzględnia jedynie zmienne z kroków wcześniejszych w przepływie. Zagnieżdżone gałęzie udostępniają zmienne gwarantowane w obu ścieżkach; pętla udostępnia zmienną bieżącego elementu tylko w jej wnętrzu; zmienna błędu jest dostępna w `catch`.
+- Frontend: Vitest **157 passed** w 22 plikach; TypeScript components, renderer, Builder i Runtime UI; buildy Vite Buildera i Runtime UI oraz `git diff --check` — zaliczone. Zmiany dotyczą wyłącznie frontendu; backend i Ruff nie były ponownie uruchamiane.
+- CI PR, ręczny odbiór UI i E2E nie zostały wykonane. Pełny wizualny projektant encji/relacji, wiązanie komponentów z wynikami workflow oraz wybór rekordu dla relacji pozostają otwarte; Etapu 8.8 nie oznaczono jako ukończonego.

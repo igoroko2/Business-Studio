@@ -1,0 +1,50 @@
+import { describe, expect, it } from "vitest";
+
+import type { WorkflowStep, WorkflowTrigger } from "@business-studio/renderer";
+import { collectWorkflowVariableNames, variableNamesFromReferences, workflowReferencesForStep } from "./workflowReferences";
+
+const trigger: WorkflowTrigger = { event: "record.created", entity: "customer" };
+const entities = [{ name: "customer", label: "Klient", fields: [{ name: "name", label: "Nazwa", type: "text" as const }] }];
+
+describe("workflow reference options", () => {
+  it("lists only references available from the active trigger", () => {
+    expect(workflowReferencesForStep(trigger, entities, [])).toEqual([
+      "trigger.event",
+      "trigger.entity",
+      "trigger.record.id",
+      "trigger.record.name",
+    ]);
+    expect(workflowReferencesForStep({ event: "manual" }, entities, [])).toEqual(["trigger.event"]);
+  });
+
+  it("offers variables guaranteed by earlier steps across conditional paths", () => {
+    const previous: WorkflowStep[] = [
+      { type: "query_records", entity: "customer", variable: "customers", limit: 10 },
+      {
+        type: "branch",
+        condition: { ref: "trigger.event", operator: "is_set" },
+        then_steps: [{ type: "set_variable", name: "summary", value: "ok" }],
+        else_steps: [{ type: "integration_call", integration: "sync", result_variable: "response" }],
+      },
+    ];
+
+    expect(collectWorkflowVariableNames(previous)).toEqual(["customers"]);
+    expect(workflowReferencesForStep({ event: "manual" }, entities, previous)).toEqual([
+      "trigger.event",
+      "variables.customers",
+    ]);
+  });
+
+  it("propagates loop variables into nested steps and accepts only valid names", () => {
+    const nested: WorkflowStep[] = [{
+      type: "for_each",
+      items: { ref: "variables.customers" },
+      item_variable: "customer",
+      steps: [{ type: "set_variable", name: "", value: null }],
+    }];
+
+    expect(collectWorkflowVariableNames(nested)).toEqual([]);
+    expect(workflowReferencesForStep({ event: "manual" }, entities, [], ["customer"]).at(-1)).toBe("variables.customer");
+    expect(variableNamesFromReferences(["variables.customer.name", "variables.customer", "trigger.event"])).toEqual(["customer"]);
+  });
+});
