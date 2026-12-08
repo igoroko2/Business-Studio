@@ -84,3 +84,9 @@ Advisories z tego ponownego raportu:
 | [GHSA-rq7h-c2jc-7f22](https://github.com/advisories/GHSA-rq7h-c2jc-7f22) | moderate | `vite` | Vite: Files outside `server.fs.allow` could be served when project paths match system paths on non-Windows machine | `<=6.4.3` |
 | [GHSA-v6wh-96g9-6wx3](https://github.com/advisories/GHSA-v6wh-96g9-6wx3) | moderate | `vite` | launch-editor: NTLMv2 hash disclosure via UNC path handling on Windows | `<=6.4.2` |
 | [GHSA-9jrq-w75r-8gcw](https://github.com/advisories/GHSA-9jrq-w75r-8gcw) | low | `vite` | Vite: Cross origin script execution through Vite custom middleware | `<=6.4.3` |
+
+## Skan po aktualizacji major
+
+- CI run `48063489228` na commicie `b0ae0b13` przeskanował wygenerowany lockfile z `vite@8.4.2`, `vitest@5.1.2` i `@vitejs/plugin-react@6.3.1`: npm zgłosił **0 podatności** na wszystkich poziomach; pip-audit zgłosił **0 podatności** w 40 pakietach.
+- Raport CI zawierał `package-lock.json` o SHA-256 `6DB89AB992B7C766B89A3F0BD450B9B554941141F258E090045127205F3C882E`; ten sam plik jest dodawany do repozytorium. PR CI sprawdzi `npm ci`, oba obrazy Docker oraz ponowi audyt już na lockfile z repozytorium.
+- Decyzja dla wszystkich advisory powyżej: **naprawione aktualizacją zależności**, bez wyjątków. Status opiera się na skanie wszystkich poziomów; nie oznacza braku przyszłych podatności ani nie zastępuje ponownego audytu w CI PR.

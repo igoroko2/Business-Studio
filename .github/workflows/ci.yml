@@ -38,9 +38,7 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22'
-      # Brak package-lock.json w repozytorium, wiec 'npm ci' nie zadziala.
-      # Po dodaniu lockfile zamienic na 'npm ci' (patrz docs/audit/CI_SECURITY_POLICY.md).
-      - run: npm install
+      - run: npm ci
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
@@ -70,7 +68,7 @@ jobs:
 
       - name: pip-audit (raportowanie)
         run: |
-          python -m pip install pip-audit
+          python -m pip install pip-audit==2.10.1
           set +e
           python -m pip_audit -r requirements-dev.txt -f json -o pip-audit.json 2> pip-audit.err
           rc=$?
@@ -102,8 +100,6 @@ jobs:
 
       - name: npm audit (raportowanie, wszystkie poziomy)
         run: |
-          # Wstepny lockfile zostanie zastapiony plikiem package-lock.json sprawdzonym w repozytorium.
-          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
           set +e
           npm audit --json > npm-audit.json 2> npm-audit.err
           rc=$?
