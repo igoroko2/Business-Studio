@@ -11,8 +11,10 @@ import {
   findParent,
   RenderView,
   SampleDataSource,
+  PAGE_MENU_ICONS,
   type ApplicationTheme,
   type Blueprint,
+  type PageMenuIcon,
 } from "@business-studio/renderer";
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 
@@ -23,7 +25,15 @@ import { WorkflowPanel } from "./WorkflowPanel";
 import { RolesPanel } from "./RolesPanel";
 import { ThemePanel } from "./ThemePanel";
 import { PropertiesPanel } from "./PropertiesPanel";
-import { createReducer, currentPage, initialState, type BuilderState } from "./state";
+import {
+  canSetPageMenuParent,
+  createReducer,
+  currentPage,
+  initialState,
+  isValidPagePath,
+  isReservedPagePath,
+  type BuilderState,
+} from "./state";
 import { isLayerLocked, loadLayerState, omitHiddenLayers, saveLayerState } from "./layers";
 import {
   loadBuilderPreferences,
@@ -1205,10 +1215,22 @@ function Pages({
   const [title, setTitle] = useState("");
   const selectedPage = state.blueprint.pages.find((page) => page.id === state.pageId);
   const [pageTitle, setPageTitle] = useState(selectedPage?.title ?? "");
+  const [pagePath, setPagePath] = useState(selectedPage?.path ?? "");
 
   useEffect(() => {
     setPageTitle(selectedPage?.title ?? "");
-  }, [selectedPage?.id, selectedPage?.title]);
+    setPagePath(selectedPage?.path ?? "");
+  }, [selectedPage?.id, selectedPage?.title, selectedPage?.path]);
+
+  const normalizedPath = pagePath.trim();
+  const duplicatePath = selectedPage !== undefined && state.blueprint.pages.some(
+    (page) => page.id !== selectedPage.id && page.path === normalizedPath,
+  );
+  const pathError = isReservedPagePath(normalizedPath)
+    ? "Ta ścieżka jest zarezerwowana przez endpointy Studio/Runtime."
+    : !isValidPagePath(normalizedPath)
+      ? "Użyj ścieżki rozpoczynającej się od /, bez spacji i końcowego ukośnika."
+    : duplicatePath ? "Ta ścieżka jest już przypisana do innej strony." : null;
 
   return (
     <div className="bs-pages">
@@ -1222,7 +1244,11 @@ function Pages({
               aria-current={p.id === state.pageId ? "page" : undefined}
               onClick={() => dispatch({ type: "selectPage", pageId: p.id })}
             >
-              <span>{p.title}</span>
+              <span>
+                {p.menu_icon && <span className="bs-page-icon" aria-hidden="true">{PAGE_MENU_ICONS.find((icon) => icon.id === p.menu_icon)?.glyph}</span>}
+                {p.menu_parent_id && <span className="bs-page-child-mark" aria-hidden="true">↳ </span>}
+                {p.title}
+              </span>
               <code>{p.path}</code>
               {p.in_menu === false && <small>Poza menu</small>}
             </button>
@@ -1250,7 +1276,12 @@ function Pages({
           className="bs-page-settings"
           onSubmit={(event) => {
             event.preventDefault();
-            dispatch({ type: "updatePage", pageId: selectedPage.id, changes: { title: pageTitle } });
+            if (pathError) return;
+            dispatch({
+              type: "updatePage",
+              pageId: selectedPage.id,
+              changes: { title: pageTitle, path: normalizedPath },
+            });
           }}
         >
           <h5>Ustawienia strony</h5>
@@ -1263,6 +1294,60 @@ function Pages({
             onChange={(event) => setPageTitle(event.target.value)}
           />
           <p className="bs-page-help">Nagłówek zawartości edytujesz bezpośrednio na Canvas.</p>
+          <label htmlFor="bs-page-path">Ścieżka URL</label>
+          <input
+            id="bs-page-path"
+            maxLength={240}
+            required
+            aria-invalid={Boolean(pathError)}
+            aria-describedby={pathError ? "bs-page-path-error" : "bs-page-path-help"}
+            value={pagePath}
+            onChange={(event) => setPagePath(event.target.value)}
+          />
+          {pathError
+            ? <p id="bs-page-path-error" className="bs-page-error" role="alert">{pathError}</p>
+            : <p id="bs-page-path-help" className="bs-page-help">Adres otworzy tę stronę także po odświeżeniu.</p>}
+          <label htmlFor="bs-page-parent">Pozycja menu</label>
+          <select
+            id="bs-page-parent"
+            value={selectedPage.menu_parent_id ?? ""}
+            onChange={(event) => dispatch({
+              type: "updatePage",
+              pageId: selectedPage.id,
+              changes: { menu_parent_id: event.target.value || null },
+            })}
+          >
+            <option value="">Poziom główny</option>
+            {state.blueprint.pages
+              .filter((page) => (
+                page.in_menu !== false || page.id === selectedPage.menu_parent_id
+              ) && canSetPageMenuParent(state.blueprint.pages, selectedPage.id, page.id))
+              .map((page) => (
+                <option key={page.id} value={page.id}>
+                  {page.title}{page.in_menu === false ? " (ukryta)" : ""}
+                </option>
+              ))}
+          </select>
+          {state.blueprint.pages.some(
+            (page) => page.id === selectedPage.menu_parent_id && page.in_menu === false,
+          ) && (
+            <p className="bs-page-help">Rodzic jest ukryty; Runtime pokaże tę pozycję jako główną.</p>
+          )}
+          <label htmlFor="bs-page-icon">Ikona menu</label>
+          <select
+            id="bs-page-icon"
+            value={selectedPage.menu_icon ?? ""}
+            onChange={(event) => dispatch({
+              type: "updatePage",
+              pageId: selectedPage.id,
+              changes: { menu_icon: (event.target.value || null) as PageMenuIcon | null },
+            })}
+          >
+            <option value="">Bez ikony</option>
+            {PAGE_MENU_ICONS.map((icon) => (
+              <option key={icon.id} value={icon.id}>{icon.glyph} {icon.label}</option>
+            ))}
+          </select>
           <label className="bs-page-menu-toggle">
             <input
               type="checkbox"
@@ -1276,8 +1361,11 @@ function Pages({
             Pokaż w menu aplikacji
           </label>
           <p className="bs-page-help">Widoczność w menu nie nadaje dostępu. Dostęp strony ustawisz w narzędziu „Uprawnienia”.</p>
-          <button type="submit" disabled={!pageTitle.trim() || pageTitle.trim() === selectedPage.title}>
-            Zapisz nazwę
+          <button
+            type="submit"
+            disabled={!pageTitle.trim() || Boolean(pathError) || (pageTitle.trim() === selectedPage.title && normalizedPath === selectedPage.path)}
+          >
+            Zapisz ustawienia
           </button>
         </form>
       )}

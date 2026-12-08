@@ -76,8 +76,23 @@ export interface Page {
   title: string;
   path: string;
   in_menu?: boolean;
+  menu_parent_id?: string | null;
+  menu_icon?: PageMenuIcon | null;
   root: ViewNode;
 }
+
+export const PAGE_MENU_ICONS = [
+  { id: "home", label: "Pulpit", glyph: "⌂" },
+  { id: "users", label: "Klienci", glyph: "♙" },
+  { id: "briefcase", label: "Projekty", glyph: "▣" },
+  { id: "file", label: "Dokumenty", glyph: "▤" },
+  { id: "chart", label: "Raporty", glyph: "▥" },
+  { id: "calendar", label: "Kalendarz", glyph: "▦" },
+  { id: "inventory", label: "Magazyn", glyph: "⬡" },
+  { id: "settings", label: "Ustawienia", glyph: "⚙" },
+] as const;
+
+export type PageMenuIcon = (typeof PAGE_MENU_ICONS)[number]["id"];
 
 export interface ApplicationTheme {
   primary_color: string;

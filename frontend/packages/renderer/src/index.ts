@@ -5,6 +5,7 @@ export type {
   EntityField,
   FieldType,
   Page,
+  PageMenuIcon,
   ResponsiveLayout,
   ResponsiveSettings,
   Permission,
@@ -16,7 +17,7 @@ export type {
   WorkflowTrigger,
   WorkflowValue,
 } from "./blueprint";
-export { DEFAULT_APPLICATION_THEME, FORMAT_VERSION, emptyBlueprint } from "./blueprint";
+export { DEFAULT_APPLICATION_THEME, FORMAT_VERSION, PAGE_MENU_ICONS, emptyBlueprint } from "./blueprint";
 
 export { checkTree } from "./tree";
 export type { TreeProblem } from "./tree";

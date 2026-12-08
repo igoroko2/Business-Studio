@@ -3,8 +3,9 @@
 ## Aktualny etap
 
 - **Etap:** 8 — Professional Builder & UI/UX.
-- **Podetap:** 8 — Professional Builder & UI/UX. PR #28–#31 są scalone; bieżący zakres to projektant stron i menu na gałęzi `codex/stage-8-page-navigation`.
-- **Baza audytu:** `main` po scaleniu PR #31, commit `90f708cdd1a0c8dc40a91bc4119c39caceafa0b8`.
+- **Podetap:** 8 — Professional Builder & UI/UX. PR #28–#32 są scalone; bieżący zakres to zagnieżdżone menu i routing stron na gałęzi `codex/stage-8-menu-routing`.
+- **Baza audytu:** `main` po scaleniu PR #32, commit `919f123330bad62a53966fa8e456e7ab9050413e`.
+- **Roadmap źródłowy:** [MASTER_ROADMAP.md](MASTER_ROADMAP.md) — śledzona w repozytorium kopia zatwierdzonego planu etapów 8–15.
 - **Zakres zatwierdzony przez użytkownika:** realizacja etapów 8–15 etapami.
 
 Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audyt potwierdził działanie podstawowego Runtime, Blueprintu, workflow backendowego, licencji, Live Preview i API Deployment Managera w zakresie objętym istniejącymi testami. Nie oznacza to jeszcze, że wszystkie te możliwości mają kompletny interfejs Buildera ani że wszystkie scenariusze produkcyjne zostały odebrane.
@@ -132,6 +133,21 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 5. ERD jest podglądem relacji, a nie edytorem ich kierunku/kardynalności. Ostrzeżenia schematu są Blueprint diffem, nie planem względem konkretnej bazy wdrożenia.
 6. Brakuje rejestru modułów i biblioteki szablonów. To zakres Etapu 9, nie bieżącej implementacji Etapu 8.
 7. Nie ma testów E2E przeglądarki ani konfiguracji Playwright/Cypress. Istnieją testy jednostkowe i integracyjne.
+
+## Postęp po scaleniu PR #32 — nawigacja i routing stron
+
+- PR #32 został scalony przez użytkownika do `main` (merge commit `919f123330bad62a53966fa8e456e7ab9050413e`). Pięć kontroli GitHub Actions — `backend-postgres`, `frontend`, `backend`, `security-scan` i `runtime-image` — przeszło.
+- Bieżąca gałąź `codex/stage-8-menu-routing` dodaje do Blueprintu opcjonalne `menu_parent_id` i ograniczone `menu_icon`. Starsze Blueprinty zachowują dotychczasowe zachowanie.
+- Builder pozwala konfigurować ścieżkę strony, rodzica menu, ikonę i widoczność pozycji. Ścieżki są unikalne, statyczne i ograniczone do bezpiecznego formatu; edycja zapobiega cyklom menu.
+- Trasy nie mogą kolidować z endpointami `/api`, `/healthz`, `/docs` ani `/redoc`; Builder blokuje je przed zapisem, a backend ponownie waliduje Blueprint.
+- Ukrycie strony nadrzędnej w Builderze odłącza jej bezpośrednie dzieci od menu nadrzędnego jako jedna operacja historii; dla odziedziczonego lub ręcznie zmienionego Blueprintu walidator nadal pokazuje ostrzeżenie.
+- Walidator odrzuca brakujących rodziców, samoodwołania i cykle. Ukryty rodzic daje ostrzeżenie, a Runtime pokazuje jego dozwolone dzieci na poziomie głównym.
+- Runtime filtruje strony według roli przed wysłaniem Blueprintu. Jeśli rola nie widzi rodzica, dziecko jest zwracane jako pozycja główna; dostęp do strony nie zastępuje uprawnień API.
+- Runtime Preview i wdrożony Runtime zwracają aplikację SPA dla bezpośrednio otwartych ścieżek stron. Brakujący plik statyczny z rozszerzeniem nadal zwraca 404.
+- Lokalne wyniki bieżącej gałęzi: backend **205 passed, 5 skipped**; frontend **124 passed**; TypeScript czterech projektów, buildy Vite Buildera i Runtime UI oraz Ruff — zaliczone. Pięć pominiętych testów wymaga PostgreSQL przez `TEST_DATABASE_URL`.
+- Dwie pozostałe uwagi testów to ostrzeżenia deprecacyjne z OpenTelemetry i Starlette/httpx.
+- Bieżąca gałąź nie ma jeszcze PR ani wyników CI. Ręcznego odbioru w przeglądarce nie wykonano zgodnie z prośbą użytkownika. Symbole ikon są obecnie ograniczonym zestawem znaków; dopracowanie ich wizualnej spójności i testy użytkowe pozostają otwarte.
+- Ograniczenie: ścieżki są statyczne; parametryzowane trasy stron nie są jeszcze obsługiwane.
 
 ## Ryzyka i ograniczenia
 

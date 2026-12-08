@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from core.blueprint import (
+    PAGE_RESERVED_PATH_PREFIXES,
     RESERVED_ENTITY_PREFIX,
     RESERVED_FIELD_NAMES,
     Action,
@@ -239,7 +240,59 @@ class Validator:
             if page.path in paths:
                 self._error(where, f"Ścieżka {page.path!r} jest użyta przez inną stronę.")
             paths.add(page.path)
+            if any(
+                page.path == prefix or page.path.startswith(f"{prefix}/")
+                for prefix in PAGE_RESERVED_PATH_PREFIXES
+            ):
+                self._error(
+                    where,
+                    f"Ścieżka {page.path!r} jest zarezerwowana przez endpointy Studio/Runtime.",
+                )
             self._check_node(page.root, f"{where}.root", seen_ids=set())
+
+        pages_by_id = {page.id: page for page in self.bp.pages}
+        for index, page in enumerate(self.bp.pages):
+            parent_id = page.menu_parent_id
+            if parent_id is None:
+                continue
+            where = f"pages[{index}]:{page.id}"
+            parent = pages_by_id.get(parent_id)
+            if parent is None:
+                self._error(
+                    where,
+                    f"Menu odwołuje się do nieistniejącej strony nadrzędnej {parent_id!r}.",
+                )
+            elif parent_id == page.id:
+                self._error(where, "Strona nie może być własną stroną nadrzędną w menu.")
+            elif not parent.in_menu:
+                self._warn(
+                    where,
+                    "Strona nadrzędna jest ukryta w menu; jej podstrony będą pokazane "
+                    "na poziomie głównym.",
+                )
+
+        reported_cycles: set[frozenset[str]] = set()
+        for page in self.bp.pages:
+            chain: list[str] = []
+            positions: dict[str, int] = {}
+            current = page
+            while current.menu_parent_id:
+                if current.id in positions:
+                    cycle = frozenset(chain[positions[current.id] :])
+                    if cycle not in reported_cycles:
+                        reported_cycles.add(cycle)
+                        self._error(
+                            f"pages:{page.id}",
+                            "Zagnieżdżenie menu zawiera cykl. Każda strona może mieć "
+                            "najwyżej jednego rodzica bez cykli.",
+                        )
+                    break
+                positions[current.id] = len(chain)
+                chain.append(current.id)
+                parent = pages_by_id.get(current.menu_parent_id)
+                if parent is None:
+                    break
+                current = parent
 
         if self.bp.entities and not self.bp.pages:
             self._warn("pages", "Aplikacja ma encje, ale nie ma żadnej strony.")

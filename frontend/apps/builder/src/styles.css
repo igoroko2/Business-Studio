@@ -1700,6 +1700,25 @@ a:focus-visible {
   font-size: 11px;
 }
 
+.bs-page-row > button > span:first-child {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.bs-page-icon {
+  display: inline-grid;
+  min-width: 18px;
+  place-items: center;
+  color: var(--accent);
+  font-size: 15px;
+}
+
+.bs-page-child-mark {
+  color: var(--muted);
+}
+
 .bs-page-order {
   display: flex;
   gap: 3px;
@@ -1739,7 +1758,8 @@ a:focus-visible {
   font-size: 12px;
 }
 
-.bs-page-settings > input {
+.bs-page-settings > input,
+.bs-page-settings > select {
   min-width: 0;
   padding: 7px 8px;
   color: var(--text);
@@ -1747,6 +1767,10 @@ a:focus-visible {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   font: inherit;
+}
+
+.bs-page-settings > select {
+  width: 100%;
 }
 
 .bs-page-menu-toggle {
@@ -1759,6 +1783,13 @@ a:focus-visible {
 .bs-page-help {
   margin: 0;
   color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.bs-page-error {
+  margin: 0;
+  color: var(--danger, #b91c1c);
   font-size: 11px;
   line-height: 1.4;
 }

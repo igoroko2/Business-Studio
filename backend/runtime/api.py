@@ -114,11 +114,18 @@ def create_runtime_router(config: RuntimeConfig) -> APIRouter:
                 detail="Rola użytkownika nie istnieje w Blueprincie.",
             )
         document = config.blueprint.model_dump(mode="json")
-        document["pages"] = [
-            page.model_dump(mode="json")
-            for page in config.blueprint.pages
+        accessible_pages = [
+            page for page in config.blueprint.pages
             if can_access_page(config.blueprint, active, page.id)
         ]
+        visible_menu_page_ids = {page.id for page in accessible_pages if page.in_menu}
+        page_documents = []
+        for page in accessible_pages:
+            page_document = page.model_dump(mode="json")
+            if page_document["menu_parent_id"] not in visible_menu_page_ids:
+                page_document["menu_parent_id"] = None
+            page_documents.append(page_document)
+        document["pages"] = page_documents
         return document
 
     @router.get("/workflows/runs")

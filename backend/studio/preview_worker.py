@@ -16,6 +16,7 @@ from core.loader import load_document
 from runtime.api import RuntimeConfig
 from runtime.permissions import RuntimePrincipal
 from studio.app import create_app
+from studio.runtime_ui import RuntimeUIFiles
 
 
 def create_preview_app():
@@ -92,9 +93,7 @@ def create_preview_app():
 
     ui_path = Path(os.environ.get("BUSINESS_STUDIO_RUNTIME_UI_DIR", "")).resolve()
     if ui_path.is_dir() and (ui_path / "index.html").is_file():
-        from fastapi.staticfiles import StaticFiles
-
-        app.mount("/", StaticFiles(directory=ui_path, html=True), name="runtime-ui")
+        app.mount("/", RuntimeUIFiles(directory=ui_path, html=True), name="runtime-ui")
     else:
 
         @app.get("/", response_class=HTMLResponse)
