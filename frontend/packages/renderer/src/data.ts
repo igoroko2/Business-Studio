@@ -29,6 +29,19 @@ export interface DataPage {
   total: number;
 }
 
+export const RELATION_LOOKUP_PAGE_SIZE = 25;
+
+/** Build a bounded Runtime request for a searchable, permission-scoped relation picker. */
+export function relationLookupQuery(displayField: string | undefined, search: string, page: number): TableQuery {
+  const safePage = Number.isSafeInteger(page) && page > 0 ? page : 0;
+  return {
+    columns: displayField ? [displayField] : [],
+    search: displayField ? search.trim().slice(0, 200) : "",
+    limit: RELATION_LOOKUP_PAGE_SIZE,
+    offset: safePage * RELATION_LOOKUP_PAGE_SIZE,
+  };
+}
+
 export interface TableSort {
   field: string;
   order: "asc" | "desc";

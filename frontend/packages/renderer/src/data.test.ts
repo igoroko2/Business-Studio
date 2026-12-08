@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Entity } from "./blueprint";
-import { aggregate, groupSum, nextTableSort, queryTableRecords, SampleDataSource } from "./data";
+import { aggregate, groupSum, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, SampleDataSource } from "./data";
 
 const entities: Entity[] = [
   {
@@ -109,5 +109,22 @@ describe("nextTableSort", () => {
     expect(nextTableSort({ field: "id", order: "asc" }, "name")).toEqual({ field: "name", order: "asc" });
     expect(nextTableSort({ field: "name", order: "asc" }, "name")).toEqual({ field: "name", order: "desc" });
     expect(nextTableSort({ field: "name", order: "desc" }, "name")).toEqual({ field: "name", order: "asc" });
+  });
+});
+
+describe("relationLookupQuery", () => {
+  it("searches the display field and requests a bounded page", () => {
+    expect(relationLookupQuery("name", "  Żuraw  ", 2)).toEqual({
+      columns: ["name"],
+      search: "Żuraw",
+      limit: RELATION_LOOKUP_PAGE_SIZE,
+      offset: 50,
+    });
+  });
+
+  it("keeps search disabled when the related entity has no display field", () => {
+    expect(relationLookupQuery(undefined, "ignored", -1)).toEqual({
+      columns: [], search: "", limit: 25, offset: 0,
+    });
   });
 });

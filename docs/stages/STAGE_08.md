@@ -1,6 +1,6 @@
 # Etap 8 — Professional Builder & UI/UX
 
-**Status:** PR #28–#37 są scalone do `main` (merge #37: `06ff9effbc1c707d0172a207d4480ffb7ae7d392`). PR #37 dodał serwerową paginację tabel; CI #132 i PostgreSQL integration #27 przeszły. Gałąź `codex/stage-8-table-ux` jest wypchnięta; commit `14ed55e` rozwija ergonomię tabel. Vitest 129, TypeScript i buildy przechodzą. Draft PR jeszcze nie istnieje, a push nie uruchomił CI. 8.0–8.2 ukończone, 8.3–8.6 częściowo wdrożone, a odbiór 8.7 pozostaje otwarty.
+**Status:** PR #28–#37 są scalone do `main` (merge #37: `06ff9effbc1c707d0172a207d4480ffb7ae7d392`). PR #37 dodał serwerową paginację tabel; CI #132 i PostgreSQL integration #27 przeszły. Gałąź `codex/stage-8-table-ux` rozwija sortowanie/wyszukiwanie tabel, podsumowanie wyników i wyszukiwany wybór relacji. Lokalnie: Vitest 132, TypeScript i buildy przechodzą. Draft PR jeszcze nie istnieje, a push nie uruchomił CI. 8.0–8.2 ukończone, 8.3–8.6 częściowo wdrożone, a odbiór 8.7 pozostaje otwarty.
 
 ## 1. Cel i granice
 
@@ -206,6 +206,7 @@ Business Studio jest wewnętrznym narzędziem firmy wdrożeniowej, nie publiczny
 - Weryfikacja PR #37: backend **211 passed, 5 skipped**; frontend **126 passed**; Ruff, TypeScript, buildy Vite obu aplikacji, CI #132 i PostgreSQL integration #27 — zaliczone.
 - Gałąź `codex/stage-8-table-ux` dodaje klikane sortowanie nagłówkami, 250 ms debouncing wyszukiwania oraz limit długości zgodny z Runtime API. Lokalnie: Vitest **127 passed**, TypeScript czterech projektów, buildy Vite obu aplikacji, Ruff i `git diff --check` — zaliczone. PR nie został utworzony przez integrację GitHub (403); użytkownik tworzy draft PR z linku GitHub.
 - Dodatkowo tabela podaje zakres widocznych wierszy i całkowitą liczbę wyników, z osobnym stanem pustym oraz `role=status` dla technologii asystujących. Po tej zmianie: Vitest **129 passed**, TypeScript czterech projektów i buildy Vite obu aplikacji — zaliczone. Zmiana jest wypchnięta na gałąź; wizualny odbiór ręczny pozostaje niewykonany.
+- Formularz relacyjny w Runtime pobiera rekordy przez istniejący paginowany endpoint, umożliwia wyszukiwanie po polu wyświetlanym i pokazuje nawigację po 25 pozycji. Żądania są anulowane po zmianie strony/zapytania; UI nie omija uprawnień API. Test dodaje kontrolę dostępnych kontrolek i stanu ładowania, a test jednostkowy sprawdza ograniczone parametry strony i wyszukiwania. Vitest **132 passed**, TypeScript czterech pakietów i buildy obu UI — zaliczone.
 - Nie wykonano testów wizualnych; użytkownik obsługuje przeglądarkę sam.
 
 ### Stan SEC-08 po PR #35

@@ -94,6 +94,37 @@ describe("layout rendered from Blueprint", () => {
     expect(html).not.toContain('type="number"');
   });
 
+  it("renders an accessible, server-backed relation search with a loading state", () => {
+    const root: ViewNode = {
+      id: "root",
+      type: "form",
+      props: { entity: "zlecenie", fields: ["klient_id"] },
+      children: [],
+    };
+    const entities = [
+      { name: "klient", label: "Klient", display_field: "nazwa", fields: [{ name: "nazwa", label: "Nazwa", type: "text" as const }] },
+      { name: "zlecenie", label: "Zlecenie", fields: [{ name: "klient_id", label: "Klient", type: "relation" as const, target: "klient" }] },
+    ];
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{
+          data: {
+            list: () => [],
+            queryPage: async () => ({ records: [], total: 0 }),
+          },
+          entities,
+          mode: "runtime",
+          onSubmit: () => undefined,
+        }}
+      />,
+    );
+    expect(html).toContain('type="search"');
+    expect(html).toContain('aria-label="Szukaj w polu Klient"');
+    expect(html).toContain('aria-label="Klient"');
+    expect(html).toContain("Wczytywanie rekordów…");
+  });
+
   it("shows the visible range and total row count for a table", () => {
     const root: ViewNode = {
       id: "root",
