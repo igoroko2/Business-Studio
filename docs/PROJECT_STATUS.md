@@ -3,11 +3,12 @@
 ## Aktualny etap
 
 - **Etap:** 8 — Professional Builder & UI/UX.
-- **Podetap:** 8.4 — ergonomia tabel Runtime. PR #28–#38 są scalone; 8.0–8.2 ukończone, 8.3–8.6 częściowo wdrożone, 8.7 (odbiór) otwarty.
-- **Baza audytu:** `main` po scaleniu PR #38, commit `d800d8738fb4d52c68090650da4d72ea1cd0368e`.
-- **Bieżąca gałąź:** `codex/stage-8-table-ux` zawiera zmiany tabeli w PR #38 oraz późniejszy commit `aa57c09` z akcjami edycji/usunięcia. Commit `aa57c09` został wypchnięty po scaleniu #38 i nie znajduje się w `main`; wymaga osobnego PR i CI. Ręczny odbiór UI pozostaje otwarty.
+- **Podetap:** 8.4 — ergonomia Inspectora i powiązań danych. PR #28–#39 są scalone; 8.0–8.2 ukończone, 8.3–8.6 częściowo wdrożone, 8.7 (odbiór) otwarty.
+- **Baza audytu:** `main` po scaleniu PR #39, commit `c6dbc59a18cbff4d0c6cc583f83bf48208f04016`.
+- **Bieżąca gałąź:** `codex/stage-8-field-picker` rozwija Inspector: wyszukiwanie pól bez znaków diakrytycznych, jawna kolejność kolumn/pól, ostrzeżenie o wymaganych polach formularza i usuwanie przestarzałych powiązań z widoczną informacją. Lokalnie: Vitest 139, TypeScript czterech projektów, buildy Vite obu UI — zaliczone. PR i CI dla tej gałęzi jeszcze nie istnieją; ręczny odbiór UI pozostaje otwarty.
 - **PR #37:** scalony 2026-12-08. CI #132 oraz PostgreSQL integration #27 przeszły.
-- **PR #38:** scalony 2026-12-08; potwierdzono, że commit `813c42d` jest przodkiem `origin/main` po odświeżeniu refów. Status CI PR #38 nie udało się odczytać przez podłączoną integrację GitHub (404 dla prywatnego repozytorium).
+- **PR #38:** scalony 2026-12-08; commit `813c42d` jest przodkiem `origin/main`. CI run `48109534088` oraz PostgreSQL integration run `48109534147` przeszły.
+- **PR #39:** scalony 2026-12-08 do `c6dbc59`. CI run `48112753427` oraz PostgreSQL integration run `48112753418` przeszły; 5/5 kontroli zakończonych sukcesem.
 - **PR #36:** zamknięty przez użytkownika 2026-12-08; SEC-08 jest już w scalonym PR #35. PR #36 zawierał wyłącznie nieaktualne dokumenty i miał konflikt w `docs/PROJECT_STATUS.md`; nie scalać.
 - **Roadmap źródłowy:** [MASTER_ROADMAP.md](MASTER_ROADMAP.md) — śledzona w repozytorium kopia zatwierdzonego planu etapów 8–15.
 - **Zakres zatwierdzony przez użytkownika:** realizacja etapów 8–15 etapami.
@@ -161,7 +162,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 - Kandydat `codex/stage-8-table-ux` dodaje sortowanie tabeli po kliknięciu nagłówka, debouncing wyszukiwania 250 ms i limit 200 znaków zgodny z API.
 - Uzupełnienie lokalne: tabela pokazuje teraz zakres widocznych wierszy i całkowitą liczbę wyników, także stan „0 rekordów”; status jest ogłaszany technologiom asystującym. Vitest **129 passed**, TypeScript czterech projektów i buildy Vite Buildera/Runtime UI — zaliczone. Zmiany są wypchnięte na gałąź; ręczny odbiór UI pozostaje otwarty.
 - Formularz relacyjny w Runtime wyszukuje po polu wyświetlanym i stronicuje rekordy przez `DataSource.queryPage` (25 na stronę); role i zakres `own` nadal egzekwuje Runtime API. Lokalna regresja frontendu po zmianie: Vitest **132 passed**, TypeScript czterech projektów i oba buildy Vite — zaliczone. Odbiór UI pozostaje otwarty.
-- Tabele Runtime oferują edycję pól encji i usuwanie z jawnym potwierdzeniem; błędy API, w tym odmowę uprawnień, pokazują przy rekordzie. Commit `aa57c09` jest wypchnięty po PR #38. Weryfikacja lokalna: Vitest **133 passed**, TypeScript i buildy obu UI; `test_runtime.py` **44 passed** oraz `test_previews.py` **14 passed** (w tym odizolowane PATCH/DELETE). Nie wykonano klikanego odbioru UI; CI dla `aa57c09` wymaga PR.
+- PR #39 włączył akcje edycji i usuwania rekordów do `main`; backend egzekwuje uprawnienia, a błędy są pokazywane przy rekordzie. CI: 5/5 kontroli zaliczonych. Kandydat `codex/stage-8-field-picker` dodaje wyszukiwany, uporządkowany wybór pól, ostrzeżenie o wymaganych polach formularza oraz domyślne otwarcie Inspectora na karcie Dane. Weryfikacja lokalna: Vitest **139 passed**, TypeScript czterech projektów i buildy obu UI. Odbiór UI w przeglądarce nadal czeka na użytkownika; CI kandydata uruchomi się po utworzeniu PR.
 - Weryfikacja PR #37: backend **211 passed, 5 skipped**; Vitest **126 passed**; Ruff, cztery TypeScript projekty, buildy Vite Buildera/Runtime UI i `git diff --check` — zaliczone. Pięć testów lokalnych pominięto, a PostgreSQL CI potwierdził testy na bazie produkcyjnej.
 - Kandydat UI: Vitest **129 passed**; TypeScript wszystkich czterech projektów, buildy Vite obu aplikacji, Ruff i `git diff --check` — zaliczone po zmianie podsumowania tabeli. Push nie wyzwolił CI; wymagany jest draft PR.
 - Nie wykonano testu wizualnego w przeglądarce ani na Raspberry Pi. Użytkownik wykonuje ręczny odbiór UI.

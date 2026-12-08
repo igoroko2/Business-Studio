@@ -8,6 +8,7 @@ import type { ComponentRegistry, PropDefinition } from "@business-studio/compone
 import type { Blueprint, EntityField, ResponsiveLayout, ResponsiveSettings, ViewNode } from "@business-studio/renderer";
 import { useState } from "react";
 import { clearedEntityBindings, fieldOptionLabel, getEntityBindingDefaults } from "./bindings";
+import { findAvailableFields, moveSelectedField, toggleSelectedField } from "./fieldList";
 import { buildInspectorSections, INSPECTOR_SECTIONS, type InspectorSectionId } from "./inspectorSections";
 import type { BuilderViewport } from "./preferences";
 
@@ -142,27 +143,18 @@ function PropEditor({
 
     case "field_list": {
       const options = fieldOptions(blueprint, node.props?.entity);
-      const selected = Array.isArray(shownValue) ? (shownValue as string[]) : [];
-      const toggle = (field: string) =>
-        onChange(
-          name,
-          selected.includes(field) ? selected.filter((f) => f !== field) : [...selected, field],
-        );
+      const selected = Array.isArray(shownValue)
+        ? shownValue.filter((field): field is string => typeof field === "string")
+        : [];
       return (
-        <fieldset className="bs-prop">
-          <legend>{def.label}</legend>
-          {options.length === 0 && <small>Najpierw wybierz encję.</small>}
-          {options.map((field) => (
-            <label key={field.name} className="bs-checkbox">
-              <input
-                type="checkbox"
-                checked={selected.includes(field.name)}
-                onChange={() => toggle(field.name)}
-              />
-              {fieldOptionLabel(field)}
-            </label>
-          ))}
-        </fieldset>
+        <FieldListEditor
+          key={`${node.id}:${node.props?.entity ?? ""}:${name}`}
+          label={def.label}
+          fields={options}
+          selected={selected}
+          requiredFields={node.type === "form" ? options.filter((field) => field.required).map((field) => field.name) : []}
+          onChange={(next) => onChange(name, next)}
+        />
       );
     }
 
@@ -181,6 +173,115 @@ function PropEditor({
   }
 }
 
+function FieldListEditor({
+  label,
+  fields,
+  selected,
+  requiredFields,
+  onChange,
+}: {
+  label: string;
+  fields: EntityField[];
+  selected: string[];
+  requiredFields: string[];
+  onChange: (fields: string[]) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const available = findAvailableFields(fields, selected, query);
+  const fieldsByName = new Map(fields.map((field) => [field.name, field]));
+  const missingCount = selected.filter((fieldName) => !fieldsByName.has(fieldName)).length;
+  const omittedRequired = requiredFields.filter((fieldName) => !selected.includes(fieldName));
+
+  return (
+    <fieldset className="bs-prop bs-field-list">
+      <legend>{label}</legend>
+      <p className="bs-field-list-count" role="status">
+        Wybrane: {selected.length} z {fields.length}{missingCount > 0 ? ` · brakujące: ${missingCount}` : ""}
+      </p>
+      {omittedRequired.length > 0 && (
+        <p className="bs-field-list-warning" role="status">
+          Formularz nie zawiera wymaganych pól: {omittedRequired.map((fieldName) => fieldsByName.get(fieldName)?.label ?? fieldName).join(", ")}.
+          Zapis rekordu może zostać odrzucony.
+        </p>
+      )}
+      {fields.length === 0 ? (
+        <small>Najpierw wybierz encję z polami.</small>
+      ) : (
+        <>
+          <label className="bs-field-search">
+            <span>Szukaj pól</span>
+            <input
+              type="search"
+              maxLength={100}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              aria-label={`Szukaj pól: ${label}`}
+              placeholder="Nazwa, typ lub relacja"
+            />
+          </label>
+          <section className="bs-field-list-selected" aria-label={`Wybrane pola: ${label}`}>
+            <h4>Wybrane w tej kolejności</h4>
+            {selected.length === 0 ? (
+              <p className="bs-field-list-empty">Nie wybrano jeszcze żadnego pola.</p>
+            ) : (
+              <ol>
+                {selected.map((fieldName, index) => {
+                  const field = fieldsByName.get(fieldName);
+                  const title = field ? fieldOptionLabel(field) : `${fieldName} · Pole nie istnieje`;
+                  return (
+                    <li key={`${fieldName}-${index}`} className={field ? undefined : "bs-field-list-missing"}>
+                      <span className="bs-field-list-position" aria-hidden="true">{index + 1}.</span>
+                      <span>{title}</span>
+                      <div className="bs-field-list-actions">
+                        <button
+                          type="button"
+                          aria-label={`Przesuń ${fieldName} w górę`}
+                          disabled={index === 0}
+                          onClick={() => onChange(moveSelectedField(selected, fieldName, -1))}
+                        >↑</button>
+                        <button
+                          type="button"
+                          aria-label={`Przesuń ${fieldName} w dół`}
+                          disabled={index === selected.length - 1}
+                          onClick={() => onChange(moveSelectedField(selected, fieldName, 1))}
+                        >↓</button>
+                        <button
+                          type="button"
+                          aria-label={`Usuń ${fieldName} z ${label}`}
+                          onClick={() => onChange(toggleSelectedField(selected, fieldName))}
+                        >Usuń</button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+          </section>
+          <section className="bs-field-list-available" aria-label={`Dostępne pola: ${label}`}>
+            <h4>Dostępne pola</h4>
+            {available.length === 0 ? (
+              <p className="bs-field-list-empty">
+                {query ? "Brak pasujących pól." : "Wszystkie pola są już wybrane."}
+              </p>
+            ) : (
+              available.map((field) => (
+                <label key={field.name} className="bs-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={false}
+                    onChange={() => onChange(toggleSelectedField(selected, field.name))}
+                  />
+                  {fieldOptionLabel(field)}
+                </label>
+              ))
+            )}
+          </section>
+        </>
+      )}
+    </fieldset>
+  );
+}
+
 export function PropertiesPanel({
   registry,
   blueprint,
@@ -191,7 +292,7 @@ export function PropertiesPanel({
   onChangeMany,
   readOnly = false,
 }: Props) {
-  const [activeSection, setActiveSection] = useState<InspectorSectionId>("general");
+  const [activeSection, setActiveSection] = useState<InspectorSectionId>("data");
   if (!node) {
     return <p className="bs-empty">Zaznacz komponent, aby zobaczyć jego właściwości.</p>;
   }

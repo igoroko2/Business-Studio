@@ -2192,6 +2192,124 @@ fieldset.bs-prop {
   padding: 8px;
 }
 
+.bs-field-list {
+  gap: 8px;
+}
+
+.bs-field-list-count,
+.bs-field-list-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.bs-field-list-warning {
+  margin: 0;
+  padding: 6px 8px;
+  color: var(--warning);
+  background: var(--panel-muted);
+  border-left: 2px solid var(--warning);
+  font-size: 11px;
+}
+
+.bs-field-search {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.bs-field-search input {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font: inherit;
+}
+
+.bs-field-list-selected,
+.bs-field-list-available {
+  display: grid;
+  gap: 6px;
+}
+
+.bs-field-list-selected h4,
+.bs-field-list-available h4 {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.bs-field-list-selected ol,
+.bs-field-list-available {
+  max-height: 220px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.bs-field-list-selected ol {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bs-field-list-selected li {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px;
+  background: var(--panel-muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 11px;
+}
+
+.bs-field-list-position {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.bs-field-list-selected li > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.bs-field-list-missing {
+  color: var(--warning);
+}
+
+.bs-field-list-actions {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.bs-field-list-actions button {
+  min-width: 26px;
+  min-height: 26px;
+  padding: 2px 5px;
+  font-size: 11px;
+}
+
+.bs-field-list-available .bs-checkbox {
+  padding: 3px 1px;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+
+.bs-field-list-available .bs-checkbox input {
+  flex: 0 0 auto;
+}
+
 .bs-empty,
 .bs-validation small {
   color: var(--muted);
