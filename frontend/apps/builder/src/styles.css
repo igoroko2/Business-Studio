@@ -1593,6 +1593,46 @@ a:focus-visible {
   margin-top: 12px;
 }
 
+.bs-schema-removal-dialog {
+  width: min(100%, 560px);
+  max-height: min(82vh, 700px);
+  overflow: auto;
+}
+
+.bs-schema-removal-dialog h2 {
+  margin-bottom: 8px;
+}
+
+.bs-schema-removal-subject {
+  margin: 0 0 12px;
+  font-weight: 650;
+}
+
+.bs-schema-removal-dialog > p:not(.bs-schema-removal-subject) {
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+.bs-schema-removal-blockers {
+  margin-top: 16px;
+  padding: 12px;
+  color: var(--danger);
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--border));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--danger) 6%, var(--panel));
+}
+
+.bs-schema-removal-blockers ul {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 0;
+  padding-left: 20px;
+}
+
+.bs-schema-removal-dialog .bs-dialog-actions {
+  margin-top: 20px;
+}
+
 .bs-danger {
   color: var(--danger);
   border-color: var(--danger);
