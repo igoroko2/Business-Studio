@@ -99,3 +99,15 @@ wiązany z loopback, i wymaga tokenu Bearer wygenerowanego dla roli Blueprintu.
 Studio powinno być uruchomione z katalogiem repozytorium dostępnym jako kontekst Docker
 oraz z dostępem do tego samego katalogu wdrożeń z poziomu demona Docker. Deployment
 Manager nie buduje jeszcze konfiguracji Caddy ani certyfikatów TLS.
+
+## Budowa na ARM64 (Raspberry Pi 5)
+
+Środowiskiem docelowym jest Raspberry Pi 5 (`linux/arm64`). Workflow
+`.github/workflows/build-multiarch.yml` buduje oba Dockerfile'e (`deploy/Dockerfile.runtime`
+i `deploy/studio/Dockerfile`) dla `linux/amd64` i `linux/arm64` oraz uruchamia prosty
+smoke test obrazu arm64 przez QEMU. Obrazy nie są publikowane w rejestrze.
+
+**Uwaga:** emulacja QEMU NIE jest pełnym potwierdzeniem działania na fizycznym
+Raspberry Pi 5. Sprawdza tylko, że obraz się buduje i że podstawowe zależności się
+importują. Wydajność, pamięć, obsługa dysku NVMe i zachowanie PostgreSQL pod obciążeniem
+wymagają testu na prawdziwym urządzeniu.
