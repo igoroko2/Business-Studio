@@ -15,7 +15,7 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 from core.blueprint import (
     RESERVED_FIELD_NAMES,
@@ -38,6 +38,44 @@ from core.blueprint import (
     WorkflowValueReference,
 )
 from core.components import ComponentCatalog, load_catalog
+
+_REPEAT_OPS = {"MAX_REPEAT", "MIN_REPEAT", "POSSESSIVE_REPEAT"}
+
+
+def has_nested_quantifier(pattern: str) -> bool:
+    """Wykrywa powtórzenie wewnątrz powtórzenia (np. (a+)+), typowe źródło ReDoS."""
+    try:
+        from re import _parser as sre_parse  # Python 3.11+
+
+        parsed = sre_parse.parse(pattern)
+    except Exception:  # niepoprawne wyrażenia zgłasza osobna reguła
+        return False
+
+    def walk(items: Any, in_repeat: bool) -> bool:
+        for op, av in items:
+            name = getattr(op, "name", str(op))
+            if name in _REPEAT_OPS:
+                _low, high, child = av
+                repeats = high > 1
+                if repeats and in_repeat:
+                    return True
+                if walk(child, in_repeat or repeats):
+                    return True
+            elif name == "SUBPATTERN":
+                if walk(av[-1], in_repeat):
+                    return True
+            elif name == "BRANCH":
+                if any(walk(branch, in_repeat) for branch in av[1]):
+                    return True
+            elif name in {"ASSERT", "ASSERT_NOT"}:
+                if walk(av[1], in_repeat):
+                    return True
+            elif name == "ATOMIC_GROUP":
+                if walk(av, in_repeat):
+                    return True
+        return False
+
+    return walk(parsed, False)
 
 Severity = Literal["error", "warning"]
 
@@ -147,6 +185,13 @@ class Validator:
                             field_where,
                             "pattern nie jest poprawnym wyrażeniem regularnym.",
                         )
+                    else:
+                        if has_nested_quantifier(f.pattern):
+                            self._error(
+                                field_where,
+                                "pattern zawiera zagnieżdżone kwantyfikatory (np. (a+)+), "
+                                "które mogą zawiesić serwer (ReDoS). Uprość wyrażenie.",
+                            )
 
             for bound_name, bound in (("min", f.min), ("max", f.max)):
                 if bound is not None and not math.isfinite(bound):
