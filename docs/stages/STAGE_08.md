@@ -178,6 +178,7 @@ Business Studio jest wewnętrznym narzędziem firmy wdrożeniowej, nie publiczny
 - Builder i backend odrzucają ścieżki kolidujące z endpointami `/api`, `/healthz`, `/docs` i `/redoc`, aby Studio/Runtime nie przechwytywały routingu strony.
 - Oba Runtime UI (Preview i instalacja wdrożona) obsługują bezpośrednie odświeżenie ścieżki strony przez bezpieczny SPA fallback; brakujące assety nie są zamieniane na `index.html`.
 - Test integracyjny uruchamia osobny proces Live Preview i sprawdza odpowiedź aplikacji pod bezpośrednim adresem `/klienci`.
+- Ten sam test wykonuje tworzenie, odczyt, aktualizację i usunięcie syntetycznego rekordu CRM przez chronione API Runtime, w bazie izolowanej dla Preview.
 - Ograniczenia: trasy są statyczne, parametry URL dla stron nie są obsługiwane, a ikony są znakami z whitelisty. Role nadal edytuje oddzielne narzędzie Uprawnienia, nie projektant menu.
 - Weryfikacja bieżącej gałęzi: backend **205 passed, 5 skipped**; Vitest **124 passed**; TypeScript czterech projektów, dwa buildy Vite i Ruff — zaliczone. Testy PostgreSQL wymagają `TEST_DATABASE_URL`; pozostały dwa ostrzeżenia deprecacyjne.
 - PR i GitHub Actions dla tej gałęzi jeszcze nie istnieją. Ręcznego odbioru w przeglądarce nie wykonano na prośbę użytkownika.
