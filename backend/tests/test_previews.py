@@ -70,6 +70,46 @@ def test_preview_starts_fixed_runtime_with_isolated_database_and_token(
         body = json.loads(response.read())
         assert response.status == 200
         assert body["meta"]["name"] == blueprint_document["meta"]["name"]
+
+        connection.request(
+            "POST",
+            "/api/runtime/klient",
+            body=json.dumps({"nazwa": "Testowy klient Preview", "status": "aktywny"}),
+            headers={"X-Preview-Token": token, "Content-Type": "application/json"},
+        )
+        created_response = connection.getresponse()
+        created = json.loads(created_response.read())
+        assert created_response.status == 201
+        assert created["nazwa"] == "Testowy klient Preview"
+
+        connection.request(
+            "GET",
+            f"/api/runtime/klient/{created['id']}",
+            headers={"X-Preview-Token": token},
+        )
+        read_response = connection.getresponse()
+        assert read_response.status == 200
+        assert json.loads(read_response.read())["id"] == created["id"]
+
+        connection.request(
+            "PATCH",
+            f"/api/runtime/klient/{created['id']}",
+            body=json.dumps({"notatki": "Dane testowe"}),
+            headers={"X-Preview-Token": token, "Content-Type": "application/json"},
+        )
+        updated_response = connection.getresponse()
+        assert updated_response.status == 200
+        assert json.loads(updated_response.read())["notatki"] == "Dane testowe"
+
+        connection.request(
+            "DELETE",
+            f"/api/runtime/klient/{created['id']}",
+            headers={"X-Preview-Token": token},
+        )
+        deleted_response = connection.getresponse()
+        assert deleted_response.status == 204
+        deleted_response.read()
+
         connection.request("GET", "/")
         ui_response = connection.getresponse()
         assert ui_response.status == 200
