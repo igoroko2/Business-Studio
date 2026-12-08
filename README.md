@@ -50,6 +50,8 @@ deploy/             Dockerfile i pliki Compose
 docs/adr/           zapis decyzji architektonicznych
 ```
 
+> **Uwaga o statusie etapów:** „gotowe” w tabeli oznacza, że historyczny PR danego etapu został scalony. Nie oznacza spełnienia wszystkich kryteriów komercyjnej gotowości. Bieżące działanie funkcji, luki i wyniki testów opisuje [ponowny audyt etapów 1–7](docs/audit/STAGES_1_7_REAUDIT.md).
+
 ## Etapy realizacji
 
 Każdy etap to osobny Pull Request — kompletny i gotowy do rozbudowy.

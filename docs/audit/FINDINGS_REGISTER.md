@@ -1,50 +1,52 @@
-# Rejestr ustaleń - audyt Business Studio, etapy 1-7
+# Rejestr ustaleń — ponowny audyt Business Studio, etapy 1–7
 
-Baza: `origin/main` po PR #23 (commit `192f251d655373cceb55b9c7c21967f2b1e0bbfc`). Gałąź audytu: `audit/b-e-review`.
+Baza przeglądu: main po PR #27, commit 45327e6b397e6d773f8076d47be77b55fc888b64 (2026-12-08).
+Pełne uzasadnienie, zakres i testy: [STAGES_1_7_REAUDIT.md](STAGES_1_7_REAUDIT.md).
 
-Status follow-upów: OPS-01 zamknięty przez PR #25, OPS-02 przez PR #26; OPS-03 ma otwarty draft PR #27 z zielonymi kontrolami CI i oczekuje na decyzję użytkownika. Pozostałe ustalenia zachowują status bazowego przeglądu, dopóki nie zostanie wskazany osobny dowód ich naprawy.
+Status PR-ów: OPS-01/#25, OPS-02/#26 i OPS-03/#27 scalone. Wszystkie trzy zestawy kontroli CI po PR #27 przeszły. Fizyczny Raspberry Pi 5 nie był testowany. SEC-02, ENG-04 i brak skanów sekretów/obrazów pozostają otwarte.
 
-## Jak czytać ten dokument
+## Skala i status
 
-- Skala: P0 krytyczne, P1 wysokie, P2 średnie, P3 niskie.
-- Status: **Potwierdzone w kodzie** = ustalenie wynika wprost z przeczytanego kodu. **Hipoteza** = wymaga pomiaru albo sprawdzenia innym sposobem.
-- Podczas pierwotnego przeglądu niczego nie uruchamiano lokalnie (zasada z CLAUDE.md); statusy późniejszych działań są aktualizowane osobno.
-- Nie znaleziono ustaleń P0.
+- P0 krytyczne, P1 wysokie, P2 średnie, P3 niskie.
+- **Otwarte** wymaga implementacji lub dodatkowej weryfikacji.
+- **Częściowe/mitigowane** oznacza, że naprawiono fragment ścieżki, ale nie całość.
+- **Zamknięte** oznacza, że kod i testy potwierdzają naprawę opisanego scenariusza.
 
 ## Ustalenia
 
-| ID | Sev | Etap | Opis | Dowód | Rekomendacja | Status |
-|----|-----|------|------|-------|--------------|--------|
-| SEC-01 | P1 | 4 | Relacja `on_delete=cascade` (i `set_null`) działa w bazie i omija zakres `own`. Użytkownik z `delete own` na rekordzie nadrzędnym kasuje (cascade) lub zmienia (set_null) rekordy innych użytkowników. | `runtime/schema.py` 106-112 (ForeignKey z ondelete), `runtime/records.py` delete filtruje tylko `created_by` rodzica | Walidacja: błąd, gdy rola z zakresem `own` ma delete na encji będącej celem relacji cascade/set_null. Alternatywnie kasowanie dzieci przez RecordStore ze sprawdzeniem zakresu. Dodać test. | Potwierdzone w kodzie |
-| SEC-02 | P2 | 6/7 | Jeden token i jeden `user_id` na rolę. Zakres `own` dotyczy całej roli, brak identyfikacji osób, brak wygasania i unieważniania tokenów. Rejestr dodaje tylko brakujące role. | `studio/deployments.py` `_prepare_auth` 954-980, `studio/deployed_runtime.py` 54-65 | Wdrożyć indywidualne konta i pełne zarządzanie tożsamością najpóźniej w etapie 12, przed wdrożeniem produkcyjnym u pierwszego klienta. Do tego czasu dokumentować tymczasowe ograniczenie w `deploy/README.md`; patrz `CODEX_HANDOFF.md`. | Otwarte — ograniczenie udokumentowane w `deploy/README.md`, wymaga implementacji (Codex, najpóźniej etap 12, przed wdrożeniem produkcyjnym u pierwszego klienta; patrz `CODEX_HANDOFF.md`). Potwierdzone w kodzie |
-| SEC-03 | P2 | 4 | Wyrażenie regularne z Blueprintu (`pattern`) jest wykonywane na danych użytkowników przez `re.fullmatch` bez limitu czasu. Błędny wzorzec typu `(a+)+$` zawiesza wątek obsługi (ReDoS). Walidator tylko kompiluje wzorzec. | `runtime/records.py` 46, `core/validation.py` 137-147, `core/blueprint.py` 79 | Odrzucać wzorce z zagnieżdżonymi kwantyfikatorami albo użyć silnika z gwarancją czasu (np. `re2`, wymaga zgody na nową zależność). Limit długości wartości przed dopasowaniem. | Potwierdzone w kodzie |
-| DATA-01 | P2 | 4 | Rozjazd walidacji i schematu PostgreSQL. (a) `text/email/phone` bez `max_length` ma kolumnę `String(255)`, a walidator nie sprawdza długości. (b) `integer/relation` poza zakresem int32. (c) `decimal` poza `Numeric(18,4)`. Na PostgreSQL daje to `DataError`, którego API nie łapie (łapie tylko `IntegrityError`), więc odpowiedź to 500. SQLite w podglądzie tego nie egzekwuje, więc błąd ukrywa się w Live Preview. | `runtime/schema.py` 62-86, `runtime/records.py` 33-61, `runtime/api.py` 163-173 | Walidator ma stosować te same limity co kolumny (255 domyślnie, zakresy int/decimal). Dodać obsługę `DataError` -> 422. | Potwierdzone w kodzie |
-| ENG-01 | P2 | 5 | Przekroczenie limitu zdarzeń workflow (100) rzuca wyjątek po zapisaniu rekordu. API zwraca 500, a rekord (i rekordy z wcześniejszych zdarzeń) zostaje w bazie. Workflow jest uruchamiany po commicie, bez outboxa i ponawiania. | `runtime/api.py` 163-173, 195-209, 218-229; `runtime/workflows.py` 53, 129-130 | Łapać `WorkflowExecutionError` w API (rekord zapisany, błąd workflow w logu), albo przerywać wcześniej przy walidacji cykli. Opisać semantykę at-most-once. | Potwierdzone w kodzie |
-| OPS-01 | P2 | 1/4 | Bazowo CI backendu nie miało usługi PostgreSQL, mimo że produkcja używa PostgreSQL (ADR-0002); testy SQLite nie weryfikowały w pełni zachowania docelowej bazy. | `.github/workflows/ci-postgres.yml`, `backend/tests/test_postgres_integration.py` | Zachować szybkie testy SQLite i testy integracyjne na PostgreSQL 16; osobno monitorować zachowanie na ARM64. | Rozwiązane w PR #25: osobny job PostgreSQL 16, migracje, constraints, transakcje, współbieżność oraz backup/restore; CI PR zakończone sukcesem. |
-| OPS-02 | P2 | 1 | Środowisko docelowe to ARM64 (Raspberry Pi 5); przed follow-upem CI nie smoke-testowało PostgreSQL używanego przez wygenerowany Compose na ARM64. | `.github/workflows/build-multiarch.yml`, `backend/studio/deployments.py` | Zachować Buildx/QEMU dla amd64 i arm64 oraz ręczny `workflow_dispatch`; test QEMU nie zastępuje testu na fizycznym Raspberry Pi 5. | PR #26 scalony; ręczny przebieg ARM64 smoke zakończył się sukcesem. Test na fizycznym Raspberry Pi 5 pozostaje niewykonany. |
-| PERF-01 | P2 | 4 | Brak indeksów na `created_by` i na kolumnach relacji. Filtr zakresu `own` i kontrole kluczy obcych (restrict/cascade) skanują całe tabele. PostgreSQL nie tworzy indeksów na kolumnach FK automatycznie. | `runtime/schema.py` 97-121 | Indeks na `created_by` i na każdej kolumnie relacji. Dodawanie indeksów do istniejących baz wymaga nowej ścieżki migracji. | Potwierdzone w kodzie |
-| PERF-02 | P2 | 5 | Log uruchomień workflow rośnie bez limitu. Każde zdarzenie zapisuje wiersz dla każdego pasującego workflow, także dla `skipped`. Brak retencji. Na NVMe 256 GB to rośnie powoli, ale nie jest ograniczone. | `runtime/workflows.py` 160-198 | Retencja (np. 30 dni / N wierszy) i czyszczenie w pętli harmonogramu. | Potwierdzone w kodzie |
-| SEC-04 | P3 | 6/7 | Runtime w kontenerze klienta wystawia też API Studio bez uwierzytelnienia (`/api/blueprint/validate`, `/api/components`, `/api/blueprint/schema`, `/api/info`). Middleware chroni tylko `/api/runtime`. Brak limitu rozmiaru ciała żądania na tych endpointach (podgląd ma limit 1 MB). | `studio/app.py` 150-170, `studio/deployed_runtime.py` 97-104 | Parametr fabryki wyłączający trasy Studio w Runtime. Limit rozmiaru ciała na poziomie aplikacji lub proxy. | Potwierdzone w kodzie |
-| SEC-05 | P3 | 7 | API wdrożeń używa jednego statycznego klucza w nagłówku, bez limitu prób i bez dziennika audytu. Endpoint `deployments` uruchamia `docker compose`, czyli daje kontrolę nad hostem. Studio w compose ma `network_mode: host`. Klucz ma min. 32 znaki, więc zgadywanie jest nierealne, ale nie ma śladu, kto i kiedy wdrażał. | `studio/deployments.py` 1328-1332, `deploy/studio/compose.yaml` 7 | Dziennik audytu operacji wdrożeniowych, dostęp tylko z sieci zarządzania, rotacja klucza. Opisać wymagania dostępu do Dockera (compose Studio nie montuje gniazda Dockera - do wyjaśnienia, jak działa wdrażanie z kontenera). | Potwierdzone w kodzie; sposób wdrażania z kontenera: hipoteza |
-| SEC-06 | P3 | 6/7 | Utwardzanie kontenerów: brak `cap_drop`, `no-new-privileges`, `read_only` i limitów pamięci w generowanym compose. Kod aplikacji (`/app`) jest własnością użytkownika uruchamiającego proces. Obrazy bazowe nie są przypięte do digestu (`postgres:16`, `python:3.12-slim`, `node:22-bookworm-slim`). | `studio/deployments.py` 1161-1240, `deploy/Dockerfile.runtime`, `deploy/studio/Dockerfile` | Dodać opcje utwardzające i limity zasobów oraz przypiąć digesty. | Pozostałe hardening pozostaje otwarty; niezależnie od tego PR #27 przenosi buildy npm na lockfile i npm ci, a kontrole tego PR przeszły. |
-| SEC-07 | P3 | 4 | Tworzenie rekordu z relacją do cudzego rekordu zwraca 409 przy braku celu i 201 przy istnieniu. To pozwala sprawdzać istnienie identyfikatorów w innej encji. Użytkownik z `own` może też podpiąć rekord pod cudzy rekord nadrzędny. | `runtime/api.py` 163-173, `runtime/schema.py` 112 | Sprawdzać zakres celu relacji albo uznać za akceptowane ryzyko i zapisać w ADR. | Potwierdzone w kodzie |
-| ENG-02 | P3 | 2/5 | Walidator nie sprawdza istnienia encji w kroku `delete_record`, ani istnienia integracji w `integration_call`. Błąd wychodzi dopiero w czasie wykonania (`KeyError` w kroku). | `core/validation.py` 425-430, 455-460 | Dodać kontrolę encji w `delete_record`. Integracje zgłaszać jako ostrzeżenie. | Potwierdzone w kodzie |
-| ENG-03 | P3 | 2/4 | Brak zarezerwowanych nazw encji. Encja o nazwie `business_studio_workflow_runs` lub `business_studio_schema_migrations` jest poprawna w walidatorze, a kończy się niejasnym błędem migracji. | `core/validation.py` 91-99, `runtime/workflows.py` 51-52, `runtime/schema.py` | Zarezerwować prefiks `business_studio_` dla encji. | Potwierdzone w kodzie |
-| ENG-04 | P3 | 5 | Harmonogram działa z gwarancją co najwyżej raz. Wiersz jest przejmowany, zanim workflow się wykona. Awaria procesu po przejęciu gubi uruchomienie, a nie ma nadrabiania zaległych. | `runtime/workflows.py` 421-457 | Wdrożyć trwałą kolejkę, odzyskiwanie i kontrolowane ponawianie w etapie 10; nie zamykać na podstawie samej dokumentacji. Patrz `CODEX_HANDOFF.md`. | Otwarte — wymaga implementacji (Codex, etap 10, razem z PERF-03; patrz `CODEX_HANDOFF.md`). Potwierdzone w kodzie |
-| QUAL-01 | P3 | 7 | `studio/deployments.py` ma ok. 1400 linii i łączy cztery odpowiedzialności: rejestr wydań, kopie zapasowe, menedżer wdrożeń i router HTTP. | `studio/deployments.py` | Podział na moduły przed dalszą rozbudową Etapu 12. | Potwierdzone w kodzie |
-| QUAL-02 | P3 | 7 | Wyjątki są połykane bez logowania w ścieżce wycofania wdrożenia (`except Exception: pass`). Diagnoza nieudanego rollbacku jest przez to trudna. | `studio/deployments.py` 1059-1082 | Logować wyjątki (bez sekretów) i dołączać do odpowiedzi. | Potwierdzone w kodzie |
-| QUAL-03 | P3 | 4 | Drobne: redundantny `if` na końcu `_validate_value` (oba warianty zwracają to samo), nieużywany parametr w `_not_found`, wywołanie `ensure_workflow_log_table` przy każdym `list_runs`. | `runtime/records.py` 99-101, `runtime/api.py` 65-66, `runtime/workflows.py` 370 | Sprzątanie przy okazji innych zmian. | Potwierdzone w kodzie |
-| OPS-03 | P3 | 1 | Bazowe CI nie miało skanowania zależności, limitów czasu ani przypiętych akcji; pełny OPS-03 obejmował także skan sekretów i obrazów kontenerów. | `.github/workflows/ci.yml`, `.github/workflows/build-multiarch.yml`, `docs/audit/CI_SECURITY_POLICY.md` | Utrzymać raportujące skany npm/Python, pinowanie SHA, minimalne uprawnienia i timeouty; osobno zdecydować o lekkim skanowaniu sekretów i obrazów. | PR #22 wprowadził część zabezpieczeń. Draft PR #27: lockfile, npm ci, aktualizacja podatnych zależności i klasyfikacja; wszystkie kontrole CI przeszły. Skany sekretów/obrazów nie są wdrożone, więc finding pozostaje częściowy. |
-| PERF-03 | P3 | 5 | Workflow wykonują się synchronicznie w żądaniu HTTP (do 100 zdarzeń i 500 kroków). Limity ograniczają skutek, ale długi workflow blokuje wątek i połączenie z bazą. | `runtime/api.py` 165, `runtime/workflows.py` 53-54 | Przenieść ciężkie workflow do kolejki w tle (Etap 10). Zgłosić do Codex. | Potwierdzone w kodzie |
-| PERF-04 | P3 | 7 | Każda aplikacja ma własny kontener PostgreSQL, a wdrożenie side-by-side uruchamia dwa Runtime naraz. Brak limitów zasobów w compose. Zużycie pamięci na 8 GB RAM nie zostało zmierzone. | `studio/deployments.py` 1161-1240 | Zmierzyć na Raspberry Pi 5 przy 3-5 aplikacjach i ustawić limity. | Hipoteza |
+| ID | Sev | Etap | Ustalenie i bieżący status |
+|---|---:|---:|---|
+| SEC-01 | P1 | 4 | **Mitigowane:** walidator odrzuca role nieadministracyjne z DELETE own na encji będącej celem relacji cascade/set_null. Ograniczenie jest zachowawcze; nie znaleziono już opisanej konfiguracji omijającej zakres own. |
+| SEC-02 | P2 | 6/7 | **Otwarte — blokuje produkcję:** wspólny token i user_id na rolę, brak indywidualnych kont, wygasania/unieważniania tokenów i sesji. Wymagania docelowe: CODEX_HANDOFF.md; implementacja najpóźniej w etapie 12 przed klientem. |
+| SEC-03 | P2 | 4 | **Częściowo mitigowane:** wykrywanie zagnieżdżonych kwantyfikatorów oraz limit 1000 znaków nie eliminują wszystkich niejednoznacznych powtórzeń; parser nie wykrywa np. (a|aa)+$, a re.fullmatch nie ma timeoutu. |
+| DATA-01 | P2 | 4 | **Zamknięte dla opisanych limitów:** walidacja egzekwuje 255 znaków domyślnie, zakres int32 i maksymalną wartość dla Numeric(18,4); testy graniczne istnieją. PostgreSQL CI potwierdza migracje i constraints. |
+| ENG-01 | P2 | 5 | **Częściowo mitigowane:** limit eventów zwraca wpis failed zamiast HTTP 500 po zapisie. Wcześniejsze kroki workflow nadal mogą zostać zapisane przed błędem; brak transakcyjności/outbox/retry powiązany z ENG-04. |
+| OPS-01 | P2 | 1/4 | **Zamknięte PR #25:** osobny PostgreSQL 16 CI job testuje migracje, constraints, transakcje, współbieżność i backup/restore. |
+| OPS-02 | P2 | 1 | **Zamknięte dla CI, częściowe dla sprzętu PR #26:** amd64/arm64 build i QEMU smoke. Test fizycznego Raspberry Pi 5 pozostaje niewykonany. |
+| PERF-01 | P2 | 4 | **Zamknięte:** indeksy created_by i kolumn relacji tworzone przez schema planner. |
+| PERF-02 | P2 | 5 | **Zamknięte dla limitów logu:** retencja czasowa i maksymalna liczba wierszy, czyszczenie okresowe. |
+| SEC-04 | P3 | 6/7 | **Otwarte:** API Studio (info, components, schema, blueprint validate) jest dołączone do wdrożonego Runtime bez auth; brak wspólnego limitu wielkości request body. |
+| SEC-05 | P3 | 7 | **Otwarte:** statyczny klucz Deployment API chroni operacje sterujące Docker Compose; brak audytu działań i limitu prób. Dostęp do API musi pozostać w zaufanej sieci. |
+| SEC-06 | P3 | 6/7 | **Częściowo mitigowane:** obrazy działają jako użytkownik nie-root, lecz generowany Compose nie ma pełnego hardeningu ani limitów zasobów; obrazy bazowe nie są przypięte digestem. |
+| SEC-07 | P3 | 4 | **Mitigowane w CRUD API, nie globalnie:** API ukrywa brakujący/niedostępny cel relacji. Workflow omija tę kontrolę — patrz SEC-08. |
+| SEC-08 | P2 | 4/5 | **Otwarte, potwierdzone w kodzie:** kroki workflow create/update wywołują RecordStore bez assert_relation_targets; mogą przypisać cel relacji niedostępny dla aktywnej roli. |
+| ENG-02 | P3 | 2/5 | **Naprawione dla encji delete:** walidator sprawdza istnienie encji w delete_record; integracje nieznane hostowi są ostrzeżeniem, bo ich rejestr jest runtime-hostowy. |
+| ENG-03 | P3 | 2/4 | **Zamknięte:** prefiks business_studio_ i nazwy pól systemowych są zarezerwowane w walidatorze. |
+| ENG-04 | P3 | 5 | **Otwarte — etap 10:** harmonogram przesuwa termin przed wykonaniem, więc awaria może zgubić uruchomienie. Brak trwałej kolejki, retry, idempotencji i odzyskiwania. CODEX_HANDOFF.md zawiera wymagania. |
+| QUAL-01 | P3 | 7 | **Otwarte:** studio/deployments.py łączy rejestr wydań, backup, deployment i router; refaktoryzować przed dalszą rozbudową, nie jako warunek pilota. |
+| QUAL-02 | P3 | 7 | **Otwarte:** część wyjątków w recovery/rollback jest połykana; utrudnia diagnozę nieudanego rollbacku. |
+| QUAL-03 | P3 | 4/5 | **Częściowo:** nadal inicjalizuje tabelę logów przy list_runs; sprzątać przy okazji zmian workflow. |
+| PERF-03 | P3 | 5 | **Otwarte — etap 10:** eventowe workflow wykonują się synchronicznie w request po zapisie CRUD; ciężkie wykonanie blokuje żądanie, skutki wcześniejszych kroków pozostają. |
+| PERF-04 | P3 | 7 | **Niezweryfikowana hipoteza:** zużycie pamięci przy wielu aplikacjach Compose nie zostało zmierzone na Pi 5. |
+| OPS-03 | P3 | 1 | **Częściowo zrealizowane PR #27:** pinowane akcje, timeouty, minimalne uprawnienia, npm lockfile/npm ci, pip/npm audit raportują. Skany sekretów i obrazów oraz blokowanie nowych HIGH/CRITICAL nie są wdrożone. |
+| BUILDER-01 | P1 | 3 | **Otwarte, produktowy blocker:** brak trwałego zapisu/wczytania projektu oraz integracji Buildera z publikowaniem i wdrożeniami. |
+| RUNTIME-01 | P1 | 4 | **Otwarte, niepełny CRUD UI:** Runtime UI nie ma paginacji/filter/sort; formularz tworzy rekordy, tabela nie edytuje/usuwa, przycisk nie ma akcji. |
+| DOC-01 | P2 | 6 | **Naprawiane w tym PR:** docs/LICENCJE.md opisywał stary format v1 i LicenseManager(public_key), podczas gdy kod wymaga licencji v2 i TrustStore. |
 
-## Czego NIE sprawdzono (zakres i ograniczenia)
+## Testy i ograniczenia
 
-- **Frontend** (Builder, Runtime UI): nie przeczytany. Etap 3 nie ma rewizji.
-- **Moduły `core/`**: przeczytane `blueprint.py` i `validation.py`. Nie przeczytane `loader.py`, `components.py`, `format_migrations.py`.
-- **`studio/deployments.py`**: przeczytane `DeploymentManager` (konstruktor, publikacja, rollback), `_prepare_auth`, `_write_compose`, router. Nie przeczytane ciało `deploy()` (ok. linie 685-953), `ReleaseStore`, `BackupManager` (kopie zapasowe, szyfrowanie, przywracanie).
-- **Testy**: nie przeczytane. Pokrycie testami nie zostało ocenione. Ustalenie OPS-01 o SQLite jest hipotezą.
-- **Wartości haseł w kodzie**: wyniki odczytu miały zamaskowane linie z hasłami i parametrami URL (`deployments.py` 1188, 1204, 1284-1289; `previews.py` 424, 428). Nie mogłem więc ocenić, jak hasło PostgreSQL trafia do pliku compose i jak jest budowany URL podglądu. Wymaga sprawdzenia innym sposobem, np. wyszukaniem wzorca w pliku.
-- **Dokumenty**: nie czytano ADR ani `docs/`. Brak `MASTER_ROADMAP.md` w repozytorium.
-- **`runtime/licensing.py`**: poza zakresem tego przebiegu (zmieniany w PR #11).
-- **Nic nie uruchamiano.** Brak testów, skanerów, pomiarów wydajności i prób na działającej aplikacji.
+- Lokalny Ruff: sukces.
+- Lokalny backend: 159 passed, 5 skipped, 2 deprecation warnings; skipped wymagają lokalnego PostgreSQL.
+- Po PR #27: GitHub CI, PostgreSQL integration i multi-arch build na commit 45327e6 zakończone sukcesem.
+- Frontend i Docker potwierdzone w GitHub Actions, nie lokalnie; lokalnie brak CLI npm/Docker.
+- ARM64 testowane w QEMU, nie na fizycznym Raspberry Pi.
