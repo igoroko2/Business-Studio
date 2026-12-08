@@ -89,6 +89,89 @@ Kopie chronią bazę PostgreSQL. Katalog `BUSINESS_STUDIO_DATA_ROOT` zawiera ró
 rejestr wydań, klucze konfiguracji i skróty tokenów — uwzględnij go w osobnej kopii
 serwera i zabezpiecz ją co najmniej tak samo jak kopie baz.
 
+## Uwierzytelnianie wdrożeń — tymczasowe ograniczenia (SEC-02)
+
+To **tymczasowe ograniczenie ryzyka**, a nie docelowy model uwierzytelniania. Docelowy
+model (konta indywidualne, RBAC, zarządzanie tokenami i sesjami) jest zaplanowany do
+realizacji przez Codex najpóźniej w etapie 12, przed wdrożeniem produkcyjnym u pierwszego
+klienta. Szczegóły: `docs/audit/CODEX_HANDOFF.md`, ustalenie SEC-02 w
+`docs/audit/FINDINGS_REGISTER.md`.
+
+### Co działa w obecnym kodzie
+
+Opis wynika z odczytu `backend/studio/deployments.py` (`_prepare_auth`) i
+`backend/studio/deployed_runtime.py` (budowa mapy tokenów). Nie zweryfikowano go testami.
+
+- Dla każdej roli Blueprintu powstaje **jeden** token (`secrets.token_urlsafe(32)`) i
+  **jeden** `user_id` (UUID). Studio zapisuje tylko skrót SHA-256 tokenu.
+- Runtime mapuje skrót tokenu na rolę i `user_id`. Wszyscy, którzy znają token danej roli,
+  działają jako ta sama „osoba”.
+- Zakres `own` dotyczy więc **całej roli**: rekordy utworzone przez jedną osobę z tą rolą
+  są „własne” dla wszystkich pozostałych osób z tym samym tokenem.
+- Brak indywidualnej identyfikacji użytkowników. Nie da się ustalić, kto wykonał operację.
+- Tokeny nie wygasają i nie ma mechanizmu ich unieważniania w działającej aplikacji.
+- Rejestr (`runtime-token-registry.json` w katalogu aplikacji pod
+  `BUSINESS_STUDIO_DATA_ROOT`) **dodaje tylko brakujące role**. Istniejące role zachowują
+  token i `user_id` przy kolejnych wdrożeniach. Rejestr jest zapisywany dopiero po
+  udanym wdrożeniu.
+- Token w linku logowania (`#runtime_token=...`) jest zwracany jednorazowo, przy wdrożeniu,
+  w którym rola dostaje token po raz pierwszy.
+
+### Generowanie tokenów
+
+Tokeny powstają automatycznie podczas wdrożenia (`POST /api/deployment/apps/{id}/deployments`)
+dla ról, których nie ma jeszcze w rejestrze. Odpowiedź zawiera `login_urls` oraz
+`credentials_returned_once`. Odpowiedzi nie da się odtworzyć: zapisz linki od razu
+w menedżerze haseł. Jeśli wdrożenie nie zwróciło linku dla roli, Studio nie ma jak go
+odzyskać (przechowuje tylko skrót).
+
+### Rotacja tokenu roli
+
+Obecny kod **nie ma endpointu ani polecenia rotacji**. Jedyna ścieżka wynika z działania
+`_prepare_auth` i jest operacją ręczną na serwerze Studio, wykonywaną przez administratora:
+
+1. Zrób kopię `runtime-token-registry.json` aplikacji (katalog aplikacji pod
+   `BUSINESS_STUDIO_DATA_ROOT`).
+2. W pliku usuń wpis roli, której token ma być zmieniony, i zapisz plik.
+3. Uruchom wdrożenie aplikacji. Rola bez wpisu dostanie nowy token i **nowy** `user_id`,
+   a odpowiedź zwróci nowy link logowania. Zapisz go w menedżerze haseł.
+4. Po udanym wdrożeniu rejestr zostanie zapisany z nowym wpisem. Poprzedni Runtime jest
+   zatrzymywany, więc stary token przestaje działać po przełączeniu.
+
+Konsekwencje (wniosek z kodu, niesprawdzony w działaniu):
+
+- Nowy `user_id` oznacza, że rekordy utworzone wcześniej przez tę rolę nie będą widoczne
+  w zakresie `own` dla nowego tokenu (filtr `own` opiera się o `user_id` twórcy rekordu).
+  Zaplanuj to przed rotacją, zwłaszcza dla ról z dostępem `own`.
+- Poprzednie wydania zachowują własny `auth.json` ze skrótem starego tokenu. Wykonanie
+  `deployment-rollback` do starszego wdrożenia może przywrócić działanie starego tokenu.
+  Po wycieku nie używaj rollbacku do wdrożenia sprzed rotacji bez ponownej rotacji.
+- Nie sprawdzono, czy ponowne wdrożenie tej samej wersji jest dozwolone; jeśli nie,
+  opublikuj nową wersję i wdróż ją.
+
+### Bezpieczne przechowywanie tokenów
+
+- Linki logowania trzymaj wyłącznie w menedżerze haseł. Nie wysyłaj ich e-mailem, czatem
+  ani nie zapisuj w repozytorium, zgłoszeniach i logach.
+- Token jest w części `#` adresu. Nie trafia do serwera w żądaniu, ale może zostać
+  w historii przeglądarki; po zalogowaniu usuń go z historii i zakładek.
+- Ogranicz dostęp do `BUSINESS_STUDIO_DATA_ROOT` (rejestr i skróty tokenów) oraz do kopii
+  tego katalogu. Skrót nie jest tokenem, ale ułatwia weryfikację odgadniętej wartości.
+- Nie udostępniaj jednego tokenu wielu osobom, jeśli rola ma zakres `own` — wszyscy
+  widzą wtedy te same rekordy.
+- Udostępniaj aplikację tylko w sieci zarządzanej (LAN/Tailscale) albo za TLS.
+
+### Postępowanie przy wycieku tokenu
+
+1. Ustal, której roli dotyczy token, i ogranicz dostęp sieciowy do aplikacji, jeśli to możliwe.
+2. Wykonaj rotację tokenu roli (procedura wyżej).
+3. Sprawdź, czy poprzedni Runtime został zatrzymany (pole `previous_runtime_stop_warning`
+   w odpowiedzi wdrożenia); jeśli nie, zatrzymaj go ręcznie.
+4. Przejrzyj dane aplikacji pod kątem nieautoryzowanych zmian. Obecnie **nie ma dziennika
+   audytu** działań użytkowników, więc ustalenie zakresu nadużycia może być niemożliwe.
+5. Poinformuj klienta i właściciela produktu zgodnie z obowiązującymi zasadami.
+6. Zgłoś incydent do backlogu SEC-02.
+
 ## Obraz Runtime
 
 `Dockerfile.runtime` buduje statyczny Runtime UI w Node 22, a następnie kopiuje je do
