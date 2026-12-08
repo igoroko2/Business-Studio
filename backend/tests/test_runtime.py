@@ -260,6 +260,35 @@ def test_pattern_is_not_run_on_very_long_text():
         validate_record(entity, {"notes": "a" * 1001})
 
 
+def _indexed_columns(engine, table_name):
+    return {tuple(item["column_names"]) for item in inspect(engine).get_indexes(table_name)}
+
+
+def test_apply_schema_indexes_created_by_and_relation_columns(blueprint, engine):
+    apply_schema(engine, blueprint)
+
+    for entity in blueprint.entities:
+        indexed = _indexed_columns(engine, entity.name)
+        assert ("created_by",) in indexed
+        for field in entity.fields:
+            if field.type is FieldType.RELATION and not field.unique:
+                assert (field.name,) in indexed
+
+
+def test_apply_schema_adds_missing_indexes_to_existing_tables(blueprint, engine):
+    apply_schema(engine, blueprint)
+    table_name = blueprint.entities[0].name
+    with engine.begin() as connection:
+        for item in inspect(connection).get_indexes(table_name):
+            if item["name"].startswith("ix_"):
+                connection.exec_driver_sql(f'DROP INDEX "{item["name"]}"')
+    assert ("created_by",) not in _indexed_columns(engine, table_name)
+
+    apply_schema(engine, blueprint)
+
+    assert ("created_by",) in _indexed_columns(engine, table_name)
+
+
 def test_runtime_crud_enforces_own_scope(blueprint, engine):
     apply_schema(engine, blueprint)
     owner = RuntimePrincipal(role="owner", user_id="u-1")
