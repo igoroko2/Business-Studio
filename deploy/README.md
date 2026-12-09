@@ -62,6 +62,33 @@ Endpointy wersjonowania:
 - `POST /api/deployment/apps/{id}/deployment-rollback/{version}` przełącza na
   poprzednie wdrożenie i jego zachowaną bazę.
 
+## Integracje REST we wdrożeniu
+
+Podczas wdrożenia Studio rozwiązuje wyłącznie połączenia `production` wskazanego projektu,
+których logiczna nazwa i przypięty identyfikator oraz wersja integracji występują w
+Blueprint. Połączenie musi być aktywne i zgodne z bieżącym manifestem. Brak połączenia,
+allowlisty HTTPS albo aktualnej wersji blokuje wdrożenie. Preview nadal używa wyłącznie
+środowiska `test`.
+
+Runtime dostaje publiczne manifesty i allowlistę w prywatnym pliku konfiguracyjnym.
+Sekrety nie trafiają do Blueprintu, żądania ani odpowiedzi API, plików Compose ani logów.
+Studio zapisuje użyte poświadczenia jako osobny snapshot per deployment pod
+`BUSINESS_STUDIO_DATA_ROOT/apps/<app-id>/runtime-secrets/`. Na Linuxie katalog ma tryb
+`0700`, plik `0640`, a Runtime dostaje go przez montowanie tylko do odczytu i ograniczoną
+grupę systemową. Na Windows tryby POSIX nie obowiązują. Konto Studio i Docker Engine
+mają dostęp do tych jawnych plików i należy je traktować jak sekrety produkcyjne.
+
+Zmiana, wyłączenie lub usunięcie połączenia w Studio nie zmienia już działającego
+Runtime. Nowe poświadczenia są aktywowane po kolejnym wdrożeniu; rollback przywraca
+snapshot poprzedniego wdrożenia. Po wycieku natychmiast unieważnij stary token u
+dostawcy, a dopiero potem wdrażaj rotację. Nie używaj rollbacku do snapshotu z
+unieważnionym tokenem.
+
+Ogranicz dostęp do `BUSINESS_STUDIO_DATA_ROOT` i obejmij ten katalog zabezpieczonym
+backupem konfiguracji serwera. Snapshoty przechowują jawne sekrety potrzebne do
+wykonania połączenia; zabezpieczenie ich zależy od uprawnień hosta, grupy kontenera i
+bezpieczeństwa kopii zapasowej.
+
 ## Aktualizacje i rollback
 
 Aktualizacja istniejącej aplikacji buduje obraz kandydata, a następnie zatrzymuje jej
