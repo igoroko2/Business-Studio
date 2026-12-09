@@ -207,8 +207,16 @@ describe("WorkflowPanel visual configuration", () => {
         id: "send_message",
         name: "Wyślij wiadomość",
         description: "Wysyła wiadomość przez hosta.",
-        inputs: [{ id: "recipient", label: "Odbiorca", type: "text", required: true, description: "" }],
-        outputs: [],
+        inputs: [
+          { id: "recipient", label: "Odbiorca", type: "text", required: true, description: "" },
+          { id: "subject", label: "Temat", type: "text", required: true, description: "" },
+          { id: "text_body", label: "Treść", type: "text", required: true, description: "" },
+        ],
+        outputs: [
+          { id: "accepted", label: "Przyjęto", type: "boolean", required: true, description: "" },
+          { id: "message_id", label: "ID", type: "text", required: true, description: "" },
+          { id: "delivery_mode", label: "Tryb", type: "text", required: true, description: "" },
+        ],
         required_permissions: ["send"],
       }],
       triggers: [],
@@ -245,6 +253,82 @@ describe("WorkflowPanel visual configuration", () => {
     expect(markup).toContain("Wersja 1.2.0 jest zapisana w Blueprint");
     expect(markup).toContain("Poświadczenia nie są częścią tej konfiguracji");
     expect(markup).not.toContain("Zaawansowana konfiguracja starego kroku");
+  });
+
+  it("marks the email test sink as preview-only and requires a project test connection", () => {
+    const integrationCatalog: IntegrationManifest[] = [{
+      manifest_version: 1,
+      id: "business-studio.email-preview",
+      version: "1.0.0",
+      manifest_sha256: "c".repeat(64),
+      name: "Testowa poczta (Live Preview)",
+      description: "Nie wysyła wiadomości.",
+      category: "communication",
+      type: "email",
+      status: "active",
+      documentation: "Dostępna wyłącznie w podglądzie.",
+      compatibility: { min_version: "0.2.0" },
+      limits: { timeout_seconds: 5, requests_per_minute: 20 },
+      auth_methods: [],
+      credential_fields: [],
+      actions: [{
+        id: "send_test_message",
+        name: "Przetestuj wysłanie email",
+        description: "Nie wysyła emaila.",
+        inputs: [
+          { id: "recipient", label: "Odbiorca", type: "text", required: true, description: "" },
+          { id: "subject", label: "Temat", type: "text", required: true, description: "" },
+          { id: "text_body", label: "Treść", type: "text", required: true, description: "" },
+        ],
+        outputs: [
+          { id: "accepted", label: "Przyjęto", type: "boolean", required: true, description: "" },
+          { id: "message_id", label: "ID", type: "text", required: true, description: "" },
+          { id: "delivery_mode", label: "Tryb", type: "text", required: true, description: "" },
+        ],
+        required_permissions: [],
+        preview_only: true,
+        email: {
+          recipient_field: "recipient",
+          subject_field: "subject",
+          text_body_field: "text_body",
+          accepted_output: "accepted",
+          message_id_output: "message_id",
+          delivery_mode_output: "delivery_mode",
+        },
+      }],
+      triggers: [],
+      required_permissions: [],
+    }];
+    const markup = renderToStaticMarkup(
+      <WorkflowPanel
+        workflows={[{
+          id: "send_test_mail",
+          name: "Test email",
+          trigger: { event: "manual" },
+          steps: [{
+            type: "integration_call",
+            integration: "business-studio.email-preview",
+            integration_version: "1.0.0",
+            integration_sha256: "c".repeat(64),
+            action: "send_test_message",
+            payload: { recipient: "test@example.com" },
+          }],
+        }]}
+        entities={entities}
+        roles={[]}
+        previewId={null}
+        previewKey=""
+        previewCurrent={false}
+        projectId="project-1"
+        connectionAccessKey="manager-key"
+        integrationCatalog={integrationCatalog}
+        onChange={() => undefined}
+      />,
+    );
+
+    expect(markup).toContain("Ta akcja działa tylko w Live Preview");
+    expect(markup).toContain("nie wysyła wiadomości");
+    expect(markup).toContain("Połączenie testowe");
   });
 
   it("requires explicit confirmation when a pinned manifest changes without a version bump", () => {

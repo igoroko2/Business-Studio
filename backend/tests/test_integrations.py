@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 
 import pytest
@@ -90,6 +91,19 @@ def test_registry_rejects_executable_entrypoints_and_duplicate_action_ids():
         IntegrationManifest.model_validate({
             **manifest_document(), "limits": {"timeout_seconds": 1000}
         })
+
+
+def test_adding_email_contract_fields_keeps_legacy_manifest_fingerprints_stable():
+    manifest = IntegrationManifest.model_validate(manifest_document())
+    legacy_document = manifest.model_dump(mode="json")
+    for action in legacy_document["actions"]:
+        action.pop("email", None)
+        action.pop("preview_only", None)
+    canonical = json.dumps(
+        legacy_document, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    )
+    expected = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    assert IntegrationRegistry.fingerprint(manifest) == expected
 
     with pytest.raises(ValidationError, match="SHA-256 manifestu"):
         IntegrationCallStep(

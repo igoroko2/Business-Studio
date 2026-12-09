@@ -1450,6 +1450,7 @@ function WorkflowStepEditor({
         );
         const selectedManifest = manifestChanged ? undefined : catalogManifest;
         const selectedAction = selectedManifest?.actions.find((item) => item.id === integrationStep.action);
+        const requiresTestConnection = Boolean(selectedAction?.rest || selectedAction?.email);
         const selectedVersion = integrationStep.integration && integrationStep.integration_version
           ? `${integrationStep.integration}@${integrationStep.integration_version}`
           : "";
@@ -1535,7 +1536,10 @@ function WorkflowStepEditor({
               {selectedAction.rest.pagination ? ` · paginacja kursorem, maks. ${selectedAction.rest.pagination.max_pages} stron` : ""}
               {" · Origin kontroluje administrator serwera; Blueprint nie zawiera adresu ani sekretu."}
             </p>}
-            {selectedAction.rest && <label>
+            {selectedAction.preview_only && <p className="bs-feature-note" role="status">
+              Ta akcja działa tylko w Live Preview. Test nie wysyła wiadomości, a Blueprint z tą akcją nie może zostać wdrożony.
+            </p>}
+            {requiresTestConnection && <label>
               Połączenie testowe
               <select
                 aria-label="Połączenie testowe integracji"
@@ -1553,10 +1557,10 @@ function WorkflowStepEditor({
                   .map((item) => <option key={item.id} value={item.name}>{item.name}</option>)}
               </select>
             </label>}
-            {selectedAction.rest && !projectId && <p className="bs-feature-note" role="status">Najpierw zapisz projekt, aby powiązać jego połączenie testowe.</p>}
-            {selectedAction.rest && projectId && !connectionAccessKey && <p className="bs-feature-note" role="status">Wprowadź klucz menedżera w panelu Połączenia, aby wybrać połączenie testowe.</p>}
-            {selectedAction.rest && connectionLoadError && <p className="bs-error" role="alert">{connectionLoadError}</p>}
-            {selectedAction.rest && projectId && connectionAccessKey && !connectionLoadError && testConnections.filter((item) => item.integration_id === selectedManifest.id && item.integration_version === selectedManifest.version && item.environment === "test" && item.enabled && item.manifest_status === "current").length === 0 && <p className="bs-feature-note" role="status">Brak aktywnego połączenia testowego tej wersji. Dodaj je w panelu Połączenia.</p>}
+            {requiresTestConnection && !projectId && <p className="bs-feature-note" role="status">Najpierw zapisz projekt, aby powiązać jego połączenie testowe.</p>}
+            {requiresTestConnection && projectId && !connectionAccessKey && <p className="bs-feature-note" role="status">Wprowadź klucz menedżera w panelu Połączenia, aby wybrać połączenie testowe.</p>}
+            {requiresTestConnection && connectionLoadError && <p className="bs-error" role="alert">{connectionLoadError}</p>}
+            {requiresTestConnection && projectId && connectionAccessKey && !connectionLoadError && testConnections.filter((item) => item.integration_id === selectedManifest.id && item.integration_version === selectedManifest.version && item.environment === "test" && item.enabled && item.manifest_status === "current").length === 0 && <p className="bs-feature-note" role="status">Brak aktywnego połączenia testowego tej wersji. Dodaj je w panelu Połączenia.</p>}
             <label>
               Akcja
               <select aria-label="Akcja integracji" value={selectedAction.id} onChange={(event) => {

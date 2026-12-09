@@ -415,6 +415,9 @@ class PreviewManager:
                 config["integration_secrets_path"] = str(secrets_path)
             config["integration_manifests"] = integration_runtime.get("manifests", [])
             config["integration_origins"] = integration_runtime.get("origins", {})
+            config["integration_email_test_connections"] = integration_runtime.get(
+                "email_test_connections", []
+            )
             config_path.write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")
             if os.name != "nt":
                 config_path.chmod(0o600)
