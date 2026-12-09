@@ -1,34 +1,41 @@
 # Etap 10 — Integrations Hub & Automation
 
-**Stan:** etap w toku. Najnowszy `origin/main` to `c84d1e2` po scaleniu PR #62. Zmiany pozostają podzielone na małe PR-y; nie wykonuję automatycznego merge.
+**Stan:** etap w toku. Najnowszy `origin/main` to `c84d1e2` po PR #62 (CSV/JSON). Gałąź 10.1 kolejki jest scalona z tą bazą i zweryfikowana; bieżąca gałąź 10.2 rebase'uje rejestr integracji na kolejce. PR-y tworzy użytkownik; automatyczny merge nie jest wykonywany.
 
 ## 10.1 — trwała kolejka workflow
 
-Gałąź `codex/stage-10-workflow-queue` dodaje kolejkę/outbox w bazie Runtime, bez dodatkowego brokera:
+`codex/stage-10-workflow-queue` dodaje kolejkę/outbox w bazie Runtime bez dodatkowego brokera:
 
 - Zdarzenia CRUD są zapisywane w tej samej transakcji co zmiana danych. Głębokość łańcucha zdarzeń jest ograniczona do 100.
-- Stany zadań: `pending`, `running`, `completed`, `failed`. Dzierżawa trwa 120 sekund i odnawia się co około 40 sekund, co pozwala odzyskać zadanie po awarii procesu.
+- Stany zadań: `pending`, `running`, `completed`, `failed`. Dzierżawa trwa 120 sekund i odnawia się co około 40 sekund.
 - Retry ma exponential backoff z jitterem, maksymalnie 5 prób, bazowe opóźnienie 5 sekund i limit 1 godziny. Błędy trwałe trafiają do terminalnego `failed` z datą dead-letter.
 - Przegapione sloty harmonogramu są scalane do pojedynczego uruchomienia dla najnowszego terminu.
-- Zapis w Runtime korzysta z klucza idempotencji związanego z jobem, workflow i krokiem; utworzone zdarzenia są outboxem tej samej transakcji. Zewnętrzny provider musi honorować przekazany klucz idempotencji; Runtime nie gwarantuje exactly-once poza własną bazą.
+- Zapisy Runtime korzystają z klucza idempotencji związanego z jobem, workflow i krokiem; utworzone zdarzenia są outboxem tej samej transakcji. Zewnętrzny provider musi honorować przekazany klucz; Runtime nie gwarantuje exactly-once poza własną bazą.
 - Limit wykonania workflow wynosi 300 sekund i jest sprawdzany przed każdym krokiem. Hostowy provider musi egzekwować otrzymany timeout, bo Runtime nie może bezpiecznie przerwać dowolnego synchronicznego callable Pythona.
-- Payload jest przechowywany do wznowienia pracy, czyszczony po sukcesie; terminalne joby są usuwane po 30 dniach lub po przekroczeniu 10 000 wierszy. Aktywne joby nie są usuwane.
+- Payload jest przechowywany do wznowienia pracy i czyszczony po sukcesie. Terminalne joby są usuwane po 30 dniach lub po przekroczeniu 10 000 wierszy; aktywne joby nie są usuwane.
 - Admin API umożliwia odczyt ograniczonej listy jobów oraz jednorazowe ponowienie terminalnego `failed` zadania dla bieżącego Blueprintu. Historia wykonania workflow zawiera `job_id`.
 
-Rebase na `origin/main` po PR #62 automatycznie połączył zmiany kodu; konflikty dokumentacji zostały ręcznie uzgodnione. Pełna lokalna regresja po rebase: backend **353 passed, 6 skipped**, Ruff i `git diff --check` zaliczone. Pominięte testy wymagają PostgreSQL przez `TEST_DATABASE_URL`. GitHub CI jeszcze nie uruchomiono.
+Rebase na `origin/main` po PR #62 połączył zmiany kodu automatycznie; konflikty dokumentacji zostały ręcznie uzgodnione. Pełna lokalna regresja po rebase: backend **353 passed, 6 skipped**, Ruff i `git diff --check` zaliczone. Sześć pominiętych testów wymaga PostgreSQL przez `TEST_DATABASE_URL`. GitHub CI nie zostało jeszcze uruchomione.
 
-Ograniczenia: brak UI monitorowania kolejki. Retry API nie rejestruje jeszcze oddzielnego audytu operatora; pełna tożsamość użytkownika zależy od SEC-02. Nie wykonano testów na fizycznym Raspberry Pi.
+Ograniczenia: brak UI monitorowania kolejki. Retry API nie rejestruje oddzielnego audytu operatora; pełna tożsamość użytkownika zależy od SEC-02. Nie wykonano testów na fizycznym Raspberry Pi.
 
-## 10.2–10.6 — katalog i konektory
+## 10.2 — wersjonowany rejestr integracji
 
-Istnieją osobne gałęzie `codex/stage-10-integration-registry`, `codex/stage-10-connection-manager`, `codex/stage-10-rest-connector`, `codex/stage-10-rest-runtime`, `codex/stage-10-webhooks` i `codex/stage-10-email-connector`. Gałęzie są stosowane kolejno i modyfikują część tych samych plików Runtime/Workflow. Najpierw należy przejrzeć i scalić 10.1, potem przebazować 10.2 na aktualną bazę.
+Gałąź `codex/stage-10-integration-registry` dodaje deklaratywne manifesty oraz katalog API. Manifest opisuje identyfikator, wersję, kompatybilność, limity, metody uwierzytelniania, metadane poświadczeń, triggery, akcje i typowane wejścia/wyjścia. Rejestr odrzuca zduplikowane klucze JSON/wersje, nieznane pola i deklaracje punktów wejścia; nie importuje ani nie uruchamia kodu.
 
-- **10.2 Rejestr:** wersjonowane manifesty i typowane kontrakty, bez dynamicznego importu kodu ani sekretów w Blueprint. Aktualny katalog providerów nie wykonuje jeszcze kodu konektora.
-- **10.3 Connection Manager:** oddzielne połączenia testowe/produkcyjne, przechowywanie i rotacja sekretów, testowanie połączeń oraz audyt.
+Builder zapisuje pin manifestu SHA-256, wersję i akcję w Blueprint. Walidator sprawdza dokładny pin, dostępność akcji, wymagane i nieznane pola, typy wartości oraz referencje. Wersjonowane akcje są wykonywane wyłącznie przez zaufaną mapę `RuntimeConfig.integration_actions` hosta. Stare akcje zachowują `RuntimeConfig.integrations`. Sekrety i ich wartości nie trafiają do Blueprintu. Katalog obecnie nie zawiera dostarczonych providerów; manifest sam w sobie nie zapewnia połączenia.
+
+Zmiany 10.2 pokrywają się z kolejką w API Runtime, executorze workflow i dokumentacji. Rebase 10.2 jest w toku na `codex/stage-10-workflow-queue`; po rozwiązaniu konfliktów pełna regresja jest do uruchomienia. Poprzedni wynik dla samej gałęzi rejestru (przed kolejką): backend **339 passed, 6 skipped**, Vitest **257 passed**, TypeScript czterech projektów, buildy obu UI, Ruff i diff check zaliczone. Nie traktować tego jako wyniku po integracji.
+
+## 10.3–10.6 — konektory
+
+Istnieją osobne gałęzie `codex/stage-10-connection-manager`, `codex/stage-10-rest-connector`, `codex/stage-10-rest-runtime`, `codex/stage-10-webhooks` i `codex/stage-10-email-connector`. Są stosowane kolejno i modyfikują część tych samych plików Runtime/Workflow. Przebazowywać po zatwierdzeniu poprzedniego podetapu.
+
+- **10.3 Connection Manager:** oddzielne połączenia testowe/produkcyjne, bezpieczne przechowywanie i rotacja sekretów, testowanie połączeń oraz audyt.
 - **10.4 REST:** lista dozwolonych hostów, ochrona SSRF, timeouty, limity, paginacja i maskowanie sekretów.
 - **10.5 Webhooki:** podpisy, ochrona przed replay, idempotencja, retry i historia.
 - **10.6 Email:** testowy sink; żadne testy nie mogą wysyłać prawdziwych wiadomości.
-- **Kalendarze:** nie są rozpoczęte; wymagają bezpiecznego środowiska testowego i uzasadnionego priorytetu.
+- Kalendarze nie są rozpoczęte; wymagają bezpiecznego środowiska testowego i uzasadnionego priorytetu.
 
 ## 10.7 — Import/Export Center
 
@@ -36,7 +43,7 @@ CSV/JSON zostało scalone przez PR #62 (`c84d1e2`). Runtime wymaga uprawnień, f
 
 XLSX jest na `codex/stage-10-xlsx-transfer` jako pojedynczy commit `601c58b` nad bieżącym `main`. Import czyta pierwszy arkusz z nagłówkami w pierwszym wierszu, do 2 MiB, 500 rekordów i 100 kolumn. Kontrola archiwum ogranicza liczbę i rozmiary części oraz współczynnik kompresji; odrzuca niebezpieczne ścieżki, szyfrowanie, DTD/encje, formuły, makra, łącza zewnętrzne i osadzone pliki. Wymaga `defusedxml`; eksport używa trybu strumieniowego i zapisuje wartości jako tekst.
 
-Lokalna regresja gałęzi XLSX przed zmianą samego commita bazowego: backend **344 passed, 6 skipped**, Vitest **260 passed** w 37 plikach, TypeScript czterech projektów, buildy Buildera i Runtime UI, Ruff, `pip check` i diff check zaliczone. GitHub CI, audyt pip-audit dla kandydata i odbiór UI nie zostały jeszcze wykonane. Gałąź należy zgłosić osobnym PR po scaleniu zależnej podstawy.
+Lokalna regresja gałęzi XLSX: backend **344 passed, 6 skipped**, Vitest **260 passed** w 37 plikach, TypeScript czterech projektów, buildy Buildera i Runtime UI, Ruff, `pip check` i diff check zaliczone. GitHub CI, audyt pip-audit dla kandydata i odbiór UI nie zostały jeszcze wykonane. Gałąź należy zgłosić osobnym PR po ustabilizowaniu kolejki 10.1, bo dotyka wspólnych plików API.
 
 Importy nie mają trwałego rejestru ani gwarancji idempotencji między osobnymi żądaniami; ponowny import może utworzyć kolejny rekord, jeśli model nie ma ograniczenia unikalności.
 
@@ -46,8 +53,8 @@ Kolejka 10.1 stanowi podstawę do schedulerów. Pozostaje obsłużyć strefy cza
 
 ## Kolejność dalszej pracy
 
-1. Wypchnąć zaktualizowaną 10.1 i udostępnić gałąź do draft PR.
-2. Po aktualizacji 10.1 przebazować 10.2, zweryfikować i udostępnić do osobnego PR.
+1. Dokończyć rebase 10.2 na gałęzi 10.1, rozwiązać konflikty kodu i dokumentacji, powtórzyć backend/frontend/Ruff/buildy.
+2. Udostępnić 10.2 do osobnego draft PR po tym, jak użytkownik rozpatrzy PR kolejki 10.1.
 3. Przechodzić kolejno przez Connection Manager, REST, webhooki i e-mail, uruchamiając testy i CI dla każdego PR.
 4. Dodać scheduler/monitoring oraz testy odporności i PostgreSQL.
 5. Zweryfikować przepływy w syntetycznym Preview i ręcznie w interfejsie.

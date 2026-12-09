@@ -122,6 +122,9 @@ class WorkflowExecutor:
         blueprint: Blueprint,
         engine: Engine,
         integrations: Mapping[str, Callable[..., Any]] | None = None,
+        integration_actions: Mapping[
+            str, Callable[[dict[str, Any], RuntimePrincipal], Any]
+        ] | None = None,
     ) -> None:
         self.blueprint = blueprint
         self.engine = engine
@@ -129,6 +132,7 @@ class WorkflowExecutor:
         self.queue = WorkflowJobQueue(engine)
         self.records = RecordStore(blueprint, engine, workflow_enqueuer=self)
         self.integrations = integrations or {}
+        self.integration_actions = integration_actions or {}
         self._last_prune: datetime | None = None
         self._worker_id = str(uuid4())
         ensure_workflow_log_table(engine)
@@ -650,10 +654,16 @@ class WorkflowExecutor:
                     )
                 trace.append({"type": step.type, "status": "success"})
             elif isinstance(step, IntegrationCallStep):
-                provider = self.integrations.get(step.integration)
+                if step.action is not None and step.integration_version is not None:
+                    executor_key = (
+                        f"{step.integration}@{step.integration_version}:{step.action}"
+                    )
+                    provider = self.integration_actions.get(executor_key)
+                else:
+                    provider = self.integrations.get(step.integration)
                 if provider is None:
                     raise WorkflowExecutionError(
-                        f"Integracja {step.integration!r} nie jest skonfigurowana przez hosta."
+                        "Wybrana wersja i akcja integracji nie są skonfigurowane przez hosta."
                     )
                 payload = self._resolve_mapping(step.payload, context, variables)
                 if idempotency_prefix is not None:
@@ -687,9 +697,16 @@ class WorkflowExecutor:
                     response = provider(payload, principal)
                 if step.result_variable:
                     variables[step.result_variable] = response
-                trace.append(
-                    {"type": step.type, "integration": step.integration, "status": "success"}
-                )
+                integration_trace: dict[str, Any] = {
+                    "type": step.type,
+                    "integration": step.integration,
+                    "status": "success",
+                }
+                if step.action is not None:
+                    integration_trace.update(
+                        {"action": step.action, "version": step.integration_version}
+                    )
+                trace.append(integration_trace)
             elif isinstance(step, BranchStep):
                 branch = (
                     step.then_steps

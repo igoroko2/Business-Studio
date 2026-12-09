@@ -19,6 +19,7 @@ from starlette.staticfiles import StaticFiles
 
 from core.blueprint import FORMAT_VERSION, blueprint_json_schema
 from core.components import load_catalog
+from core.integrations import IntegrationRegistry
 from core.loader import load_document
 from core.module_registry import ModuleRegistry
 from core.template_registry import TemplateRegistry
@@ -27,6 +28,7 @@ from runtime.api import RuntimeConfig, create_runtime_router, prepare_runtime
 from runtime.licensing import LicenseManager, load_trust_store_from_env
 from runtime.workflows import WorkflowExecutor
 from studio.deployments import DeploymentManager, create_deployment_router
+from studio.integrations import create_integrations_router
 from studio.modules import create_module_install_router, create_modules_router
 from studio.previews import PreviewManager, create_preview_router
 from studio.projects import ProjectStore, create_projects_router
@@ -45,6 +47,7 @@ def create_app(
     builder_ui_dir: Path | None = None,
     serve_builder_ui: bool = True,
     module_registry: ModuleRegistry | None = None,
+    integration_registry: IntegrationRegistry | None = None,
 ) -> FastAPI:
     """Fabryka aplikacji FastAPI (wzorzec create_app ze Smart Home Registry)."""
 
@@ -98,6 +101,7 @@ def create_app(
                 runtime.effective_blueprint,
                 runtime.engine,
                 runtime.integrations,
+                runtime.integration_actions,
             )
             scheduler = asyncio.create_task(
                 _workflow_scheduler_loop(
@@ -124,6 +128,9 @@ def create_app(
         root=Path(__file__).resolve().parent / "module_manifests",
         runtime_version=VERSION,
     )
+    integration_registry = integration_registry or IntegrationRegistry(
+        root=Path(__file__).resolve().parent / "integration_manifests",
+    )
     template_registry = TemplateRegistry(
         root=Path(__file__).resolve().parent / "template_manifests",
         module_registry=module_registry,
@@ -133,6 +140,7 @@ def create_app(
     app.include_router(create_modules_router(module_registry))
     app.include_router(create_module_install_router(module_registry, project_store))
     app.include_router(create_templates_router(template_registry, project_store))
+    app.include_router(create_integrations_router(integration_registry))
     app.include_router(create_template_packages_router(project_store, module_registry))
     app.include_router(create_preview_router(preview_manager))
     if deployment_manager is not None:
@@ -188,13 +196,23 @@ def create_app(
     def validate_blueprint(document: Annotated[dict[str, Any], Body()]) -> dict[str, Any]:
         """Sprawdza Blueprint. Zawsze 200 — wynik jest w treści, nie w kodzie odpowiedzi."""
         result = load_document(document)
+        integration_problems = (
+            integration_registry.validate_blueprint(result.blueprint)
+            if result.blueprint is not None
+            else []
+        )
+        problems = [
+            {"severity": p.severity, "where": p.where, "message": p.message}
+            for p in result.problems
+        ] + integration_problems
         return {
-            "valid": result.blueprint is not None,
-            "publishable": result.blueprint is not None and is_publishable(result.problems),
-            "problems": [
-                {"severity": p.severity, "where": p.where, "message": p.message}
-                for p in result.problems
-            ],
+            "valid": result.blueprint is not None and not any(
+                item["severity"] == "error" for item in integration_problems
+            ),
+            "publishable": result.blueprint is not None
+            and is_publishable(result.problems)
+            and not integration_problems,
+            "problems": problems,
         }
 
     if serve_builder_ui:
