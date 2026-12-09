@@ -1,4 +1,4 @@
-import type { DataPage, DataRecord, DataSource, TableQuery } from "@business-studio/renderer";
+import type { DataPage, DataRecord, DataSource, RecordHistoryPage, TableQuery } from "@business-studio/renderer";
 
 export type RuntimeHeaders = () => Record<string, string>;
 
@@ -70,5 +70,26 @@ export class RuntimeDataSource implements DataSource {
     const records = await response.json() as DataRecord[];
     if (!Array.isArray(records)) throw new Error("Runtime zwrócił nieprawidłową listę rekordów.");
     return records;
+  };
+
+  history = async (
+    entity: string,
+    recordId: number | string,
+    limit: number,
+    offset: number,
+    signal?: AbortSignal,
+  ): Promise<RecordHistoryPage> => {
+    const parameters = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+    const response = await this.fetcher(
+      `/api/runtime/${encodeURIComponent(entity)}/${encodeURIComponent(String(recordId))}/history?${parameters.toString()}`,
+      { credentials: "same-origin", headers: this.getHeaders(), signal },
+    );
+    if (!response.ok) throw await responseError(response);
+    const entries = await response.json() as RecordHistoryPage["entries"];
+    if (!Array.isArray(entries)) throw new Error("Runtime zwrócił nieprawidłową historię rekordu.");
+    const header = response.headers.get("X-Total-Count");
+    const parsedTotal = header === null ? Number.NaN : Number(header);
+    const total = Number.isSafeInteger(parsedTotal) && parsedTotal >= 0 ? parsedTotal : entries.length;
+    return { entries, total };
   };
 }

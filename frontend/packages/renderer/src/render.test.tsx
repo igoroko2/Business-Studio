@@ -6,6 +6,34 @@ import { RenderView, snapCanvasDimension } from "./render";
 import type { ViewNode } from "./blueprint";
 
 describe("layout rendered from Blueprint", () => {
+  it("shows record history actions only when Runtime provides the history endpoint", () => {
+    const entity = {
+      name: "customer",
+      label: "Klient",
+      fields: [{ name: "name", label: "Nazwa", type: "text" as const }],
+    };
+    const root: ViewNode = {
+      id: "customer-table",
+      type: "table",
+      props: { entity: "customer", columns: ["name"] },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{
+          data: new SampleDataSource([entity]),
+          entities: [entity],
+          mode: "runtime",
+          onHistory: async () => ({ entries: [], total: 0 }),
+        }}
+      />,
+    );
+
+    expect(html).toContain('aria-label="Historia rekordu 1"');
+    expect(html).toContain(">Historia</button>");
+  });
+
   it("renders a declared workflow output as escaped text", () => {
     const root: ViewNode = {
       id: "result",

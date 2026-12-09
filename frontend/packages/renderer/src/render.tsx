@@ -9,7 +9,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 import type { Entity, EntityField, ResponsiveLayout, ViewNode, Workflow, WorkflowOutputValue, WorkflowParameter } from "./blueprint";
-import { aggregate, buildRelationLookupRequests, groupAggregate, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, tableFilterConfig, type Aggregate, type DataPage, type DataRecord, type DataSource } from "./data";
+import { aggregate, buildRelationLookupRequests, groupAggregate, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, tableFilterConfig, type Aggregate, type DataPage, type DataRecord, type DataSource, type RecordHistoryPage } from "./data";
 import { mergeUntouchedFormValues, resolveFormWorkflowDefaults } from "./formBindings";
 
 const EMPTY_COLUMNS: string[] = [];
@@ -27,6 +27,7 @@ export interface RenderContext {
   mode?: "builder" | "runtime";
   onUpdate?: (entity: string, recordId: number | string, values: Record<string, unknown>) => void | Promise<void>;
   onDelete?: (entity: string, recordId: number | string) => void | Promise<void>;
+  onHistory?: (entity: string, recordId: number | string, limit: number, offset: number, signal?: AbortSignal) => Promise<RecordHistoryPage>;
   selectedId?: string;
   selectedIds?: string[];
   snapToGrid?: boolean;
@@ -207,6 +208,11 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   const [serverError, setServerError] = useState<string | null>(null);
   const [sortOverride, setSortOverride] = useState<{ field: string; order: "asc" | "desc" } | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [historyRecord, setHistoryRecord] = useState<DataRecord | null>(null);
+  const [historyPage, setHistoryPage] = useState<RecordHistoryPage | null>(null);
+  const [historyOffset, setHistoryOffset] = useState(0);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
   const [debouncedSearch, setDebouncedSearch] = useState(search);
   const searchable = prop(node, "searchable", true);
   const filterField = prop<string | undefined>(node, "filter_field", undefined);
@@ -332,7 +338,7 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const activePage = Math.min(page, pageCount - 1);
   const rows = queryPage ? (serverPage?.records ?? EMPTY_RECORDS) : filtered.slice(activePage * pageSize, (activePage + 1) * pageSize);
-  const hasRowActions = ctx.mode === "runtime" && Boolean(ctx.onUpdate || ctx.onDelete);
+  const hasRowActions = ctx.mode === "runtime" && Boolean(ctx.onUpdate || ctx.onDelete || ctx.onHistory);
   const relationColumns = columns.filter((column) =>
     entityDefinition?.fields.some((field) => field.name === column && field.type === "relation"),
   );
@@ -392,6 +398,36 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
     : undefined;
   const firstResult = total === 0 ? 0 : activePage * pageSize + 1;
   const lastResult = Math.min((activePage + 1) * pageSize, total);
+  const historyPageSize = 20;
+
+  useEffect(() => {
+    if (!historyRecord || !ctx.onHistory) {
+      setHistoryPage(null);
+      setHistoryLoading(false);
+      setHistoryError(null);
+      return;
+    }
+    let active = true;
+    const controller = new AbortController();
+    setHistoryLoading(true);
+    setHistoryPage(null);
+    setHistoryError(null);
+    void ctx.onHistory(entity, historyRecord.id, historyPageSize, historyOffset, controller.signal)
+      .then((result) => {
+        if (active) setHistoryPage(result);
+      })
+      .catch((reason: unknown) => {
+        if (active) setHistoryError(reason instanceof Error ? reason.message : String(reason));
+      })
+      .finally(() => {
+        if (active) setHistoryLoading(false);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [ctx.onHistory, entity, historyRecord?.id, historyOffset]);
+
   const resultSummary = queryPage && serverLoading && !serverPage
     ? "Ładowanie wyników…"
     : total === 0
@@ -485,6 +521,10 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
                       record={row}
                       onEdit={ctx.onUpdate && entityDefinition ? () => setEditingId(String(row.id)) : undefined}
                       onDelete={ctx.onDelete ? () => ctx.onDelete!(entity, row.id) : undefined}
+                      onHistory={ctx.onHistory ? () => {
+                        setHistoryOffset(0);
+                        setHistoryRecord(row);
+                      } : undefined}
                     />
                   </td>
                 )}
@@ -503,6 +543,74 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
           <button type="button" disabled={activePage + 1 === pageCount} onClick={() => { setEditingId(null); setPage(activePage + 1); }}>Następna</button>
         </nav>
       )}
+      {historyRecord && ctx.onHistory && (
+        <section className="bs-record-history" aria-labelledby={`record-history-${node.id}`}>
+          <header>
+            <div>
+              <h3 id={`record-history-${node.id}`}>Historia rekordu {historyRecord.id}</h3>
+              <p>{entityLabel(ctx, entity)}</p>
+            </div>
+            <button type="button" onClick={() => { setHistoryRecord(null); setHistoryOffset(0); }}>Zamknij historię</button>
+          </header>
+          {historyLoading && <p role="status">Wczytuję historię…</p>}
+          {historyError && <p className="bs-error" role="alert">{historyError}</p>}
+          {!historyLoading && !historyError && historyPage?.total === 0 && (
+            <p role="status">Brak zapisanej historii dla tego rekordu.</p>
+          )}
+          {historyPage && historyPage.entries.length > 0 && (
+            <ol className="bs-record-history-list">
+              {historyPage.entries.map((entry) => (
+                <li key={entry.id}>
+                  <div className="bs-record-history-heading">
+                    <strong>{historyEventLabel(entry.event)}</strong>
+                    <time dateTime={entry.occurred_at}>{new Date(entry.occurred_at).toLocaleString("pl-PL")}</time>
+                  </div>
+                  <p>
+                    {entry.actor_user_id ? `Id aktora: ${entry.actor_user_id}` : "Proces systemowy"}
+                    {` · rola ${entry.actor_role}`}
+                  </p>
+                  {entry.changed_fields.length > 0 && (
+                    <p>Pola: {entry.changed_fields.map((field) => fieldLabel(ctx, entity, field)).join(", ")}</p>
+                  )}
+                  {entry.snapshot_complete ? (
+                    <details>
+                      <summary>Wartości przed i po</summary>
+                      <dl>
+                        {entry.changed_fields.map((field) => (
+                          <div key={field}>
+                            <dt>{fieldLabel(ctx, entity, field)}</dt>
+                            <dd><pre>{formatHistoryValue(entry.before_values?.[field])} → {formatHistoryValue(entry.after_values?.[field])}</pre></dd>
+                          </div>
+                        ))}
+                      </dl>
+                    </details>
+                  ) : (
+                    <p>Pełna migawka wartości przekracza limit zapisu; zachowano listę zmienionych pól.</p>
+                  )}
+                </li>
+              ))}
+            </ol>
+          )}
+          {historyPage && historyPage.total > historyPageSize && (
+            <nav className="bs-record-history-pagination" aria-label="Stronicowanie historii rekordu">
+              <button
+                type="button"
+                disabled={historyLoading || historyOffset === 0}
+                onClick={() => setHistoryOffset(Math.max(0, historyOffset - historyPageSize))}
+              >Poprzednie</button>
+              <span>{historyOffset + 1}–{Math.min(historyOffset + historyPageSize, historyPage.total)} z {historyPage.total}</span>
+              <button
+                type="button"
+                disabled={historyLoading || historyOffset >= 5000 || historyOffset + historyPageSize >= historyPage.total}
+                onClick={() => setHistoryOffset(historyOffset + historyPageSize)}
+              >Następne</button>
+            </nav>
+          )}
+          {historyPage && historyPage.total > 5020 && historyOffset >= 5000 && (
+            <p role="status">Starsze wpisy wymagają dalszej paginacji, której ten ekran jeszcze nie obsługuje.</p>
+          )}
+        </section>
+      )}
     </div>
   );
 }
@@ -518,6 +626,21 @@ function tableCellValue(
     return relationLabels.get(`${entity?.name}.${field.name}`)?.get(String(value ?? "")) ?? String(value ?? "");
   }
   return String(value ?? "");
+}
+
+function historyEventLabel(event: string): string {
+  if (event === "created") return "Utworzono rekord";
+  if (event === "updated") return "Zmieniono rekord";
+  if (event === "deleted") return "Usunięto rekord";
+  return "Zdarzenie rekordu";
+}
+
+function formatHistoryValue(value: unknown): string {
+  if (value === undefined) return "—";
+  if (value === null) return "∅";
+  if (typeof value === "string") return value || "(pusty tekst)";
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  return JSON.stringify(value) ?? String(value);
 }
 
 function TableRowEditor({
@@ -610,10 +733,12 @@ function RuntimeTableActions({
   record,
   onEdit,
   onDelete,
+  onHistory,
 }: {
   record: DataRecord;
   onEdit?: () => void;
   onDelete?: () => void | Promise<void>;
+  onHistory?: () => void;
 }): ReactNode {
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -637,6 +762,9 @@ function RuntimeTableActions({
     <div className="bs-table-actions" role="group" aria-label={`Akcje rekordu ${record.id}`}>
       {onEdit && (
         <button type="button" aria-label={`Edytuj rekord ${record.id}`} onClick={onEdit}>Edytuj</button>
+      )}
+      {onHistory && (
+        <button type="button" aria-label={`Historia rekordu ${record.id}`} onClick={onHistory}>Historia</button>
       )}
       {onDelete && (confirming ? (
         <span className="bs-table-delete-confirm">

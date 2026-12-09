@@ -43,6 +43,23 @@ export interface DataPage {
   total: number;
 }
 
+export interface RecordHistoryEntry {
+  id: number;
+  event: "created" | "updated" | "deleted";
+  actor_user_id: string | null;
+  actor_role: string;
+  occurred_at: string;
+  changed_fields: string[];
+  before_values: Record<string, unknown> | null;
+  after_values: Record<string, unknown> | null;
+  snapshot_complete: boolean;
+}
+
+export interface RecordHistoryPage {
+  entries: RecordHistoryEntry[];
+  total: number;
+}
+
 export interface RelationLookupRequest {
   targetEntity: string;
   displayField: string;
