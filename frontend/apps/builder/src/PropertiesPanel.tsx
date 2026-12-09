@@ -5,7 +5,7 @@
  */
 
 import type { ComponentRegistry, PropDefinition } from "@business-studio/components";
-import type { Blueprint, EntityField, ResponsiveLayout, ResponsiveSettings, ViewNode } from "@business-studio/renderer";
+import type { Blueprint, EntityField, ResponsiveLayout, ResponsiveSettings, ViewNode, WorkflowOutput } from "@business-studio/renderer";
 import { formFieldWorkflowOutputs, retainFormWorkflowDefaults, type WorkflowFieldBindings } from "@business-studio/renderer";
 import { useId, useState } from "react";
 import { clearedEntityBindings, fieldOptionLabel, getEntityBindingDefaults, tableFilterFieldDefaults, tableFilterSupportsContains } from "./bindings";
@@ -39,11 +39,85 @@ function fieldOptions(blueprint: Blueprint, entityName: unknown, allowedTypes?: 
     : [];
 }
 
+function workflowRecordOutputs(blueprint: Blueprint, workflowId?: unknown): Array<{
+  workflowId: string;
+  workflowName: string;
+  output: WorkflowOutput;
+}> {
+  return (blueprint.workflows ?? [])
+    .filter((workflow) => workflow.enabled !== false && workflow.trigger.event === "manual")
+    .filter((workflow) => typeof workflowId !== "string" || workflow.id === workflowId)
+    .flatMap((workflow) => (workflow.outputs ?? [])
+      .filter((output) => output.value_type === "records" && Boolean(output.entity) && (output.fields?.length ?? 0) > 0)
+      .map((output) => ({ workflowId: workflow.id, workflowName: workflow.name, output })));
+}
+
+function selectedWorkflowRecordOutput(blueprint: Blueprint, node: ViewNode): WorkflowOutput | undefined {
+  return workflowRecordOutputs(blueprint, node.props?.workflow_id)
+    .find(({ output }) => output.name === node.props?.workflow_output)?.output;
+}
+
+function workflowRecordBindingProps(
+  blueprint: Blueprint,
+  node: ViewNode,
+  workflowId: string,
+  outputName: string,
+): Record<string, unknown> | undefined {
+  const selected = workflowRecordOutputs(blueprint, workflowId)
+    .find((item) => item.output.name === outputName);
+  const output = selected?.output;
+  if (!selected || !output?.entity) return undefined;
+  const entity = blueprint.entities.find((item) => item.name === output.entity);
+  const fields = (output.fields ?? []).slice(0, 20);
+  const common = {
+    data_source: "workflow_output",
+    workflow_id: selected.workflowId,
+    workflow_output: output.name,
+    entity: output.entity,
+  };
+  if (node.type === "table") {
+    return {
+      ...common,
+      columns: fields,
+      filter_field: undefined,
+      filter_interactive: false,
+      sort_field: undefined,
+    };
+  }
+  if (node.type === "chart") {
+    const groupBy = entity?.fields.find((field) => fields.includes(field.name) && field.type !== "relation")?.name ?? fields[0];
+    const valueField = entity?.fields.find((field) => fields.includes(field.name) && ["integer", "decimal"].includes(field.type))?.name;
+    return {
+      ...common,
+      group_by: groupBy,
+      value_field: valueField,
+      aggregate: valueField ? "sum" : "count",
+    };
+  }
+  return undefined;
+}
+
+function componentFieldOptions(
+  blueprint: Blueprint,
+  node: ViewNode,
+  allowedTypes?: readonly string[],
+): EntityField[] {
+  const fields = fieldOptions(blueprint, node.props?.entity, allowedTypes);
+  if ((node.type === "table" || node.type === "chart") && node.props?.data_source === "workflow_output") {
+    const output = selectedWorkflowRecordOutput(blueprint, node);
+    const exposed = new Set(output?.fields ?? []);
+    return fields.filter((field) => exposed.has(field.name));
+  }
+  return fields;
+}
+
 function usesWorkflowOutput(node: ViewNode): boolean {
   return (
     node.type === "text" && node.props?.content_source === "workflow_output"
   ) || (
     node.type === "stat" && node.props?.value_source === "workflow_output"
+  ) || (
+    (node.type === "table" || node.type === "chart") && node.props?.data_source === "workflow_output"
   );
 }
 
@@ -73,6 +147,95 @@ function PropEditor({
       ? chartAggregate
       : def.default
     : value;
+
+  if ((node.type === "table" || node.type === "chart") && name === "data_source") {
+    const outputs = workflowRecordOutputs(blueprint);
+    const configure = (workflowId: string, outputName: string) => {
+      const values = workflowRecordBindingProps(blueprint, node, workflowId, outputName);
+      if (values) onChangeMany(values);
+    };
+    return (
+      <label htmlFor={id} className="bs-prop">
+        <span>{def.label}</span>
+        <select
+          id={id}
+          value={shownValue === "workflow_output" ? "workflow_output" : "entity"}
+          onChange={(event) => {
+            if (event.target.value === "entity") {
+              onChangeMany({
+                data_source: "entity",
+                workflow_id: undefined,
+                workflow_output: undefined,
+                entity: undefined,
+                ...(node.type === "table"
+                  ? { columns: [], filter_field: undefined, filter_interactive: false, sort_field: undefined }
+                  : { group_by: undefined, value_field: undefined, aggregate: "count" }),
+              });
+              return;
+            }
+            const current = outputs.find((item) =>
+              item.workflowId === node.props?.workflow_id && item.output.name === node.props?.workflow_output,
+            ) ?? outputs[0];
+            if (current) configure(current.workflowId, current.output.name);
+          }}
+        >
+          <option value="entity">Encja</option>
+          <option value="workflow_output" disabled={outputs.length === 0}>Wynik workflow</option>
+        </select>
+        {outputs.length === 0 && <small>Dodaj w workflow krok query_records i zadeklaruj pola wyniku.</small>}
+      </label>
+    );
+  }
+
+  if ((node.type === "table" || node.type === "chart") && name === "workflow_id") {
+    const outputs = workflowRecordOutputs(blueprint);
+    const workflows = [...new Map(outputs.map((item) => [item.workflowId, item])).values()];
+    return (
+      <label htmlFor={id} className="bs-prop">
+        <span>{def.label}</span>
+        <select
+          id={id}
+          value={typeof shownValue === "string" ? shownValue : ""}
+          disabled={workflows.length === 0}
+          onChange={(event) => {
+            const current = outputs.find((item) => item.workflowId === event.target.value);
+            if (current) {
+              const selected = outputs.find((item) => item.workflowId === current.workflowId && item.output.name === node.props?.workflow_output)
+                ?? current;
+              const values = workflowRecordBindingProps(blueprint, node, selected.workflowId, selected.output.name);
+              if (values) onChangeMany(values);
+            }
+          }}
+        >
+          <option value="">— wybierz workflow —</option>
+          {workflows.map((workflow) => <option key={workflow.workflowId} value={workflow.workflowId}>{workflow.workflowName}</option>)}
+        </select>
+      </label>
+    );
+  }
+
+  if ((node.type === "table" || node.type === "chart") && name === "workflow_output") {
+    const outputs = workflowRecordOutputs(blueprint, node.props?.workflow_id);
+    return (
+      <label htmlFor={id} className="bs-prop">
+        <span>{def.label}</span>
+        <select
+          id={id}
+          value={typeof shownValue === "string" ? shownValue : ""}
+          disabled={outputs.length === 0}
+          onChange={(event) => {
+            const selected = outputs.find((item) => item.output.name === event.target.value);
+            if (!selected) return;
+            const values = workflowRecordBindingProps(blueprint, node, selected.workflowId, selected.output.name);
+            if (values) onChangeMany(values);
+          }}
+        >
+          <option value="">— wybierz kolekcję —</option>
+          {outputs.map((item) => <option key={item.output.name} value={item.output.name}>{item.output.label} · {item.output.name}</option>)}
+        </select>
+      </label>
+    );
+  }
 
   if ((node.type === "text" || node.type === "stat") && name === "workflow_id") {
     const requiredOutputType = node.type === "stat" ? "number" : undefined;
@@ -141,7 +304,7 @@ function PropEditor({
   }
 
   if (node.type === "table" && name === "filter_value") {
-    const field = fieldOptions(blueprint, node.props?.entity).find((candidate) => candidate.name === node.props?.filter_field);
+    const field = componentFieldOptions(blueprint, node).find((candidate) => candidate.name === node.props?.filter_field);
     if (field?.type === "relation" && node.props?.filter_interactive === true) {
       return (
         <div className="bs-prop" role="status">
@@ -154,7 +317,7 @@ function PropEditor({
   }
 
   if (node.type === "table" && name === "filter_interactive") {
-    const field = fieldOptions(blueprint, node.props?.entity).find((candidate) => candidate.name === node.props?.filter_field);
+    const field = componentFieldOptions(blueprint, node).find((candidate) => candidate.name === node.props?.filter_field);
     if (field?.type !== "relation") return null;
     return (
       <label htmlFor={id} className="bs-prop">
@@ -174,7 +337,7 @@ function PropEditor({
   }
 
   if (node.type === "table" && name === "filter_operator") {
-    const field = fieldOptions(blueprint, node.props?.entity).find((candidate) => candidate.name === node.props?.filter_field);
+    const field = componentFieldOptions(blueprint, node).find((candidate) => candidate.name === node.props?.filter_field);
     const supportsContains = tableFilterSupportsContains(field);
     const current = String(shownValue ?? "contains");
     const invalidForField = !supportsContains && current === "contains";
@@ -201,7 +364,7 @@ function PropEditor({
         </div>
       );
     }
-    const numericFields = fieldOptions(blueprint, node.props?.entity, ["integer", "decimal"]);
+    const numericFields = componentFieldOptions(blueprint, node, ["integer", "decimal"]);
     if (numericFields.length === 0) {
       return (
         <div className="bs-prop" role="status">
@@ -252,9 +415,9 @@ function PropEditor({
           : def.type === "entity"
             ? entityOptions(blueprint)
             : def.type === "field"
-              ? fieldOptions(
+              ? componentFieldOptions(
                   blueprint,
-                  node.props?.entity,
+                  node,
                   def.field_types ?? (node.type === "stat" && name === "value_field" ? ["integer", "decimal"] : undefined),
                 ).map((field) => ({ value: field.name, label: fieldOptionLabel(field) }))
               : (blueprint.workflows ?? [])
@@ -270,15 +433,15 @@ function PropEditor({
             key={`${node.id}:${node.props?.entity ?? ""}:${name}`}
             id={id}
             label={def.label}
-            fields={fieldOptions(
+            fields={componentFieldOptions(
               blueprint,
-              node.props?.entity,
+              node,
               def.field_types ?? (node.type === "stat" && name === "value_field" ? ["integer", "decimal"] : undefined),
             )}
             value={typeof shownValue === "string" ? shownValue : ""}
             onChange={(next) => {
               if (node.type === "table" && name === "filter_field") {
-                const field = fieldOptions(blueprint, node.props?.entity).find((candidate) => candidate.name === next);
+                const field = componentFieldOptions(blueprint, node).find((candidate) => candidate.name === next);
                 onChangeMany(tableFilterFieldDefaults(field));
               } else {
                 onChange(name, next || undefined);
@@ -305,7 +468,7 @@ function PropEditor({
                 if (nextValue === "count") {
                   onChangeMany({ aggregate: nextValue, value_field: undefined });
                 } else {
-                  const numericFields = fieldOptions(blueprint, node.props?.entity, ["integer", "decimal"]);
+                  const numericFields = componentFieldOptions(blueprint, node, ["integer", "decimal"]);
                   const currentField = numericFields.find((field) => field.name === node.props?.value_field);
                   onChangeMany({ aggregate: nextValue, ...(!currentField ? { value_field: numericFields[0]?.name } : {}) });
                 }
@@ -322,7 +485,7 @@ function PropEditor({
     }
 
     case "field_list": {
-      const options = fieldOptions(blueprint, node.props?.entity);
+      const options = componentFieldOptions(blueprint, node);
       const selected = Array.isArray(shownValue)
         ? shownValue.filter((field): field is string => typeof field === "string")
         : [];
@@ -379,6 +542,9 @@ function PropEditor({
             return (
               <div className="bs-form-workflow-default-row" key={field.name}>
                 <strong>{field.label || field.name}</strong>
+                {field.type === "enum" && (
+                  <small>Wartość tekstowa zostanie użyta tylko wtedy, gdy dokładnie odpowiada jednej z opcji pola.</small>
+                )}
                 {workflows.length === 0 ? (
                   <small role="status">Brak aktywnego workflow ręcznego z wynikiem zgodnym z typem {field.type}.</small>
                 ) : (
@@ -694,22 +860,23 @@ export function PropertiesPanel({
     return <p className="bs-empty">Nieznany komponent: {node.type}</p>;
   }
   const workflowOutputBinding = usesWorkflowOutput(node);
-  const hasEntitySource = Boolean(definition.props.entity) && !(node.type === "stat" && workflowOutputBinding);
+  const hasEntitySource = Boolean(definition.props.entity) && !workflowOutputBinding;
   const entries = Object.entries(definition.props).filter(
     ([name]) =>
       name !== "entity" &&
       (name !== "workflow_id" || node.props?.action === "run_workflow" || (
-        workflowOutputBinding && (node.type === "text" || node.type === "stat")
+        workflowOutputBinding && (node.type === "text" || node.type === "stat" || node.type === "table" || node.type === "chart")
       )) &&
       (name !== "workflow_output" || (
-        workflowOutputBinding && (node.type === "text" || node.type === "stat")
+        workflowOutputBinding && (node.type === "text" || node.type === "stat" || node.type === "table" || node.type === "chart")
       )) &&
       (name !== "content" || (
         node.type !== "text" || node.props?.content_source !== "workflow_output"
       )) &&
       (name !== "filter_interactive" || (
         node.type === "table" &&
-        fieldOptions(blueprint, node.props?.entity).some((field) =>
+        node.props?.data_source !== "workflow_output" &&
+        componentFieldOptions(blueprint, node).some((field) =>
           field.name === node.props?.filter_field && field.type === "relation",
         )
       )) &&

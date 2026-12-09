@@ -40,6 +40,36 @@ describe("WorkflowPanel visual configuration", () => {
     expect(markup).toContain("nie trafiają do historii wykonań");
   });
 
+  it("offers an explicit, field-limited record collection output", () => {
+    const markup = renderToStaticMarkup(
+      <WorkflowPanel
+        workflows={[{
+          id: "list_customers",
+          name: "Lista klientów",
+          trigger: { event: "manual" },
+          steps: [{ type: "query_records", entity: "customer", variable: "customers" }],
+          outputs: [{ name: "customers", label: "Klienci", value_type: "records", entity: "customer", fields: ["name"] }],
+        }]}
+        entities={[{
+          ...entities[0]!,
+          fields: [
+            ...entities[0]!.fields,
+            { name: "email", label: "E-mail", type: "email" as const },
+          ],
+        }]}
+        roles={[]}
+        previewId={null}
+        previewKey=""
+        previewCurrent={false}
+        onChange={() => undefined}
+      />,
+    );
+
+    expect(markup).toContain("+ Dodaj kolekcję rekordów");
+    expect(markup).toContain("Pola udostępniane komponentom (maks. 20)");
+    expect(markup).toContain("E-mail");
+  });
+
   it("renders common data and branch steps as forms instead of raw JSON", () => {
     const markup = renderToStaticMarkup(
       <WorkflowPanel

@@ -8,7 +8,7 @@
 
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
-import type { Entity, EntityField, ResponsiveLayout, ViewNode, Workflow, WorkflowOutputValue, WorkflowParameter } from "./blueprint";
+import type { Entity, EntityField, ResponsiveLayout, ViewNode, Workflow, WorkflowOutputValue, WorkflowParameter, WorkflowRecordCollectionValue } from "./blueprint";
 import { aggregate, buildRelationLookupRequests, groupAggregate, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, tableFilterConfig, type Aggregate, type DataPage, type DataRecord, type DataSource } from "./data";
 import { mergeUntouchedFormValues, resolveFormWorkflowDefaults } from "./formBindings";
 
@@ -50,6 +50,18 @@ function boundedNumber(node: ViewNode, name: string, fallback: number, min: numb
     : fallback;
 }
 
+function workflowRecordCollection(value: WorkflowOutputValue | undefined): WorkflowRecordCollectionValue | undefined {
+  if (!value || typeof value !== "object" || !("records" in value) || !Array.isArray(value.records) ||
+      typeof value.truncated !== "boolean" || value.records.length > 100) return undefined;
+  const records = value.records.filter((record) =>
+    Boolean(record) && typeof record === "object" && Number.isSafeInteger(record.id) && record.id > 0 &&
+    Object.values(record).every((cell) => cell === null || typeof cell === "string" || typeof cell === "boolean" ||
+      (typeof cell === "number" && Number.isFinite(cell))),
+  );
+  if (records.length !== value.records.length) return undefined;
+  return value;
+}
+
 export function snapCanvasDimension(value: number, step: number, min: number, max: number, snap: boolean): number {
   const rounded = snap ? Math.round(value / step) * step : Math.round(value);
   return Math.max(min, Math.min(max, rounded));
@@ -75,7 +87,7 @@ function renderLeaf(node: ViewNode, ctx: RenderContext): ReactNode {
         const output = typeof workflowId === "string" && typeof outputName === "string"
           ? ctx.workflowOutputs?.[workflowId]?.[outputName]
           : undefined;
-        content = output === undefined || output === null
+        content = output === undefined || output === null || typeof output === "object"
           ? (ctx.mode === "builder" ? "Wynik pojawi się po uruchomieniu workflow." : "—")
           : String(output);
       }
@@ -199,6 +211,16 @@ function ButtonView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
 
 function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactNode {
   const entity = prop(node, "entity", "");
+  const workflowOutputSource = prop<string>(node, "data_source", "entity") === "workflow_output";
+  const workflowId = node.props?.workflow_id;
+  const workflowOutputName = node.props?.workflow_output;
+  const workflowValue = typeof workflowId === "string" && typeof workflowOutputName === "string"
+    ? ctx.workflowOutputs?.[workflowId]?.[workflowOutputName]
+    : undefined;
+  const workflowCollection = workflowOutputSource ? workflowRecordCollection(workflowValue) : undefined;
+  const sourceRecords = workflowOutputSource
+    ? (workflowCollection?.records as DataRecord[] | undefined) ?? EMPTY_RECORDS
+    : ctx.data.list(entity);
   const columns = prop<string[]>(node, "columns", EMPTY_COLUMNS);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(0);
@@ -256,7 +278,7 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   const configuredSortOrder = prop<"asc" | "desc">(node, "sort_order", "asc");
   const sortField = sortOverride?.field ?? configuredSortField;
   const sortOrder = sortOverride?.order ?? configuredSortOrder;
-  const queryPage = ctx.mode === "runtime" ? ctx.data.queryPage : undefined;
+  const queryPage = ctx.mode === "runtime" && !workflowOutputSource ? ctx.data.queryPage : undefined;
   const rawPageSize = prop(node, "page_size", 25);
   const pageSize = typeof rawPageSize === "number" && Number.isFinite(rawPageSize)
     ? Math.max(1, Math.min(200, Math.floor(rawPageSize)))
@@ -321,7 +343,7 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
     pageSize,
   ]);
 
-  const filtered = queryPage ? [] : queryTableRecords(ctx.data.list(entity), {
+  const filtered = queryPage ? [] : queryTableRecords(sourceRecords, {
     columns,
     filterField,
     ...activeFilter,
@@ -332,7 +354,7 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const activePage = Math.min(page, pageCount - 1);
   const rows = queryPage ? (serverPage?.records ?? EMPTY_RECORDS) : filtered.slice(activePage * pageSize, (activePage + 1) * pageSize);
-  const hasRowActions = ctx.mode === "runtime" && Boolean(ctx.onUpdate || ctx.onDelete);
+  const hasRowActions = !workflowOutputSource && ctx.mode === "runtime" && Boolean(ctx.onUpdate || ctx.onDelete);
   const relationColumns = columns.filter((column) =>
     entityDefinition?.fields.some((field) => field.name === column && field.type === "relation"),
   );
@@ -394,7 +416,9 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   const lastResult = Math.min((activePage + 1) * pageSize, total);
   const resultSummary = queryPage && serverLoading && !serverPage
     ? "Ładowanie wyników…"
-    : total === 0
+    : workflowOutputSource && !workflowCollection
+      ? "Oczekiwanie na workflow"
+      : total === 0
       ? "0 rekordów"
       : `${firstResult}–${lastResult} z ${total} rekordów`;
   function sortByColumn(field: string) {
@@ -408,7 +432,13 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
     : queryPage && serverLoading && !serverPage
       ? "Ładowanie rekordów…"
       : total === 0
-        ? "Brak pasujących rekordów."
+        ? workflowOutputSource && !workflowCollection
+          ? "Dane pojawią się po ręcznym uruchomieniu workflow."
+          : workflowOutputSource && workflowCollection?.records.length === 0
+            ? "Workflow nie zwrócił rekordów."
+            : sourceRecords.length > 0
+              ? "Brak pasujących rekordów."
+              : "Brak rekordów."
         : "Brak rekordów.";
   return (
     <div className="bs-table-wrap">
@@ -447,8 +477,8 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
               const selected = sortField === col;
               const ariaSort = selected ? (sortOrder === "asc" ? "ascending" : "descending") : "none";
               return (
-                <th key={col} aria-sort={queryPage ? ariaSort : undefined}>
-                  {queryPage ? (
+                <th key={col} aria-sort={queryPage || workflowOutputSource ? ariaSort : undefined}>
+                  {queryPage || workflowOutputSource ? (
                     <button className="bs-table-sort" type="button" onClick={() => sortByColumn(col)}>
                       {label}<span aria-hidden="true">{selected ? (sortOrder === "asc" ? " ↑" : " ↓") : " ↕"}</span>
                     </button>
@@ -496,6 +526,7 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
       <div className="bs-table-summary" role="status" aria-live="polite" aria-atomic="true">
         {resultSummary}
       </div>
+      {workflowCollection?.truncated && <small role="status">Wyniki ograniczono do 100 rekordów lub limitu odpowiedzi.</small>}
       {pageCount > 1 && (
         <nav className="bs-table-pagination" aria-label="Stronicowanie tabeli">
           <button type="button" disabled={activePage === 0} onClick={() => { setEditingId(null); setPage(activePage - 1); }}>Poprzednia</button>
@@ -1152,23 +1183,37 @@ function PieChart({ groups }: { groups: ChartGroup[] }): ReactNode {
 
 function ChartView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactNode {
   const entity = prop(node, "entity", "");
+  const workflowOutputSource = prop<string>(node, "data_source", "entity") === "workflow_output";
+  const workflowId = node.props?.workflow_id;
+  const workflowOutputName = node.props?.workflow_output;
+  const workflowValue = typeof workflowId === "string" && typeof workflowOutputName === "string"
+    ? ctx.workflowOutputs?.[workflowId]?.[workflowOutputName]
+    : undefined;
+  const workflowCollection = workflowOutputSource ? workflowRecordCollection(workflowValue) : undefined;
+  const sourceRecords = workflowOutputSource
+    ? (workflowCollection?.records as DataRecord[] | undefined) ?? EMPTY_RECORDS
+    : ctx.data.list(entity);
   const groupBy = prop(node, "group_by", "");
   const valueField = prop<string | undefined>(node, "value_field", undefined);
   const aggregateKind = prop<Aggregate>(node, "aggregate", valueField ? "sum" : "count");
   const configuredKind = prop<string>(node, "kind", "bar");
   const kind: ChartKind = configuredKind === "line" || configuredKind === "pie" ? configuredKind : "bar";
-  const groups = groupBy ? groupAggregate(ctx.data.list(entity), groupBy, aggregateKind, valueField) : [];
+  const groups = groupBy ? groupAggregate(sourceRecords, groupBy, aggregateKind, valueField) : [];
   const label = kind === "line" ? "liniowy" : kind === "pie" ? "kołowy" : "słupkowy";
   const hasNegativePieValue = kind === "pie" && groups.some((group) => group.value < 0);
   const hasPositivePieValue = groups.some((group) => group.value > 0);
   let emptyMessage = "";
-  if (!groupBy || groups.length === 0) emptyMessage = "Brak danych do wyświetlenia.";
+  if (workflowOutputSource && !workflowCollection) emptyMessage = "Dane pojawią się po ręcznym uruchomieniu workflow.";
+  else if (!groupBy || groups.length === 0) emptyMessage = workflowOutputSource && workflowCollection?.records.length === 0
+    ? "Workflow nie zwrócił rekordów."
+    : "Brak danych do wyświetlenia.";
   else if (hasNegativePieValue) emptyMessage = "Wykres kołowy wymaga wartości nieujemnych; wybierz wykres słupkowy lub liniowy dla danych ujemnych.";
   else if (kind === "pie" && !hasPositivePieValue) emptyMessage = "Brak dodatnich wartości do wyświetlenia.";
 
   return (
     <div className={`bs-chart bs-chart-${kind}`} data-chart-kind={kind}>
       {emptyMessage ? <ChartEmptyState>{emptyMessage}</ChartEmptyState> : kind === "line" ? <LineChart groups={groups} /> : kind === "pie" ? <PieChart groups={groups} /> : <BarChart groups={groups} />}
+      {workflowCollection?.truncated && <small role="status">Wyniki ograniczono do 100 rekordów lub limitu odpowiedzi.</small>}
       <ul className="bs-chart-sr-only" aria-label={`Dane wykresu ${label}`}>
         {groups.map((group) => <li key={group.key}>{`${group.key}: ${formatChartValue(group.value)}`}</li>)}
       </ul>

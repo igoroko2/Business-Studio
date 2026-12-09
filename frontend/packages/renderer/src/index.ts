@@ -15,12 +15,16 @@ export type {
   WorkflowCondition,
   WorkflowParameter,
   WorkflowOutput,
+  WorkflowOutputScalar,
   WorkflowOutputValue,
+  WorkflowRecordCollectionValue,
   WorkflowStep,
   WorkflowTrigger,
   WorkflowValue,
 } from "./blueprint";
 export { DEFAULT_APPLICATION_THEME, FORMAT_VERSION, PAGE_MENU_ICONS, emptyBlueprint } from "./blueprint";
+export { AppIcon } from "./icons";
+export type { AppIconName, BuilderIconName } from "./icons";
 
 export { checkTree } from "./tree";
 export type { TreeProblem } from "./tree";
