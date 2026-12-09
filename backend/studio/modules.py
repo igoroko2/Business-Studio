@@ -16,9 +16,11 @@ from core.module_registry import (
 )
 from studio.module_lifecycle import (
     ModuleActivationError,
+    ModuleConfigurationError,
     ModuleDetachError,
     ModuleUpgradeError,
     prepare_module_activation,
+    prepare_module_configuration,
     prepare_module_detach,
     prepare_module_upgrade,
 )
@@ -260,19 +262,24 @@ def create_module_install_router(registry: ModuleRegistry, projects: ProjectStor
             )
             for item in new_manifests
         ]
+        configured_exports = {
+            item.id: item.configured_exports(selected_configs[item.id])
+            for item in new_manifests
+        }
         document = blueprint.model_dump(mode="json")
         document["modules"] = [
             *document["modules"],
             *(item.model_dump(mode="json") for item in additions),
         ]
         for item in new_manifests:
+            exports = configured_exports[item.id]
             document["entities"].extend(
-                value.model_dump(mode="json") for value in item.exports.entities
+                value.model_dump(mode="json") for value in exports.entities
             )
-            document["pages"].extend(value.model_dump(mode="json") for value in item.exports.pages)
-            document["roles"].extend(value.model_dump(mode="json") for value in item.exports.roles)
+            document["pages"].extend(value.model_dump(mode="json") for value in exports.pages)
+            document["roles"].extend(value.model_dump(mode="json") for value in exports.roles)
             document["workflows"].extend(
-                value.model_dump(mode="json") for value in item.exports.workflows
+                value.model_dump(mode="json") for value in exports.workflows
             )
 
         try:
@@ -428,22 +435,16 @@ def create_module_install_router(registry: ModuleRegistry, projects: ProjectStor
                 ),
             )
         try:
-            registry.validate_configuration(manifest, request.configuration)
+            candidate, configuration = prepare_module_configuration(
+                blueprint, registry, module_id, request.configuration
+            )
+        except ModuleConfigurationError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
         except ModuleRegistryError as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
-
-        normalized_configuration = {
-            name: request.configuration.get(name, field.default)
-            for name, field in manifest.configuration.items()
-            if name in request.configuration or field.default is not None
-        }
-        if normalized_configuration == pin.configuration:
+        if not configuration["changed"]:
             return {**current, "configured": False}
-
-        document = blueprint.model_dump(mode="json")
-        document["modules"][pin_index]["configuration"] = normalized_configuration
         try:
-            candidate = Blueprint.model_validate(document)
             saved = projects.save(
                 project_id,
                 candidate.model_dump(mode="json"),
@@ -462,7 +463,7 @@ def create_module_install_router(registry: ModuleRegistry, projects: ProjectStor
             ) from error
         except InvalidProjectBlueprint as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
-        return {**saved, "configured": True}
+        return {**saved, "configured": True, "configuration_update": configuration}
 
     @router.get("/{project_id}/modules/{module_id}/activation-plan")
     def module_activation_plan(

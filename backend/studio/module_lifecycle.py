@@ -22,6 +22,104 @@ class ModuleDetachError(ValueError):
     """A module cannot be detached without orphaning an installed dependency."""
 
 
+class ModuleConfigurationError(ValueError):
+    """A module setting cannot be applied without overwriting an unreviewed edit."""
+
+
+def _find_component_nodes(root: dict[str, Any], component_id: str) -> list[dict[str, Any]]:
+    found = [root] if root.get("id") == component_id else []
+    for child in root.get("children", []):
+        if isinstance(child, dict):
+            found.extend(_find_component_nodes(child, component_id))
+    return found
+
+
+def prepare_module_configuration(
+    blueprint: Blueprint,
+    registry: ModuleRegistry,
+    module_id: str,
+    configuration: dict[str, object],
+) -> tuple[Blueprint, dict[str, Any]]:
+    """Apply validated settings only to trusted, manifest-declared component properties."""
+    pin_index = next(
+        (index for index, pin in enumerate(blueprint.modules) if pin.id == module_id),
+        None,
+    )
+    if pin_index is None:
+        raise ModuleConfigurationError(f"Moduł {module_id} nie jest przypięty do projektu.")
+    pin = blueprint.modules[pin_index]
+    manifest = registry.get(pin.id, pin.version)
+    if manifest is None or registry.fingerprint(manifest) != pin.manifest_sha256:
+        raise ModuleConfigurationError("Nie można zweryfikować dokładnego manifestu modułu.")
+    registry.validate_configuration(manifest, configuration)
+    normalized = {
+        name: configuration.get(name, field.default)
+        for name, field in manifest.configuration.items()
+        if name in configuration or field.default is not None
+    }
+    if normalized == pin.configuration:
+        return blueprint, {"module_id": module_id, "changed": False, "properties": []}
+
+    old_exports = manifest.configured_exports(pin.configuration)
+    new_exports = manifest.configured_exports(normalized)
+    old_pages = {page.id: page.model_dump(mode="json") for page in old_exports.pages}
+    new_pages = {page.id: page.model_dump(mode="json") for page in new_exports.pages}
+    document = blueprint.model_dump(mode="json")
+    current_pages = {page["id"]: page for page in document["pages"]}
+    changed_properties: list[dict[str, str]] = []
+
+    for config_name, binding in manifest.configuration_bindings.items():
+        old_page = old_pages[binding.page_id]
+        new_page = new_pages[binding.page_id]
+        old_nodes = _find_component_nodes(old_page["root"], binding.component_id)
+        new_nodes = _find_component_nodes(new_page["root"], binding.component_id)
+        current_page = current_pages.get(binding.page_id)
+        current_nodes = (
+            _find_component_nodes(current_page["root"], binding.component_id)
+            if current_page is not None
+            else []
+        )
+        if len(old_nodes) != 1 or len(new_nodes) != 1 or len(current_nodes) != 1:
+            raise ModuleConfigurationError(
+                f"Nie można jednoznacznie znaleźć celu konfiguracji {config_name!r}."
+            )
+        old_props = old_nodes[0].get("props", {})
+        new_props = new_nodes[0].get("props", {})
+        current_props = current_nodes[0].get("props", {})
+        if any(
+            not isinstance(props, dict) for props in (old_props, new_props, current_props)
+        ):
+            raise ModuleConfigurationError(
+                "Właściwości celu konfiguracji nie są poprawnym obiektem."
+            )
+        if current_props.get(binding.prop) != old_props.get(binding.prop):
+            raise ModuleConfigurationError(
+                f"Właściwość {binding.page_id}.{binding.component_id}.{binding.prop} "
+                "została zmieniona ręcznie. Zapisz lub rozwiąż ją przed konfiguracją."
+            )
+        current_nodes[0].setdefault("props", {})[binding.prop] = new_props.get(binding.prop)
+        changed_properties.append(
+            {"page_id": binding.page_id, "component_id": binding.component_id, "prop": binding.prop}
+        )
+
+    document["modules"][pin_index]["configuration"] = normalized
+    try:
+        candidate = Blueprint.model_validate(document)
+    except (TypeError, ValueError) as error:
+        raise ModuleConfigurationError(str(error)) from error
+    problems = errors(validate(candidate))
+    if problems:
+        issue = problems[0]
+        raise ModuleConfigurationError(
+            f"Blueprint po zmianie konfiguracji jest nieprawidłowy ({issue.where}): {issue.message}"
+        )
+    return candidate, {
+        "module_id": module_id,
+        "changed": True,
+        "properties": changed_properties,
+    }
+
+
 def prepare_module_detach(
     blueprint: Blueprint,
     registry: ModuleRegistry,
@@ -294,9 +392,16 @@ def prepare_module_upgrade(
             "niczego nie zmieniono."
         ) from error
 
-    _require_exact_contributions(blueprint, current_manifest, target_manifest)
+    _require_exact_contributions(
+        blueprint, current_manifest, target_manifest, current_pin.configuration
+    )
     candidate = _apply_additive_upgrade(
-        blueprint, current_pin, current_manifest, target_manifest, registry
+        blueprint,
+        current_pin,
+        current_manifest,
+        target_manifest,
+        registry,
+        current_pin.configuration,
     )
     problems = errors(validate(candidate))
     if not is_publishable(problems):
@@ -311,22 +416,25 @@ def _require_exact_contributions(
     blueprint: Blueprint,
     old: ModuleManifest,
     target: ModuleManifest,
+    configuration: dict[str, object],
 ) -> None:
+    old_exports = old.configured_exports(configuration)
+    target_exports = target.configured_exports(configuration)
     categories = (
         (
             "entities",
             blueprint.entities,
-            old.exports.entities,
-            target.exports.entities,
+            old_exports.entities,
+            target_exports.entities,
             lambda item: item.name,
         ),
-        ("pages", blueprint.pages, old.exports.pages, target.exports.pages, lambda item: item.id),
-        ("roles", blueprint.roles, old.exports.roles, target.exports.roles, lambda item: item.name),
+        ("pages", blueprint.pages, old_exports.pages, target_exports.pages, lambda item: item.id),
+        ("roles", blueprint.roles, old_exports.roles, target_exports.roles, lambda item: item.name),
         (
             "workflows",
             blueprint.workflows,
-            old.exports.workflows,
-            target.exports.workflows,
+            old_exports.workflows,
+            target_exports.workflows,
             lambda item: item.id,
         ),
     )
@@ -407,23 +515,26 @@ def _apply_additive_upgrade(
     old: ModuleManifest,
     target: ModuleManifest,
     registry: ModuleRegistry,
+    configuration: dict[str, object],
 ) -> Blueprint:
     document = blueprint.model_dump(mode="json")
+    old_exports = old.configured_exports(configuration)
+    target_exports = target.configured_exports(configuration)
     categories = (
         (
             "entities",
             blueprint.entities,
-            old.exports.entities,
-            target.exports.entities,
+            old_exports.entities,
+            target_exports.entities,
             lambda item: item.name,
         ),
-        ("pages", blueprint.pages, old.exports.pages, target.exports.pages, lambda item: item.id),
-        ("roles", blueprint.roles, old.exports.roles, target.exports.roles, lambda item: item.name),
+        ("pages", blueprint.pages, old_exports.pages, target_exports.pages, lambda item: item.id),
+        ("roles", blueprint.roles, old_exports.roles, target_exports.roles, lambda item: item.name),
         (
             "workflows",
             blueprint.workflows,
-            old.exports.workflows,
-            target.exports.workflows,
+            old_exports.workflows,
+            target_exports.workflows,
             lambda item: item.id,
         ),
     )

@@ -10,7 +10,7 @@ import hashlib
 import json
 import math
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import date
 from functools import cmp_to_key
 from pathlib import Path
@@ -29,6 +29,7 @@ from core.blueprint import (
     StrictModel,
     Workflow,
 )
+from core.components import load_catalog
 from core.validation import errors, validate
 
 MODULE_ID = r"^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$"
@@ -119,6 +120,25 @@ class ModuleConfigField(StrictModel):
 ConfigName = Annotated[str, Field(pattern=IDENTIFIER)]
 
 
+class ModuleConfigBinding(StrictModel):
+    """A closed, declarative mapping from one setting to one exported component prop."""
+
+    page_id: str = Field(pattern=IDENTIFIER)
+    component_id: str = Field(min_length=1, max_length=64)
+    prop: str = Field(pattern=IDENTIFIER)
+
+
+def _find_nodes(root: object, component_id: str) -> list[dict[str, object]]:
+    if not isinstance(root, dict):
+        return []
+    found = [root] if root.get("id") == component_id else []
+    children = root.get("children", [])
+    if isinstance(children, list):
+        for child in children:
+            found.extend(_find_nodes(child, component_id))
+    return found
+
+
 class ModuleApiResource(StrictModel):
     """A CRUD resource exposed by an exported entity through the Runtime API."""
 
@@ -166,6 +186,9 @@ class ModuleManifest(StrictModel):
     compatibility: RuntimeCompatibility
     dependencies: list[ModuleDependency] = Field(default_factory=list, max_length=50)
     configuration: dict[ConfigName, ModuleConfigField] = Field(default_factory=dict, max_length=100)
+    configuration_bindings: dict[ConfigName, ModuleConfigBinding] = Field(
+        default_factory=dict, max_length=100
+    )
     api_resources: list[ModuleApiResource] = Field(default_factory=list, max_length=100)
     required_capabilities: list[str] = Field(default_factory=list, max_length=50)
     exports: ModuleExports = Field(default_factory=ModuleExports)
@@ -188,6 +211,59 @@ class ModuleManifest(StrictModel):
             normalized = re.sub(r"[^a-z0-9]", "", key.lower())
             if any(part in normalized for part in SENSITIVE_CONFIG_PARTS):
                 raise ValueError("Manifest nie może deklarować pól na sekrety ani poświadczenia.")
+        if not set(self.configuration_bindings) <= set(self.configuration):
+            raise ValueError("Powiązanie wskazuje nieznane pole konfiguracji modułu.")
+        targets: set[tuple[str, str, str]] = set()
+        component_catalog = load_catalog()
+        for config_name, binding in self.configuration_bindings.items():
+            target = (binding.page_id, binding.component_id, binding.prop)
+            if target in targets:
+                raise ValueError("Dwa pola konfiguracji nie mogą nadpisywać tej samej właściwości.")
+            targets.add(target)
+            config_field = self.configuration[config_name]
+            page = next((item for item in self.exports.pages if item.id == binding.page_id), None)
+            if page is None:
+                raise ValueError(
+                    f"Powiązanie konfiguracji {config_name!r} wskazuje nieeksportowaną stronę."
+                )
+            component_matches = _find_nodes(
+                page.root.model_dump(mode="json"), binding.component_id
+            )
+            if len(component_matches) != 1:
+                raise ValueError(
+                    f"Powiązanie konfiguracji {config_name!r} musi wskazywać "
+                    "jeden komponent strony."
+                )
+            component = component_catalog.get(str(component_matches[0].get("type", "")))
+            prop_definition = component.props.get(binding.prop) if component else None
+            if prop_definition is None:
+                raise ValueError(
+                    f"Powiązanie konfiguracji {config_name!r} wskazuje nieznaną właściwość."
+                )
+            if prop_definition.group not in {"Ogólne", "Wygląd", "Układ"}:
+                raise ValueError(
+                    f"Powiązanie konfiguracji {config_name!r} może zmieniać tylko właściwości "
+                    "ogólne, wyglądu lub układu."
+                )
+            expected_prop_types = {
+                "text": {"string"},
+                "integer": {"number"},
+                "decimal": {"number"},
+                "boolean": {"boolean"},
+                "enum": {"enum", "string"},
+                "date": {"string"},
+            }
+            if prop_definition.type not in expected_prop_types[config_field.type]:
+                raise ValueError(
+                    f"Pole konfiguracji {config_name!r} nie pasuje do typu właściwości "
+                    f"{binding.prop!r}."
+                )
+            if config_field.type == "enum" and prop_definition.type == "enum":
+                if not set(config_field.options) <= set(prop_definition.options):
+                    raise ValueError(
+                        f"Opcje pola konfiguracji {config_name!r} wykraczają poza opcje "
+                        f"właściwości {binding.prop!r}."
+                    )
         entity_ids = {entity.name for entity in self.exports.entities}
         api_entity_ids = [resource.entity for resource in self.api_resources]
         if len(api_entity_ids) != len(set(api_entity_ids)):
@@ -204,6 +280,25 @@ class ModuleManifest(StrictModel):
             roles=[item.name for item in self.exports.roles],
             workflows=[item.id for item in self.exports.workflows],
         )
+
+    def configured_exports(self, values: Mapping[str, ConfigValue]) -> ModuleExports:
+        """Materialize validated settings into ordinary Blueprint component properties."""
+        document = self.exports.model_dump(mode="json")
+        for config_name, binding in self.configuration_bindings.items():
+            value = values.get(config_name, self.configuration[config_name].default)
+            if value is None:
+                continue
+            page = next(item for item in document["pages"] if item["id"] == binding.page_id)
+            nodes = _find_nodes(page["root"], binding.component_id)
+            if len(nodes) != 1:
+                raise ModuleRegistryError(
+                    f"Nie można zmaterializować konfiguracji {config_name!r} w Blueprint."
+                )
+            props = nodes[0].setdefault("props", {})
+            if not isinstance(props, dict):
+                raise ModuleRegistryError("Właściwości komponentu nie są obiektem JSON.")
+            props[binding.prop] = value
+        return ModuleExports.model_validate(document)
 
 
 class ModuleRegistryError(ValueError):
@@ -289,8 +384,13 @@ class ModuleRegistry:
     @staticmethod
     def fingerprint(manifest: ModuleManifest) -> str:
         """Return a stable digest for the exact trusted manifest content."""
+        document = manifest.model_dump(mode="json")
+        # Keep every pre-binding manifest pin valid. Empty bindings were not part of
+        # the original schema, so omit only that new defaulted field from the digest.
+        if not manifest.configuration_bindings:
+            document.pop("configuration_bindings", None)
         encoded = json.dumps(
-            manifest.model_dump(mode="json"),
+            document,
             sort_keys=True,
             separators=(",", ":"),
             ensure_ascii=False,

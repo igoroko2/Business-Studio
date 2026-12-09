@@ -620,7 +620,7 @@ export function ModuleCatalogPanel({
                         {configurationFor === key && (
                           <div className="bs-module-plan" aria-label="Konfiguracja przypiętego modułu">
                             <strong>Ustawienia modułu</strong>
-                            <small>Wartości zapisują się w Blueprint. Moduł wykorzysta je w Runtime tylko wtedy, gdy ma jawnie zdefiniowaną obsługę tych ustawień.</small>
+                            <small>Powiązane ustawienia trafiają do zwykłych właściwości Blueprintu i są renderowane przez Runtime. Ustawienia bez jawnego powiązania pozostają zapisane, ale nie zmieniają działania aplikacji.</small>
                             <ConfigurationFields
                               manifest={manifest}
                               values={configurationDraft[manifest.id] ?? {}}
