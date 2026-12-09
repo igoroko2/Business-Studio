@@ -187,9 +187,7 @@ class WorkflowExecutor:
         blueprint: Blueprint,
         engine: Engine,
         integrations: Mapping[str, Callable[..., Any]] | None = None,
-        integration_actions: Mapping[
-            str, Callable[[dict[str, Any], RuntimePrincipal], Any]
-        ] | None = None,
+        integration_actions: Mapping[str, Callable[..., Any]] | None = None,
         integration_registry: IntegrationRegistry | None = None,
     ) -> None:
         self.blueprint = blueprint
@@ -734,6 +732,8 @@ class WorkflowExecutor:
                         "Wybrana wersja i akcja integracji nie są skonfigurowane przez hosta."
                     )
                 payload = self._resolve_mapping(step.payload, context, variables)
+                if step.connection_name is not None:
+                    payload["_connection_name"] = step.connection_name
                 if idempotency_prefix is not None:
                     try:
                         provider_parameters = inspect.signature(provider).parameters
