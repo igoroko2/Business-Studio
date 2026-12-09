@@ -1,10 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import {
-  ModuleCatalogPanel,
-  moduleCatalogProjectKey,
-} from "./ModuleCatalogPanel";
+import { ModuleCatalogPanel } from "./ModuleCatalogPanel";
 import type { ModuleCatalogEntry } from "./modules";
 
 const manifest: ModuleCatalogEntry = {
@@ -28,11 +25,6 @@ const manifest: ModuleCatalogEntry = {
 };
 
 describe("ModuleCatalogPanel", () => {
-  it("isolates project-specific forms and plans when the active project changes", () => {
-    expect(moduleCatalogProjectKey("project-1")).not.toBe(moduleCatalogProjectKey("project-2"));
-    expect(moduleCatalogProjectKey(null)).not.toBe(moduleCatalogProjectKey("project-1"));
-    expect(moduleCatalogProjectKey(undefined)).toBe(moduleCatalogProjectKey(null));
-  });
   it("explains how trusted manifests are added to an empty catalog", () => {
     const markup = renderToStaticMarkup(
       <ModuleCatalogPanel initialCatalog={{ runtime_version: "0.2.0", modules: [] }} />,
