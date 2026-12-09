@@ -5,7 +5,8 @@
 - **Etap:** 8 — Professional Builder & UI/UX.
 - **Podetap:** 8.8 — Data Binding Designer, częściowo wdrożony. PR #28–#44 są scalone; odbiór 8.7 i cały Etap 8 pozostają otwarte.
 - **Baza audytu:** `origin/main` na `13ac34c2e7fe42e7ddeb7e2925f3d7ca1852a998` (merge PR #44).
-- **Bieżąca gałąź:** `codex/stage-8-form-workflow-bindings` dodaje wiązanie parametrów manualnego workflow z typowanymi polami formularzy na tej samej stronie i rozszerza ochronę przed usuwaniem używanych pól. Lokalnie: backend **237 passed, 5 skipped**, Vitest **201 passed**, TypeScript czterech projektów, buildy Vite Buildera/Runtime UI, Ruff i `git diff --check` — zaliczone. Pięć testów wymaga PostgreSQL przez `TEST_DATABASE_URL`. Gałąź wymaga push i PR/CI.
+- **Bieżąca gałąź:** `codex/stage-8-command-palette` jest stacked na `codex/stage-8-form-workflow-bindings` i dodaje wyszukiwarkę stron, projektów, narzędzi i poleceń pod `Ctrl/⌘K`. Lokalnie: Vitest **204 passed**; TypeScript czterech projektów, build Buildera i `git diff --check` — zaliczone. Pełny backend **237 passed, 5 skipped** został zaliczony na poprzedniej gałęzi (kod backendu nie zmienił się).
+- **Gałąź `codex/stage-8-form-workflow-bindings`:** wypchnięta do `origin` z commitami `d61ef69` i `3b58a14`. GitHub connector odmówił otwarcia draft PR (403 `Resource not accessible by integration`); lokalny `gh` ma nieprawidłowy token. Wymaga ręcznego utworzenia PR oraz CI.
 - **PR #44:** scalony do `main` merge commitem `13ac34c`; blokuje usuwanie używanych encji i pól.
 - **PR #43:** scalony do `main` merge commitem `11008df`; dodaje agregacje wykresów i renderowanie liniowe/kołowe we wspólnym rendererze.
 - **PR #42:** scalony do `main` merge commitem `e4bbff1`; obsługuje daty ISO jako wyniki workflow i wartości początkowe pól formularza.
@@ -219,3 +220,11 @@ Wypchnąć `codex/stage-8-form-workflow-bindings` i przygotować draft PR; po sp
 - Blueprint waliduje akcję, workflow, deklarację parametru, stronę i formularz, obecność pola w formularzu oraz zgodność typów. Ochrona zmian schematu uwzględnia referencje z tych powiązań.
 - Lokalnie: backend **237 passed, 5 skipped**; Vitest **201 passed** w 26 plikach; Ruff, cztery projekty TypeScript, produkcyjne buildy Vite obu UI i `git diff --check` — zaliczone. Pięć testów PostgreSQL pominięto bez `TEST_DATABASE_URL`; pozostały dwa ostrzeżenia deprecacyjne.
 - Push i GitHub Actions dla tej gałęzi pozostają do wykonania. Nie wykonano odbioru w przeglądarce ani testu fizycznego Raspberry Pi. Etap 8.8 jest częściowy; 8.7 i cały Etap 8 pozostają otwarte.
+
+## Kontynuacja 8.14 — wyszukiwarka poleceń Buildera
+
+- Bieżąca gałąź `codex/stage-8-command-palette` jest oparta o `codex/stage-8-form-workflow-bindings` i dodaje widoczne polecenie wyszukiwania oraz skrót `Ctrl+K`/`⌘K`.
+- Paleta przeszukuje strony, projekty, narzędzia i aktywne akcje Buildera. Obsługuje wyszukiwanie bez polskich znaków diakrytycznych, nawigację strzałkami, Enter, Escape oraz pułapkę fokusu. Niedostępne akcje są wyłączone i mają wyjaśnienie.
+- Nie uruchomiono przeglądarki zgodnie z instrukcją użytkownika; interfejs wymaga ręcznego odbioru.
+- Lokalnie: Vitest **204 passed** w 27 plikach, TypeScript czterech projektów, produkcyjny build Buildera i `git diff --check` — zaliczone. Ta gałąź nie zawiera zmian backendu.
+- Gałąź nie została jeszcze wypchnięta. PR wymaga najpierw utworzenia/scalenia bazowego PR wiązań formularzy albo ustawienia bazy jako `codex/stage-8-form-workflow-bindings`.
