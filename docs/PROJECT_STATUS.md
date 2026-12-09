@@ -12,7 +12,7 @@
 - **PR #84:** scalony do `main`; dodaje wielokrotne typowane filtry analityczne bez SQL w Blueprint/API. GitHub CI **5/5**.
 - **PR #85:** scalony do `main`; dodaje wizualny Inspector filtrów dla KPI/wykresów oraz walidację Blueprint. GitHub CI **5/5**.
 - **PR #86 / 11.3a:** otwarty, gotowy do przeglądu i mergeable; porównuje metryki w jednym zapytaniu SQL z filtrami, `own`, strefą IANA i dokładnym wynikiem dziesiętnym. Pełny backend **447 passed, 6 skipped**, Ruff, `pip check`, `git diff --check` oraz GitHub/PostgreSQL CI **5/5**.
-- **PR #87 / 11.3b:** implementacja konfiguracji porównania w Inspectorze oraz renderowania trendu KPI jest na gałęzi `codex/stage-11-kpi-comparison-ui`; pełny backend **453 passed, 6 skipped**, pełny Vitest **281 passed**, TypeScript czterech projektów, buildy UI, Ruff i `git diff --check` zaliczone. Sześć testów PostgreSQL pominięto lokalnie. Lokalny Vite 5.4.11/Vitest 2.1.8 nie odpowiada lockfile Vite 8.4.2/Vitest 5.1.2, więc test/build frontendowy wymaga potwierdzenia przez GitHub CI. PR nie został jeszcze utworzony.
+- **PR #87 / 11.3b:** [draft PR](https://github.com/igoroko2/Business-Studio/pull/87) dodaje konfigurację porównania w Inspectorze i renderowanie trendu KPI. Baza: `main`; gałąź jest stosowa względem #86, dlatego scalanie: **#86 → #87**. Lokalnie backend **453 passed, 6 skipped**, Vitest **281 passed**, TypeScript czterech projektów, buildy UI, Ruff i `git diff --check` zaliczone. Sześć testów PostgreSQL pominięto lokalnie. Lokalny Vite 5.4.11/Vitest 2.1.8 nie odpowiada lockfile Vite 8.4.2/Vitest 5.1.2, więc miarodajna kontrola frontendowa jest w CI. Przy pierwszym odczycie wszystkie 5 kontroli GitHub CI, w tym PostgreSQL, oczekiwało.
 - **Weryfikacja 11.1 (lokalna, po aktualizacji z `main` przez PR #82):** backend **427 passed, 6 skipped**, Vitest **271 passed**, TypeScript wszystkich czterech projektów, buildy Buildera i Runtime UI, Ruff, `pip check` i `git diff --check` zaliczone. PostgreSQL CI dla PR #83 przeszło; ostrzeżenia: OpenTelemetry i Starlette/httpx.
 - **PR #71:** został scalony do gałęzi harmonogramu; monitoring trafił do `main` przez PR #73.
 - **PR #72:** scalony do `main` merge commitem `c859345`; lokalnie backend XLSX **14 passed**, Runtime UI **5 passed**, TypeScript Runtime UI, Ruff i `pip check` zaliczone.
@@ -223,7 +223,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Utworzyć draft PR dla 11.3b i monitorować wszystkie kontrole GitHub/PostgreSQL. Kolejność scalania: #86 → #87. Następnie kontynuować Etap 11 od dashboardów, raportów i eksportu. Pełny odbiór etapów 8–10, SEC-02, test na fizycznym Raspberry Pi oraz wdrożenie pilota pozostają otwarte.
+Monitorować GitHub/PostgreSQL CI dla PR #87, poprawić ewentualne błędy i oznaczyć go jako gotowy dopiero po zielonych kontrolach aktualnego commita. Kolejność scalania: #86 → #87. Następnie kontynuować Etap 11 od dashboardów, raportów i eksportu. Pełny odbiór etapów 8–10, SEC-02, test na fizycznym Raspberry Pi oraz wdrożenie pilota pozostają otwarte.
 
 ## Postęp 9.1 — deklaratywny Module Registry (2026-12-09)
 
