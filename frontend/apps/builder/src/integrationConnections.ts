@@ -48,9 +48,15 @@ async function request<T>(path: string, accessKey: string, init?: RequestInit): 
   return result as T;
 }
 
-export async function listConnections(projectId: string, accessKey: string): Promise<IntegrationConnection[]> {
+export async function listConnections(
+  projectId: string,
+  accessKey: string,
+  environment?: ConnectionEnvironment,
+): Promise<IntegrationConnection[]> {
+  const query = new URLSearchParams({ project_id: projectId });
+  if (environment) query.set("environment", environment);
   const result = await request<{ connections: IntegrationConnection[] }>(
-    `/api/connections?project_id=${encodeURIComponent(projectId)}`,
+    `/api/connections?${query.toString()}`,
     accessKey,
   );
   return result.connections;

@@ -14,7 +14,12 @@ import {
   type IntegrationConnection,
 } from "./integrationConnections";
 
-type ConnectionsPanelProps = { projectId: string | null; projectName: string | null };
+type ConnectionsPanelProps = {
+  projectId: string | null;
+  projectName: string | null;
+  accessKey?: string;
+  onAccessKeyChange?: (key: string) => void;
+};
 
 export function connectionPanelProjectKey(projectId: string | null): string {
   return projectId === null ? "project:none" : `project:${projectId}`;
@@ -24,8 +29,11 @@ export function ConnectionsPanel(props: ConnectionsPanelProps) {
   return <ConnectionsPanelState key={connectionPanelProjectKey(props.projectId)} {...props} />;
 }
 
-function ConnectionsPanelState({ projectId, projectName }: ConnectionsPanelProps) {
-  const [accessKey, setAccessKey] = useState("");
+function ConnectionsPanelState(props: ConnectionsPanelProps) {
+  const { projectId, projectName } = props;
+  const [localAccessKey, setLocalAccessKey] = useState("");
+  const accessKey = props.accessKey ?? localAccessKey;
+  const setAccessKey = props.onAccessKeyChange ?? setLocalAccessKey;
   const [authorized, setAuthorized] = useState(false);
   const [integrations, setIntegrations] = useState<IntegrationManifest[]>([]);
   const [connections, setConnections] = useState<IntegrationConnection[]>([]);

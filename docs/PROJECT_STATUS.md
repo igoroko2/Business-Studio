@@ -4,13 +4,15 @@
 
 - **Stan na:** 2026-12-09.
 - **Etap:** 10 — Integrations Hub & Automation.
-- **Podetap:** 10.3 — Connection Manager. Implementacja jest przebazowana na zweryfikowaną 10.2, pełna regresja przeszła; użytkownik tworzy i scala PR-y ręcznie.
+- **Podetap:** 10.4 — REST Connector. Gałąź jest przebazowana na 10.3; zachowuje walidację pinów manifestów, kontrolę licencji oraz timeout i idempotencję trwałej kolejki.
+- **10.4 weryfikacja lokalna:** backend **397 passed, 6 skipped**, Vitest **266 passed**, TypeScript czterech projektów, buildy Buildera i Runtime UI, Ruff, `pip check` i `git diff --check` zaliczone. Pominięte testy wymagają PostgreSQL; GitHub CI, odbiór przeglądarkowy i fizyczne Raspberry Pi nie były testowane.
+- **PR 10.4:** utwórz ręcznie z bazą `codex/stage-10-connection-manager` po wypchnięciu zrebazowanej gałęzi: [porównaj 10.3 → 10.4](https://github.com/igoroko2/Business-Studio/compare/codex/stage-10-connection-manager...codex/stage-10-rest-connector?expand=1).
 - **10.1:** trwała kolejka workflow jest przebazowana na `origin/main` po PR #62, lokalnie zweryfikowana (**353 passed, 6 skipped**, Ruff i diff check). Jej PR nadal wymaga utworzenia/rozpatrzenia przez użytkownika przed scaleniem stosu 10.2.
 - **10.2 weryfikacja:** backend **364 passed, 6 skipped**; Ruff, diff check i `pip check` zaliczone. Vitest **262 passed**, TypeScript i buildy UI zaliczone po rebase przed ostatnią zmianą backendu. Required permissions pozostają metadanymi; dostarczonych providerów nadal nie ma.
 - **10.3 weryfikacja:** backend **375 passed, 6 skipped**, Vitest **266 passed**, TypeScript czterech projektów, oba buildy UI, Ruff, diff check i `pip check` zaliczone. Sześć pominiętych testów wymaga PostgreSQL. GitHub CI, przeglądarkowy odbiór UI i test fizycznego Raspberry Pi nie zostały wykonane.
 - **`origin/main`:** `c84d1e2` (PR #62, import/eksport CSV/JSON). PR #59, #60, #61 i #62 są scalone.
 - **Etap 10.7:** CSV/JSON jest scalony. XLSX jest na osobnej gałęzi `codex/stage-10-xlsx-transfer`, jeden commit nad aktualnym `main`. Lokalna regresja: backend **344 passed, 6 skipped**, Vitest **260 passed**, wszystkie cztery kontrole TypeScript, oba buildy produkcyjne, Ruff i `pip check` zaliczone. GitHub CI jeszcze nie uruchomiono.
-- **Pozostałe gałęzie etapu 10:** rejestr integracji, Connection Manager, REST, webhooki i e-mail pozostają poza `main`; kolejność i nakładanie zmian opisuje `docs/stages/STAGE_10.md`.
+- **Pozostałe gałęzie etapu 10:** kolejka 10.1, rejestr 10.2, Connection Manager 10.3 i REST 10.4 pozostają poza `main`; kolejność i nakładanie zmian opisuje `docs/stages/STAGE_10.md`.
 - **Etap 9:** kod do PR #61 jest w `main`. Pozostają ręczny odbiór Buildera/Runtime Preview i sprawdzenie urządzeń docelowych. SEC-02 nadal wymaga indywidualnych kont, `user_id`, cyklu życia sesji/tokenów i audytu per użytkownik przed produkcją.
 - **Etap 8:** PR #28–#52 są scalone. Odbiór formalny pozostaje otwarty: syntetyczny scenariusz mini-CRM, Runtime Preview, kontrolowane wydanie/wdrożenie/rollback, odbiór UI i test na fizycznym Raspberry Pi.
 - **Gałąź 9.5:** `codex/stage-9-template-library`, wypchnięta do `origin`; commit implementacji `330b1f2`.

@@ -1,6 +1,8 @@
 # Etap 10 — Integrations Hub & Automation
 
-**Stan:** etap w toku. `origin/main` to `c84d1e2` po PR #62 (CSV/JSON). Gałąź 10.1 kolejki jest zweryfikowana na tej bazie, ale czeka na PR użytkownika. Gałąź 10.2 ma lokalny fix pinów i jest wypchnięta jako baza 10.3; Connection Manager jest właśnie przebazowywany. Użytkownik tworzy i scala PR-y.
+**Stan:** etap w toku. `origin/main` to `c84d1e2` po PR #62 (CSV/JSON). Gałąź 10.1 kolejki jest zweryfikowana na tej bazie, ale czeka na PR użytkownika. Gałąź 10.2 z walidacją dokładnych pinów jest wypchnięta jako baza 10.3; Connection Manager jest przebazowany i wypchnięty. REST 10.4 jest lokalnie zrebazowany na 10.3 i zweryfikowany; PR/CI nie zostały jeszcze wykonane. Użytkownik tworzy i scala PR-y.
+
+PR 10.4 należy utworzyć ręcznie z bazą `codex/stage-10-connection-manager`: [porównaj 10.3 → 10.4](https://github.com/igoroko2/Business-Studio/compare/codex/stage-10-connection-manager...codex/stage-10-rest-connector?expand=1).
 
 ## 10.1 — trwała kolejka workflow
 
@@ -45,6 +47,14 @@ Istnieją osobne gałęzie `codex/stage-10-connection-manager`, `codex/stage-10-
 - **10.5 Webhooki:** podpisy, ochrona przed replay, idempotencja, retry i historia.
 - **10.6 Email:** testowy sink; żadne testy nie mogą wysyłać prawdziwych wiadomości.
 - Kalendarze nie są rozpoczęte; wymagają bezpiecznego środowiska testowego i uzasadnionego priorytetu.
+
+### REST 10.4 — granice wykonania
+
+- Runtime wykonuje wyłącznie wersjonowaną akcję z manifestu przypiętego w Blueprincie; przed wywołaniem ponownie sprawdza jego SHA-256 i identyfikator akcji.
+- Live Preview przekazuje do osobnego workera tylko poświadczenia połączeń `test` bieżącego projektu. Lokalny rejestr workera waliduje piny; sekrety nie są przekazywane w Blueprint ani logach.
+- REST provider przyjmuje klucz idempotencji i pozostały czas wykonania z trwałej kolejki. Dla mutacji klucz jest przekazywany przez nagłówek `Idempotency-Key`; usługodawca zewnętrzny musi go honorować, aby bezpiecznie deduplikować żądania po retry.
+- Zmiana licencji zachowuje wyjątek dla endpointu podglądu importu, który wyłącznie waliduje dane.
+- Po rebase lokalna regresja: backend **397 passed, 6 skipped**, Vitest **266 passed**, TypeScript czterech projektów, oba buildy UI, Ruff, `pip check` i diff check zaliczone. Pominięte testy wymagają PostgreSQL. GitHub CI, ręczny odbiór UI i fizyczne Raspberry Pi nie są jeszcze zweryfikowane dla tej gałęzi.
 
 ## 10.7 — Import/Export Center
 
