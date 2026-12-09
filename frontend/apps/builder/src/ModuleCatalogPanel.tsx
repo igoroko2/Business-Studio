@@ -168,7 +168,7 @@ export function ModuleCatalogPanel({
           <span className="bs-module-empty-icon" aria-hidden="true">◇</span>
           <h2>Brak gotowych modułów</h2>
           <p>Rejestr jest przygotowany, ale repozytorium nie zawiera jeszcze zweryfikowanego pakietu biznesowego.</p>
-          <p className="bs-module-empty-next">Pierwszym modułem referencyjnym będzie CRM. Katalog nie pokazuje przykładowych atrap.</p>
+          <p className="bs-module-empty-next">Katalog nie pokazuje przykładowych atrap. Dodaj zaufany manifest modułu, aby udostępnić go projektom.</p>
         </div>
       )}
 

@@ -1,6 +1,6 @@
 # Etap 9 — Business Modules & Template Library
 
-**Status:** w toku · **Bieżący podetap:** 9.3 — instalacja modułów do szkicu.
+**Status:** w toku · **Bieżący podetap:** 9.5 — biblioteka szablonów.
 
 ## Kolejność prac
 
@@ -45,6 +45,29 @@
 - TypeScript wszystkich czterech projektów, produkcyjny build Buildera, pełny Ruff backendu i `git diff --check`: zaliczone.
 - Dwa ostrzeżenia deprecacyjne z OpenTelemetry i `starlette.testclient`/httpx pozostają.
 - Commit `3f8665f` jest wypchnięty. GitHub PR connector zwrócił 403 `Resource not accessible by integration`, dlatego PR i CI jeszcze nie istnieją. Weryfikacja UI w przeglądarce pozostaje niewykonana zgodnie z prośbą użytkownika, a test fizycznego Raspberry Pi nie był możliwy.
+
+## 9.4 — moduł referencyjny CRM
+
+- Dodano zaufany manifest `business.crm@1.0.0` z firmami, kontaktami, aktywnościami/zadaniami i szansami sprzedaży. Pola i opcje wyświetlane użytkownikowi są opisane po polsku.
+- Moduł dostarcza pięć stron z pulpitowymi wskaźnikami, tabelami, wyszukiwaniem, formularzami i powiązaniami rekordów. Wszystkie widoki korzystają z komponentów już obsługiwanych przez wspólny Builder/Runtime renderer.
+- Dodano role `crm_manager`, `crm_sales` i `crm_viewer`; Runtime egzekwuje CRUD i ukrywa strony poza listą roli. Wszystkie zakresy rekordów są `all`; indywidualne konta, przypisanie opiekuna oraz zakres `own` czekają na SEC-02.
+- Test akceptacyjny instaluje pakiet do projektu, publikuje walidowalny Blueprint, uruchamia izolowany proces Live Preview i wykonuje tworzenie/odczyt/aktualizację/usunięcie danych syntetycznych przez API Runtime. Sprawdza też wyszukiwanie, relacje `restrict`/`set_null`, NIP unikalny, granice pola, RBAC i sprzątanie Preview.
+- Szczegóły: [moduł referencyjny CRM](../modules/CRM_REFERENCE_MODULE.md).
+
+### Ograniczenia i stan 9.4
+
+- To działający, deklaratywny rdzeń referencyjny, a nie pełny CRM gotowy dla klienta. Blueprint/Runtime nie obsługują jeszcze tagów, pól własnych, eksportu/importu, historii poprzednich wartości, indywidualnych opiekunów ani przypomnień wykonywanych przez trwałą kolejkę.
+- Brak powiązania właściciela rekordu i pełnego modelu tożsamości oznacza, że nie wolno traktować ról demonstracyjnych Preview jako produkcyjnego systemu użytkowników.
+- Ręcznego odbioru Buildera/Runtime w przeglądarce nie wykonano zgodnie z prośbą, by nie używać przeglądarki.
+- Rdzeń 9.4 spełnia kryterium rzeczywistego modułu referencyjnego: manifest jest instalowany, Blueprint walidowalny, operacje danych działają w Preview, a role są egzekwowane. Braki dotyczące tożsamości, audytu, tagów, pól własnych i importu/eksportu pozostają otwartymi wymaganiami produktu; są jawnie opisane i nie blokują rozpoczęcia szablonów.
+
+### Weryfikacja 9.4 (lokalna, Windows)
+
+- Backend: **264 passed, 5 skipped**; pominięte testy wymagają osobnego PostgreSQL z `TEST_DATABASE_URL`.
+- Test CRM uruchomił prawdziwy worker Live Preview i wykonał na izolowanej bazie syntetyczne operacje firmy, kontaktu, aktywności i szansy, w tym aktualizację, wyszukiwanie, ograniczenia DB i RBAC.
+- Vitest: **207 passed** w 28 plikach. TypeScript wszystkich czterech projektów, buildy Buildera i Runtime UI, Ruff i `git diff --check` — zaliczone.
+- Pozostają ostrzeżenia deprecacyjne OpenTelemetry, Starlette/httpx oraz komunikat Vite o CJS API.
+- Nie wykonano CI, testu na Raspberry Pi ani ręcznego odbioru w przeglądarce. Docker/Act nie są dostępne lokalnie; PR/CI wymagają wypchniętej gałęzi i działania GitHub Actions.
 
 ### Weryfikacja 9.1
 

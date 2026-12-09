@@ -1,0 +1,42 @@
+# Moduł referencyjny CRM
+
+## Wersja i instalacja
+
+- Identyfikator: `business.crm`.
+- Wersja manifestu: `1.0.0`; zgodność minimalna: Runtime `0.2.0`.
+- Manifest znajduje się w `backend/studio/module_manifests/business-crm.json` i jest ładowany przez zaufany katalog Studio.
+- Instalacja przez Builder dodaje encje, strony, role i dokładny pin manifestu do nowej rewizji szkicu. Moduł nie wykonuje kodu, poleceń SQL ani migracji.
+- Blueprint aplikacji i testowy Runtime są walidowane istniejącym rejestrem komponentów, walidatorem Blueprintu i API Runtime.
+
+## Dostarczone możliwości
+
+- Firmy: dane kontaktowe, adres, status, NIP z walidacją formatu i unikalnością oraz notatki.
+- Kontakty powiązane z firmami: dane kontaktowe, stanowisko, status i notatki.
+- Aktywności: zadania, telefony, e-maile, spotkania i notatki z terminem oraz relacją do firmy i opcjonalnego kontaktu.
+- Szanse sprzedaży: etap, wartość, prawdopodobieństwo, planowana data zamknięcia oraz relacje z firmą i kontaktem.
+- Pięć stron Runtime: pulpit, firmy, kontakty, aktywności/zadania i szanse sprzedaży. Strony zawierają działające tabele, wyszukiwanie i formularze zapisu; Runtime umożliwia edycję i usuwanie zgodnie z uprawnieniami.
+- Role deklaratywne: `crm_manager` ma CRUD, `crm_sales` może odczytywać/tworzyć/edytować, a `crm_viewer` ma tylko odczyt. API backendowe egzekwuje uprawnienia.
+- Relacje oraz ograniczenia unikalności i wartości są sprawdzane przez Runtime i bazę danych.
+
+## Bezpieczeństwo i zakres danych
+
+Wszystkie rekordy tego modułu używają zakresu `all` w granicach przypisanej roli. Nie ma jeszcze pełnego modelu indywidualnych kont, mapowania użytkownik–rola ani przydzielania rekordów do właściciela. Zakres `own` i indywidualna identyfikacja użytkowników pozostają nierozwiązane w SEC-02. Nie wystawiać tego modułu produkcyjnie do czasu wdrożenia i weryfikacji docelowego modelu tożsamości oraz uprawnień.
+
+`crm_activity` przechowuje aktywności wprowadzone przez użytkownika, a nie audyt zmian rekordów. `created_at`, `updated_at` i `created_by` są metadanymi Runtime; nie zapewniają historii poprzednich wartości.
+
+## Funkcje, których moduł obecnie nie zapewnia
+
+- tagi i konfigurowalne pola użytkownika;
+- dziennik zmian rekord po rekordzie ani automatyczna historia kontaktów;
+- import/eksport CSV, XLSX i JSON;
+- przypisanie opiekuna do rekordu i zakres danych `own`;
+- powiadomienia i trwałe przypomnienia. Termin aktywności jest zapisany, ale moduł nie wysyła alertu;
+- reguła sprawdzająca, czy wybrany kontakt należy do tej samej firmy co aktywność albo szansa.
+
+Te ograniczenia wynikają z obecnych kontraktów Blueprint/Runtime. Manifest nie przedstawia ich jako działających funkcji. Dodanie ich wymaga osobnych, wspólnych mechanizmów danych, bezpieczeństwa lub automatyzacji i testów regresji.
+
+## Weryfikacja
+
+`backend/tests/test_crm_module.py` instaluje manifest do szkicu, waliduje Blueprint, uruchamia odizolowany proces Live Preview i wykonuje CRUD wyłącznie na syntetycznych rekordach. Sprawdza też wyszukiwanie, ograniczenia relacji, unikalność/zakresy, role, bezpośrednią trasę strony i sprzątanie instancji Preview.
+
+Ręcznego odbioru wizualnego nie wykonano, ponieważ użytkownik zastrzegł samodzielną obsługę przeglądarki.

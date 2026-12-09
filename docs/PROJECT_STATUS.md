@@ -3,10 +3,11 @@
 ## Aktualny etap
 
 - **Etap:** 9 — Business Modules & Template Library.
-- **Podetap:** 9.4 — CRM referencyjny. Rejestr, katalog i transakcyjna instalacja do szkicu są wypchnięte na gałęzi Etapu 9.
+- **Podetap:** 9.5 — biblioteka szablonów. Rdzeń modułu CRM 9.4 został zaimplementowany i lokalnie zweryfikowany; jego udokumentowane ograniczenia nadal są otwarte.
 - **Baza pracy:** `origin/main` zawierający scalony PR #44. Etap 9 jest celowo rozwijany na osobnej gałęzi od oczekujących zmian Etapu 8.
-- **Bieżąca gałąź bazowa:** `codex/stage-9-module-registry-foundation`, commit `3f8665f` wypchnięty. Zawiera rejestr JSON-only, katalog, dokładne piny SemVer i atomową instalację wkładu do szkicu.
-- **Weryfikacja lokalna Etapu 9.3:** backend **263 passed, 5 skipped** (PostgreSQL wymaga `TEST_DATABASE_URL`); Vitest **207 passed**; TypeScript wszystkich czterech projektów; produkcyjne buildy Buildera i Runtime UI; Ruff i `git diff --check` — zaliczone. Dwa ostrzeżenia deprecacyjne pochodzą z OpenTelemetry i `starlette.testclient`/httpx. GitHub connector odmówił utworzenia PR 403 `Resource not accessible by integration`, dlatego PR/CI jeszcze nie istnieją. Ręczny odbiór przeglądarkowy pozostaje niewykonany zgodnie z Twoją prośbą.
+- **Bieżąca gałąź pracy 9.4:** `codex/stage-9-crm-reference-module`, oparta na `codex/stage-9-module-registry-foundation` (commit `3b3a7ff`). Po 9.4 planowana jest osobna gałąź 9.5.
+- **Weryfikacja lokalna Etapu 9.4:** backend **264 passed, 5 skipped** (PostgreSQL wymaga `TEST_DATABASE_URL`); Vitest **207 passed**; TypeScript wszystkich czterech projektów; produkcyjne buildy Buildera i Runtime UI; Ruff i `git diff --check` — zaliczone. Test CRM uruchomił prawdziwy worker Preview i użył syntetycznych rekordów. Zostały ostrzeżenia OpenTelemetry, Starlette/httpx i Vite CJS API. Ręczny odbiór przeglądarkowy pozostaje niewykonany zgodnie z Twoją prośbą.
+- **GitHub:** PR 9.3 nie został utworzony, bo GitHub connector zwrócił 403 `Resource not accessible by integration`. Po wypchnięciu 9.4 spróbuję utworzyć draft PR bazujący na branchu 9.3; nie wykonuję merge. Bez PR nie ma CI dla 9.4.
 - **Etap 8:** nie jest ukończony. Na `main` nadal brakuje ochrony usuwania schematu oraz kilku gałęzi wiązań danych/UX. Ręczny odbiór UI i test fizycznego Raspberry Pi również pozostają niewykonane.
 - **PR #43:** scalony do `main` merge commitem `11008df`; dodaje agregacje wykresów i renderowanie liniowe/kołowe we wspólnym rendererze.
 - **PR #42:** scalony do `main` merge commitem `e4bbff1`; obsługuje daty ISO jako wyniki workflow i wartości początkowe pól formularza.
@@ -184,7 +185,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Kontynuować 9.4: pierwszy rzeczywisty moduł CRM, ograniczony do istniejących możliwości Blueprint/Runtime, z testami od manifestu i instalacji po Live Preview. PR 9.3 pozostaje bez auto-merge; ręczne utworzenie PR i CI pozostaje po stronie użytkownika z powodu 403 connectora. Nie włączać niezweryfikowanego kodu ani automatycznych migracji SQL. Nie modyfikować CCRM i Smart Home Registry.
+Kontynuować 9.5: zaufany katalog szablonów, najpierw projekt CRM oparty na dokładnym pinie `business.crm@1.0.0`, z walidacją i utworzeniem nowego szkicu w Builderze. Następnie osobno zająć się importem/eksportem 9.6. Nie włączać niezweryfikowanego kodu ani automatycznych migracji SQL. Nie modyfikować CCRM i Smart Home Registry.
 
 ## Postęp 9.1 — deklaratywny Module Registry (2026-12-09)
 
