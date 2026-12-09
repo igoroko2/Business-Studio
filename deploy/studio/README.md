@@ -58,6 +58,57 @@ Wartość `BUSINESS_STUDIO_PREVIEW_PUBLIC_URL` ustaw na adres MagicDNS tego Rasp
 na przykład `https://raspberrypi.twoja-siec.ts.net:8445`. Plik `.env` jest ignorowany
 przez Git i nie należy go commitować.
 
+## Connection Manager — konfiguracja opcjonalna
+
+Menedżer połączeń integracji jest domyślnie wyłączony. Włącz go tylko na zaufanym
+środowisku Buildera dostępnym przez HTTPS i ograniczonym regułami Tailscale ACL. Nie
+udostępniaj portu Buildera publicznie ani nie włączaj Funnel. Panel używa wspólnego,
+administracyjnego klucza dostępu; do wdrożenia SEC-02 nie ma indywidualnych kont ani
+identyfikacji użytkownika w audycie. Każdy posiadacz tego klucza może zarządzać połączeniami
+wszystkich projektów tej instalacji. To rozwiązanie nie jest mechanizmem uwierzytelniania
+dla aplikacji klientów.
+
+Wygeneruj oddzielny klucz dostępu oraz klucz Fernet. Pole `FERNET_KEYS` przyjmuje klucze
+oddzielone przecinkami; pierwszy jest używany do nowych zapisów, pozostałe służą wyłącznie
+do odczytu podczas rotacji:
+
+```bash
+openssl rand -hex 32
+python3 -c 'import base64,secrets; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())'
+```
+
+Wpisz je lokalnie do `deploy/studio/.env`:
+
+```dotenv
+BUSINESS_STUDIO_CONNECTIONS_ACCESS_KEY=<oddzielny-losowy-klucz>
+BUSINESS_STUDIO_CONNECTIONS_FERNET_KEYS=<klucz-fernet>
+```
+
+Nie używaj klucza Preview ani klucza GitHub jako któregokolwiek z tych sekretów. Ogranicz
+dostęp do `.env` (np. `chmod 600 deploy/studio/.env`), zachowaj kopię klucza Fernet w
+menedżerze sekretów lub zaszyfrowanym backupie poza Raspberry Pi i nigdy nie zapisuj go
+w repozytorium, Blueprint, logach ani zgłoszeniach. Utrata wszystkich kluczy Fernet oznacza
+trwałą utratę zapisanych poświadczeń integracji. Backup bazy `integration-connections.sqlite3`
+i kluczy szyfrujących musi być wykonywany razem i przechowywany z ograniczonym dostępem.
+
+Rotacja klucza Fernet:
+
+1. Zrób zaszyfrowany backup bazy Connection Manager i zachowaj stary klucz.
+2. Wygeneruj nowy klucz Fernet i tymczasowo ustaw listę `NOWY,STARY` w `.env`.
+3. Uruchom ponownie Studio i wywołaj `POST /api/connections/encryption/rotate` z nagłówkiem
+   `X-Studio-Connections-Key` ustawionym na klucz administracyjny. Odpowiedź `rotated` podaje
+   liczbę ponownie zaszyfrowanych połączeń, bez ujawniania poświadczeń.
+4. Sprawdź połączenia testowe, wykonaj backup, a następnie usuń stary klucz z listy i uruchom
+   Studio ponownie. Nie usuwaj starego klucza z kopii zapasowych, dopóki nie upłynie ich
+   retencja.
+
+Rotacja poświadczeń dostawcy nie unieważnia starego tokena u dostawcy. Unieważnij go osobno
+w panelu dostawcy po zapisaniu i zweryfikowaniu nowej wartości. Wyłączenie połączenia blokuje
+użycie w Business Studio, ale również nie odwołuje tokena zewnętrznego. Test połączenia jest
+dostępny wyłącznie dla środowiska `test`; poświadczeń `production` nie wolno wysyłać do
+test adaptera. Do czasu wdrożenia trwałego zarządzania sekretami, indywidualnej identyfikacji
+użytkowników i bezpiecznych konektorów nie podłączaj panelu do rzeczywistych danych klientów.
+
 ## Backup i odinstalowanie panelu CCRM
 
 Port 8444 prowadzi do całego Centrum Wydawcy. Najpierw wykonaj jego zaszyfrowany eksport

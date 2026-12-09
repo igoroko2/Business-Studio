@@ -1,6 +1,6 @@
 # Etap 10 — Integrations Hub & Automation
 
-**Stan:** etap 10 w toku. `origin/main` to `c859345` po PR #72 (XLSX); PR #63, #64 i #70 również są w `main`. PR #68–#69 zostały scalone w gałęziach stosu, a PR #71 w gałęzi schedulera. PR #73 jest draftem promującym monitoring do `main`.
+**Stan:** etap 10 w toku. `origin/main` to `155c0e9` po PR #73 (monitoring Preview); PR #63, #64, #70 i #72 również są w `main`. PR #65–#69 zostały scalone kolejno w gałęziach stosu, a teraz są promowane do `main` osobnymi PR-ami w tej samej kolejności. PR #74 promuje Connection Manager.
 
 ## 10.1 — trwała kolejka workflow
 
@@ -33,7 +33,9 @@ PR #64 włączył rejestr do `main` (`e893b19`). Nie zawiera on jeszcze dostarcz
 
 ## 10.3–10.6 — konektory
 
-Gałęzie są stosowane kolejno i modyfikują część tych samych plików Runtime/Workflow. PR #65 Connection Manager scalono do gałęzi rejestru, a #66 REST Connector do gałęzi Connection Manager; PR #67 REST Runtime scalono do gałęzi REST Connector. PR #68 Webhooks scalono do Runtime, a PR #69 email do Webhooks. Są to merge do bazowych gałęzi stosu, nie do `main`.
+Gałęzie są stosowane kolejno i modyfikują część tych samych plików Runtime/Workflow. PR #65 Connection Manager scalono do gałęzi rejestru, a #66 REST Connector do gałęzi Connection Manager; PR #67 REST Runtime scalono do gałęzi REST Connector. PR #68 Webhooks scalono do Runtime, a PR #69 email do Webhooks. Te scalenia nie włączyły zmian do `main`. PR #74 promuje wyłącznie Connection Manager; kolejne PR-y będą bazować na gałęzi poprzedniego PR, żeby zmiany można było scalać kolejno.
+
+Po aktualizacji PR #74 do `main` lokalna weryfikacja: pełny backend **382 passed, 6 skipped**, Vitest **267 passed**, TypeScript wszystkich czterech projektów, Ruff i `git diff --check` zaliczone. GitHub Actions uruchomi się po wypchnięciu rozwiązań konfliktów. Ostrzeżenia deprecacyjne: OpenTelemetry i Starlette/httpx.
 
 - **10.3 Connection Manager:** oddzielne połączenia testowe/produkcyjne, bezpieczne przechowywanie i rotacja sekretów, testowanie połączeń oraz audyt.
 - **10.4 REST:** lista dozwolonych hostów, ochrona SSRF, timeouty, limity, paginacja i maskowanie sekretów.
@@ -72,8 +74,8 @@ PR #71 jest scalony do `codex/stage-10-scheduler` (`f1620c7`), nie bezpośrednio
 
 ## Kolejność dalszej pracy
 
-1. PR #73 jest przygotowany do przeglądu; merge pozostaje decyzją użytkownika.
-2. Przejrzeć stos konektorów #65–#69 i przygotować jego kontrolowane promowanie do `main` po kolei.
+1. Zakończyć GitHub Actions dla PR #74 Connection Manager.
+2. Otworzyć zależne PR-y #66–#69 po kolei; użytkownik scali je w kolejności stosu.
 3. Zweryfikować przepływy w syntetycznym Preview, ręcznie w UI i na PostgreSQL; nie deklarować testu fizycznego Raspberry Pi bez wykonania.
 
 Żadna z tych prac nie modyfikuje CCRM, Smart Home Registry, produkcyjnych środowisk ani danych klientów.
