@@ -166,6 +166,10 @@ Business Studio jest wewnętrznym narzędziem firmy wdrożeniowej, nie publiczny
 - W Blueprint v1 dodano ograniczone nadpisania `tablet` i `mobile` dla szerokości, wysokości minimalnej i układu kontenerów. Inspector edytuje nadpisania, Toolbar przełącza rozmiar Canvas, a współdzielony Renderer stosuje je jednakowo w Builderze i Runtime. Ustawienia desktopowe pozostają bazowe.
 - Weryfikacja: backend 119 testów, w tym 51 testów Blueprint; Ruff bez uwag; TypeScript dla czterech pakietów bez diagnostyk. Vitest/Vite nie uruchomiono, ponieważ brakuje lokalnych `node`/`npm`; ręczny odbiór wizualny pozostaje po stronie użytkownika.
 
+### Ograniczenia uprawnienia `own`
+
+- Edytor ról wyjaśnia, że `own` filtruje rekordy według `created_by`, a token wdrożenia nie identyfikuje indywidualnej osoby. Zmiana nie dodaje kont ani sesji; te pozostają w etapie 12.
+
 ### Bieżące uzupełnienie — projektant stron i menu
 
 - Lista stron pozwala zmieniać kolejność, etykietę menu i widoczność pozycji w menu Runtime. Zmiany treści trafiają do Blueprintu i obsługują Undo/Redo.
@@ -324,16 +328,6 @@ Po całym etapie integrator może bez edycji JSON:
 - Referencje właściwości komponentów są rozpoznawane z katalogu typów `field` i `field_list`; obejmuje to kolumny, filtry i sortowanie tabel oraz pola wykresów, formularzy i wskaźników.
 - Analiza workflow sprawdza wyzwalacze, kroki CRUD/query, warunki, referencje rekordów i przenoszenie zmiennych przez kroki zagnieżdżone. Dialog nie odczytuje ani nie modyfikuje bazy danych; wdrożenie Blueprintu nadal podlega walidacji migracji Runtime.
 - Usunięcie pola wyświetlania wybiera prawidłowe pole zastępcze, a usunięcie jedynego pola encji jest zablokowane.
-<<<<<<< codex/stage-8-own-scope-warning
-- Oryginalna `codex/stage-8-schema-deletion-guard` pozostała zachowana; ta gałąź (`codex/stage-8-schema-deletion-guard-pr`) opiera się na aktualnym `origin/main`. Weryfikacja: Vitest **197 passed**, TypeScript czterech projektów, buildy Vite obu UI, `git diff --check` — zaliczone. Nie było zmian backendu. PR/CI i odbiór interfejsu pozostają do wykonania.
-
-### Ograniczenia zakresu uprawnienia `own`
-
-- Edytor ról wyjaśnia, że zakres `own` filtruje rekordy po `created_by`, ale aktualny model wdrożenia przypisuje `user_id` do tokenu, a nie do indywidualnego konta. Nie należy traktować tego jako identyfikacji poszczególnych osób.
-- Pełne konta użytkowników, sesje i indywidualna autoryzacja pozostają zaplanowane dla Etapu 12 zgodnie z `docs/audit/CODEX_HANDOFF.md`; ta zmiana ogranicza ryzyko nieporozumienia w Builderze i nie implementuje modelu użytkowników.
-- Weryfikacja: Vitest **199 passed** w 27 plikach, TypeScript Buildera, build Vite Buildera i `git diff --check` — zaliczone. Backend bez zmian. Nie wykonano przeglądarkowego odbioru.
-- Gałąź `codex/stage-8-own-scope-warning` jest wypchnięta; GitHub integration odmówiła utworzenia draft PR (403). Link: https://github.com/igoroko2/Business-Studio/pull/new/codex/stage-8-own-scope-warning.
-=======
 - Oryginalna `codex/stage-8-schema-deletion-guard` nie figuruje już w aktywnych gałęziach GitHub. Została zastąpiona kodem z PR #44; bieżący `main` rozpoznaje referencje pól na podstawie typów komponentów z rejestru.
 
 ### Kontynuacja 8.8 — domyślne wartości workflow dla pól enum
@@ -370,4 +364,3 @@ Po całym etapie integrator może bez edycji JSON:
 - Weryfikacja lokalna: backend **240 passed, 5 skipped**; Vitest **206 passed** w 27 plikach; cztery projekty TypeScript, buildy Vite obu UI, Ruff i `git diff --check` — zaliczone. Pięć testów PostgreSQL pominięto bez `TEST_DATABASE_URL`; testów fizycznego Raspberry Pi i przeglądarkowego odbioru nie wykonano.
 - Ograniczenia: kolekcja jest wynikiem ręcznego workflow w sesji Preview, bez trwałego przechowywania; konfiguracja danych tabeli/wykresu nadal wymaga wyboru encji i pól w Inspectorze. Nie ma jeszcze wizualnego łączenia wielu źródeł ani wielokrotnego odświeżania wyniku w ramach długiej sesji.
 - Zmiana jest wypchnięta na `codex/stage-8-binding-completion`; GitHub integration odmówiła utworzenia draft PR (403). Utworzyć draft ręcznie z linku podanego na początku pliku i sprawdzić GitHub Actions. Nie scalać automatycznie.
->>>>>>> main
