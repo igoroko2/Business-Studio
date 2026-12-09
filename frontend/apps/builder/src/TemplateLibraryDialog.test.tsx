@@ -128,4 +128,54 @@ describe("template API client", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it("exports a reviewed project and imports a package only as a new project", async () => {
+    const packageValue = {
+      format: "business-studio.template" as const,
+      format_version: 1 as const,
+      name: "CRM usługowy",
+      description: "",
+      blueprint: {} as never,
+    };
+    const exported = { package: packageValue, redactions: ["theme.logo_text"] };
+    const imported = {
+      project: {
+        id: "imported-1",
+        name: "Nowy CRM",
+        created_at: "2026-12-09T10:00:00Z",
+        updated_at: "2026-12-09T10:00:00Z",
+        revision: 1,
+        archived_at: null,
+      },
+      blueprint: {} as never,
+      template: { format_version: 1 as const },
+    };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify(exported), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(imported), { status: 201 }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const { createProjectFromTemplatePackage, exportProjectTemplate } = await import("./templates");
+      await expect(exportProjectTemplate("project/1", "CRM usługowy", "Szablon"))
+        .resolves.toEqual(exported);
+      expect(fetchMock).toHaveBeenNthCalledWith(1,
+        "/api/projects/project%2F1/template-package/export",
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({ name: "CRM usługowy", description: "Szablon", confirm_review: true }),
+        }),
+      );
+      await expect(createProjectFromTemplatePackage("Nowy CRM", packageValue))
+        .resolves.toMatchObject({ project: { id: "imported-1" } });
+      expect(fetchMock).toHaveBeenNthCalledWith(2,
+        "/api/projects/from-template-package",
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({ project_name: "Nowy CRM", package: packageValue, confirm_review: true }),
+        }),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

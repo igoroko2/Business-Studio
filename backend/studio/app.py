@@ -30,6 +30,7 @@ from studio.deployments import DeploymentManager, create_deployment_router
 from studio.modules import create_module_install_router, create_modules_router
 from studio.previews import PreviewManager, create_preview_router
 from studio.projects import ProjectStore, create_projects_router
+from studio.template_packages import create_template_packages_router
 from studio.templates import create_templates_router
 
 VERSION = "0.2.0"
@@ -128,6 +129,7 @@ def create_app(
     app.include_router(create_modules_router(module_registry))
     app.include_router(create_module_install_router(module_registry, project_store))
     app.include_router(create_templates_router(template_registry, project_store))
+    app.include_router(create_template_packages_router(project_store, module_registry))
     app.include_router(create_preview_router(preview_manager))
     if deployment_manager is not None:
         app.include_router(create_deployment_router(deployment_manager))

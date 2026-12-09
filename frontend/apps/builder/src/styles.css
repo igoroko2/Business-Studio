@@ -956,6 +956,13 @@ body {
   font: inherit;
 }
 
+.bs-module-config-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .bs-module-config input:focus-visible,
 .bs-module-config select:focus-visible {
   outline: 2px solid var(--focus-ring);
@@ -970,6 +977,39 @@ body {
 .bs-module-plan-error {
   color: var(--danger);
   font-size: 12px;
+}
+
+.bs-module-upgrade-changes {
+  display: grid;
+  gap: 5px;
+  margin: 8px 0;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-muted);
+}
+
+.bs-module-upgrade-changes > strong {
+  font-size: 12px;
+}
+
+.bs-module-upgrade-changes p,
+.bs-module-upgrade-changes ul {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.bs-module-upgrade-confirm {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 10px 0;
+  font-size: 12px;
+}
+
+.bs-module-upgrade-confirm input {
+  margin-top: 2px;
 }
 
 .bs-module-no-results {
@@ -2589,6 +2629,89 @@ a:focus-visible {
   gap: 12px;
   margin-top: 16px;
   color: var(--danger);
+}
+
+.bs-template-transfer-dialog {
+  width: min(100%, 620px);
+  max-height: min(88vh, 820px);
+  overflow: auto;
+}
+
+.bs-template-transfer-dialog > p {
+  margin: 0 0 12px;
+  color: var(--muted);
+}
+
+.bs-template-transfer-dialog form {
+  display: grid;
+  gap: 8px;
+}
+
+.bs-template-transfer-dialog input:not([type="checkbox"]),
+.bs-template-transfer-dialog textarea {
+  width: 100%;
+  padding: 9px 10px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  font: inherit;
+}
+
+.bs-template-transfer-dialog textarea {
+  resize: vertical;
+}
+
+.bs-template-review-check {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 12px;
+  background: var(--panel-muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.bs-template-review-check input {
+  margin: 3px 0 0;
+}
+
+.bs-template-review-check label {
+  cursor: pointer;
+}
+
+.bs-template-transfer-note {
+  margin: 4px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.bs-template-export-ready,
+.bs-template-import-preview {
+  padding: 12px;
+  background: var(--panel-muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow-wrap: anywhere;
+}
+
+.bs-template-export-ready p,
+.bs-template-import-preview p {
+  margin: 6px 0;
+  color: var(--muted);
+}
+
+.bs-template-export-ready ul,
+.bs-template-import-preview ul {
+  margin: 4px 0 12px;
+  padding-left: 20px;
+}
+
+.bs-template-file-name {
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
 .bs-template-included-items {

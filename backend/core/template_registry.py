@@ -173,6 +173,7 @@ class TemplateRegistry:
                     version=module.version,
                     manifest_sha256=self.module_registry.fingerprint(module),
                     configuration={},
+                    contributions=module.blueprint_contributions(),
                 )
                 for module in modules
             ],

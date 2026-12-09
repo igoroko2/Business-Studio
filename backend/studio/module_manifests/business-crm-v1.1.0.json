@@ -1,0 +1,808 @@
+{
+  "manifest_version": 1,
+  "id": "business.crm",
+  "version": "1.1.0",
+  "name": "CRM",
+  "description": "CRM dla firm z opcjonalnym polem strony internetowej firmy. Aktualizacja zachowuje istniejące rekordy i konfigurację.",
+  "category": "crm",
+  "icon": "briefcase",
+  "compatibility": {
+    "min_version": "0.2.0"
+  },
+  "dependencies": [],
+  "configuration": {},
+  "api_resources": [
+    {
+      "entity": "crm_company",
+      "actions": [
+        "read",
+        "create",
+        "update",
+        "delete"
+      ]
+    },
+    {
+      "entity": "crm_contact",
+      "actions": [
+        "read",
+        "create",
+        "update",
+        "delete"
+      ]
+    },
+    {
+      "entity": "crm_activity",
+      "actions": [
+        "read",
+        "create",
+        "update",
+        "delete"
+      ]
+    },
+    {
+      "entity": "crm_opportunity",
+      "actions": [
+        "read",
+        "create",
+        "update",
+        "delete"
+      ]
+    }
+  ],
+  "required_capabilities": [],
+  "exports": {
+    "entities": [
+      {
+        "name": "crm_company",
+        "label": "Firma",
+        "label_plural": "Firmy",
+        "display_field": "name",
+        "fields": [
+          {
+            "name": "name",
+            "label": "Nazwa firmy",
+            "type": "text",
+            "required": true,
+            "max_length": 200
+          },
+          {
+            "name": "tax_id",
+            "label": "NIP",
+            "type": "text",
+            "unique": true,
+            "pattern": "^[0-9]{10}$"
+          },
+          {
+            "name": "email",
+            "label": "E-mail",
+            "type": "email"
+          },
+          {
+            "name": "phone",
+            "label": "Telefon",
+            "type": "phone"
+          },
+          {
+            "name": "website",
+            "label": "Strona internetowa",
+            "type": "text",
+            "max_length": 500
+          },
+          {
+            "name": "street",
+            "label": "Ulica i numer",
+            "type": "text",
+            "max_length": 200
+          },
+          {
+            "name": "postal_code",
+            "label": "Kod pocztowy",
+            "type": "text",
+            "max_length": 20
+          },
+          {
+            "name": "city",
+            "label": "Miasto",
+            "type": "text",
+            "max_length": 120
+          },
+          {
+            "name": "country",
+            "label": "Kraj",
+            "type": "text",
+            "default": "Polska",
+            "max_length": 120
+          },
+          {
+            "name": "status",
+            "label": "Status",
+            "type": "enum",
+            "required": true,
+            "default": "Potencjalny",
+            "options": [
+              "Potencjalny",
+              "Aktywny",
+              "Zawieszony",
+              "Zakończony"
+            ]
+          },
+          {
+            "name": "notes",
+            "label": "Notatki",
+            "type": "long_text",
+            "max_length": 10000
+          }
+        ]
+      },
+      {
+        "name": "crm_contact",
+        "label": "Kontakt",
+        "label_plural": "Kontakty",
+        "display_field": "full_name",
+        "fields": [
+          {
+            "name": "full_name",
+            "label": "Imię i nazwisko",
+            "type": "text",
+            "required": true,
+            "max_length": 200
+          },
+          {
+            "name": "job_title",
+            "label": "Stanowisko",
+            "type": "text",
+            "max_length": 160
+          },
+          {
+            "name": "email",
+            "label": "E-mail",
+            "type": "email"
+          },
+          {
+            "name": "phone",
+            "label": "Telefon",
+            "type": "phone"
+          },
+          {
+            "name": "company_id",
+            "label": "Firma",
+            "type": "relation",
+            "target": "crm_company",
+            "on_delete": "set_null"
+          },
+          {
+            "name": "status",
+            "label": "Status",
+            "type": "enum",
+            "required": true,
+            "default": "Aktywny",
+            "options": [
+              "Aktywny",
+              "Nieaktywny"
+            ]
+          },
+          {
+            "name": "notes",
+            "label": "Notatki",
+            "type": "long_text",
+            "max_length": 10000
+          }
+        ]
+      },
+      {
+        "name": "crm_activity",
+        "label": "Aktywność",
+        "label_plural": "Aktywności i zadania",
+        "display_field": "subject",
+        "fields": [
+          {
+            "name": "subject",
+            "label": "Temat",
+            "type": "text",
+            "required": true,
+            "max_length": 200
+          },
+          {
+            "name": "kind",
+            "label": "Rodzaj",
+            "type": "enum",
+            "required": true,
+            "default": "Zadanie",
+            "options": [
+              "Zadanie",
+              "Telefon",
+              "E-mail",
+              "Spotkanie",
+              "Notatka"
+            ]
+          },
+          {
+            "name": "status",
+            "label": "Status",
+            "type": "enum",
+            "required": true,
+            "default": "Otwarte",
+            "options": [
+              "Otwarte",
+              "W toku",
+              "Zakończone",
+              "Anulowane"
+            ]
+          },
+          {
+            "name": "due_at",
+            "label": "Termin",
+            "type": "datetime"
+          },
+          {
+            "name": "company_id",
+            "label": "Firma",
+            "type": "relation",
+            "target": "crm_company",
+            "required": true,
+            "on_delete": "restrict"
+          },
+          {
+            "name": "contact_id",
+            "label": "Kontakt",
+            "type": "relation",
+            "target": "crm_contact",
+            "on_delete": "set_null"
+          },
+          {
+            "name": "details",
+            "label": "Szczegóły",
+            "type": "long_text",
+            "max_length": 10000
+          }
+        ]
+      },
+      {
+        "name": "crm_opportunity",
+        "label": "Szansa sprzedaży",
+        "label_plural": "Szanse sprzedaży",
+        "display_field": "title",
+        "fields": [
+          {
+            "name": "title",
+            "label": "Nazwa szansy",
+            "type": "text",
+            "required": true,
+            "max_length": 200
+          },
+          {
+            "name": "company_id",
+            "label": "Firma",
+            "type": "relation",
+            "target": "crm_company",
+            "required": true,
+            "on_delete": "restrict"
+          },
+          {
+            "name": "contact_id",
+            "label": "Kontakt",
+            "type": "relation",
+            "target": "crm_contact",
+            "on_delete": "set_null"
+          },
+          {
+            "name": "amount",
+            "label": "Wartość",
+            "type": "decimal",
+            "required": true,
+            "min": 0,
+            "default": 0
+          },
+          {
+            "name": "stage",
+            "label": "Etap",
+            "type": "enum",
+            "required": true,
+            "default": "Nowa",
+            "options": [
+              "Nowa",
+              "Zakwalifikowana",
+              "Oferta",
+              "Wygrana",
+              "Przegrana"
+            ]
+          },
+          {
+            "name": "probability",
+            "label": "Prawdopodobieństwo (%)",
+            "type": "integer",
+            "required": true,
+            "default": 0,
+            "min": 0,
+            "max": 100
+          },
+          {
+            "name": "expected_close",
+            "label": "Planowana data zamknięcia",
+            "type": "date"
+          },
+          {
+            "name": "notes",
+            "label": "Notatki",
+            "type": "long_text",
+            "max_length": 10000
+          }
+        ]
+      }
+    ],
+    "pages": [
+      {
+        "id": "crm_dashboard",
+        "title": "Pulpit CRM",
+        "path": "/crm",
+        "menu_icon": "chart",
+        "root": {
+          "id": "crm_dashboard_root",
+          "type": "page",
+          "props": {
+            "title": "Pulpit CRM"
+          },
+          "children": [
+            {
+              "id": "crm_dashboard_stats",
+              "type": "container",
+              "props": {
+                "direction": "row",
+                "gap": 16
+              },
+              "children": [
+                {
+                  "id": "crm_stat_companies",
+                  "type": "stat",
+                  "props": {
+                    "label": "Firmy",
+                    "entity": "crm_company",
+                    "aggregate": "count"
+                  }
+                },
+                {
+                  "id": "crm_stat_contacts",
+                  "type": "stat",
+                  "props": {
+                    "label": "Kontakty",
+                    "entity": "crm_contact",
+                    "aggregate": "count"
+                  }
+                },
+                {
+                  "id": "crm_stat_opportunities",
+                  "type": "stat",
+                  "props": {
+                    "label": "Szanse sprzedaży",
+                    "entity": "crm_opportunity",
+                    "aggregate": "count"
+                  }
+                },
+                {
+                  "id": "crm_stat_pipeline_value",
+                  "type": "stat",
+                  "props": {
+                    "label": "Łączna wartość szans",
+                    "entity": "crm_opportunity",
+                    "aggregate": "sum",
+                    "value_field": "amount"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "crm_dashboard_activities",
+              "type": "table",
+              "props": {
+                "entity": "crm_activity",
+                "columns": [
+                  "subject",
+                  "kind",
+                  "status",
+                  "due_at",
+                  "company_id"
+                ],
+                "page_size": 10,
+                "searchable": true,
+                "sort_field": "due_at",
+                "sort_order": "asc"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "crm_companies",
+        "title": "Firmy",
+        "path": "/crm/companies",
+        "menu_icon": "briefcase",
+        "root": {
+          "id": "crm_companies_root",
+          "type": "page",
+          "props": {
+            "title": "Firmy"
+          },
+          "children": [
+            {
+              "id": "crm_companies_table",
+              "type": "table",
+              "props": {
+                "entity": "crm_company",
+                "columns": [
+                  "name",
+                  "tax_id",
+                  "email",
+                  "phone",
+                  "city",
+                  "status",
+                  "website"
+                ],
+                "page_size": 25,
+                "searchable": true,
+                "sort_field": "name",
+                "sort_order": "asc"
+              }
+            },
+            {
+              "id": "crm_companies_card",
+              "type": "card",
+              "props": {
+                "title": "Dodaj firmę"
+              },
+              "children": [
+                {
+                  "id": "crm_companies_form",
+                  "type": "form",
+                  "props": {
+                    "entity": "crm_company",
+                    "fields": [
+                      "name",
+                      "tax_id",
+                      "email",
+                      "phone",
+                      "website",
+                      "street",
+                      "postal_code",
+                      "city",
+                      "country",
+                      "status",
+                      "notes"
+                    ],
+                    "submit_label": "Dodaj firmę"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "crm_contacts",
+        "title": "Kontakty",
+        "path": "/crm/contacts",
+        "menu_icon": "users",
+        "root": {
+          "id": "crm_contacts_root",
+          "type": "page",
+          "props": {
+            "title": "Kontakty"
+          },
+          "children": [
+            {
+              "id": "crm_contacts_table",
+              "type": "table",
+              "props": {
+                "entity": "crm_contact",
+                "columns": [
+                  "full_name",
+                  "job_title",
+                  "email",
+                  "phone",
+                  "company_id",
+                  "status"
+                ],
+                "page_size": 25,
+                "searchable": true,
+                "sort_field": "full_name",
+                "sort_order": "asc"
+              }
+            },
+            {
+              "id": "crm_contacts_card",
+              "type": "card",
+              "props": {
+                "title": "Dodaj kontakt"
+              },
+              "children": [
+                {
+                  "id": "crm_contacts_form",
+                  "type": "form",
+                  "props": {
+                    "entity": "crm_contact",
+                    "fields": [
+                      "full_name",
+                      "job_title",
+                      "email",
+                      "phone",
+                      "company_id",
+                      "status",
+                      "notes"
+                    ],
+                    "submit_label": "Dodaj kontakt"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "crm_activities",
+        "title": "Aktywności i zadania",
+        "path": "/crm/activities",
+        "menu_icon": "calendar",
+        "root": {
+          "id": "crm_activities_root",
+          "type": "page",
+          "props": {
+            "title": "Aktywności i zadania"
+          },
+          "children": [
+            {
+              "id": "crm_activities_table",
+              "type": "table",
+              "props": {
+                "entity": "crm_activity",
+                "columns": [
+                  "subject",
+                  "kind",
+                  "status",
+                  "due_at",
+                  "company_id",
+                  "contact_id"
+                ],
+                "page_size": 25,
+                "searchable": true,
+                "sort_field": "due_at",
+                "sort_order": "asc"
+              }
+            },
+            {
+              "id": "crm_activities_card",
+              "type": "card",
+              "props": {
+                "title": "Dodaj aktywność lub zadanie"
+              },
+              "children": [
+                {
+                  "id": "crm_activities_form",
+                  "type": "form",
+                  "props": {
+                    "entity": "crm_activity",
+                    "fields": [
+                      "subject",
+                      "kind",
+                      "status",
+                      "due_at",
+                      "company_id",
+                      "contact_id",
+                      "details"
+                    ],
+                    "submit_label": "Dodaj"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "crm_opportunities",
+        "title": "Szanse sprzedaży",
+        "path": "/crm/opportunities",
+        "menu_icon": "chart",
+        "root": {
+          "id": "crm_opportunities_root",
+          "type": "page",
+          "props": {
+            "title": "Szanse sprzedaży"
+          },
+          "children": [
+            {
+              "id": "crm_opportunities_table",
+              "type": "table",
+              "props": {
+                "entity": "crm_opportunity",
+                "columns": [
+                  "title",
+                  "company_id",
+                  "amount",
+                  "stage",
+                  "probability",
+                  "expected_close"
+                ],
+                "page_size": 25,
+                "searchable": true,
+                "sort_field": "expected_close",
+                "sort_order": "asc"
+              }
+            },
+            {
+              "id": "crm_opportunities_card",
+              "type": "card",
+              "props": {
+                "title": "Dodaj szansę sprzedaży"
+              },
+              "children": [
+                {
+                  "id": "crm_opportunities_form",
+                  "type": "form",
+                  "props": {
+                    "entity": "crm_opportunity",
+                    "fields": [
+                      "title",
+                      "company_id",
+                      "contact_id",
+                      "amount",
+                      "stage",
+                      "probability",
+                      "expected_close",
+                      "notes"
+                    ],
+                    "submit_label": "Dodaj szansę"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "roles": [
+      {
+        "name": "crm_manager",
+        "label": "CRM — kierownik",
+        "permissions": [
+          {
+            "entity": "crm_company",
+            "actions": [
+              "read",
+              "create",
+              "update",
+              "delete"
+            ],
+            "scope": "all"
+          },
+          {
+            "entity": "crm_contact",
+            "actions": [
+              "read",
+              "create",
+              "update",
+              "delete"
+            ],
+            "scope": "all"
+          },
+          {
+            "entity": "crm_activity",
+            "actions": [
+              "read",
+              "create",
+              "update",
+              "delete"
+            ],
+            "scope": "all"
+          },
+          {
+            "entity": "crm_opportunity",
+            "actions": [
+              "read",
+              "create",
+              "update",
+              "delete"
+            ],
+            "scope": "all"
+          }
+        ],
+        "pages": [
+          "crm_dashboard",
+          "crm_companies",
+          "crm_contacts",
+          "crm_activities",
+          "crm_opportunities"
+        ]
+      },
+      {
+        "name": "crm_sales",
+        "label": "CRM — sprzedaż",
+        "permissions": [
+          {
+            "entity": "crm_company",
+            "actions": [
+              "read",
+              "create",
+              "update"
+            ],
+            "scope": "all"
+          },
+          {
+            "entity": "crm_contact",
+            "actions": [
+              "read",
+              "create",
+              "update"
+            ],
+            "scope": "all"
+          },
+          {
+            "entity": "crm_activity",
+            "actions": [
+              "read",
+              "create",
+              "update"
+            ],
+            "scope": "all"
+          },
+          {
+            "entity": "crm_opportunity",
+            "actions": [
+              "read",
+              "create",
+              "update"
+            ],
+            "scope": "all"
+          }
+        ],
+        "pages": [
+          "crm_dashboard",
+          "crm_companies",
+          "crm_contacts",
+          "crm_activities",
+          "crm_opportunities"
+        ]
+      },
+      {
+        "name": "crm_viewer",
+        "label": "CRM — podgląd",
+        "permissions": [
+          {
+            "entity": "crm_company",
+            "actions": [
+              "read"
+            ],
+            "scope": "all"
+          },
+          {
+            "entity": "crm_contact",
+            "actions": [
+              "read"
+            ],
+            "scope": "all"
+          },
+          {
+            "entity": "crm_activity",
+            "actions": [
+              "read"
+            ],
+            "scope": "all"
+          },
+          {
+            "entity": "crm_opportunity",
+            "actions": [
+              "read"
+            ],
+            "scope": "all"
+          }
+        ],
+        "pages": [
+          "crm_dashboard",
+          "crm_companies",
+          "crm_contacts",
+          "crm_activities",
+          "crm_opportunities"
+        ]
+      }
+    ],
+    "workflows": []
+  }
+}

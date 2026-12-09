@@ -1,6 +1,6 @@
 # Etap 9 — Business Modules & Template Library
 
-**Status:** w toku · **Bieżący podetap:** 9.5 — biblioteka szablonów.
+**Status:** w toku · **Bieżący podetap:** 9.7 — kontrolowana aktualizacja modułów.
 
 ## Kolejność prac
 
@@ -10,7 +10,47 @@
 4. **9.4 CRM referencyjny** — kompletny moduł biznesowy oparty wyłącznie na funkcjach wspieranych przez Blueprint i Runtime, z testami od modelu do Live Preview.
 5. **9.5 Biblioteka szablonów** — szablony z pinned modules i walidacją przed utworzeniem projektu.
 6. **9.6 Import i eksport** — zapis projektu jako szablonu oraz walidowany import/eksport z usuwaniem danych i sekretów.
-7. Kolejne moduły realizować według wartości biznesowej i zależności.
+7. **9.7 Cykl życia modułów** — konfiguracja, aktywacja/dezaktywacja i aktualizacja/odinstalowanie z zachowaniem zmian klienta oraz kontrolą destrukcyjnych skutków.
+8. **9.8 Domknięcie CRM** — tagi, pola własne i audyt operacji danych po uzgodnieniu zgodnych kontraktów Blueprint/Runtime.
+9. Kolejne moduły realizować według wartości biznesowej i zależności.
+
+## 9.7 — bezpieczna aktualizacja addytywna (w toku)
+
+- Dodano podgląd aktualizacji przypiętego modułu oraz endpoint zastosowania planu. Podgląd nie zapisuje zmian; zastosowanie wymaga jawnego potwierdzenia, oczekiwanej rewizji projektu i zapisuje jedną rewizję szkicu.
+- Aktualizacja wymaga dostępnych i zgodnych manifestów, poprawnego SHA przypiętej wersji, kompatybilnego Runtime, niezmienionego grafu dokładnych zależności oraz zgodnej konfiguracji. Zmiany lokalne w wkładach modułu blokują aktualizację zamiast być nadpisane.
+- W tej iteracji dozwolone są wyłącznie addytywne wkłady. Usunięcie encji/strony/roli/workflow, zmiana istniejących ograniczeń pól, nowe wymagane pole w istniejącej encji, zmiana istniejących uprawnień ról i logiki workflow są blokowane. Nowe opcjonalne pola nie uruchamiają migracji ani nie zmieniają aktywnych wydań i baz.
+- Dodano `business.crm@1.1.0`: opcjonalne pole `website` firmy oraz jego kolumnę i pole formularza. Zmiana została sprawdzona przez ten sam plan i API aktualizacji co moduły projektów.
+- Builder pokazuje dokładny zakres dodanych, zmienionych i usuwanych wkładów, wymaga zaznaczenia potwierdzenia i ostrzega, że publikacja może wymagać osobnej migracji.
+- Dodano edycję niesekretnej konfiguracji przypiętego modułu: `PUT /api/projects/{project_id}/modules/{module_id}/configuration` wymaga rewizji, dokładnego przypiętego manifestu i pełnej walidacji typów oraz ograniczeń. Zmiana zapisuje nową rewizję szkicu; identyczne ustawienia są idempotentne. Builder udostępnia pola formularza zgodne ze schematem.
+- Konfiguracja jest przechowywana w Blueprint, ale Runtime nie wykonuje ogólnej konfiguracji modułów; panel jawnie komunikuje to ograniczenie. Moduł potrzebuje dedykowanego, przetestowanego konsumenta, zanim te wartości zmienią zachowanie aplikacji.
+- **To nie kończy 9.7.** Dodano podstawę ownership: nowe instalacje i projekty z szablonu zapisują ID wkładów z manifestu, a addytywna aktualizacja odświeża ten spis. Starsze piny zachowują brak własności zamiast wywnioskowania jej po nazwie. Runtime nadal nie interpretuje stanu aktywności modułu; brak inwentarza w starszych projektach i brak sprawdzania zależności/odwołań nadal blokują bezpieczną dezaktywację. Odinstalowanie i migracje pozostają niezaimplementowane.
+- Aktualizacja działa wyłącznie w szkicu Buildera. Nie uruchamia kodu ani SQL manifestu i nie zmienia wdrożonych aplikacji, danych Runtime lub opublikowanych wydań.
+
+### Weryfikacja 9.7 (lokalna, Windows)
+
+- Backend: **290 passed, 5 skipped**; pominięte testy wymagają `TEST_DATABASE_URL` dla PostgreSQL.
+- Vitest: **219 passed** w 30 plikach. TypeScript wszystkich czterech projektów, produkcyjne buildy Buildera i Runtime UI oraz Ruff — zaliczone.
+- `git diff --check` — zaliczone. Pozostają ostrzeżenia deprecacyjne OpenTelemetry, `starlette.testclient`/httpx i Vite CJS API.
+- Nie wykonano GitHub Actions/CI, ręcznego odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.
+- Zmiany ownership i edycji konfiguracji są na gałęzi `codex/stage-9-module-lifecycle`. Connector GitHub odmówił draft PR (403 `Resource not accessible by integration`); [porównanie z gałęzią 9.6](https://github.com/igoroko2/Business-Studio/compare/codex/stage-9-template-import-export...codex/stage-9-module-lifecycle?expand=1) można otworzyć ręcznie.
+
+## 9.6 — przenośne pakiety szablonów
+
+- Dodano ścisły format `business-studio.template` w wersji 1 oparty o pełny Blueprint. Import sprawdza aktualny schemat, możliwość publikacji, dokładne wersje i SHA-256 manifestów modułów oraz kompletny graf zależności.
+- Eksport odbywa się z zapisanego projektu. Zastępuje nazwę/opis projektu nazwą/opisem szablonu, czyści `theme.logo_text` i usuwa domyślne wartości pól encji. Zwraca wyłącznie ścieżki usuniętych wartości.
+- Przed eksportem Builder wymaga jawnego potwierdzenia ręcznego przeglądu. Skan blokuje typowe adresy e-mail i telefony, prywatne IP/hosty, sekrety, tokeny, klucze licencyjne, sekrety w URL, prywatne klucze oraz popularne struktury rekordów. Zawartość JSON nie jest wykonywana.
+- Builder pobiera szablon jako JSON. Import przyjmuje plik do 2 MiB, odrzuca zduplikowane klucze JSON, wymaga potwierdzenia pochodzenia i przeglądu, waliduje pakiet ponownie po stronie serwera i tworzy nowy szkic. Nie nadpisuje istniejącego projektu, nie wykonuje migracji i nie dodaje pliku do zaufanego katalogu manifestów.
+- Ograniczenia: skanowanie jest heurystyczne i nie wykryje każdej nazwy klienta, danych wpisanych jako zwykły tekst ani każdego nieznanego formatu rekordu. Ręczny przegląd Blueprintu przed udostępnieniem pliku pozostaje wymagany. Trwały, użytkownikowy katalog importowanych szablonów nie jest częścią 9.6.
+- Brak indywidualnych kont użytkowników i pełnego `user_id` pozostaje ograniczeniem SEC-02; szablony nie powinny zawierać sekretów ani rzeczywistych danych klientów. Nie zmieniono CCRM, Smart Home Registry, wdrożeń ani baz klientów.
+
+### Weryfikacja 9.6 (lokalna, Windows)
+
+- Backend: **282 passed, 5 skipped**; pominięte testy wymagają `TEST_DATABASE_URL` dla PostgreSQL.
+- Frontend Vitest: **214 passed** w 30 plikach. TypeScript wszystkich czterech projektów i produkcyjne buildy Buildera oraz Runtime UI: zaliczone.
+- Ruff backendu i `git diff --check`: zaliczone.
+- Pozostają ostrzeżenia deprecacyjne z OpenTelemetry i `starlette.testclient`/httpx; Vite wypisuje ostrzeżenie o CJS API.
+- Commit `f9087e0` jest wypchnięty na `codex/stage-9-template-import-export`. GitHub connector odmówił utworzenia draft PR (403 `Resource not accessible by integration`); [porównanie 9.6 z 9.5](https://github.com/igoroko2/Business-Studio/compare/codex/stage-9-template-library...codex/stage-9-template-import-export?expand=1) jest gotowe do ręcznego otwarcia.
+- Nie wykonano GitHub Actions/CI ani ręcznego odbioru w przeglądarce; nie uruchamiano `act` ani testów na fizycznym Raspberry Pi.
 
 ## 9.1 — zrealizowane na bieżącej gałęzi
 

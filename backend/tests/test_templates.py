@@ -75,6 +75,23 @@ def test_template_creation_pins_manifest_and_starts_empty_revision_one(tmp_path)
                 "version": "1.0.0",
                 "manifest_sha256": fingerprint,
                 "configuration": {},
+                "contributions": {
+                    "entities": [
+                        "crm_company",
+                        "crm_contact",
+                        "crm_activity",
+                        "crm_opportunity",
+                    ],
+                    "pages": [
+                        "crm_dashboard",
+                        "crm_companies",
+                        "crm_contacts",
+                        "crm_activities",
+                        "crm_opportunities",
+                    ],
+                    "roles": ["crm_manager", "crm_sales", "crm_viewer"],
+                    "workflows": [],
+                },
             }
         ]
         assert result["blueprint"]["entities"]
