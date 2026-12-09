@@ -59,7 +59,7 @@ class RuntimeConfig:
     engine: Engine
     principal_dependency: PrincipalDependency = principal_from_request
     migrate_on_startup: bool = True
-    integrations: Mapping[str, Callable[[dict[str, Any], RuntimePrincipal], Any]] | None = None
+    integrations: Mapping[str, Callable[..., Any]] | None = None
     license_manager: LicenseManager | None = None
     workflow_activation_file: Path | None = None
 
@@ -159,8 +159,8 @@ def _manual_workflow_parameters(raw: bytes, workflow: Workflow) -> dict[str, Any
 def create_runtime_router(config: RuntimeConfig) -> APIRouter:
     router = APIRouter(prefix="/api/runtime", tags=["Runtime"])
     blueprint = config.effective_blueprint
-    store = RecordStore(blueprint, config.engine)
     workflows = WorkflowExecutor(blueprint, config.engine, config.integrations)
+    store = RecordStore(blueprint, config.engine, workflow_enqueuer=workflows)
     principal = Depends(config.principal_dependency)
 
     @router.get("/license")
@@ -230,6 +230,45 @@ def create_runtime_router(config: RuntimeConfig) -> APIRouter:
                 status_code=403, detail="Logi workflow są dostępne dla administratora."
             )
         return workflows.list_runs(limit=limit)
+
+    @router.get("/workflows/jobs")
+    def workflow_jobs(
+        active: RuntimePrincipal = principal,
+        limit: int = Query(default=50, ge=1, le=100),
+    ) -> list[dict[str, Any]]:
+        role = next((item for item in blueprint.roles if item.name == active.role), None)
+        if role is None or not role.admin:
+            raise HTTPException(
+                status_code=403, detail="Kolejka workflow jest dostępna dla administratora."
+            )
+        return workflows.queue.list_jobs(limit=limit)
+
+    @router.post("/workflows/jobs/{job_id}/retry")
+    def retry_workflow_job(
+        job_id: int,
+        active: RuntimePrincipal = principal,
+    ) -> dict[str, Any]:
+        role = next((item for item in blueprint.roles if item.name == active.role), None)
+        if role is None or not role.admin:
+            raise HTTPException(
+                status_code=403,
+                detail="Ponawianie zadań workflow jest dostępne dla administratora.",
+            )
+        outcome = workflows.queue.retry_failed(
+            job_id, blueprint_fingerprint=workflows.fingerprint
+        )
+        if outcome == "not_found":
+            raise HTTPException(status_code=404, detail="Nie znaleziono zadania workflow.")
+        if outcome == "stale_blueprint":
+            raise HTTPException(
+                status_code=409,
+                detail="Nie można ponowić zadania utworzonego dla innego Blueprintu.",
+            )
+        if outcome == "not_failed":
+            raise HTTPException(
+                status_code=409, detail="Można ponowić wyłącznie zadanie ze statusem failed."
+            )
+        return {"job_id": job_id, "status": outcome}
 
     @router.get("/{entity}")
     def list_records(
@@ -483,9 +522,7 @@ def create_runtime_router(config: RuntimeConfig) -> APIRouter:
                 detail="Uprawnienie own wymaga identyfikatora użytkownika.",
             )
         try:
-            record = store.create(entity, payload, active)
-            workflows.dispatch("record.created", entity, record, active)
-            return record
+            return store.create(entity, payload, active)
         except RecordValidationError as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
         except IntegrityError as error:
@@ -537,9 +574,7 @@ def create_runtime_router(config: RuntimeConfig) -> APIRouter:
         _entity_or_404(blueprint, entity)
         scope = _scope(blueprint, active, entity, Action.UPDATE)
         try:
-            record = store.update(entity, record_id, payload, active, scope)
-            workflows.dispatch("record.updated", entity, record, active)
-            return record
+            return store.update(entity, record_id, payload, active, scope)
         except RecordValidationError as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
         except (RecordNotFound, PermissionDenied) as error:
@@ -559,9 +594,7 @@ def create_runtime_router(config: RuntimeConfig) -> APIRouter:
         _entity_or_404(blueprint, entity)
         scope = _scope(blueprint, active, entity, Action.DELETE)
         try:
-            deleted = store.get(entity, record_id, active, scope)
             store.delete(entity, record_id, active, scope)
-            workflows.dispatch("record.deleted", entity, deleted, active)
         except (RecordNotFound, PermissionDenied) as error:
             raise _not_found(error) from error
         except IntegrityError as error:
@@ -610,6 +643,7 @@ def create_runtime_router(config: RuntimeConfig) -> APIRouter:
             active,
             workflow_id=workflow_id,
             trigger_params=parameters,
+            durable=True,
         )
         return result[0] if result else {"workflow_id": workflow_id, "status": "skipped"}
 

@@ -1,6 +1,6 @@
 # Etap 9 — Business Modules & Template Library
 
-**Status:** w toku · **Bieżący podetap:** 9.7 — aktywacja Runtime modułów. PR #58 scalono do `main` z importem/eksportem szablonów i częścią cyklu życia modułów, ale wyklucza Runtime activation/deactivation. Poprawka Dot i aktywacja są zintegrowane oraz lokalnie zweryfikowane na `codex/stage-9-module-activation-dot-integration`; PR nie istnieje. Osobna gałąź CRM 9.8 jest już stosowana na tej bazie.
+**Status:** zakres kodu 9.7–9.8 został scalony do `main` przez PR #59–#61 (2026-12-09). PR #59 zawiera poprawkę stanu panelu Moduły przy zmianie projektu, #60 aktywację/dezaktywację Runtime, a #61 CRM i audyt. Etap pozostaje otwarty do ręcznego odbioru Buildera/Runtime Preview oraz potwierdzenia CI/PostgreSQL dla scalonego stanu.
 
 ## Kolejność prac
 
@@ -14,7 +14,7 @@
 8. **9.8 Domknięcie CRM** — typowane tagi, pola własne, audyt operacji danych oraz ergonomiczna oś aktywności po uzgodnieniu zgodnych kontraktów Blueprint/Runtime.
 9. Kolejne moduły realizować według wartości biznesowej i zależności.
 
-## 9.7 — cykl życia modułów (w toku)
+## 9.7 — cykl życia modułów (kod scalony; odbiór otwarty)
 
 - Dodano podgląd aktualizacji przypiętego modułu oraz endpoint zastosowania planu. Podgląd nie zapisuje zmian; zastosowanie wymaga jawnego potwierdzenia, oczekiwanej rewizji projektu i zapisuje jedną rewizję szkicu.
 - Aktualizacja wymaga dostępnych i zgodnych manifestów, poprawnego SHA przypiętej wersji, zaufanego spisu ownership, kompatybilnego Runtime, niezmienionego grafu dokładnych zależności oraz zgodnej konfiguracji. Nieznane ownership blokuje aktualizację.
@@ -34,7 +34,7 @@
 - Bezpieczne odłączenie usuwa wyłącznie pin katalogu. Zapisany plan sprawdza dokładny manifest, zależności, zgodność i walidację Blueprintu; zmiana wymaga jawnego potwierdzenia i rewizji projektu. Żadne strony, role, workflow, encje ani rekordy nie są usuwane. Moduły zależne blokują odłączenie; moduł wyłączony trzeba najpierw aktywować, by odłączenie nie przywróciło ukrytych funkcji.
 - Starszy pin bez spisu ownership pozostawia cały projekt i dane bez zmian poza usunięciem pinu. Plan nie zgaduje, które elementy były pierwotnie dostarczone przez moduł; Builder pokazuje to ograniczenie.
 - Test wydań potwierdza, że zmiana wersji modułu w kolejnym wydaniu nie zmienia Blueprintu ani pinu wcześniejszego, niezmiennego wydania.
-- **Zakres 9.7 nie jest jeszcze zamknięty operacyjnie.** PR #58 dostarczył import/eksport i część cyklu życia modułów, lecz jawnie nie zawiera Runtime activation/deactivation. Poprawka Dot oraz aktywacja są już połączone na osobnej gałęzi, która zachowuje poprawkę przed aktywacją; PR/CI i ręczny odbiór nie istnieją. Nie wykonywano destrukcyjnego usuwania schematu ani danych.
+- **PR #59–#61 są scalone do `main`.** #59: stan panelu Moduły odseparowany kluczem projektu i testem A/B; #60: Runtime activation/deactivation; #61: domknięcie CRM/audytu. Nie wykonywano destrukcyjnego usuwania schematu ani danych.
 - Aktualizacja działa wyłącznie w szkicu Buildera. Nie uruchamia kodu ani SQL manifestu i nie zmienia wdrożonych aplikacji, danych Runtime lub opublikowanych wydań.
 
 ### Weryfikacja 9.7 (lokalna, Windows)
@@ -43,7 +43,7 @@
 - Vitest: **248 passed** w 36 plikach. TypeScript wszystkich czterech projektów i buildy Buildera/Runtime UI — zaliczone.
 - `git diff --check` — zaliczone. Pozostają ostrzeżenia deprecacyjne OpenTelemetry, `starlette.testclient`/httpx i Vite CJS API.
 - Nie wykonano GitHub Actions/CI, ręcznego odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.
-- `codex/stage-9-module-activation-dot-integration` zawiera aktywację i wszystkie trzy commity Dot. [Porównanie stosu aktywacji z gałęzią Dot](https://github.com/igoroko2/Business-Studio/compare/codex/fix-module-panel-state-on-project-switch...codex/stage-9-module-activation-dot-integration?expand=1). Mały PR Dot należy otworzyć najpierw do `main`; aktywację można zgłosić po nim. Żaden z tych PR-ów nie jest otwarty.
+- Kolejność merge została zachowana: PR #59 Dot, PR #60 aktywacja, następnie PR #61 CRM. GitHub nie pokazuje otwartych PR dla tego stosu.
 
 ## 9.6 — przenośne pakiety szablonów
 
@@ -184,6 +184,6 @@
 - Pola własne CRM korzystają z istniejącego edytora modelu danych jako zwykłe pola encji; aktualizacja modułu zachowuje dodane pola i kolejność. Nie ma osobnego typu pola własnego CRM.
 - Pierwotny audyt 9.8 pozostawił tagi otwarte z powodu braku relacji wiele-do-wielu. Późniejsze wydanie CRM `1.2.0` dostarcza walidowane pola list tagów bez niejawnej relacji wiele-do-wielu.
 - **Weryfikacja lokalna audytu 9.8:** pełny backend **310 passed, 5 skipped** (testy pominięte wymagają PostgreSQL przez `TEST_DATABASE_URL`); po końcowej zmianie filtrowania historii testy Runtime **54 passed**. Ruff i `git diff --check` zaliczone. Pozostają ostrzeżenia deprecacyjne OpenTelemetry i Starlette/httpx.
-- CRM 9.8 jest przygotowany na `codex/stage-9-crm-audit-after-dot`, stosowanej na gałęzi aktywacji z poprawką Dot. [Porównanie CRM z aktywacją](https://github.com/igoroko2/Business-Studio/compare/codex/stage-9-module-activation-dot-integration...codex/stage-9-crm-audit-after-dot?expand=1). PR/CI PostgreSQL i ręczny odbiór nie zostały wykonane.
+- CRM 9.8 został scalony do `main` przez PR #61 po PR #59 (poprawka Dot) i #60 (aktywacja Runtime). Pełny lokalny test zestawu CRM i aktywacji przechodził przed scaleniem; PostgreSQL zależy od `TEST_DATABASE_URL`, a ręczny odbiór Buildera/Runtime Preview pozostaje otwarty.
 - Renderer Runtime pokazuje przy tabeli akcję „Historia”; panel pobiera historię dla aktywnej roli, jest stronicowany i bezpiecznie renderuje wartości jako tekst. Ekran pokazuje jawne ograniczenie: na razie nie przewija dalej niż do offsetu 5000. Nie wykonano kontroli w przeglądarce zgodnie z wcześniejszą prośbą.
 - Weryfikacja UI 9.8: Vitest **224 passed** w 30 plikach; TypeScript komponentów, renderera, Buildera i Runtime UI; produkcyjne buildy obu aplikacji — zaliczone. Pozostaje ręczne sprawdzenie wyglądu i zachowania w przeglądarce.

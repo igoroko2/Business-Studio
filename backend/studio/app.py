@@ -92,8 +92,7 @@ def create_app(
 
         scheduler = None
         if runtime is not None and any(
-            workflow.trigger.event == "scheduled"
-            for workflow in runtime.effective_blueprint.workflows
+            workflow.enabled for workflow in runtime.effective_blueprint.workflows
         ):
             executor = WorkflowExecutor(
                 runtime.effective_blueprint,
@@ -221,16 +220,17 @@ async def _workflow_scheduler_loop(
     license_manager: LicenseManager | None = None,
     activation_file: Path | None = None,
 ) -> None:
-    """Poll durable schedule rows without blocking the ASGI event loop."""
+    """Poll durable schedules and process one queue job without blocking ASGI."""
     while True:
         try:
             activated = activation_file is None or activation_file.is_file()
             licensed = license_manager is None or not license_manager.current_status().read_only
             if activated and licensed:
                 await asyncio.to_thread(executor.run_due_schedules)
+                await asyncio.to_thread(executor.run_next_job)
         except Exception:
-            logger.exception("Błąd workera harmonogramu workflow.")
-        await asyncio.sleep(10)
+            logger.exception("Błąd workera kolejki workflow.")
+        await asyncio.sleep(1)
 
 
 app = create_app()

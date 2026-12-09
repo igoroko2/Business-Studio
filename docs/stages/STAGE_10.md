@@ -1,46 +1,46 @@
 # Etap 10 — Integrations Hub & Automation
 
-## Stan
+**Stan:** etap w toku. Najnowszy `origin/main` to `c84d1e2` po scaleniu PR #62. Zmiany do tego etapu pozostają podzielone na małe PR-y; nie wykonuję automatycznego merge.
 
-Etap jest w toku. Stan `main` na 2026-12-09 to `9cbb68a` (PR #61). Na `origin` pozostają gałęzie `codex/stage-10-integration-registry`, `codex/stage-10-connection-manager`, `codex/stage-10-rest-connector`, `codex/stage-10-rest-runtime`, `codex/stage-10-webhooks`, `codex/stage-10-workflow-queue` i `codex/stage-10-email-connector`. Zawierają od 2 do 8 commitów poza `main`; nie było dla nich otwartych PR-ów przy ostatnim sprawdzeniu. Dopóki zmiany nie przejdą CI i nie zostaną scalone ręcznie, nie są częścią wydania.
+## 10.1 — trwała kolejka workflow
 
-Aktualny kandydat 10.7 pracuje na `codex/stage-10-data-transfer`, bazując bezpośrednio na `origin/main`. Obejmuje wymianę CSV/JSON w Runtime.
+Gałąź `codex/stage-10-workflow-queue` zawiera kolejkę/outbox w bazie Runtime, retry z exponential backoff, lease i heartbeat, odzyskiwanie po utracie workera, klucze idempotencji dla zmian Runtime, dead-letter status i retencję terminalnych zadań. Ma też powiązanie jobów z historią uruchomień. Nie daje exactly-once dla zewnętrznych providerów; te muszą honorować stabilny klucz idempotencji i timeout.
 
-## Zakres kandydata 10.7 — CSV/JSON
+Przed PR gałąź przebazowano na `origin/main` po PR #62. Kod automatycznie połączył się z importem CSV/JSON; konflikty dotyczyły wyłącznie dokumentacji i są rozwiązywane. Pełną regresję trzeba powtórzyć po rebase. Wcześniejszy wynik sprzed rebase: backend **342 passed, 6 skipped**, Ruff oraz diff check zaliczone. Sześć pominiętych testów wymaga PostgreSQL przez `TEST_DATABASE_URL`.
 
-- Runtime eksportuje CSV i JSON wyłącznie w zakresie READ bieżącej roli; zakres `own` filtruje dane po stronie API.
-- Import wymaga jawnego mapowania kolumn, podglądu walidacji i osobnego potwierdzenia zapisu.
-- Obsługiwane są maksymalnie 2 MiB i 500 rekordów w jednym imporcie oraz 10 000 w eksporcie. Eksport jest strumieniowany i pomija wewnętrzne pola właściciela oraz znaczniki czasu.
-- Import odrzuca zduplikowane nagłówki/klucze, błędne typy, niedostępne rekordy relacji, naruszenia unikalności i niepoprawne mapowania. Dodanie całej paczki i wpisów audytu jest atomowe; konflikt bazy wycofuje całą transakcję.
-- Podgląd wiąże plik i mapowanie skrótem SHA-256. Commit odmawia zapisu, gdy zawartość różni się od podglądu. Możliwe jest jawne, osobno potwierdzane uruchomienie workflow po imporcie; tryb licencji tylko do odczytu blokuje commit.
-- CSV zabezpiecza eksportowane pola tekstowe przed formułami arkusza. Zmiana tekstu może być widoczna jako apostrof w surowym pliku CSV; to celowa ochrona eksportu.
-- XLSX nie jest jeszcze obsługiwany. Nie ma też trwałego rejestru importów ani gwarancji idempotencji między osobnymi importami; powtórne dodanie rekordu bez unikalnego ograniczenia może utworzyć kolejny rekord.
+Ograniczenia: brak interfejsu do monitorowania kolejki; ręczne ponowienie jobu jest dostępne w admin API. Bezpieczne przerwanie synchronicznego callable Pythona nie jest gwarantowane — provider hosta musi respektować przekazany timeout. Audyt operatora i pełna tożsamość użytkownika zależą od SEC-02.
 
-## Weryfikacja lokalna
+## 10.2–10.6 — katalog i konektory
 
-- Backend: **341 passed, 6 skipped**. Pięć testów wymaga lokalnej bazy PostgreSQL przez `TEST_DATABASE_URL`; jeden test backup/restore wymaga `pg_dump`/`pg_restore` albo `TEST_POSTGRES_DOCKER_CONTAINER`.
-- Vitest: **260 passed** w 37 plikach.
-- TypeScript: cztery projekty (`runtime-ui`, `builder`, `renderer`, `components`) zaliczone.
-- Produkcyjne buildy Vite: Builder i Runtime UI zaliczone.
-- Ruff i `git diff --check` zaliczone.
-- Ostrzeżenia: deprecacje OpenTelemetry oraz Starlette/httpx.
-- CI GitHub dla tego kandydata jeszcze nie uruchomiono. Nie wykonano ręcznego odbioru w przeglądarce ani testu na Raspberry Pi.
+Istnieją osobne gałęzie `codex/stage-10-integration-registry`, `codex/stage-10-connection-manager`, `codex/stage-10-rest-connector`, `codex/stage-10-rest-runtime`, `codex/stage-10-webhooks` i `codex/stage-10-email-connector`. Są stosowane kolejno i modyfikują część tych samych plików Runtime/Workflow. Najpierw należy przejrzeć i scalić 10.1; potem przebazować 10.2 na aktualną bazę, uruchomić regresję i dopiero przejść do następnego konektora.
 
-## Pozostałe prace etapu
+- **10.2 Rejestr:** wersjonowane manifesty i typowane kontrakty, bez dynamicznego importu kodu ani sekretów w Blueprint. Aktualny katalog providerów nie wykonuje jeszcze kodu konektora.
+- **10.3 Connection Manager:** oddzielne połączenia testowe/produkcyjne, przechowywanie i rotacja sekretów, testowanie połączeń oraz audyt.
+- **10.4 REST:** lista dozwolonych hostów, ochrona SSRF, timeouty, limity, paginacja i maskowanie sekretów.
+- **10.5 Webhooki:** podpisy, ochrona przed replay, idempotencja, retry i historia.
+- **10.6 Email:** testowy sink; żadne testy nie mogą wysyłać prawdziwych wiadomości.
+- **Kalendarze:** nie są rozpoczęte; wymagają bezpiecznego środowiska testowego i uzasadnionego priorytetu.
 
-1. Utworzyć PR CSV/JSON ręcznie i sprawdzić pełny GitHub Actions CI; nie scalać automatycznie.
-2. Dodać XLSX z limitami pamięci, walidacją i testami bezpieczeństwa pliku.
-3. Przejrzeć i zintegrować istniejące gałęzie rejestru integracji, Connection Managera, REST, webhooków, kolejki workflow i bezpiecznego sinka e-mail; testy muszą chronić sekrety i nie wysyłać prawdziwych wiadomości.
-4. Dodać kalendarze tylko z dostępnym bezpiecznym środowiskiem testowym i uzasadnionym priorytetem.
-5. Zbudować trwały scheduler z blokadami, retry/backoff, idempotency keys, timeoutem, heartbeatem, odzyskiwaniem zadań po awarii i dead-letter handling. Nie deklarować niezawodności opartej jedynie na obecnym wykonaniu workflow.
-6. Dodać monitoring, logi z maskowaniem danych, widok historii i kontrolowane ponawianie.
-7. Zweryfikować scenariusze importu/eksportu i integracji w syntetycznym Live Preview oraz ręcznie w UI.
+## 10.7 — Import/Export Center
 
-## Kryteria zakończenia
+CSV/JSON zostało scalone przez PR #62 (`c84d1e2`). Runtime wymaga uprawnień, filtruje zakres `own`, pokazuje mapowanie i walidację, wiąże podgląd ze skrótem pliku, wykonuje zapis i audyt atomowo oraz ogranicza rozmiar i liczbę rekordów. Eksport jest strumieniowany i pomija wewnętrzne pola. CSV zabezpiecza przed formułami arkusza.
 
-- Rejestr i połączenia integracji mają stabilne, wersjonowane kontrakty, a sekrety nie trafiają do Blueprintu ani logów.
-- REST i webhooki mają limity, timeouty, retry/idempotencję oraz ochronę SSRF/replay tam, gdzie dotyczy.
-- CSV/XLSX/JSON mają podgląd, mapowanie, walidację, wykrywanie duplikatów, raport błędów i bezpieczny eksport.
-- Scheduler przeżywa restart i chroni operacje biznesowe przed wielokrotnym wykonaniem.
-- Testy CI, bezpieczeństwa i interfejsu przechodzą; ograniczenia, niewykonane testy na fizycznym Raspberry Pi i zależności środowiskowe są jawnie opisane.
-- Działanie jest sprawdzone na danych syntetycznych. Żadne CCRM, Smart Home Registry, produkcyjne środowisko ani dane klientów nie są modyfikowane.
+XLSX jest na `codex/stage-10-xlsx-transfer` jako pojedynczy commit `601c58b` nad bieżącym `main`. Import czyta pierwszy arkusz z nagłówkami w pierwszym wierszu, do 2 MiB, 500 rekordów i 100 kolumn. Kontrola archiwum ogranicza liczbę i rozmiary części, współczynnik kompresji oraz odrzuca niebezpieczne ścieżki, szyfrowanie, DTD/encje, formuły, makra, łącza zewnętrzne i osadzone pliki. Wymaga `defusedxml`; eksport używa trybu strumieniowego i zapisuje wartości jako tekst.
+
+Lokalna regresja gałęzi XLSX przed zmianą samego commita bazowego: backend **344 passed, 6 skipped**, Vitest **260 passed** w 37 plikach, TypeScript czterech projektów, buildy Buildera i Runtime UI, Ruff, `pip check` i diff check zaliczone. GitHub CI, audyt pip-audit dla kandydata i odbiór UI nie zostały jeszcze wykonane. Gałąź należy zgłosić osobnym PR po scaleniu zależnej podstawy.
+
+Importy nie mają trwałego rejestru ani gwarancji idempotencji między osobnymi żądaniami; ponowny import może utworzyć kolejny rekord, jeśli model nie ma ograniczenia unikalności.
+
+## 10.8–10.9 — scheduler i monitoring
+
+Kolejka 10.1 stanowi podstawę do schedulerów. Pozostaje obsłużyć strefy czasowe, blokady współbieżności, zaległe uruchomienia i historię ponowień. Monitoring ma pokazywać status, czas, błędy i retry, z maskowaniem danych poufnych. Operacje zewnętrzne nie mogą być deklarowane jako exactly-once bez idempotentnego kontraktu danego providera.
+
+## Kolejność dalszej pracy
+
+1. Dokończyć rebase 10.1, powtórzyć backend/Ruff i udostępnić gałąź do draft PR.
+2. Po aktualizacji 10.1 przebazować 10.2, zweryfikować i udostępnić do osobnego PR.
+3. Przechodzić kolejno przez Connection Manager, REST, webhooki i e-mail, uruchamiając testy i CI dla każdego PR.
+4. Dodać scheduler/monitoring oraz testy odporności i PostgreSQL.
+5. Zweryfikować przepływy w syntetycznym Preview i ręcznie w interfejsie.
+
+Żadna z tych prac nie modyfikuje CCRM, Smart Home Registry, produkcyjnych środowisk ani danych klientów.
