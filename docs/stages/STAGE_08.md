@@ -8,7 +8,7 @@
 - Publikacja utrwala niezmienny Blueprint, ale nie uruchamia endpointu wdrażającego, Dockera, migracji klienta ani aktualizacji Runtime. Wdrożenie pozostaje odrębną operacją Deployment Managera.
 - Wymagania uruchomienia: backend Studio musi mieć skonfigurowany `BUSINESS_STUDIO_DEPLOYMENT_KEY` (co najmniej 32 znaki); klucz wpisany do Buildera musi odpowiadać tej konfiguracji.
 - Test migracji starej tabeli `release_apps` i API powiązania przechodzi w backend suite. Weryfikacja gałęzi: backend **234 passed, 5 skipped** (lokalny PostgreSQL nie był skonfigurowany); Ruff bez uwag; Vitest **201 passed** w 27 plikach; TypeScript czterech projektów; buildy Buildera i Runtime UI; `git diff --check` — zaliczone. Pozostały dwa ostrzeżenia deprecacyjne bibliotek.
-- CI, odbiór wizualny w przeglądarce, Docker deployment oraz test na fizycznym Raspberry Pi pozostają niewykonane. Gałąź jest lokalna; wymaga wypchnięcia i utworzenia PR.
+- CI, odbiór wizualny w przeglądarce, Docker deployment oraz test na fizycznym Raspberry Pi pozostają niewykonane. Gałąź jest wypchnięta jako `codex/stage-8-release-publishing-ui`; connector GitHub zwrócił 403 przy próbie utworzenia draft PR. Ręczny link: `https://github.com/igoroko2/Business-Studio/pull/new/codex/stage-8-release-publishing-ui`.
 
 **Status:** PR #28–#44 są scalone do `main`; PR #42 dodaje typowane daty ISO jako wyniki workflow/formularzy, PR #43 agregacje wykresów, a PR #44 ochronę przed usuwaniem używanych encji i pól. Aktualna gałąź oraz jej weryfikacja są opisane powyżej. 8.8 i odbiór 8.7 pozostają otwarte; Etap 8 nie jest ukończony.
 

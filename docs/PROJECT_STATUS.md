@@ -5,7 +5,7 @@
 - **Etap:** 8 — Professional Builder & UI/UX.
 - **Podetap:** 8.8 — Data Binding Designer, częściowo wdrożony; równolegle przygotowuję brakujący interfejs wydań w 8.13. Odbiór 8.7 i cały Etap 8 pozostają otwarte.
 - **Baza audytu:** `origin/main` na `13ac34c` (merge PR #44; PR #28–#44 są scalone według aktualnej lokalnej referencji).
-- **Bieżąca gałąź:** `codex/stage-8-release-publishing-ui`, oparta na `origin/main`. Dodaje trwałe powiązanie projektu Buildera z rejestrem Deployment Managera oraz widok tworzenia szkiców i publikowania Blueprintów. Ta zmiana nie wdraża Runtime. Lokalna regresja przeszła; gałąź nie została jeszcze wypchnięta ani zgłoszona jako PR.
+- **Bieżąca gałąź:** `codex/stage-8-release-publishing-ui`, oparta na `origin/main`, commit `109d9d6` plus dokumentacja postępowa. Dodaje trwałe powiązanie projektu Buildera z rejestrem Deployment Managera oraz widok tworzenia szkiców i publikowania Blueprintów. Ta zmiana nie wdraża Runtime. Lokalna regresja przeszła; gałąź jest wypchnięta. Integracja GitHub odmówiła utworzenia PR (`403 Resource not accessible by integration`); wymagany ręczny PR.
 - **PR #44:** scalony do `main`; zabezpiecza usuwanie encji i pól używanych w stronach, rolach, relacjach i workflow.
 - **PR #43:** scalony do `main`; dodaje agregacje wykresów i renderowanie liniowe/kołowe we wspólnym rendererze.
 - **PR #42:** scalony do `main` merge commitem `e4bbff1`; obsługuje daty ISO jako wyniki workflow i wartości początkowe pól formularza.
@@ -183,7 +183,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Zakończyć lokalną regresję `codex/stage-8-release-publishing-ui`, poprawić ewentualne błędy i wypchnąć gałąź do ręcznego utworzenia PR przez użytkownika. Nie uruchamiać deploymentu. Następnie kontynuować brakujące wiązania danych 8.8, a osobno przeprowadzić odbiór 8.7 i publikacji na syntetycznym mini CRM. Docker, przeglądarka i fizyczne Raspberry Pi nie są dostępne/uruchamiane w tej sesji.
+Użytkownik może utworzyć draft PR z wypchniętej gałęzi `codex/stage-8-release-publishing-ui`; następnie sprawdzić CI i zdecydować o merge. Ja kontynuuję na osobnej, niezależnej gałęzi pozostałe wiązania danych 8.8. Nie uruchamiać deploymentu. Odbiór 8.7 i publikacji na syntetycznym mini CRM pozostają osobnym zadaniem. Docker, przeglądarka i fizyczne Raspberry Pi nie są dostępne/uruchamiane w tej sesji.
 
 ## Postęp po scaleniu PR #39 — Inspector i spójność modelu
 
@@ -200,7 +200,7 @@ Zakończyć lokalną regresję `codex/stage-8-release-publishing-ui`, poprawić 
 - Dodano widok Wydania z kluczem podawanym tylko w pamięci, powiązaniem do aktualnego projektu, tworzeniem szkiców z zapisanego Blueprintu, historią wersji i publikacją szkicu.
 - Deployment Manager otrzymał addytywną migrację `source_project_id` oraz autoryzowany endpoint odczytu powiązania projektu. Stare rejestry pozostają dostępne; publikacja nie wykonuje wdrożenia Runtime.
 - Lokalna weryfikacja: backend **234 passed, 5 skipped** (testy PostgreSQL wymagają `TEST_DATABASE_URL`); Ruff — bez uwag; Vitest **201 passed** w 27 plikach; TypeScript wszystkich czterech projektów, buildy Buildera i Runtime UI oraz `git diff --check` — zaliczone. Pozostały dwa ostrzeżenia deprecacyjne bibliotek.
-- CI, wizualny odbiór w przeglądarce, Docker deployment i test na Raspberry Pi nie zostały wykonane. Gałąź nie została jeszcze wypchnięta.
+- CI, wizualny odbiór w przeglądarce, Docker deployment i test na Raspberry Pi nie zostały wykonane. Integracja GitHub zwróciła 403 przy próbie utworzenia draft PR; ręczny link: `https://github.com/igoroko2/Business-Studio/pull/new/codex/stage-8-release-publishing-ui`.
 
 ## Postęp Data Binding Designer — parametry workflow
 
