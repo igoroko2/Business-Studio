@@ -4,9 +4,10 @@
 
 - **Stan na:** 2026-12-09.
 - **Etap:** 10 — Integrations Hub & Automation.
-- **Podetap:** 10.2 — wersjonowany rejestr integracji. Gałąź `codex/stage-10-integration-registry` jest zweryfikowana jako stos na kolejce 10.1; użytkownik tworzy i scala PR-y ręcznie.
+- **Podetap:** 10.3 — Connection Manager. Implementacja jest przebazowana na zweryfikowaną 10.2, pełna regresja przeszła; użytkownik tworzy i scala PR-y ręcznie.
 - **10.1:** trwała kolejka workflow jest przebazowana na `origin/main` po PR #62, lokalnie zweryfikowana (**353 passed, 6 skipped**, Ruff i diff check). Jej PR nadal wymaga utworzenia/rozpatrzenia przez użytkownika przed scaleniem stosu 10.2.
-- **10.2 weryfikacja:** backend **364 passed, 6 skipped**; Ruff, diff check i `pip check` zaliczone. Vitest **262 passed**, TypeScript i buildy UI zaliczone po rebase przed ostatnią zmianą backendu. Required permissions pozostają metadanymi; providerzy i Connection Manager jeszcze nie istnieją.
+- **10.2 weryfikacja:** backend **364 passed, 6 skipped**; Ruff, diff check i `pip check` zaliczone. Vitest **262 passed**, TypeScript i buildy UI zaliczone po rebase przed ostatnią zmianą backendu. Required permissions pozostają metadanymi; dostarczonych providerów nadal nie ma.
+- **10.3 weryfikacja:** backend **375 passed, 6 skipped**, Vitest **266 passed**, TypeScript czterech projektów, oba buildy UI, Ruff, diff check i `pip check` zaliczone. Sześć pominiętych testów wymaga PostgreSQL. GitHub CI, przeglądarkowy odbiór UI i test fizycznego Raspberry Pi nie zostały wykonane.
 - **`origin/main`:** `c84d1e2` (PR #62, import/eksport CSV/JSON). PR #59, #60, #61 i #62 są scalone.
 - **Etap 10.7:** CSV/JSON jest scalony. XLSX jest na osobnej gałęzi `codex/stage-10-xlsx-transfer`, jeden commit nad aktualnym `main`. Lokalna regresja: backend **344 passed, 6 skipped**, Vitest **260 passed**, wszystkie cztery kontrole TypeScript, oba buildy produkcyjne, Ruff i `pip check` zaliczone. GitHub CI jeszcze nie uruchomiono.
 - **Pozostałe gałęzie etapu 10:** rejestr integracji, Connection Manager, REST, webhooki i e-mail pozostają poza `main`; kolejność i nakładanie zmian opisuje `docs/stages/STAGE_10.md`.
@@ -209,7 +210,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Użytkownik powinien utworzyć i rozpatrzyć PR dla gałęzi kolejki 10.1; dopiero po jej scaleniu gałąź 10.2 stanie się prostym PR do `main`. Kontynuować 10.3 na stosie 10.2, przygotować PR dla XLSX po ustabilizowaniu bazy i uzupełniać testy PostgreSQL. Zmiany produkcyjne, pełny odbiór UI, test na fizycznym Raspberry Pi i SEC-02 pozostają otwarte. Nie modyfikować CCRM ani Smart Home Registry.
+Użytkownik powinien utworzyć i rozpatrzyć PR dla gałęzi kolejki 10.1; dopiero po jej scaleniu gałęzie 10.2/10.3 staną się prostymi PR-ami do `main`. Kontynuować 10.4 na stosie 10.3 bez czekania na te akcje, przygotować PR dla XLSX po ustabilizowaniu bazy i uzupełniać testy PostgreSQL. Zmiany produkcyjne, pełny odbiór UI, test na fizycznym Raspberry Pi i SEC-02 pozostają otwarte. Nie modyfikować CCRM ani Smart Home Registry.
 
 ## Postęp 9.1 — deklaratywny Module Registry (2026-12-09)
 
