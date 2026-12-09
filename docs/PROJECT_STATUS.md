@@ -4,15 +4,16 @@
 
 - **Stan na:** 2026-12-09.
 - **Etap:** 10 — Integrations Hub & Automation.
-- **Podetap:** 10.5 — REST Runtime. PR #76 bazuje na REST Connector PR #75.
+- **Podetap:** 10.5 — webhooki przychodzące. PR #77 jest przebazowany na PR #76; pełna lokalna regresja zaliczona, GitHub CI uruchomi się po wypchnięciu.
 - **`origin/main`:** `155c0e9` po PR #73 (monitoring Preview). PR #63 (kolejka), #64 (rejestr), #70 (scheduler), #72 (XLSX) i #73 (monitoring) są w `main`.
 - **PR #68–#69:** scalone kolejno do gałęzi bazowych stosu, nie bezpośrednio do `main`.
 - **PR #71:** scalony do `codex/stage-10-scheduler` (`f1620c7`); monitoring trafił do `main` przez PR #73.
 - **PR #72:** scalony do `main` merge commitem `c859345`; lokalnie backend XLSX **14 passed**, Runtime UI **5 passed**, TypeScript Runtime UI, Ruff i `pip check` zaliczone.
 - **PR #73:** monitoring #71 scalony do `main` (merge commit `155c0e9`); pełny backend **371 passed, 6 skipped**, Vitest **263 passed**, TypeScript czterech projektów, Ruff i GitHub Actions **5/5** zaliczone.
 - **PR #74:** Connection Manager gotowy do przeglądu. Pełny backend **382 passed, 6 skipped**, Vitest **267 passed**, TypeScript czterech projektów, Ruff oraz GitHub Actions **5/5** zaliczone.
-- **PR #75:** draft promujący REST Connector na bazie PR #74. Po aktualizacji do bazy PR #74: REST/connection/integration backend **41 passed**, Builder **14 passed**, TypeScript czterech projektów, Ruff i `git diff --check` zaliczone; GitHub Actions po wypchnięciu są oczekiwane.
-- **PR #76:** draft promujący REST Runtime na bazie PR #75. Po aktualizacji do #75: backend connection/REST/runtime **118 passed**, Vitest **267 passed**, TypeScript czterech projektów, Ruff i `git diff --check` zaliczone; GitHub Actions po wypchnięciu są oczekiwane.
+- **PR #75:** REST Connector na bazie PR #74. Testy connection/REST/integration **41 passed**, Builder **14 passed**, TypeScript czterech projektów, Ruff, `git diff --check` i GitHub Actions **5/5** zaliczone.
+- **PR #76:** REST Runtime na bazie PR #75. Testy connection/REST/runtime **118 passed**, Vitest **267 passed**, TypeScript czterech projektów, Ruff, `git diff --check` i GitHub Actions **5/5** zaliczone; PR oznaczono jako gotowy do przeglądu.
+- **PR #77:** Webhooks na bazie PR #76. Pełny backend **415 passed, 6 skipped**, Vitest **268 passed**, TypeScript czterech projektów, buildy Buildera i Runtime UI, Ruff, `pip check` i `git diff --check` zaliczone. Sześć pominiętych testów wymaga PostgreSQL; GitHub CI uruchomi się po wypchnięciu rozwiązania konfliktów.
 - **Weryfikacja lokalna stosu 10:** rejestr **12 backend + 10 Builder**, Connection Manager **11 backend + 12 Builder**, REST Connector **36 backend + 12 Builder**, REST Runtime **47 backend**, webhooki **19 backend + 15 Builder**, e-mail **10 backend + 12 Builder**, scheduler **4 testy harmonogramu + 9 Builder**; Ruff zaliczony na każdej gałęzi.
 - **Etap 10.7:** PR #72 jest w `main`; testy transferu XLSX: backend **14 passed**, Runtime UI **5 passed**, TypeScript Runtime UI, Ruff i `pip check` zaliczone.
 - **Etap 9:** kod do PR #61 jest w `main`. Pozostają ręczny odbiór Buildera/Runtime Preview i sprawdzenie urządzeń docelowych. SEC-02 nadal wymaga indywidualnych kont, `user_id`, cyklu życia sesji/tokenów i audytu per użytkownik przed produkcją.
@@ -214,7 +215,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Zakończyć lokalną i zdalną weryfikację PR #75 i #76, następnie przygotować #77–#78 na bazie poprzedniego PR. Użytkownik scali je w kolejności stosu. Po PR-ach konektorów wrócić do pozostałych wymagań Etapu 10. Pełny odbiór UI, test na fizycznym Raspberry Pi i SEC-02 pozostają otwarte. Nie modyfikować CCRM ani Smart Home Registry.
+Poczekać na CI PR #77, oznaczyć go jako gotowy po zaliczeniu kontroli, a następnie przygotować PR #78 (Email) na bazie #77. Użytkownik scali PR-y #74–#78 w kolejności stosu. Po promocji konektorów wrócić do pozostałych wymagań Etapu 10. Pełny odbiór UI, test na fizycznym Raspberry Pi i SEC-02 pozostają otwarte. Nie modyfikować CCRM ani Smart Home Registry.
 
 ## Postęp 9.1 — deklaratywny Module Registry (2026-12-09)
 

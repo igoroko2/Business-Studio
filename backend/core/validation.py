@@ -1059,7 +1059,8 @@ class Validator:
                 ):
                     self._error(
                         f"{where}.trigger",
-                        "Wyzwalacz manual nie może mieć encji, webhook_id ani ustawień harmonogramu.",
+                        "Wyzwalacz manual nie może mieć encji, webhook_id ani ustawień "
+                        "harmonogramu.",
                     )
                 if workflow.run_as_role is not None:
                     self._error(
