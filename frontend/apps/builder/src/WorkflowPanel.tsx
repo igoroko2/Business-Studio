@@ -235,6 +235,7 @@ export function WorkflowPanel({
   onChange: (workflows: Workflow[]) => void;
 }) {
   const [runs, setRuns] = useState<WorkflowRun[]>([]);
+  const [jobs, setJobs] = useState<WorkflowJob[]>([]);
   const [runBusy, setRunBusy] = useState(false);
   const [runError, setRunError] = useState<string | null>(null);
   const [loadedIntegrationCatalog, setLoadedIntegrationCatalog] = useState<IntegrationManifest[]>([]);
@@ -256,19 +257,32 @@ export function WorkflowPanel({
 
   useEffect(() => {
     setRuns([]);
+    setJobs([]);
     setRunError(null);
   }, [previewId]);
+
+  async function refreshActivity() {
+    if (!previewId || !previewCurrent || !previewKey) return;
+    const headers = { "X-Studio-Preview-Key": previewKey };
+    const encodedPreviewId = encodeURIComponent(previewId);
+    const [runsResponse, jobsResponse] = await Promise.all([
+      fetch(`/api/previews/${encodedPreviewId}/workflow-runs?limit=20`, { headers }),
+      fetch(`/api/previews/${encodedPreviewId}/workflow-jobs?limit=50`, { headers }),
+    ]);
+    const [runResult, jobResult] = await Promise.all([
+      previewJson<WorkflowRun[]>(runsResponse),
+      previewJson<WorkflowJob[]>(jobsResponse),
+    ]);
+    setRuns(runResult);
+    setJobs(jobResult);
+  }
 
   async function loadRuns() {
     if (!previewId || !previewCurrent || !previewKey) return;
     setRunBusy(true);
     setRunError(null);
     try {
-      const response = await fetch(`/api/previews/${encodeURIComponent(previewId)}/workflow-runs?limit=20`, {
-        headers: { "X-Studio-Preview-Key": previewKey },
-      });
-      const result = await previewJson<WorkflowRun[]>(response);
-      setRuns(result);
+      await refreshActivity();
     } catch (error) {
       setRunError(error instanceof Error ? error.message : String(error));
     } finally {
@@ -294,7 +308,25 @@ export function WorkflowPanel({
       );
       const result = await previewJson<WorkflowRun>(response);
       setRuns((current) => [result, ...current.filter((run) => run.id !== result.id)].slice(0, 20));
-      await loadRuns();
+      await refreshActivity();
+    } catch (error) {
+      setRunError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setRunBusy(false);
+    }
+  }
+
+  async function retryJob(jobId: number) {
+    if (!previewId || !previewCurrent || !previewKey || runBusy) return;
+    setRunBusy(true);
+    setRunError(null);
+    try {
+      const response = await fetch(
+        `/api/previews/${encodeURIComponent(previewId)}/workflow-jobs/${jobId}/retry`,
+        { method: "POST", headers: { "X-Studio-Preview-Key": previewKey } },
+      );
+      await previewJson<{ job_id: number; status: string }>(response);
+      await refreshActivity();
     } catch (error) {
       setRunError(error instanceof Error ? error.message : String(error));
     } finally {
@@ -560,6 +592,55 @@ export function WorkflowPanel({
           <span>{previewCurrent ? "Historia pochodzi z bieżącej, odizolowanej instancji Preview." : "Odśwież Preview, aby odczytać historię dla aktualnego Blueprintu."}</span>
         </div>
       )}
+      {previewId && (
+        <section className="bs-workflow-job-monitor" aria-label="Kolejka zadań workflow">
+          <div className="bs-workflow-job-monitor-heading">
+            <h3>Trwałe zadania ({jobs.length})</h3>
+            <span>Ostatnie zadania kolejki z bieżącego Live Preview.</span>
+          </div>
+          {!previewCurrent ? (
+            <p>Odśwież Preview, aby zobaczyć zadania dla aktualnego Blueprintu.</p>
+          ) : jobs.length === 0 ? (
+            <p>Brak zadań w kolejce.</p>
+          ) : (
+            <ol>
+              {jobs.map((job) => {
+                const createdLabel = formatWorkflowRunDate(job.created_at);
+                const availableLabel = job.available_at ? formatWorkflowRunDate(job.available_at) : null;
+                const heartbeatLabel = job.heartbeat_at ? formatWorkflowRunDate(job.heartbeat_at) : null;
+                return (
+                  <li key={job.id} data-status={job.status}>
+                    <div className="bs-workflow-job-heading">
+                      <strong data-status={job.status}>{workflowJobStatusLabel(job.status)}</strong>
+                      <span>#{job.id}</span>
+                      {createdLabel && <time dateTime={job.created_at}>{createdLabel}</time>}
+                    </div>
+                    <div className="bs-workflow-job-metadata">
+                      <span>{job.workflow_ids.join(", ")}</span>
+                      <span>{workflowRunEventLabel(job.event)}</span>
+                      {job.entity && <span>Encja: {job.entity}</span>}
+                      <span>Próba {job.attempts}/{job.max_attempts}</span>
+                      {availableLabel && <span>Następna próba: {availableLabel}</span>}
+                      {heartbeatLabel && <span>Heartbeat: {heartbeatLabel}</span>}
+                    </div>
+                    {job.last_error && <p className="bs-workflow-job-error">{job.last_error.slice(0, 500)}</p>}
+                    {job.status === "failed" && (
+                      <button
+                        type="button"
+                        disabled={!previewCurrent || runBusy}
+                        onClick={() => void retryJob(job.id)}
+                        aria-label={`Ponów nieudane zadanie ${job.id}`}
+                      >
+                        {runBusy ? "Ponawianie…" : "Ponów zadanie"}
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </section>
+      )}
       {runError && <p className="bs-error" role="alert">{runError}</p>}
     </section>
   );
@@ -578,6 +659,30 @@ type WorkflowRun = {
   detail?: { steps?: WorkflowRunStep[]; error?: string | null };
   error?: string | null;
 };
+
+type WorkflowJob = {
+  id: number;
+  workflow_ids: string[];
+  event: string;
+  entity?: string | null;
+  status: string;
+  attempts: number;
+  max_attempts: number;
+  available_at?: string;
+  heartbeat_at?: string | null;
+  created_at: string;
+  last_error?: string | null;
+};
+
+function workflowJobStatusLabel(status: string): string {
+  const labels: Record<string, string> = {
+    pending: "Oczekuje",
+    running: "W trakcie",
+    completed: "Zakończono",
+    failed: "Niepowodzenie",
+  };
+  return labels[status] ?? `Status: ${status}`;
+}
 
 async function previewJson<T>(response: Response): Promise<T> {
   let payload: unknown;

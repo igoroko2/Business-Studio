@@ -2098,6 +2098,63 @@ def test_admin_can_retry_failed_workflow_job_for_current_blueprint(blueprint, en
     assert client.post(f"/api/runtime/workflows/jobs/{job_id}/retry").status_code == 409
 
 
+def test_admin_workflow_job_list_redacts_common_secret_formats(blueprint, engine):
+    from runtime.workflows import WorkflowExecutor
+
+    apply_schema(engine, blueprint)
+    executor = WorkflowExecutor(blueprint, engine)
+    with engine.begin() as connection:
+        job_id = executor.queue.enqueue(
+            connection,
+            event="record.created",
+            entity="customer",
+            record={"id": 1, "name": "Ola"},
+            role="admin",
+            user_id="u-admin",
+            workflow_ids=["customer_created"],
+            blueprint_fingerprint=executor.fingerprint,
+        )
+    claimed = executor.queue.claim(worker_id="worker-a")
+    assert claimed is not None and claimed["id"] == job_id
+    sensitive_error = (
+        'Authorization: Bearer bearer-secret password="pass-secret" '
+        "api_key=key-secret token=plain-token sk-live-test-secret-value "
+        "https://user:uri-secret@example.test/path?token=query-secret"
+    )
+    assert executor.queue.fail_or_retry(
+        claimed, "worker-a", sensitive_error, retryable=False
+    ) == "failed"
+    client = TestClient(
+        create_app(
+            RuntimeConfig(
+                blueprint,
+                engine,
+                principal_dependency=lambda: RuntimePrincipal("admin", "u-admin"),
+                migrate_on_startup=False,
+            )
+        )
+    )
+
+    response = client.get("/api/runtime/workflows/jobs")
+
+    assert response.status_code == 200
+    assert response.json()[0]["last_error"] == (
+        "Authorization: [ukryto] password=[ukryto] api_key=[ukryto] "
+        "token=[ukryto] [ukryto] "
+        "https://[ukryto]@example.test/path?token=[ukryto]"
+    )
+    for secret in (
+        "bearer-secret",
+        "pass-secret",
+        "key-secret",
+        "plain-token",
+        "sk-live-test-secret-value",
+        "uri-secret",
+        "query-secret",
+    ):
+        assert secret not in response.text
+
+
 def test_non_admin_cannot_retry_workflow_jobs(blueprint, engine):
     from runtime.workflows import WorkflowExecutor
 

@@ -59,7 +59,15 @@ PR #70 przebazowano na `e893b19`; po rebase backend `test_blueprint.py` + `test_
 
 ## 10.9 — monitoring workflow
 
-PR #71 bazuje na gałęzi PR #70. Dotychczasowe CI przeszło. Nie scalać go przed #70; po scaleniu harmonogramu zmienić bazę #71 na `main` i ponownie uruchomić CI. Monitoring pokazuje historię i status wykonania z maskowaniem danych poufnych oraz kontrolowane ponawianie.
+PR #71 bazuje na gałęzi PR #70 i jest przebazowywany po aktualizacji harmonogramu. Dodaje do panelu Workflow podgląd do 50 ostatnich trwałych zadań Live Preview:
+
+- Pokazuje status `pending`/`running`/`completed`/`failed`, identyfikator, workflow, zdarzenie, encję, próbę, termin kolejnej próby, utworzenie i heartbeat.
+- Historia wykonań i zadania kolejki odświeżają się wspólnie. Stare lub nieaktualne Preview nie pozwala uruchomić retry.
+- Ponowić można tylko zadanie `failed`; Runtime ponownie weryfikuje administratora, stan zadania i zgodność odcisku Blueprintu. Builder nie zmienia bezpośrednio danych kolejki.
+- API Runtime maskuje popularne postacie tokenów Bearer/Basic, haseł, kluczy, tokenów w URL oraz poświadczeń w userinfo URL; komunikat błędu jest ograniczony do 1000 znaków, a Builder wyświetla maksymalnie 500. Maskowanie wzorców nie gwarantuje usunięcia każdego możliwego sekretu; integracje muszą unikać umieszczania sekretów i danych klientów w błędach.
+- Podgląd i retry przechodzą przez Studio Preview API z kluczem Studio i kontrolą administratora Preview; Runtime ponownie egzekwuje uprawnienia. Brak oddzielnego audytu operatora retry pozostaje ograniczeniem SEC-02.
+
+Dotychczasowe CI #71 przeszło, ale po rebase uruchomi się ponownie. Nie scalać monitoringu przed PR #70; po scaleniu harmonogramu zmienić bazę #71 na `main` i ponownie sprawdzić CI. Przed rebase: backend **357 passed, 6 skipped**, Vitest **261 passed**, TypeScript czterech projektów, buildy UI i Ruff zaliczone. Te wyniki nie potwierdzają jeszcze przebazowanego kandydata.
 
 ## Kolejność dalszej pracy
 
