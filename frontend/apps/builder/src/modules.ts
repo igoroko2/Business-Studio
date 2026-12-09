@@ -56,6 +56,32 @@ export interface ModuleInstallResult {
   install_order: Array<{ id: string; version: string }>;
 }
 
+export interface ModuleUpgradeChanges {
+  module_id: string;
+  from_version: string;
+  to_version: string;
+  added: { entities: string[]; pages: string[]; roles: string[]; workflows: string[] };
+  updated: {
+    entities: Array<{ name: string; added_fields: string[] }>;
+    pages: string[];
+  };
+  removed: { entities: string[]; pages: string[]; roles: string[]; workflows: string[] };
+  destructive_schema_changes: false;
+  requires_confirmation: true;
+}
+
+export interface ModuleUpgradePlan {
+  project_revision: number;
+  upgrade: ModuleUpgradeChanges;
+}
+
+export interface ModuleUpgradeResult {
+  project: ProjectSummary;
+  blueprint: Blueprint;
+  upgraded: true;
+  upgrade: ModuleUpgradeChanges;
+}
+
 export type ModuleInstallConfiguration = Record<
   string,
   Record<string, string | number | boolean | null>
@@ -105,6 +131,50 @@ export async function installModule(
     throw new Error(`Nie udało się zainstalować modułu: ${detail}`);
   }
   return (await response.json()) as ModuleInstallResult;
+}
+
+export async function fetchModuleUpgradePlan(
+  projectId: string,
+  moduleId: string,
+  targetVersion: string,
+  signal?: AbortSignal,
+): Promise<ModuleUpgradePlan> {
+  const path = `/api/projects/${encodeURIComponent(projectId)}/modules/${encodeURIComponent(moduleId)}/upgrade-plan`;
+  const response = await fetch(`${path}?target_version=${encodeURIComponent(targetVersion)}`, { signal });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null) as { detail?: unknown } | null;
+    const detail = typeof body?.detail === "string" ? body.detail : `Błąd ${response.status}.`;
+    throw new Error(`Nie można przygotować aktualizacji modułu: ${detail}`);
+  }
+  return (await response.json()) as ModuleUpgradePlan;
+}
+
+export async function upgradeModule(
+  projectId: string,
+  moduleId: string,
+  targetVersion: string,
+  expectedRevision: number,
+): Promise<ModuleUpgradeResult> {
+  const path = `/api/projects/${encodeURIComponent(projectId)}/modules/${encodeURIComponent(moduleId)}/upgrade`;
+  const response = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      target_version: targetVersion,
+      expected_revision: expectedRevision,
+      confirm_changes: true,
+    }),
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null) as { detail?: unknown } | null;
+    const detail = typeof body?.detail === "string"
+      ? body.detail
+      : typeof body?.detail === "object" && body.detail !== null && "message" in body.detail
+        ? String((body.detail as { message: unknown }).message)
+        : `Błąd ${response.status}.`;
+    throw new Error(`Nie udało się zaktualizować modułu: ${detail}`);
+  }
+  return (await response.json()) as ModuleUpgradeResult;
 }
 
 export function filterModuleCatalog(

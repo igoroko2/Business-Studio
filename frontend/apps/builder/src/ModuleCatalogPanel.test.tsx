@@ -74,4 +74,29 @@ describe("ModuleCatalogPanel", () => {
     expect(markup).toContain("Wymaga nowszego Runtime.");
     expect(markup).toContain('disabled=""');
   });
+
+  it("offers an upgrade only for the newest version newer than the project pin", () => {
+    const newer: ModuleCatalogEntry = {
+      ...manifest,
+      manifest: { ...manifest.manifest, version: "1.1.0" },
+    };
+    const markup = renderToStaticMarkup(
+      <ModuleCatalogPanel
+        initialCatalog={{ runtime_version: "0.2.0", modules: [manifest, newer] }}
+        activeProject={{ id: "project-1", name: "CRM klienta", revision: 3 }}
+        installedModules={[{
+          id: "business.crm",
+          version: "1.0.0",
+          manifest_sha256: "a".repeat(64),
+          configuration: {},
+        }]}
+        canInstall
+        onInstall={async () => true}
+        onUpgrade={async () => undefined}
+      />,
+    );
+
+    expect(markup).toContain("Aktualizuj z 1.0.0");
+    expect(markup).toContain("1.1.0");
+  });
 });

@@ -3,10 +3,12 @@ import { useEffect, useMemo, useState } from "react";
 import {
   fetchModuleCatalog,
   fetchModuleInstallPlan,
+  fetchModuleUpgradePlan,
   filterModuleCatalog,
   type ModuleCatalogEntry,
   type ModuleInstallConfiguration,
   type ModuleInstallPlan,
+  type ModuleUpgradePlan,
 } from "./modules";
 import type { BlueprintModule } from "@business-studio/renderer";
 
@@ -16,6 +18,7 @@ export function ModuleCatalogPanel({
   installedModules = [],
   canInstall = false,
   onInstall,
+  onUpgrade,
 }: {
   initialCatalog?: { runtime_version: string; modules: ModuleCatalogEntry[] };
   activeProject?: { id: string; name: string; revision: number } | null;
@@ -26,6 +29,7 @@ export function ModuleCatalogPanel({
     version: string,
     configuration: ModuleInstallConfiguration,
   ) => Promise<boolean>;
+  onUpgrade?: (moduleId: string, version: string, expectedRevision: number) => Promise<void>;
 }) {
   const [catalog, setCatalog] = useState(initialCatalog ?? null);
   const [loading, setLoading] = useState(!initialCatalog);
@@ -41,6 +45,12 @@ export function ModuleCatalogPanel({
   const [installBusy, setInstallBusy] = useState<string | null>(null);
   const [installError, setInstallError] = useState<{ key: string; message: string } | null>(null);
   const [installMessage, setInstallMessage] = useState<{ key: string; message: string } | null>(null);
+  const [upgradePlan, setUpgradePlan] = useState<ModuleUpgradePlan | null>(null);
+  const [upgradeFor, setUpgradeFor] = useState<string | null>(null);
+  const [upgradeBusy, setUpgradeBusy] = useState<string | null>(null);
+  const [upgradeError, setUpgradeError] = useState<{ key: string; message: string } | null>(null);
+  const [upgradeMessage, setUpgradeMessage] = useState<{ key: string; message: string } | null>(null);
+  const [confirmUpgrade, setConfirmUpgrade] = useState(false);
 
   useEffect(() => {
     if (initialCatalog) return;
@@ -69,6 +79,16 @@ export function ModuleCatalogPanel({
     () => filterModuleCatalog(modules, query, category),
     [modules, query, category],
   );
+  const newestVersionById = useMemo(() => {
+    const newest = new Map<string, string>();
+    for (const { manifest } of modules) {
+      const current = newest.get(manifest.id);
+      if (!current || compareVersions(manifest.version, current) > 0) {
+        newest.set(manifest.id, manifest.version);
+      }
+    }
+    return newest;
+  }, [modules]);
 
   async function showPlan(entry: ModuleCatalogEntry) {
     const key = `${entry.manifest.id}@${entry.manifest.version}`;
@@ -76,6 +96,11 @@ export function ModuleCatalogPanel({
     setPlanError(null);
     setInstallError(null);
     setInstallMessage(null);
+    setUpgradeFor(null);
+    setUpgradePlan(null);
+    setUpgradeError(null);
+    setUpgradeMessage(null);
+    setConfirmUpgrade(false);
     setPlanFor(key);
     setPlan(null);
     try {
@@ -87,6 +112,56 @@ export function ModuleCatalogPanel({
       });
     } finally {
       setPlanBusy(null);
+    }
+  }
+
+  async function showUpgradePlan(entry: ModuleCatalogEntry) {
+    if (!activeProject) return;
+    const key = `${entry.manifest.id}@${entry.manifest.version}`;
+    setUpgradeBusy(key);
+    setUpgradeError(null);
+    setUpgradeMessage(null);
+    setInstallError(null);
+    setInstallMessage(null);
+    setPlanFor(null);
+    setPlan(null);
+    setUpgradeFor(key);
+    setUpgradePlan(null);
+    setConfirmUpgrade(false);
+    try {
+      setUpgradePlan(await fetchModuleUpgradePlan(
+        activeProject.id,
+        entry.manifest.id,
+        entry.manifest.version,
+      ));
+    } catch (reason) {
+      setUpgradeError({
+        key,
+        message: reason instanceof Error ? reason.message : "Nie udało się przygotować aktualizacji.",
+      });
+    } finally {
+      setUpgradeBusy(null);
+    }
+  }
+
+  async function applyUpgrade(entry: ModuleCatalogEntry, selectedPlan: ModuleUpgradePlan) {
+    if (!activeProject || !onUpgrade || !confirmUpgrade) return;
+    const key = `${entry.manifest.id}@${entry.manifest.version}`;
+    setUpgradeBusy(key);
+    setUpgradeError(null);
+    setUpgradeMessage(null);
+    try {
+      await onUpgrade(entry.manifest.id, entry.manifest.version, selectedPlan.project_revision);
+      setUpgradeMessage({ key, message: "Moduł zaktualizowano w zapisanym szkicu projektu." });
+      setUpgradeFor(null);
+      setUpgradePlan(null);
+    } catch (reason) {
+      setUpgradeError({
+        key,
+        message: reason instanceof Error ? reason.message : "Nie udało się zaktualizować modułu.",
+      });
+    } finally {
+      setUpgradeBusy(null);
     }
   }
 
@@ -206,6 +281,13 @@ export function ModuleCatalogPanel({
                 const activePlan = planFor === key;
                 const pinned = installedModules.find((item) => item.id === manifest.id);
                 const alreadyInstalled = pinned?.version === manifest.version;
+                const isUpgradeCandidate = Boolean(
+                  pinned
+                  && !alreadyInstalled
+                  && newestVersionById.get(manifest.id) === manifest.version
+                  && compareVersions(manifest.version, pinned.version) > 0,
+                );
+                const activeUpgrade = upgradeFor === key;
                 const planModules = activePlan && plan
                   ? plan.install_order.map((reference) => modules.find(({ manifest: item }) =>
                     item.id === reference.id && item.version === reference.version,
@@ -315,6 +397,45 @@ export function ModuleCatalogPanel({
                         {installMessage?.key === key && <p className="bs-module-installed" role="status">{installMessage.message}</p>}
                       </div>
                     )}
+                    {pinned && isUpgradeCandidate && (
+                      <button
+                        type="button"
+                        className="bs-module-plan-button"
+                        disabled={!entry.installable || !canInstall || !activeProject || !onUpgrade || upgradeBusy === key}
+                        onClick={() => void showUpgradePlan(entry)}
+                      >
+                        {upgradeBusy === key
+                          ? upgradePlan ? "Aktualizuję…" : "Sprawdzam…"
+                          : activeUpgrade ? "Odśwież plan aktualizacji" : `Aktualizuj z ${pinned.version}`}
+                      </button>
+                    )}
+                    {activeUpgrade && upgradePlan && (
+                      <div className="bs-module-plan" aria-label="Plan aktualizacji modułu">
+                        <strong>Plan aktualizacji · {upgradePlan.upgrade.from_version} → {upgradePlan.upgrade.to_version}</strong>
+                        <small>Aktualizacja zapisze nową rewizję szkicu. Nie zmienia teraz baz danych, wydań ani wdrożeń; publikacja może wymagać osobnej migracji.</small>
+                        <UpgradeChangeList title="Dodane" changes={upgradePlan.upgrade.added} />
+                        <UpgradeChangeList title="Zmienione" changes={upgradePlan.upgrade.updated} />
+                        <UpgradeChangeList title="Usuwane" changes={upgradePlan.upgrade.removed} />
+                        <label className="bs-module-upgrade-confirm">
+                          <input
+                            type="checkbox"
+                            checked={confirmUpgrade}
+                            onChange={(event) => setConfirmUpgrade(event.target.checked)}
+                          />
+                          <span>Przejrzałem zakres i zatwierdzam aktualizację szkicu.</span>
+                        </label>
+                        <button
+                          type="button"
+                          className="bs-module-plan-button"
+                          disabled={!confirmUpgrade || !canInstall || upgradeBusy === key}
+                          onClick={() => void applyUpgrade(entry, upgradePlan)}
+                        >
+                          {upgradeBusy === key ? "Aktualizuję…" : "Zastosuj aktualizację"}
+                        </button>
+                      </div>
+                    )}
+                    {upgradeError?.key === key && <p className="bs-module-plan-error" role="alert">{upgradeError.message}</p>}
+                    {upgradeMessage?.key === key && <p className="bs-module-installed" role="status">{upgradeMessage.message}</p>}
                     {activePlan && planError?.key === key && (
                       <p className="bs-module-plan-error" role="alert">{planError.message}</p>
                     )}
@@ -334,6 +455,69 @@ export function ModuleCatalogPanel({
       [moduleId]: { ...current[moduleId], [name]: value },
     }));
   }
+}
+
+function UpgradeChangeList({
+  title,
+  changes,
+}: {
+  title: string;
+  changes: Record<string, string[] | Array<{ name: string; added_fields: string[] }>>;
+}) {
+  const rows = Object.entries(changes).flatMap(([kind, values]) =>
+    values.map((value) => ({
+      kind,
+      value: typeof value === "string"
+        ? value
+        : `${value.name}${value.added_fields.length ? ` · nowe pola: ${value.added_fields.join(", ")}` : ""}`,
+    })),
+  );
+  return (
+    <div className="bs-module-upgrade-changes">
+      <strong>{title}</strong>
+      {rows.length === 0
+        ? <p>Brak</p>
+        : <ul>{rows.map((row) => <li key={`${row.kind}:${row.value}`}>{row.kind}: {row.value}</li>)}</ul>}
+    </div>
+  );
+}
+
+function compareVersions(left: string, right: string): number {
+  const parse = (value: string) => {
+    const buildIndex = value.indexOf("+");
+    const withoutBuild = buildIndex < 0 ? value : value.slice(0, buildIndex);
+    const prereleaseIndex = withoutBuild.indexOf("-");
+    const core = prereleaseIndex < 0 ? withoutBuild : withoutBuild.slice(0, prereleaseIndex);
+    const prerelease = prereleaseIndex < 0 ? null : withoutBuild.slice(prereleaseIndex + 1).split(".");
+    return { core: core.split(".").map(BigInt), prerelease };
+  };
+  const a = parse(left);
+  const b = parse(right);
+  for (let index = 0; index < 3; index += 1) {
+    const difference = a.core[index]! < b.core[index]! ? -1 : a.core[index]! > b.core[index]! ? 1 : 0;
+    if (difference) return difference;
+  }
+  if (a.prerelease === null || b.prerelease === null) {
+    return a.prerelease === b.prerelease ? 0 : a.prerelease === null ? 1 : -1;
+  }
+  for (let index = 0; index < Math.max(a.prerelease.length, b.prerelease.length); index += 1) {
+    const leftPart = a.prerelease[index];
+    const rightPart = b.prerelease[index];
+    if (leftPart === undefined || rightPart === undefined) {
+      return leftPart === rightPart ? 0 : leftPart === undefined ? -1 : 1;
+    }
+    if (leftPart === rightPart) continue;
+    const leftNumeric = /^\d+$/.test(leftPart);
+    const rightNumeric = /^\d+$/.test(rightPart);
+    if (leftNumeric && rightNumeric) {
+      const leftNumber = BigInt(leftPart);
+      const rightNumber = BigInt(rightPart);
+      return leftNumber < rightNumber ? -1 : 1;
+    }
+    if (leftNumeric !== rightNumeric) return leftNumeric ? -1 : 1;
+    return leftPart < rightPart ? -1 : 1;
+  }
+  return 0;
 }
 
 function iconFor(icon: string): string {

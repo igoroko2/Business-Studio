@@ -1,6 +1,6 @@
 # Etap 9 — Business Modules & Template Library
 
-**Status:** w toku · **Bieżący podetap:** 9.6 — import i eksport pakietów szablonów.
+**Status:** w toku · **Bieżący podetap:** 9.7 — kontrolowana aktualizacja modułów.
 
 ## Kolejność prac
 
@@ -13,6 +13,23 @@
 7. **9.7 Cykl życia modułów** — konfiguracja, aktywacja/dezaktywacja i aktualizacja/odinstalowanie z zachowaniem zmian klienta oraz kontrolą destrukcyjnych skutków.
 8. **9.8 Domknięcie CRM** — tagi, pola własne i audyt operacji danych po uzgodnieniu zgodnych kontraktów Blueprint/Runtime.
 9. Kolejne moduły realizować według wartości biznesowej i zależności.
+
+## 9.7 — bezpieczna aktualizacja addytywna (w toku)
+
+- Dodano podgląd aktualizacji przypiętego modułu oraz endpoint zastosowania planu. Podgląd nie zapisuje zmian; zastosowanie wymaga jawnego potwierdzenia, oczekiwanej rewizji projektu i zapisuje jedną rewizję szkicu.
+- Aktualizacja wymaga dostępnych i zgodnych manifestów, poprawnego SHA przypiętej wersji, kompatybilnego Runtime, niezmienionego grafu dokładnych zależności oraz zgodnej konfiguracji. Zmiany lokalne w wkładach modułu blokują aktualizację zamiast być nadpisane.
+- W tej iteracji dozwolone są wyłącznie addytywne wkłady. Usunięcie encji/strony/roli/workflow, zmiana istniejących ograniczeń pól, nowe wymagane pole w istniejącej encji, zmiana istniejących uprawnień ról i logiki workflow są blokowane. Nowe opcjonalne pola nie uruchamiają migracji ani nie zmieniają aktywnych wydań i baz.
+- Dodano `business.crm@1.1.0`: opcjonalne pole `website` firmy oraz jego kolumnę i pole formularza. Zmiana została sprawdzona przez ten sam plan i API aktualizacji co moduły projektów.
+- Builder pokazuje dokładny zakres dodanych, zmienionych i usuwanych wkładów, wymaga zaznaczenia potwierdzenia i ostrzega, że publikacja może wymagać osobnej migracji.
+- **To nie kończy 9.7.** Konfiguracja modułu po instalacji pozostaje nieobsługiwana, ponieważ wartości konfiguracji nie mają jeszcze konsumenta wykonawczego. Aktywacja/dezaktywacja nie jest implementowana: Runtime nie interpretuje obecnie stanu pinu modułu. Bezpieczne odinstalowanie wymaga pochodzenia wkładów/proweniencji, bo Blueprint przechowuje je spłaszczone; usuwanie ich mogłoby usunąć edycje użytkownika, a usuwanie schematu mogłoby naruszyć dane. Do wdrożenia pozostają model ownership, stan modułu w Runtime oraz osobny, jawny proces retencji/migracji.
+- Aktualizacja działa wyłącznie w szkicu Buildera. Nie uruchamia kodu ani SQL manifestu i nie zmienia wdrożonych aplikacji, danych Runtime lub opublikowanych wydań.
+
+### Weryfikacja 9.7 (lokalna, Windows)
+
+- Backend: **286 passed, 5 skipped**; pominięte testy wymagają `TEST_DATABASE_URL` dla PostgreSQL.
+- Vitest: **217 passed** w 30 plikach. TypeScript wszystkich czterech projektów, produkcyjne buildy Buildera i Runtime UI oraz Ruff — zaliczone.
+- `git diff --check` — zaliczone. Pozostają ostrzeżenia deprecacyjne OpenTelemetry, `starlette.testclient`/httpx i Vite CJS API.
+- Nie wykonano GitHub Actions/CI, ręcznego odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.
 
 ## 9.6 — przenośne pakiety szablonów
 

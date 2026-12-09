@@ -301,6 +301,13 @@ class ModuleRegistry:
             return "Brak wymaganych możliwości Runtime: " + ", ".join(missing) + "."
         return None
 
+    @staticmethod
+    def is_newer_version(candidate: str, current: str) -> bool:
+        """Compare two validated SemVer releases using the registry's ordering rules."""
+        if not re.fullmatch(SEMVER, candidate) or not re.fullmatch(SEMVER, current):
+            raise ValueError("Niepoprawna wersja SemVer modułu.")
+        return _compare_versions(candidate, current) > 0
+
     def dependency_plan(self, module_id: str, version: str) -> list[ModuleManifest]:
         """Return dependencies in install order, followed by the requested module."""
         order: list[ModuleManifest] = []

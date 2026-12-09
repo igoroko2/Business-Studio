@@ -820,6 +820,39 @@ body {
   font-size: 12px;
 }
 
+.bs-module-upgrade-changes {
+  display: grid;
+  gap: 5px;
+  margin: 8px 0;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-muted);
+}
+
+.bs-module-upgrade-changes > strong {
+  font-size: 12px;
+}
+
+.bs-module-upgrade-changes p,
+.bs-module-upgrade-changes ul {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.bs-module-upgrade-confirm {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 10px 0;
+  font-size: 12px;
+}
+
+.bs-module-upgrade-confirm input {
+  margin-top: 2px;
+}
+
 .bs-module-no-results {
   padding: 35px 18px;
   border: 1px dashed var(--border-strong);

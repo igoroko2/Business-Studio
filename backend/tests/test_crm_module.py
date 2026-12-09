@@ -76,11 +76,14 @@ def test_bundled_crm_module_is_discoverable_and_installable_into_preview(tmp_pat
     with TestClient(create_app(project_store=project_store, serve_builder_ui=False)) as client:
         catalog_response = client.get("/api/modules")
         assert catalog_response.status_code == 200
-        crm_entry = next(
-            item for item in catalog_response.json()["modules"] if item["manifest"]["id"] == CRM_ID
-        )
+        crm_entries = [
+            item
+            for item in catalog_response.json()["modules"]
+            if item["manifest"]["id"] == CRM_ID
+        ]
+        assert {item["manifest"]["version"] for item in crm_entries} == {"1.0.0", "1.1.0"}
+        crm_entry = next(item for item in crm_entries if item["manifest"]["version"] == CRM_VERSION)
         assert crm_entry["installable"] is True
-        assert crm_entry["manifest"]["version"] == CRM_VERSION
 
         project = client.post("/api/projects", json={"blueprint": _draft_blueprint()}).json()
         installed_response = client.post(
