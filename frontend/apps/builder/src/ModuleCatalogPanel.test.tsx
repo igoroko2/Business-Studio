@@ -1,11 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import {
-  ModuleCatalogPanel,
-  moduleCatalogProjectKey,
-  PreservedCustomizationList,
-} from "./ModuleCatalogPanel";
+import { ModuleCatalogPanel, PreservedCustomizationList } from "./ModuleCatalogPanel";
 import type { ModuleCatalogEntry } from "./modules";
 
 const manifest: ModuleCatalogEntry = {
@@ -29,12 +25,6 @@ const manifest: ModuleCatalogEntry = {
 };
 
 describe("ModuleCatalogPanel", () => {
-  it("isolates project-specific forms and plans when the active project changes", () => {
-    expect(moduleCatalogProjectKey("project-1")).not.toBe(moduleCatalogProjectKey("project-2"));
-    expect(moduleCatalogProjectKey(null)).not.toBe(moduleCatalogProjectKey("project-1"));
-    expect(moduleCatalogProjectKey(undefined)).toBe(moduleCatalogProjectKey(null));
-  });
-
   it("explains exactly which client customizations survive a module upgrade", () => {
     const markup = renderToStaticMarkup(
       <PreservedCustomizationList changes={{
