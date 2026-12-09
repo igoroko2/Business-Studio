@@ -368,6 +368,18 @@ def test_module_install_adds_dependency_exports_and_exact_pins_in_one_revision(t
         assert [item["id"] for item in saved["blueprint"]["modules"]] == [contacts.id, crm.id]
         assert saved["blueprint"]["modules"][0]["configuration"] == {"region": "pl"}
         assert saved["blueprint"]["modules"][0]["manifest_sha256"] == registry.fingerprint(contacts)
+        assert saved["blueprint"]["modules"][0]["contributions"] == {
+            "entities": ["contact"],
+            "pages": [],
+            "roles": [],
+            "workflows": [],
+        }
+        assert saved["blueprint"]["modules"][1]["contributions"] == {
+            "entities": ["client"],
+            "pages": [],
+            "roles": [],
+            "workflows": [],
+        }
         revisions = client.get(f"/api/projects/{project['project']['id']}/revisions").json()[
             "revisions"
         ]

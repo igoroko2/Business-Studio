@@ -5,8 +5,9 @@ import json
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
-from core.blueprint import FORMAT_VERSION, blueprint_json_schema
+from core.blueprint import FORMAT_VERSION, Blueprint, blueprint_json_schema
 from core.components import load_catalog, parse_catalog
 from core.format_migrations import FormatMigrationError, upgrade
 from core.loader import load_document, load_file
@@ -58,6 +59,41 @@ def test_legacy_blueprint_gets_safe_default_theme(doc):
     assert result.blueprint is not None
     assert result.blueprint.theme.primary_color == "#4F46E5"
     assert result.blueprint.theme.navigation == "sidebar"
+
+
+def test_legacy_module_pin_keeps_unknown_contribution_ownership(doc):
+    doc["modules"] = [
+        {
+            "id": "business.crm",
+            "version": "1.0.0",
+            "manifest_sha256": "a" * 64,
+            "configuration": {},
+        }
+    ]
+
+    blueprint = Blueprint.model_validate(doc)
+
+    assert blueprint.modules[0].contributions is None
+
+
+def test_module_contribution_inventory_rejects_unknown_and_duplicate_owners(doc):
+    pin = {
+        "id": "business.crm",
+        "version": "1.0.0",
+        "manifest_sha256": "a" * 64,
+        "configuration": {},
+        "contributions": {"entities": ["not_in_blueprint"]},
+    }
+    with pytest.raises(ValidationError, match="wskazuje nieistniejący wkład"):
+        Blueprint.model_validate({**doc, "modules": [pin]})
+
+    owned = {
+        **pin,
+        "contributions": {"entities": [doc["entities"][0]["name"]]},
+    }
+    second = {**owned, "id": "business.other"}
+    with pytest.raises(ValidationError, match="przypisany jednocześnie"):
+        Blueprint.model_validate({**doc, "modules": [owned, second]})
 
 
 def test_theme_rejects_unsafe_colors_and_unknown_options(doc):

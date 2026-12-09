@@ -196,6 +196,12 @@ export interface BlueprintModule {
   version: string;
   manifest_sha256: string;
   configuration: Record<string, string | number | boolean | null>;
+  contributions?: {
+    entities: string[];
+    pages: string[];
+    roles: string[];
+    workflows: string[];
+  } | null;
 }
 
 export function emptyBlueprint(name = "Nowa aplikacja"): Blueprint {

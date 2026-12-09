@@ -221,6 +221,7 @@ def create_module_install_router(registry: ModuleRegistry, projects: ProjectStor
                 version=item.version,
                 manifest_sha256=fingerprints[item.id],
                 configuration=selected_configs[item.id],
+                contributions=item.blueprint_contributions(),
             )
             for item in new_manifests
         ]

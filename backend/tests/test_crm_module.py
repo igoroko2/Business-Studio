@@ -106,6 +106,23 @@ def test_bundled_crm_module_is_discoverable_and_installable_into_preview(tmp_pat
                 "version": CRM_VERSION,
                 "manifest_sha256": expected_fingerprint,
                 "configuration": {},
+                "contributions": {
+                    "entities": [
+                        "crm_company",
+                        "crm_contact",
+                        "crm_activity",
+                        "crm_opportunity",
+                    ],
+                    "pages": [
+                        "crm_dashboard",
+                        "crm_companies",
+                        "crm_contacts",
+                        "crm_activities",
+                        "crm_opportunities",
+                    ],
+                    "roles": ["crm_manager", "crm_sales", "crm_viewer"],
+                    "workflows": [],
+                },
             }
         ]
         validation = client.post("/api/blueprint/validate", json=installed["blueprint"]).json()

@@ -21,12 +21,12 @@
 - W tej iteracji dozwolone są wyłącznie addytywne wkłady. Usunięcie encji/strony/roli/workflow, zmiana istniejących ograniczeń pól, nowe wymagane pole w istniejącej encji, zmiana istniejących uprawnień ról i logiki workflow są blokowane. Nowe opcjonalne pola nie uruchamiają migracji ani nie zmieniają aktywnych wydań i baz.
 - Dodano `business.crm@1.1.0`: opcjonalne pole `website` firmy oraz jego kolumnę i pole formularza. Zmiana została sprawdzona przez ten sam plan i API aktualizacji co moduły projektów.
 - Builder pokazuje dokładny zakres dodanych, zmienionych i usuwanych wkładów, wymaga zaznaczenia potwierdzenia i ostrzega, że publikacja może wymagać osobnej migracji.
-- **To nie kończy 9.7.** Konfiguracja modułu po instalacji pozostaje nieobsługiwana, ponieważ wartości konfiguracji nie mają jeszcze konsumenta wykonawczego. Aktywacja/dezaktywacja nie jest implementowana: Runtime nie interpretuje obecnie stanu pinu modułu. Bezpieczne odinstalowanie wymaga pochodzenia wkładów/proweniencji, bo Blueprint przechowuje je spłaszczone; usuwanie ich mogłoby usunąć edycje użytkownika, a usuwanie schematu mogłoby naruszyć dane. Do wdrożenia pozostają model ownership, stan modułu w Runtime oraz osobny, jawny proces retencji/migracji.
+- **To nie kończy 9.7.** Konfiguracja modułu po instalacji pozostaje nieobsługiwana, ponieważ wartości konfiguracji nie mają jeszcze konsumenta wykonawczego. Dodano podstawę ownership: nowe instalacje i projekty z szablonu zapisują ID wkładów z manifestu, a addytywna aktualizacja odświeża ten spis. Starsze piny zachowują brak własności zamiast wywnioskowania jej po nazwie. Runtime nadal nie interpretuje stanu aktywności modułu; brak inwentarza w starszych projektach i brak sprawdzania zależności/odwołań nadal blokują bezpieczną dezaktywację. Odinstalowanie i migracje pozostają niezaimplementowane.
 - Aktualizacja działa wyłącznie w szkicu Buildera. Nie uruchamia kodu ani SQL manifestu i nie zmienia wdrożonych aplikacji, danych Runtime lub opublikowanych wydań.
 
 ### Weryfikacja 9.7 (lokalna, Windows)
 
-- Backend: **286 passed, 5 skipped**; pominięte testy wymagają `TEST_DATABASE_URL` dla PostgreSQL.
+- Backend: **288 passed, 5 skipped**; pominięte testy wymagają `TEST_DATABASE_URL` dla PostgreSQL.
 - Vitest: **217 passed** w 30 plikach. TypeScript wszystkich czterech projektów, produkcyjne buildy Buildera i Runtime UI oraz Ruff — zaliczone.
 - `git diff --check` — zaliczone. Pozostają ostrzeżenia deprecacyjne OpenTelemetry, `starlette.testclient`/httpx i Vite CJS API.
 - Nie wykonano GitHub Actions/CI, ręcznego odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.

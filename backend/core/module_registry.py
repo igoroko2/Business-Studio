@@ -22,6 +22,7 @@ from core.blueprint import (
     Action,
     Blueprint,
     BlueprintMeta,
+    BlueprintModuleContributions,
     Entity,
     Page,
     Role,
@@ -194,6 +195,15 @@ class ModuleManifest(StrictModel):
         if not set(api_entity_ids) <= entity_ids:
             raise ValueError("Zasoby API muszą wskazywać encje eksportowane przez moduł.")
         return self
+
+    def blueprint_contributions(self) -> BlueprintModuleContributions:
+        """Return the exact identifiers this immutable manifest contributes."""
+        return BlueprintModuleContributions(
+            entities=[item.name for item in self.exports.entities],
+            pages=[item.id for item in self.exports.pages],
+            roles=[item.name for item in self.exports.roles],
+            workflows=[item.id for item in self.exports.workflows],
+        )
 
 
 class ModuleRegistryError(ValueError):

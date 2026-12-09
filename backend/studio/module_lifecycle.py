@@ -243,6 +243,9 @@ def _apply_additive_upgrade(
         if pin.id == current_pin.id:
             document["modules"][index]["version"] = target.version
             document["modules"][index]["manifest_sha256"] = registry.fingerprint(target)
+            document["modules"][index]["contributions"] = (
+                target.blueprint_contributions().model_dump(mode="json")
+            )
             break
     return Blueprint.model_validate(document)
 

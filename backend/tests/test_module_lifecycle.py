@@ -128,6 +128,12 @@ def test_module_upgrade_preview_is_read_only_and_confirmed_apply_creates_one_rev
     assert updated.json()["upgraded"] is True
     assert updated.json()["project"]["revision"] == 3
     assert updated.json()["blueprint"]["modules"][0]["version"] == "1.1.0"
+    assert updated.json()["blueprint"]["modules"][0]["contributions"] == {
+        "entities": ["contact"],
+        "pages": [],
+        "roles": [],
+        "workflows": [],
+    }
     assert [field["name"] for field in updated.json()["blueprint"]["entities"][0]["fields"]] == [
         "name",
         "email",
