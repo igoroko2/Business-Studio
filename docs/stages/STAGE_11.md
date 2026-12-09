@@ -39,7 +39,7 @@ Kryteria dla tej części:
 - `GET /api/runtime/analytics/{entity}` liczy agregaty bezpośrednio w SQLAlchemy; do bazy trafiają wyłącznie nazwy pól z Blueprintu i jedna z pięciu dozwolonych funkcji.
 - Agregaty respektują `Action.READ` i `Scope.OWN`; wartości dziesiętne są zwracane jako tekst, grupy ograniczone do 100, a PostgreSQL ma limit zapytania 5 sekund.
 - Runtime przestał pobierać po 100 rekordów z każdej encji przy starcie. KPI i wykresy korzystają z endpointu; przykładowe dane Buildera i jawne wyniki workflow zachowują dotychczasowe renderowanie.
-- Lokalnie: backend **384 passed, 6 skipped**, Vitest **269 passed**, TypeScript czterech projektów, buildy obu UI, Ruff, `pip check` i `git diff --check` zaliczone. Testy PostgreSQL i pozostałe kontrole CI są wykonywane przez GitHub po utworzeniu PR.
+- Lokalnie po aktualizacji z `main` przez PR #82: backend **427 passed, 6 skipped**, Vitest **271 passed**, TypeScript czterech projektów, buildy obu UI, Ruff, `pip check` i `git diff --check` zaliczone. GitHub Actions i PostgreSQL CI dla PR #83 przeszły **5/5**.
 - Nie wykonano testu wizualnego w przeglądarce ani na fizycznym Raspberry Pi.
 
 ## Dalsze podetapy
@@ -53,7 +53,7 @@ Kryteria dla tej części:
 
 ## Zależności i ograniczenia
 
-- Promocje etapu 10 (#79–#82) są niezależnymi draft PR-ami do `main`; każdy powinien przejść CI i być scalony kolejno.
+- Promocje etapu 10 (#79–#82) są scalone do `main`; pełny formalny odbiór etapu 10 nadal pozostaje otwarty.
 - Raporty muszą respektować uprawnienia także dla agregacji i eksportów. Nie wolno ujawniać wartości przez agregację, jeśli użytkownik nie ma prawa READ do encji.
 - Wykresy obsługują ograniczoną liczbę grup; pozostałe kategorie muszą być jawnie oznaczone jako pominięte.
 - Nie deklarować ukończenia harmonogramu raportów, PDF, filtrów globalnych ani pełnego BI przed implementacją i testami.
@@ -61,3 +61,12 @@ Kryteria dla tej części:
 ## Weryfikacja
 
 Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI, TypeScript, build i Ruff. Używać wyłącznie syntetycznych rekordów. Wizualny odbiór aplikacji i test na fizycznym Raspberry Pi pozostają osobnymi czynnościami.
+
+## 11.2a — kontrakt bezpiecznych filtrów analitycznych
+
+- Agregacja przyjmuje do 12 powtarzanych filtrów JSON w query string; każdy ma tylko `field`, `operator`, `value`.
+- Dozwolone operatory: `equals`, `contains`, `gt`, `gte`, `lt`, `lte`. Porównania zakresowe działają dla liczb, dat i dat/czasów; `contains` tylko dla typów tekstowych.
+- Nazwy pól są sprawdzane względem encji Blueprintu, wartości walidowane według typu i wiązane przez SQLAlchemy. Warunki łączą się przez AND i nadal respektują READ oraz zakres `own`.
+- Limit to 12 filtrów, maksymalnie 1000 znaków wartości, 1400 znaków na definicję i 4096 znaków łącznie. Nie ma OR, relacyjnego joinu ani swobodnego SQL.
+- Runtime TypeScript umie serializować filtry; następnym krokiem jest wizualny edytor filtrów w Inspectorze i powiązanie konfiguracji widgetów z tym kontraktem.
+- Weryfikacja gałęzi 11.2a lokalnie: pełny backend **427 passed, 6 skipped**, Vitest **271 passed**, TypeScript czterech projektów, buildy Buildera i Runtime UI, Ruff, `pip check` i `git diff --check` zaliczone. Pominięte testy wymagają PostgreSQL; CI dla tej gałęzi jest uruchamiane po otwarciu PR.

@@ -7,13 +7,23 @@ import math
 import re
 from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
+from pydantic import Field, ValidationError
 from sqlalchemy import String, cast, delete, func, insert, or_, select, update
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import Connection, Engine
 
-from core.blueprint import Action, Blueprint, Entity, EntityField, FieldType, Scope
+from core.blueprint import (
+    IDENTIFIER,
+    Action,
+    Blueprint,
+    Entity,
+    EntityField,
+    FieldType,
+    Scope,
+    StrictModel,
+)
 from core.tags import normalize_tags
 from runtime.permissions import (
     PermissionDenied,
@@ -60,6 +70,40 @@ DECIMAL_MAX_ABS = Decimal(10) ** 14  # Numeric(18, 4): 14 cyfr przed przecinkiem
 PATTERN_MATCH_MAX_LENGTH = 1000
 MAX_AUDIT_SNAPSHOT_BYTES = 64 * 1024
 MAX_ANALYTICS_GROUPS = 100
+MAX_ANALYTICS_FILTERS = 12
+MAX_ANALYTICS_FILTER_JSON_LENGTH = 1400
+MAX_ANALYTICS_FILTERS_TOTAL_LENGTH = 4096
+
+
+class AnalyticsFilter(StrictModel):
+    """One typed, parameterized filter in a Runtime analytics query."""
+
+    field: str = Field(pattern=IDENTIFIER, max_length=63, strict=True)
+    operator: Literal["equals", "contains", "gt", "gte", "lt", "lte"]
+    value: str = Field(min_length=1, max_length=1000, strict=True)
+
+
+def parse_analytics_filters(values: list[str] | None) -> list[AnalyticsFilter]:
+    """Parse repeated JSON query parameters into a bounded, strict filter list."""
+    if not values:
+        return []
+    if len(values) > MAX_ANALYTICS_FILTERS:
+        raise RecordValidationError(
+            f"Zapytanie może zawierać najwyżej {MAX_ANALYTICS_FILTERS} filtrów."
+        )
+    if sum(map(len, values)) > MAX_ANALYTICS_FILTERS_TOTAL_LENGTH:
+        raise RecordValidationError("Łączny rozmiar filtrów analitycznych jest zbyt duży.")
+    filters: list[AnalyticsFilter] = []
+    for raw in values:
+        if len(raw) > MAX_ANALYTICS_FILTER_JSON_LENGTH:
+            raise RecordValidationError("Definicja filtra jest zbyt długa.")
+        try:
+            filters.append(AnalyticsFilter.model_validate_json(raw))
+        except ValidationError as error:
+            raise RecordValidationError(
+                "Definicja filtra analitycznego jest nieprawidłowa."
+            ) from error
+    return filters
 
 _ANALYTICS_GROUP_TYPES = frozenset(
     {
@@ -519,17 +563,24 @@ class RecordStore:
         value_field: str | None = None,
         group_by: str | None = None,
         limit: int = 50,
+        filters: list[AnalyticsFilter] | None = None,
     ) -> dict[str, Any]:
         """Return a bounded aggregate without loading source records into the app.
 
         Entity/field identifiers are selected exclusively from the Blueprint.
-        The caller supplies only an enum-like aggregate name and a capped group
-        count; no SQL expression or arbitrary filter is accepted here.
+        The caller supplies only an enum-like aggregate name, typed field
+        filters, and a capped group count; no SQL expression is accepted here.
         """
         if aggregate not in {"count", "sum", "avg", "min", "max"}:
             raise RecordValidationError("Wybrano niedozwoloną agregację.")
         if type(limit) is not int or not 1 <= limit <= MAX_ANALYTICS_GROUPS:
             raise RecordValidationError("Limit grup analitycznych jest nieprawidłowy.")
+        if filters is None:
+            filters = []
+        if len(filters) > MAX_ANALYTICS_FILTERS:
+            raise RecordValidationError(
+                f"Zapytanie może zawierać najwyżej {MAX_ANALYTICS_FILTERS} filtrów."
+            )
 
         entity = self._entity(entity_name)
         fields = {field.name: field for field in entity.fields}
@@ -538,6 +589,81 @@ class RecordStore:
         if scope is Scope.OWN:
             assert_record_owner(principal, scope, principal.user_id)
             conditions.append(table.c.created_by == principal.user_id)
+
+        text_types = {
+            FieldType.TEXT,
+            FieldType.LONG_TEXT,
+            FieldType.EMAIL,
+            FieldType.PHONE,
+            FieldType.ENUM,
+        }
+        comparable_types = {
+            FieldType.INTEGER,
+            FieldType.DECIMAL,
+            FieldType.DATE,
+            FieldType.DATETIME,
+        }
+        for rule in filters:
+            definition = fields.get(rule.field)
+            if definition is None or definition.type is FieldType.TAGS:
+                raise RecordValidationError("Filtr zawiera niedozwolone pole encji.")
+            column = table.c[rule.field]
+            if rule.operator == "contains":
+                if definition.type not in text_types or not rule.value.strip():
+                    raise RecordValidationError(
+                        "Operator contains wymaga niepustej wartości tekstowej "
+                        f"i zgodnego pola ({rule.field!r})."
+                    )
+                conditions.append(
+                    cast(column, String).ilike(_like_pattern(rule.value.strip()), escape="\\")
+                )
+                continue
+            if (
+                rule.operator in {"gt", "gte", "lt", "lte"}
+                and definition.type not in comparable_types
+            ):
+                raise RecordValidationError(
+                    f"Porównanie {rule.operator} nie jest obsługiwane dla pola {rule.field!r}."
+                )
+            if rule.operator == "equals" and definition.type is FieldType.BOOLEAN:
+                normalized = rule.value.strip().lower()
+                if normalized not in {"true", "false"}:
+                    raise RecordValidationError(
+                        f"Filtr pola {rule.field!r} musi mieć wartość true albo false."
+                    )
+                value: Any = normalized == "true"
+            elif definition.type in {
+                FieldType.TEXT,
+                FieldType.LONG_TEXT,
+                FieldType.EMAIL,
+                FieldType.PHONE,
+                FieldType.ENUM,
+            }:
+                if rule.operator != "equals":
+                    raise RecordValidationError(
+                        f"Operator {rule.operator} nie jest obsługiwany dla pola {rule.field!r}."
+                    )
+                conditions.append(func.lower(column) == rule.value.strip().lower())
+                continue
+            else:
+                raw_value: Any = rule.value.strip()
+                if definition.type in {FieldType.INTEGER, FieldType.RELATION}:
+                    if re.fullmatch(r"[+-]?[0-9]+", raw_value) is None:
+                        raise RecordValidationError(
+                            f"Filtr pola {rule.field!r} wymaga liczby całkowitej."
+                        )
+                    raw_value = int(raw_value)
+                value = validate_record(entity, {rule.field: raw_value}, partial=True)[rule.field]
+            if rule.operator == "equals":
+                conditions.append(column == value)
+            elif rule.operator == "gt":
+                conditions.append(column > value)
+            elif rule.operator == "gte":
+                conditions.append(column >= value)
+            elif rule.operator == "lt":
+                conditions.append(column < value)
+            elif rule.operator == "lte":
+                conditions.append(column <= value)
 
         if aggregate == "count":
             value_expression = func.count(table.c.id)
