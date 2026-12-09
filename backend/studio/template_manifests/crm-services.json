@@ -1,0 +1,21 @@
+{
+  "template_version": 1,
+  "id": "crm-services",
+  "version": "1.0.0",
+  "name": "CRM dla firmy usługowej",
+  "description": "Punkt wyjścia do obsługi firm, kontaktów, zadań i szans sprzedaży.",
+  "category": "crm",
+  "icon": "briefcase",
+  "project_description": "Projekt utworzony z bezpiecznego, wersjonowanego szablonu CRM.",
+  "modules": [
+    { "id": "business.crm", "version": "1.0.0" }
+  ],
+  "theme": {
+    "primary_color": "#4F46E5",
+    "appearance": "light",
+    "navigation": "sidebar",
+    "font_family": "system",
+    "border_radius": "comfortable",
+    "logo_text": "CRM"
+  }
+}
