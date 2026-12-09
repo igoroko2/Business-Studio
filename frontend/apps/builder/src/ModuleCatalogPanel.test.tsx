@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { ModuleCatalogPanel } from "./ModuleCatalogPanel";
+import { ModuleCatalogPanel, PreservedCustomizationList } from "./ModuleCatalogPanel";
 import type { ModuleCatalogEntry } from "./modules";
 
 const manifest: ModuleCatalogEntry = {
@@ -25,6 +25,28 @@ const manifest: ModuleCatalogEntry = {
 };
 
 describe("ModuleCatalogPanel", () => {
+  it("explains exactly which client customizations survive a module upgrade", () => {
+    const markup = renderToStaticMarkup(
+      <PreservedCustomizationList changes={{
+        pages: ["contacts"],
+        entities: [{
+          name: "contact",
+          custom_fields: ["notes"],
+          customized_field_labels: ["name"],
+          customized_properties: ["label"],
+          field_order_preserved: true,
+        }],
+      }} />,
+    );
+
+    expect(markup).toContain("Zachowane dostosowania klienta");
+    expect(markup).toContain("zmiany manifestu na tej stronie nie zostaną zastosowane");
+    expect(markup).toContain("pola własne: notes");
+    expect(markup).toContain("etykiety pól: name");
+    expect(markup).toContain("nazwa encji");
+    expect(markup).toContain("kolejność pól");
+  });
+
   it("explains how trusted manifests are added to an empty catalog", () => {
     const markup = renderToStaticMarkup(
       <ModuleCatalogPanel initialCatalog={{ runtime_version: "0.2.0", modules: [] }} />,
@@ -135,5 +157,45 @@ describe("ModuleCatalogPanel", () => {
     );
 
     expect(markup).toContain("Konfiguruj moduł");
+  });
+
+  it("shows Runtime activation controls for an installed pinned module", () => {
+    const markup = renderToStaticMarkup(
+      <ModuleCatalogPanel
+        initialCatalog={{ runtime_version: "0.2.0", modules: [manifest] }}
+        activeProject={{ id: "project-1", name: "CRM klienta", revision: 3 }}
+        installedModules={[{
+          id: "business.crm",
+          version: "1.0.0",
+          manifest_sha256: "a".repeat(64),
+          configuration: {},
+          contributions: { entities: ["client"], pages: [], roles: [], workflows: [] },
+        }]}
+        canInstall
+        onActivation={async () => undefined}
+      />,
+    );
+
+    expect(markup).toContain("Runtime: moduł aktywny");
+    expect(markup).toContain("Wyłącz moduł");
+  });
+
+  it("offers data-preserving detachment for an active installed module", () => {
+    const markup = renderToStaticMarkup(
+      <ModuleCatalogPanel
+        initialCatalog={{ runtime_version: "0.2.0", modules: [manifest] }}
+        activeProject={{ id: "project-1", name: "CRM klienta", revision: 3 }}
+        installedModules={[{
+          id: "business.crm",
+          version: "1.0.0",
+          manifest_sha256: "a".repeat(64),
+          configuration: {},
+          contributions: { entities: ["client"], pages: [], roles: [], workflows: [] },
+        }]}
+        onDetach={async () => undefined}
+      />,
+    );
+
+    expect(markup).toContain("Odłącz moduł");
   });
 });

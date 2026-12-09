@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 
 from core.blueprint import Action, Blueprint, Scope, Workflow
 from runtime.licensing import LicenseManager, LicenseVerificationError
+from runtime.modules import active_runtime_blueprint
 from runtime.permissions import (
     PermissionDenied,
     RuntimePrincipal,
@@ -51,6 +52,10 @@ class RuntimeConfig:
     integrations: Mapping[str, Callable[[dict[str, Any], RuntimePrincipal], Any]] | None = None
     license_manager: LicenseManager | None = None
     workflow_activation_file: Path | None = None
+
+    @property
+    def effective_blueprint(self) -> Blueprint:
+        return active_runtime_blueprint(self.blueprint)
 
 
 def _entity_or_404(blueprint: Blueprint, entity_name: str) -> None:
@@ -141,8 +146,9 @@ def _manual_workflow_parameters(raw: bytes, workflow: Workflow) -> dict[str, Any
 
 def create_runtime_router(config: RuntimeConfig) -> APIRouter:
     router = APIRouter(prefix="/api/runtime", tags=["Runtime"])
-    store = RecordStore(config.blueprint, config.engine)
-    workflows = WorkflowExecutor(config.blueprint, config.engine, config.integrations)
+    blueprint = config.effective_blueprint
+    store = RecordStore(blueprint, config.engine)
+    workflows = WorkflowExecutor(blueprint, config.engine, config.integrations)
     principal = Depends(config.principal_dependency)
 
     @router.get("/license")
@@ -155,7 +161,7 @@ def create_runtime_router(config: RuntimeConfig) -> APIRouter:
     def license_history(active: RuntimePrincipal = principal) -> list[dict[str, str]]:
         if config.license_manager is None:
             return []
-        role = next((item for item in config.blueprint.roles if item.name == active.role), None)
+        role = next((item for item in blueprint.roles if item.name == active.role), None)
         if role is None or not role.admin:
             raise HTTPException(
                 status_code=403,
@@ -170,7 +176,7 @@ def create_runtime_router(config: RuntimeConfig) -> APIRouter:
     ) -> dict[str, Any]:
         if config.license_manager is None:
             raise HTTPException(status_code=404, detail="Moduł licencji nie jest skonfigurowany.")
-        role = next((item for item in config.blueprint.roles if item.name == active.role), None)
+        role = next((item for item in blueprint.roles if item.name == active.role), None)
         if role is None or not role.admin:
             raise HTTPException(status_code=403, detail="Licencję może aktywować administrator.")
         try:
@@ -180,16 +186,16 @@ def create_runtime_router(config: RuntimeConfig) -> APIRouter:
 
     @router.get("/blueprint")
     def get_blueprint(active: RuntimePrincipal = principal) -> dict[str, Any]:
-        role = next((item for item in config.blueprint.roles if item.name == active.role), None)
+        role = next((item for item in blueprint.roles if item.name == active.role), None)
         if role is None:
             raise HTTPException(
                 status_code=403,
                 detail="Rola użytkownika nie istnieje w Blueprincie.",
             )
-        document = config.blueprint.model_dump(mode="json")
+        document = blueprint.model_dump(mode="json")
         accessible_pages = [
-            page for page in config.blueprint.pages
-            if can_access_page(config.blueprint, active, page.id)
+            page for page in blueprint.pages
+            if can_access_page(blueprint, active, page.id)
         ]
         visible_menu_page_ids = {page.id for page in accessible_pages if page.in_menu}
         page_documents = []
@@ -206,7 +212,7 @@ def create_runtime_router(config: RuntimeConfig) -> APIRouter:
         active: RuntimePrincipal = principal,
         limit: int = Query(default=50, ge=1, le=100),
     ) -> list[dict[str, Any]]:
-        role = next((item for item in config.blueprint.roles if item.name == active.role), None)
+        role = next((item for item in blueprint.roles if item.name == active.role), None)
         if role is None or not role.admin:
             raise HTTPException(
                 status_code=403, detail="Logi workflow są dostępne dla administratora."
@@ -229,8 +235,8 @@ def create_runtime_router(config: RuntimeConfig) -> APIRouter:
         sort_order: Literal["asc", "desc"] = Query(default="asc"),
         record_ids: Annotated[list[int] | None, Query(alias="record_id")] = None,
     ) -> list[dict[str, Any]]:
-        _entity_or_404(config.blueprint, entity)
-        scope = _scope(config.blueprint, active, entity, Action.READ)
+        _entity_or_404(blueprint, entity)
+        scope = _scope(blueprint, active, entity, Action.READ)
         if record_ids is not None and len(record_ids) > 200:
             raise HTTPException(status_code=422, detail="Wyszukiwanie rekordów przekracza limit.")
         try:
@@ -262,8 +268,8 @@ def create_runtime_router(config: RuntimeConfig) -> APIRouter:
         payload: Annotated[dict[str, Any], Body()],
         active: RuntimePrincipal = principal,
     ) -> dict[str, Any]:
-        _entity_or_404(config.blueprint, entity)
-        scope = _scope(config.blueprint, active, entity, Action.CREATE)
+        _entity_or_404(blueprint, entity)
+        scope = _scope(blueprint, active, entity, Action.CREATE)
         if scope is Scope.OWN and active.user_id is None:
             raise HTTPException(
                 status_code=403,
@@ -287,8 +293,8 @@ def create_runtime_router(config: RuntimeConfig) -> APIRouter:
         record_id: int,
         active: RuntimePrincipal = principal,
     ) -> dict[str, Any]:
-        _entity_or_404(config.blueprint, entity)
-        scope = _scope(config.blueprint, active, entity, Action.READ)
+        _entity_or_404(blueprint, entity)
+        scope = _scope(blueprint, active, entity, Action.READ)
         try:
             return store.get(entity, record_id, active, scope)
         except (RecordNotFound, PermissionDenied) as error:
@@ -301,8 +307,8 @@ def create_runtime_router(config: RuntimeConfig) -> APIRouter:
         payload: Annotated[dict[str, Any], Body()],
         active: RuntimePrincipal = principal,
     ) -> dict[str, Any]:
-        _entity_or_404(config.blueprint, entity)
-        scope = _scope(config.blueprint, active, entity, Action.UPDATE)
+        _entity_or_404(blueprint, entity)
+        scope = _scope(blueprint, active, entity, Action.UPDATE)
         try:
             record = store.update(entity, record_id, payload, active, scope)
             workflows.dispatch("record.updated", entity, record, active)
@@ -323,8 +329,8 @@ def create_runtime_router(config: RuntimeConfig) -> APIRouter:
         record_id: int,
         active: RuntimePrincipal = principal,
     ) -> Response:
-        _entity_or_404(config.blueprint, entity)
-        scope = _scope(config.blueprint, active, entity, Action.DELETE)
+        _entity_or_404(blueprint, entity)
+        scope = _scope(blueprint, active, entity, Action.DELETE)
         try:
             deleted = store.get(entity, record_id, active, scope)
             store.delete(entity, record_id, active, scope)
@@ -344,13 +350,13 @@ def create_runtime_router(config: RuntimeConfig) -> APIRouter:
         request: Request,
         active: RuntimePrincipal = principal,
     ) -> dict[str, Any]:
-        role = next((item for item in config.blueprint.roles if item.name == active.role), None)
+        role = next((item for item in blueprint.roles if item.name == active.role), None)
         if role is None or not role.admin:
             raise HTTPException(
                 status_code=403, detail="Workflow może ręcznie uruchomić administrator."
             )
         workflow = next(
-            (item for item in config.blueprint.workflows if item.id == workflow_id), None
+            (item for item in blueprint.workflows if item.id == workflow_id), None
         )
         if workflow is None or not workflow.enabled or workflow.trigger.event != "manual":
             raise HTTPException(status_code=404, detail="Nie znaleziono aktywnego workflow manual.")
@@ -385,5 +391,5 @@ def create_runtime_router(config: RuntimeConfig) -> APIRouter:
 
 def prepare_runtime(config: RuntimeConfig) -> None:
     """Applies Blueprint schema migrations before Runtime starts serving."""
-    apply_schema(config.engine, config.blueprint)
+    apply_schema(config.engine, config.effective_blueprint)
     ensure_workflow_log_table(config.engine)

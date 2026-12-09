@@ -145,6 +145,7 @@ describe("module catalog helpers", () => {
         added: { entities: [], pages: [], roles: [], workflows: [] },
         updated: { entities: [{ name: "crm_company", added_fields: ["website"] }], pages: ["crm_companies"] },
         removed: { entities: [], pages: [], roles: [], workflows: [] },
+        preserved_customizations: { entities: [], pages: [] },
         destructive_schema_changes: false,
         requires_confirmation: true,
       },

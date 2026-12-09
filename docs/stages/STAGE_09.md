@@ -1,6 +1,6 @@
 # Etap 9 — Business Modules & Template Library
 
-**Status:** w toku · **Bieżący podetap:** 9.7 — kontrolowana aktualizacja modułów.
+**Status:** w toku · **Bieżący podetap:** 9.8 — domknięcie modułu CRM. Implementacja 9.7 jest lokalnie ukończona; CI i przegląd PR pozostają zewnętrznym potwierdzeniem.
 
 ## Kolejność prac
 
@@ -14,25 +14,36 @@
 8. **9.8 Domknięcie CRM** — tagi, pola własne i audyt operacji danych po uzgodnieniu zgodnych kontraktów Blueprint/Runtime.
 9. Kolejne moduły realizować według wartości biznesowej i zależności.
 
-## 9.7 — bezpieczna aktualizacja addytywna (w toku)
+## 9.7 — cykl życia modułów (w toku)
 
 - Dodano podgląd aktualizacji przypiętego modułu oraz endpoint zastosowania planu. Podgląd nie zapisuje zmian; zastosowanie wymaga jawnego potwierdzenia, oczekiwanej rewizji projektu i zapisuje jedną rewizję szkicu.
-- Aktualizacja wymaga dostępnych i zgodnych manifestów, poprawnego SHA przypiętej wersji, kompatybilnego Runtime, niezmienionego grafu dokładnych zależności oraz zgodnej konfiguracji. Zmiany lokalne w wkładach modułu blokują aktualizację zamiast być nadpisane.
+- Aktualizacja wymaga dostępnych i zgodnych manifestów, poprawnego SHA przypiętej wersji, zaufanego spisu ownership, kompatybilnego Runtime, niezmienionego grafu dokładnych zależności oraz zgodnej konfiguracji. Nieznane ownership blokuje aktualizację.
+- Aktualizacja zachowuje zmienione strony w całości oraz własne pola, etykiety, właściwości encji i kolejność pól. Podgląd wymienia zachowane elementy i wyjaśnia, że zmiany manifestu na zachowanej stronie nie zostaną zastosowane. Nowe, opcjonalne pola modułu są dodawane po istniejących polach.
+- Zmiana kształtu lub usunięcie istniejącego pola, kolizja nowego pola, usunięcie wkładu oraz zmiana wkładu ról/workflow w szkicu blokują aktualizację. Zachowane pola i strony nadal przechodzą walidację kompletnego Blueprintu przed zapisem.
 - W tej iteracji dozwolone są wyłącznie addytywne wkłady. Usunięcie encji/strony/roli/workflow, zmiana istniejących ograniczeń pól, nowe wymagane pole w istniejącej encji, zmiana istniejących uprawnień ról i logiki workflow są blokowane. Nowe opcjonalne pola nie uruchamiają migracji ani nie zmieniają aktywnych wydań i baz.
 - Dodano `business.crm@1.1.0`: opcjonalne pole `website` firmy oraz jego kolumnę i pole formularza. Zmiana została sprawdzona przez ten sam plan i API aktualizacji co moduły projektów.
 - Builder pokazuje dokładny zakres dodanych, zmienionych i usuwanych wkładów, wymaga zaznaczenia potwierdzenia i ostrzega, że publikacja może wymagać osobnej migracji.
 - Dodano edycję niesekretnej konfiguracji przypiętego modułu: `PUT /api/projects/{project_id}/modules/{module_id}/configuration` wymaga rewizji, dokładnego przypiętego manifestu i pełnej walidacji typów oraz ograniczeń. Zmiana zapisuje nową rewizję szkicu; identyczne ustawienia są idempotentne. Builder udostępnia pola formularza zgodne ze schematem.
-- Konfiguracja jest przechowywana w Blueprint, ale Runtime nie wykonuje ogólnej konfiguracji modułów; panel jawnie komunikuje to ograniczenie. Moduł potrzebuje dedykowanego, przetestowanego konsumenta, zanim te wartości zmienią zachowanie aplikacji.
-- **To nie kończy 9.7.** Dodano podstawę ownership: nowe instalacje i projekty z szablonu zapisują ID wkładów z manifestu, a addytywna aktualizacja odświeża ten spis. Starsze piny zachowują brak własności zamiast wywnioskowania jej po nazwie. Runtime nadal nie interpretuje stanu aktywności modułu; brak inwentarza w starszych projektach i brak sprawdzania zależności/odwołań nadal blokują bezpieczną dezaktywację. Odinstalowanie i migracje pozostają niezaimplementowane.
+- Manifest może deklaratywnie mapować pole konfiguracji na właściwość komponentu z własnego eksportu. Walidacja sprawdza stronę, komponent, właściwość, typ i opcje; dowolne ścieżki JSON i kod wykonywalny są niedozwolone. Instalacja, konfiguracja i aktualizacja materializują wartości w zwykłych właściwościach Blueprintu, które renderuje Runtime bez wczytywania manifestu.
+- Pola konfiguracji bez mapowania pozostają zapisane, ale nie wpływają na Runtime; Builder pokazuje ten brak efektu. Zmiana konfiguracji blokuje się, jeśli docelowa właściwość została ręcznie zmieniona w projekcie. Aktualizacja modułu zachowuje istniejące wartości konfiguracji.
+- Fingerprint manifestu bez nowych mapowań zachowuje dotychczasowe bajty kanonicznego modelu, aby aktualizacja schematu nie unieważniała wcześniejszych pinów.
+- Nowe instalacje i projekty z szablonu zapisują własność wkładów z manifestu; aktualizacja addytywna odświeża spis. Starsze piny bez inwentarza nie mogą być aktywowane/dezaktywowane, bo ownership nie jest odgadywany po nazwach.
+- Aktywacja/dezaktywacja to jawna, wersjonowana zmiana szkicu. Podgląd sprawdza dokładny manifest, zależności i odwołania w Blueprint; blokuje zmianę, gdy aktywny moduł zależy od wyłączanego albo pozostałe strony, role lub workflow utraciłyby referencje. Wyłączenie ostatniej roli administratora jest blokowane.
+- Runtime filtruje wkłady wyłączonych modułów ze skutecznego Blueprintu i sprawdza referencje przed obsługą. Schemat zapisany w Blueprint i tabele SQLite/PostgreSQL pozostają zachowane; dezaktywacja nie usuwa tabel ani danych. Ponowne włączenie jest możliwe po spełnieniu zależności.
+- Zwykły zapis szkicu i przywracanie historii nie mogą zmienić przypięcia ani stanu modułu z pominięciem API katalogu. Zmiana nadal wymaga oczekiwanej rewizji i jawnego potwierdzenia planu.
+- Bezpieczne odłączenie usuwa wyłącznie pin katalogu. Zapisany plan sprawdza dokładny manifest, zależności, zgodność i walidację Blueprintu; zmiana wymaga jawnego potwierdzenia i rewizji projektu. Żadne strony, role, workflow, encje ani rekordy nie są usuwane. Moduły zależne blokują odłączenie; moduł wyłączony trzeba najpierw aktywować, by odłączenie nie przywróciło ukrytych funkcji.
+- Starszy pin bez spisu ownership pozostawia cały projekt i dane bez zmian poza usunięciem pinu. Plan nie zgaduje, które elementy były pierwotnie dostarczone przez moduł; Builder pokazuje to ograniczenie.
+- Test wydań potwierdza, że zmiana wersji modułu w kolejnym wydaniu nie zmienia Blueprintu ani pinu wcześniejszego, niezmiennego wydania.
+- **Zakres 9.7 nie jest jeszcze zamknięty operacyjnie.** Lokalna implementacja i regresja są gotowe, ale nie ma CI ani ręcznego odbioru PR. Nie wykonywano destrukcyjnego usuwania schematu ani danych.
 - Aktualizacja działa wyłącznie w szkicu Buildera. Nie uruchamia kodu ani SQL manifestu i nie zmienia wdrożonych aplikacji, danych Runtime lub opublikowanych wydań.
 
 ### Weryfikacja 9.7 (lokalna, Windows)
 
-- Backend: **290 passed, 5 skipped**; pominięte testy wymagają `TEST_DATABASE_URL` dla PostgreSQL.
-- Vitest: **219 passed** w 30 plikach. TypeScript wszystkich czterech projektów, produkcyjne buildy Buildera i Runtime UI oraz Ruff — zaliczone.
+- Backend: **305 passed, 5 skipped**; pominięte testy wymagają `TEST_DATABASE_URL` dla PostgreSQL.
+- Vitest: **222 passed** w 30 plikach. TypeScript wszystkich czterech projektów, produkcyjne buildy Buildera i Runtime UI, Ruff oraz `git diff --check` — zaliczone.
 - `git diff --check` — zaliczone. Pozostają ostrzeżenia deprecacyjne OpenTelemetry, `starlette.testclient`/httpx i Vite CJS API.
 - Nie wykonano GitHub Actions/CI, ręcznego odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.
-- Zmiany ownership i edycji konfiguracji są na gałęzi `codex/stage-9-module-lifecycle`. Connector GitHub odmówił draft PR (403 `Resource not accessible by integration`); [porównanie z gałęzią 9.6](https://github.com/igoroko2/Business-Studio/compare/codex/stage-9-template-import-export...codex/stage-9-module-lifecycle?expand=1) można otworzyć ręcznie.
+- Zmiany ownership/konfiguracji są bazą gałęzi `codex/stage-9-module-lifecycle`; aktywacja/dezaktywacja, odłączenie i zachowanie dostosowań są na stosie `codex/stage-9-module-activation` (commit `9b65e7a`). Próba utworzenia draft PR przez GitHub connector zwróciła 403 `Resource not accessible by integration`; [ręczne porównanie gałęzi](https://github.com/igoroko2/Business-Studio/compare/codex/stage-9-module-lifecycle...codex/stage-9-module-activation?expand=1). Merge pozostaje ręczny.
 
 ## 9.6 — przenośne pakiety szablonów
 

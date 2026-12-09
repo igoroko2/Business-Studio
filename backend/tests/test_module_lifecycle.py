@@ -1,11 +1,15 @@
 """Safe, explicit updates of installed declarative modules."""
 
+import copy
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
+from core.blueprint import Blueprint
 from core.module_registry import ModuleManifest, ModuleRegistry
 from studio.app import create_app
+from studio.module_lifecycle import ModuleUpgradeError, prepare_module_upgrade
 from studio.projects import ProjectStore
 
 
@@ -14,6 +18,9 @@ def _manifest(
     fields: list[dict],
     *,
     configuration: dict | None = None,
+    pages: list[dict] | None = None,
+    roles: list[dict] | None = None,
+    workflows: list[dict] | None = None,
 ) -> ModuleManifest:
     return ModuleManifest.model_validate(
         {
@@ -30,7 +37,10 @@ def _manifest(
                         "label": "Kontakt",
                         "fields": fields,
                     }
-                ]
+                ],
+                "pages": pages or [],
+                "roles": roles or [],
+                "workflows": workflows or [],
             },
         }
     )
@@ -180,8 +190,250 @@ def test_module_upgrade_rejects_stale_revision_and_does_not_mutate_project(tmp_p
     assert current["blueprint"]["modules"][0]["version"] == "1.0.0"
 
 
-def test_module_upgrade_rejects_changed_module_contributions(tmp_path):
-    original = _manifest("1.0.0", [{"name": "name", "label": "Nazwa", "type": "text"}])
+def test_module_upgrade_preserves_builder_customizations_and_adds_optional_field(tmp_path):
+    original_page = {
+        "id": "contacts",
+        "title": "Kontakty",
+        "path": "/contacts",
+        "root": {
+            "id": "contacts_root",
+            "type": "page",
+            "props": {"title": "Kontakty"},
+            "children": [
+                {"id": "contacts_text", "type": "text", "props": {"content": "Kontakty"}}
+            ],
+        },
+    }
+    newer_page = {
+        **original_page,
+        "title": "Lista kontaktów",
+        "root": {
+            **original_page["root"],
+            "props": {"title": "Lista kontaktów"},
+            "children": [
+                {"id": "contacts_text", "type": "text", "props": {"content": "Lista kontaktów"}}
+            ],
+        },
+    }
+    original = _manifest(
+        "1.0.0",
+        [
+            {"name": "name", "label": "Nazwa", "type": "text"},
+            {"name": "phone", "label": "Telefon", "type": "phone"},
+        ],
+        pages=[original_page],
+    )
+    target = _manifest(
+        "1.1.0",
+        [
+            {"name": "name", "label": "Nazwa kontaktu", "type": "text"},
+            {"name": "phone", "label": "Telefon", "type": "phone"},
+            {"name": "email", "label": "E-mail", "type": "email"},
+        ],
+        pages=[newer_page],
+    )
+    registry = ModuleRegistry(manifests=[original, target], runtime_version="0.2.0")
+    store = ProjectStore(tmp_path / "projects.sqlite3")
+    with TestClient(create_app(project_store=store, module_registry=registry)) as client:
+        project = _project(client)
+        installed = _install(client, project, original)
+        project_id = project["project"]["id"]
+        edited = installed["blueprint"]
+        edited_entity = edited["entities"][0]
+        edited_entity["label"] = "Kontakty partnerów"
+        edited_entity["fields"][0]["label"] = "Nazwa kontaktu klienta"
+        edited_entity["fields"].append(
+            {"name": "notes", "label": "Notatki klienta", "type": "long_text"}
+        )
+        edited_entity["fields"] = [
+            edited_entity["fields"][1],
+            edited_entity["fields"][0],
+            edited_entity["fields"][2],
+        ]
+        edited_page = edited["pages"][0]
+        edited_page["title"] = "Moja lista kontaktów"
+        edited_page["root"]["props"]["title"] = "Moja lista kontaktów"
+        edited_page["root"]["children"][0]["props"]["content"] = "Widok dopasowany do firmy"
+        saved = client.put(
+            f"/api/projects/{project_id}",
+            json={"blueprint": edited, "expected_revision": 2},
+        ).json()
+        preview = client.get(
+            f"/api/projects/{project_id}/modules/{original.id}/upgrade-plan",
+            params={"target_version": target.version},
+        )
+        updated = _update(
+            client,
+            project_id,
+            target=target.version,
+            revision=saved["project"]["revision"],
+        )
+        current = client.get(f"/api/projects/{project_id}").json()
+
+    assert preview.status_code == 200
+    assert preview.json()["upgrade"]["preserved_customizations"] == {
+        "entities": [
+            {
+                "name": "contact",
+                "custom_fields": ["notes"],
+                "customized_field_labels": ["name"],
+                "customized_properties": ["label"],
+                "field_order_preserved": True,
+            }
+        ],
+        "pages": ["contacts"],
+    }
+    assert updated.status_code == 200, updated.text
+    upgraded = updated.json()["blueprint"]
+    upgraded_entity = upgraded["entities"][0]
+    assert upgraded_entity["label"] == "Kontakty partnerów"
+    assert [field["name"] for field in upgraded_entity["fields"]] == [
+        "phone", "name", "notes", "email"
+    ]
+    assert upgraded_entity["fields"][1]["label"] == "Nazwa kontaktu klienta"
+    assert upgraded["pages"][0] == edited_page
+    assert current["blueprint"]["modules"][0]["version"] == "1.1.0"
+
+
+def test_module_upgrade_still_blocks_destructive_schema_changes(tmp_path):
+    original = _manifest(
+        "1.0.0", [{"name": "name", "label": "Nazwa", "type": "text"}]
+    )
+    optional_addition = _manifest(
+        "1.1.0",
+        [
+            {"name": "name", "label": "Nazwa", "type": "text"},
+            {"name": "email", "label": "E-mail", "type": "email"},
+        ],
+    )
+    required_addition = _manifest(
+        "1.2.0",
+        [
+            {"name": "name", "label": "Nazwa", "type": "text"},
+            {"name": "email", "label": "E-mail", "type": "email", "required": True},
+        ],
+    )
+    removed_field = _manifest(
+        "1.3.0", [{"name": "email", "label": "E-mail", "type": "email"}]
+    )
+    registry = ModuleRegistry(
+        manifests=[original, optional_addition, required_addition, removed_field],
+        runtime_version="0.2.0",
+    )
+    store = ProjectStore(tmp_path / "projects.sqlite3")
+    with TestClient(create_app(project_store=store, module_registry=registry)) as client:
+        project = _project(client)
+        installed = _install(client, project, original)
+        project_id = project["project"]["id"]
+        changed = copy.deepcopy(installed["blueprint"])
+        changed["entities"][0]["fields"][0]["max_length"] = 80
+        saved = client.put(
+            f"/api/projects/{project_id}",
+            json={"blueprint": changed, "expected_revision": installed["project"]["revision"]},
+        ).json()
+        shape_change = client.get(
+            f"/api/projects/{project_id}/modules/{original.id}/upgrade-plan",
+            params={"target_version": optional_addition.version},
+        )
+        reset = client.put(
+            f"/api/projects/{project_id}",
+            json={
+                "blueprint": installed["blueprint"],
+                "expected_revision": saved["project"]["revision"],
+            },
+        ).json()
+        required = client.get(
+            f"/api/projects/{project_id}/modules/{original.id}/upgrade-plan",
+            params={"target_version": required_addition.version},
+        )
+        removed = client.get(
+            f"/api/projects/{project_id}/modules/{original.id}/upgrade-plan",
+            params={"target_version": removed_field.version},
+        )
+        current = client.get(f"/api/projects/{project_id}").json()
+
+    assert shape_change.status_code == 409
+    assert "Ograniczenia pola contact.name zostały zmienione" in shape_change.json()["detail"]
+    assert required.status_code == 409
+    assert "musi być opcjonalne" in required.json()["detail"]
+    assert removed.status_code == 409
+    assert "Aktualizacja usuwa pole contact.name" in removed.json()["detail"]
+    assert current["project"]["revision"] == reset["project"]["revision"]
+    assert current["blueprint"]["modules"][0]["version"] == "1.0.0"
+
+
+def test_module_upgrade_blocks_modified_role_and_workflow_contributions(tmp_path):
+    roles = [
+        {
+            "name": "contacts_reader",
+            "label": "Czytelnik kontaktów",
+            "permissions": [{"entity": "contact", "actions": ["read"]}],
+        }
+    ]
+    workflows = [
+        {
+            "id": "contacts_process",
+            "name": "Proces kontaktu",
+            "trigger": {"event": "manual"},
+            "steps": [{"type": "set_variable", "name": "result", "value": "ok"}],
+        }
+    ]
+    original = _manifest(
+        "1.0.0",
+        [{"name": "name", "label": "Nazwa", "type": "text"}],
+        roles=roles,
+        workflows=workflows,
+    )
+    target = _manifest(
+        "1.1.0",
+        [
+            {"name": "name", "label": "Nazwa", "type": "text"},
+            {"name": "email", "label": "E-mail", "type": "email"},
+        ],
+        roles=roles,
+        workflows=workflows,
+    )
+    registry = ModuleRegistry(manifests=[original, target], runtime_version="0.2.0")
+    store = ProjectStore(tmp_path / "projects.sqlite3")
+    with TestClient(create_app(project_store=store, module_registry=registry)) as client:
+        project = _project(client)
+        installed = _install(client, project, original)
+        project_id = project["project"]["id"]
+        changed_role = copy.deepcopy(installed["blueprint"])
+        changed_role["roles"][1]["label"] = "Czytelnik projektu"
+        role_saved = client.put(
+            f"/api/projects/{project_id}",
+            json={"blueprint": changed_role, "expected_revision": installed["project"]["revision"]},
+        ).json()
+        role_plan = client.get(
+            f"/api/projects/{project_id}/modules/{original.id}/upgrade-plan",
+            params={"target_version": target.version},
+        )
+        changed_workflow = client.get(f"/api/projects/{project_id}").json()["blueprint"]
+        changed_workflow["roles"][1] = installed["blueprint"]["roles"][1]
+        changed_workflow["workflows"][0]["steps"][0]["value"] = "custom"
+        client.put(
+            f"/api/projects/{project_id}",
+            json={
+                "blueprint": changed_workflow,
+                "expected_revision": role_saved["project"]["revision"],
+            },
+        )
+        workflow_plan = client.get(
+            f"/api/projects/{project_id}/modules/{original.id}/upgrade-plan",
+            params={"target_version": target.version},
+        )
+
+    assert role_plan.status_code == 409
+    assert "Zmiany ról i workflow" in role_plan.json()["detail"]
+    assert workflow_plan.status_code == 409
+    assert "Zmiany ról i workflow" in workflow_plan.json()["detail"]
+
+
+def test_module_upgrade_blocks_unknown_legacy_ownership(tmp_path):
+    original = _manifest(
+        "1.0.0", [{"name": "name", "label": "Nazwa", "type": "text"}]
+    )
     target = _manifest(
         "1.1.0",
         [
@@ -194,23 +446,12 @@ def test_module_upgrade_rejects_changed_module_contributions(tmp_path):
     with TestClient(create_app(project_store=store, module_registry=registry)) as client:
         project = _project(client)
         installed = _install(client, project, original)
-        project_id = project["project"]["id"]
-        edited = installed["blueprint"]
-        edited["entities"][0]["label"] = "Edycja użytkownika"
-        client.put(
-            f"/api/projects/{project_id}",
-            json={"blueprint": edited, "expected_revision": 2},
-        )
-        preview = client.get(
-            f"/api/projects/{project_id}/modules/{original.id}/upgrade-plan",
-            params={"target_version": target.version},
-        )
-        current = client.get(f"/api/projects/{project_id}").json()
 
-    assert preview.status_code == 409
-    assert "zmieniony albo usunięty" in preview.json()["detail"]
-    assert current["blueprint"]["entities"][0]["label"] == "Edycja użytkownika"
-    assert current["blueprint"]["modules"][0]["version"] == "1.0.0"
+    blueprint = Blueprint.model_validate(installed["blueprint"])
+    legacy_pin = blueprint.modules[0].model_copy(update={"contributions": None})
+    legacy_blueprint = blueprint.model_copy(update={"modules": [legacy_pin]})
+    with pytest.raises(ModuleUpgradeError, match="Nie można zweryfikować własności wkładów"):
+        prepare_module_upgrade(legacy_blueprint, registry, original.id, target.version)
 
 
 def test_module_configuration_update_is_revisioned_validated_and_idempotent(tmp_path):

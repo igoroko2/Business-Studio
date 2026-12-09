@@ -74,6 +74,7 @@ def test_template_creation_pins_manifest_and_starts_empty_revision_one(tmp_path)
                 "id": "business.crm",
                 "version": "1.0.0",
                 "manifest_sha256": fingerprint,
+                    "enabled": True,
                 "configuration": {},
                 "contributions": {
                     "entities": [

@@ -66,6 +66,16 @@ export interface ModuleUpgradeChanges {
     pages: string[];
   };
   removed: { entities: string[]; pages: string[]; roles: string[]; workflows: string[] };
+  preserved_customizations: {
+    entities: Array<{
+      name: string;
+      custom_fields: string[];
+      customized_field_labels: string[];
+      customized_properties: string[];
+      field_order_preserved: boolean;
+    }>;
+    pages: string[];
+  };
   destructive_schema_changes: false;
   requires_confirmation: true;
 }
@@ -86,6 +96,49 @@ export interface ModuleConfigurationResult {
   project: ProjectSummary;
   blueprint: Blueprint;
   configured: boolean;
+}
+
+export interface ModuleActivationSummary {
+  module_id: string;
+  enabled: boolean;
+  changed: boolean;
+  contributions: { entities: string[]; pages: string[]; roles: string[]; workflows: string[] } | null;
+  retained_entities: string[];
+  data_preserved: true;
+  requires_confirmation: boolean;
+}
+
+export interface ModuleActivationPlan {
+  project_revision: number;
+  activation: ModuleActivationSummary;
+}
+
+export interface ModuleActivationResult {
+  project: ProjectSummary;
+  blueprint: Blueprint;
+  activation: ModuleActivationSummary;
+}
+
+export interface ModuleDetachSummary {
+  module_id: string;
+  version: string;
+  changed: boolean;
+  retained_contributions: { entities: string[]; pages: string[]; roles: string[]; workflows: string[] } | null;
+  retained_entities: string[];
+  ownership_known: boolean;
+  data_preserved: true;
+  requires_confirmation: true;
+}
+
+export interface ModuleDetachPlan {
+  project_revision: number;
+  detachment: ModuleDetachSummary;
+}
+
+export interface ModuleDetachResult {
+  project: ProjectSummary;
+  blueprint: Blueprint;
+  detachment: ModuleDetachSummary;
 }
 
 export type ModuleInstallConfiguration = Record<
@@ -205,6 +258,88 @@ export async function configureModule(
     throw new Error(`Nie udało się zapisać konfiguracji modułu: ${detail}`);
   }
   return (await response.json()) as ModuleConfigurationResult;
+}
+
+export async function fetchModuleActivationPlan(
+  projectId: string,
+  moduleId: string,
+  enabled: boolean,
+  signal?: AbortSignal,
+): Promise<ModuleActivationPlan> {
+  const path = `/api/projects/${encodeURIComponent(projectId)}/modules/${encodeURIComponent(moduleId)}/activation-plan`;
+  const response = await fetch(`${path}?enabled=${enabled}`, { signal });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null) as { detail?: unknown } | null;
+    const detail = typeof body?.detail === "string" ? body.detail : `Błąd ${response.status}.`;
+    throw new Error(`Nie można przygotować zmiany modułu: ${detail}`);
+  }
+  return (await response.json()) as ModuleActivationPlan;
+}
+
+export async function setModuleActivation(
+  projectId: string,
+  moduleId: string,
+  enabled: boolean,
+  expectedRevision: number,
+): Promise<ModuleActivationResult> {
+  const path = `/api/projects/${encodeURIComponent(projectId)}/modules/${encodeURIComponent(moduleId)}/activation`;
+  const response = await fetch(path, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      enabled,
+      expected_revision: expectedRevision,
+      confirm_changes: true,
+    }),
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null) as { detail?: unknown } | null;
+    const detail = typeof body?.detail === "string"
+      ? body.detail
+      : typeof body?.detail === "object" && body.detail !== null && "message" in body.detail
+        ? String((body.detail as { message: unknown }).message)
+        : `Błąd ${response.status}.`;
+    throw new Error(`Nie udało się zmienić stanu modułu: ${detail}`);
+  }
+  return (await response.json()) as ModuleActivationResult;
+}
+
+export async function fetchModuleDetachPlan(
+  projectId: string,
+  moduleId: string,
+  signal?: AbortSignal,
+): Promise<ModuleDetachPlan> {
+  const path = `/api/projects/${encodeURIComponent(projectId)}/modules/${encodeURIComponent(moduleId)}/detach-plan`;
+  const response = await fetch(path, { signal });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null) as { detail?: unknown } | null;
+    const detail = typeof body?.detail === "string" ? body.detail : `Błąd ${response.status}.`;
+    throw new Error(`Nie można przygotować odłączenia modułu: ${detail}`);
+  }
+  return (await response.json()) as ModuleDetachPlan;
+}
+
+export async function detachModule(
+  projectId: string,
+  moduleId: string,
+  expectedRevision: number,
+): Promise<ModuleDetachResult> {
+  const path = `/api/projects/${encodeURIComponent(projectId)}/modules/${encodeURIComponent(moduleId)}/detach`;
+  const response = await fetch(path, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ expected_revision: expectedRevision, confirm_changes: true }),
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null) as { detail?: unknown } | null;
+    const detail = typeof body?.detail === "string"
+      ? body.detail
+      : typeof body?.detail === "object" && body.detail !== null && "message" in body.detail
+        ? String((body.detail as { message: unknown }).message)
+        : `Błąd ${response.status}.`;
+    throw new Error(`Nie udało się odłączyć modułu: ${detail}`);
+  }
+  return (await response.json()) as ModuleDetachResult;
 }
 
 export function filterModuleCatalog(

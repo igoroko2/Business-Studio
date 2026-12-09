@@ -92,9 +92,14 @@ def create_app(
 
         scheduler = None
         if runtime is not None and any(
-            workflow.trigger.event == "scheduled" for workflow in runtime.blueprint.workflows
+            workflow.trigger.event == "scheduled"
+            for workflow in runtime.effective_blueprint.workflows
         ):
-            executor = WorkflowExecutor(runtime.blueprint, runtime.engine, runtime.integrations)
+            executor = WorkflowExecutor(
+                runtime.effective_blueprint,
+                runtime.engine,
+                runtime.integrations,
+            )
             scheduler = asyncio.create_task(
                 _workflow_scheduler_loop(
                     executor,

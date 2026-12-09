@@ -1,5 +1,7 @@
 """Tests for declarative module manifests, dependency plans and Studio catalog routes."""
 
+import copy
+import hashlib
 import json
 
 import pytest
@@ -54,6 +56,35 @@ def test_manifest_accepts_blueprint_contributions_and_api_resources():
 
     assert result.exports.entities[0].name == "client"
     assert result.api_resources[0].actions == [Action.READ, Action.CREATE]
+
+
+def test_empty_new_configuration_bindings_keep_legacy_manifest_fingerprint():
+    result = manifest("business.crm")
+    legacy_document = result.model_dump(mode="json")
+    legacy_document.pop("configuration_bindings")
+    expected = hashlib.sha256(
+        json.dumps(
+            legacy_document,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+        ).encode("utf-8")
+    ).hexdigest()
+
+    assert ModuleRegistry.fingerprint(result) == expected
+
+
+def test_module_configuration_binding_cannot_target_data_or_action_properties():
+    raw = _configurable_module().model_dump(mode="json")
+    raw["exports"]["pages"][0]["root"]["children"][0] = {
+        "id": "heading",
+        "type": "button",
+        "props": {"text": "Uruchom", "workflow_id": "save_contact"},
+    }
+    raw["configuration_bindings"]["section_title"]["prop"] = "workflow_id"
+
+    with pytest.raises(ValidationError, match="tylko właściwości ogólne"):
+        ModuleManifest.model_validate(raw)
 
 
 def test_manifest_rejects_unknown_executable_extension_fields():
@@ -332,6 +363,49 @@ def _installable_module(
     )
 
 
+def _configurable_module(version: str = "1.0.0", default_title: str = "Klienci"):
+    return manifest(
+        "business.configurable",
+        version=version,
+        configuration={
+            "section_title": {
+                "type": "text",
+                "label": "Tytuł sekcji",
+                "default": default_title,
+                "max_length": 80,
+            }
+        },
+        configuration_bindings={
+            "section_title": {
+                "page_id": "dashboard",
+                "component_id": "heading",
+                "prop": "content",
+            }
+        },
+        exports={
+            "pages": [
+                {
+                    "id": "dashboard",
+                    "title": "Pulpit",
+                    "path": "/",
+                    "root": {
+                        "id": "root",
+                        "type": "page",
+                        "props": {"title": "Pulpit"},
+                        "children": [
+                            {
+                                "id": "heading",
+                                "type": "text",
+                                "props": {"content": default_title, "variant": "heading"},
+                            }
+                        ],
+                    },
+                }
+            ]
+        },
+    )
+
+
 def _install_module(client: TestClient, project: dict, module: ModuleManifest, **payload):
     return client.post(
         f"/api/projects/{project['project']['id']}/modules/{module.id}/install",
@@ -384,6 +458,89 @@ def test_module_install_adds_dependency_exports_and_exact_pins_in_one_revision(t
             "revisions"
         ]
         assert [item["revision"] for item in revisions] == [2, 1]
+
+
+def test_module_configuration_is_materialized_and_survives_additive_upgrade(tmp_path):
+    original = _configurable_module("1.0.0", "Klienci")
+    upgraded = _configurable_module("1.1.0", "Klienci")
+    registry = ModuleRegistry(manifests=[original, upgraded], runtime_version="0.2.0")
+    store = ProjectStore(tmp_path / "projects.sqlite3")
+    with TestClient(create_app(project_store=store, module_registry=registry)) as client:
+        project = client.post("/api/projects", json={"blueprint": _draft_blueprint()}).json()
+        installed_response = _install_module(
+            client,
+            project,
+            original,
+            configuration={original.id: {"section_title": "Klienci strategiczni"}},
+        )
+        assert installed_response.status_code == 200
+        installed = installed_response.json()
+        page = installed["blueprint"]["pages"][0]
+        assert page["root"]["children"][0]["props"]["content"] == "Klienci strategiczni"
+
+        configured_response = client.put(
+            f"/api/projects/{project['project']['id']}/modules/{original.id}/configuration",
+            json={
+                "expected_revision": installed["project"]["revision"],
+                "configuration": {"section_title": "Partnerzy"},
+            },
+        )
+        assert configured_response.status_code == 200
+        configured = configured_response.json()
+        assert configured["blueprint"]["modules"][0]["configuration"] == {
+            "section_title": "Partnerzy"
+        }
+        configured_page = configured["blueprint"]["pages"][0]
+        configured_title = configured_page["root"]["children"][0]["props"]["content"]
+        assert configured_title == "Partnerzy"
+
+        upgraded_response = client.post(
+            f"/api/projects/{project['project']['id']}/modules/{original.id}/upgrade",
+            json={
+                "expected_revision": configured["project"]["revision"],
+                "target_version": upgraded.version,
+                "confirm_changes": True,
+            },
+        )
+        assert upgraded_response.status_code == 200
+        result = upgraded_response.json()
+        assert result["blueprint"]["modules"][0]["version"] == upgraded.version
+        assert result["blueprint"]["modules"][0]["configuration"] == {
+            "section_title": "Partnerzy"
+        }
+        upgraded_title = result["blueprint"]["pages"][0]["root"]["children"][0]["props"]["content"]
+        assert upgraded_title == "Partnerzy"
+
+
+def test_module_configuration_does_not_overwrite_manual_component_edits(tmp_path):
+    module = _configurable_module()
+    registry = ModuleRegistry(manifests=[module], runtime_version="0.2.0")
+    store = ProjectStore(tmp_path / "projects.sqlite3")
+    with TestClient(create_app(project_store=store, module_registry=registry)) as client:
+        project = client.post("/api/projects", json={"blueprint": _draft_blueprint()}).json()
+        installed = _install_module(client, project, module).json()
+        customized = copy.deepcopy(installed["blueprint"])
+        customized["pages"][0]["root"]["children"][0]["props"]["content"] = "Ręczny tytuł"
+        saved = store.save(
+            project["project"]["id"],
+            customized,
+            installed["project"]["revision"],
+            "Manual Builder edit",
+        )
+
+        response = client.put(
+            f"/api/projects/{project['project']['id']}/modules/{module.id}/configuration",
+            json={
+                "expected_revision": saved["project"]["revision"],
+                "configuration": {"section_title": "Nowy tytuł"},
+            },
+        )
+        assert response.status_code == 409
+        current = client.get(f"/api/projects/{project['project']['id']}").json()
+        customized_page = current["blueprint"]["pages"][0]
+        customized_title = customized_page["root"]["children"][0]["props"]["content"]
+        assert customized_title == "Ręczny tytuł"
+        assert current["blueprint"]["modules"][0]["configuration"] == {"section_title": "Klienci"}
 
 
 def test_module_install_configuration_errors_are_atomic(tmp_path):
@@ -569,3 +726,268 @@ def test_module_install_rejects_oversized_configuration_before_project_mutation(
         assert response.status_code == 422
         assert "64 KiB" in response.json()["detail"][0]["msg"]
         assert client.get(f"/api/projects/{project['project']['id']}").json() == project
+
+
+def test_module_activation_is_revision_checked_and_preserves_blueprint_contributions(tmp_path):
+    module = _installable_module()
+    store = ProjectStore(tmp_path / "projects.sqlite3")
+    with TestClient(
+        create_app(
+            project_store=store,
+            module_registry=ModuleRegistry(manifests=[module], runtime_version="0.2.0"),
+        )
+    ) as client:
+        project = client.post("/api/projects", json={"blueprint": _draft_blueprint()}).json()
+        installed = _install_module(client, project, module).json()
+        project_id = project["project"]["id"]
+
+        plan = client.get(
+            f"/api/projects/{project_id}/modules/{module.id}/activation-plan?enabled=false"
+        )
+        assert plan.status_code == 200
+        assert plan.json()["activation"]["retained_entities"] == ["contact"]
+        assert plan.json()["activation"]["data_preserved"] is True
+
+        unconfirmed = client.put(
+            f"/api/projects/{project_id}/modules/{module.id}/activation",
+            json={"enabled": False, "expected_revision": installed["project"]["revision"]},
+        )
+        assert unconfirmed.status_code == 422
+
+        disabled = client.put(
+            f"/api/projects/{project_id}/modules/{module.id}/activation",
+            json={
+                "enabled": False,
+                "expected_revision": installed["project"]["revision"],
+                "confirm_changes": True,
+            },
+        )
+        assert disabled.status_code == 200
+        disabled_project = disabled.json()
+        assert disabled_project["project"]["revision"] == 3
+        assert disabled_project["blueprint"]["entities"][0]["name"] == "contact"
+        assert disabled_project["blueprint"]["modules"][0]["enabled"] is False
+
+        stale = client.put(
+            f"/api/projects/{project_id}/modules/{module.id}/activation",
+            json={
+                "enabled": True,
+                "expected_revision": installed["project"]["revision"],
+                "confirm_changes": True,
+            },
+        )
+        assert stale.status_code == 409
+
+        enabled_plan = client.get(
+            f"/api/projects/{project_id}/modules/{module.id}/activation-plan?enabled=true"
+        )
+        assert enabled_plan.status_code == 200
+        enabled = client.put(
+            f"/api/projects/{project_id}/modules/{module.id}/activation",
+            json={
+                "enabled": True,
+                "expected_revision": disabled_project["project"]["revision"],
+                "confirm_changes": True,
+            },
+        )
+        assert enabled.status_code == 200
+        assert enabled.json()["blueprint"]["modules"][0]["enabled"] is True
+
+
+def test_module_activation_blocks_external_references_and_active_dependents(tmp_path):
+    contacts = _installable_module()
+    crm = _installable_module(
+        "business.crm",
+        dependencies=[{"id": contacts.id, "version": contacts.version}],
+        entity="client",
+    )
+    store = ProjectStore(tmp_path / "projects.sqlite3")
+    registry = ModuleRegistry(manifests=[contacts, crm], runtime_version="0.2.0")
+    with TestClient(create_app(project_store=store, module_registry=registry)) as client:
+        project = client.post("/api/projects", json={"blueprint": _draft_blueprint()}).json()
+        installed = _install_module(client, project, crm).json()
+        project_id = project["project"]["id"]
+
+        dependent = client.get(
+            f"/api/projects/{project_id}/modules/{contacts.id}/activation-plan?enabled=false"
+        )
+        assert dependent.status_code == 409
+        assert crm.id in dependent.json()["detail"]
+
+        changed = installed["blueprint"]
+        changed["roles"][0]["permissions"] = [
+            {"entity": "client", "actions": ["read"], "scope": "all"}
+        ]
+        saved = client.put(
+            f"/api/projects/{project_id}",
+            json={"blueprint": changed, "expected_revision": installed["project"]["revision"]},
+        )
+        assert saved.status_code == 200
+        external_reference = client.get(
+            f"/api/projects/{project_id}/modules/{crm.id}/activation-plan?enabled=false"
+        )
+        assert external_reference.status_code == 409
+        assert "uprawnienie wskazuje" in external_reference.json()["detail"].lower()
+
+
+def test_module_activation_refuses_legacy_pins_without_contribution_inventory(tmp_path):
+    module = _installable_module()
+    store = ProjectStore(tmp_path / "projects.sqlite3")
+    registry = ModuleRegistry(manifests=[module], runtime_version="0.2.0")
+    with TestClient(
+        create_app(
+            project_store=store,
+            module_registry=registry,
+        )
+    ) as client:
+        legacy = _draft_blueprint()
+        legacy["entities"] = [item.model_dump(mode="json") for item in module.exports.entities]
+        legacy["modules"] = [
+            {
+                "id": module.id,
+                "version": module.version,
+                "manifest_sha256": registry.fingerprint(module),
+                "configuration": {},
+                "contributions": None,
+            }
+        ]
+        project = client.post("/api/projects", json={"blueprint": legacy}).json()
+
+        plan = client.get(
+            f"/api/projects/{project['project']['id']}/modules/{module.id}/activation-plan?enabled=false"
+        )
+        assert plan.status_code == 409
+        assert "spisu" in plan.json()["detail"]
+
+
+def test_module_detach_removes_only_pin_and_retains_all_project_content(tmp_path):
+    module = _installable_module()
+    store = ProjectStore(tmp_path / "projects.sqlite3")
+    registry = ModuleRegistry(manifests=[module], runtime_version="0.2.0")
+    with TestClient(create_app(project_store=store, module_registry=registry)) as client:
+        project = client.post("/api/projects", json={"blueprint": _draft_blueprint()}).json()
+        installed = _install_module(client, project, module).json()
+        project_id = project["project"]["id"]
+        original_content = {
+            key: installed["blueprint"][key]
+            for key in ("entities", "pages", "roles", "workflows")
+        }
+
+        plan = client.get(f"/api/projects/{project_id}/modules/{module.id}/detach-plan")
+        assert plan.status_code == 200
+        assert plan.json()["detachment"]["retained_contributions"]["entities"] == ["contact"]
+        assert plan.json()["detachment"]["data_preserved"] is True
+        assert plan.json()["detachment"]["ownership_known"] is True
+
+        unconfirmed = client.put(
+            f"/api/projects/{project_id}/modules/{module.id}/detach",
+            json={"expected_revision": installed["project"]["revision"]},
+        )
+        assert unconfirmed.status_code == 422
+
+        detached = client.put(
+            f"/api/projects/{project_id}/modules/{module.id}/detach",
+            json={
+                "expected_revision": installed["project"]["revision"],
+                "confirm_changes": True,
+            },
+        )
+        assert detached.status_code == 200
+        result = detached.json()
+        assert result["project"]["revision"] == installed["project"]["revision"] + 1
+        assert result["blueprint"]["modules"] == []
+        assert {key: result["blueprint"][key] for key in original_content} == original_content
+        assert result["detachment"]["data_preserved"] is True
+
+
+def test_module_detach_does_not_infer_legacy_contribution_ownership(tmp_path):
+    module = _installable_module()
+    store = ProjectStore(tmp_path / "projects.sqlite3")
+    registry = ModuleRegistry(manifests=[module], runtime_version="0.2.0")
+    with TestClient(create_app(project_store=store, module_registry=registry)) as client:
+        project = client.post("/api/projects", json={"blueprint": _draft_blueprint()}).json()
+        installed = _install_module(client, project, module).json()
+        project_id = project["project"]["id"]
+        legacy_blueprint = copy.deepcopy(installed["blueprint"])
+        legacy_blueprint["modules"][0]["contributions"] = None
+        store.save(
+            project_id,
+            legacy_blueprint,
+            installed["project"]["revision"],
+            "Seed legacy pin without ownership inventory",
+            allow_module_changes=True,
+        )
+
+        plan = client.get(f"/api/projects/{project_id}/modules/{module.id}/detach-plan")
+        assert plan.status_code == 200
+        detachment = plan.json()["detachment"]
+        assert detachment["ownership_known"] is False
+        assert detachment["retained_contributions"] is None
+        assert detachment["retained_entities"] == []
+
+
+def test_module_detach_blocks_pinned_dependents_and_disabled_modules(tmp_path):
+    contacts = _installable_module()
+    crm = _installable_module(
+        "business.crm",
+        dependencies=[{"id": contacts.id, "version": contacts.version}],
+        entity="client",
+    )
+    store = ProjectStore(tmp_path / "projects.sqlite3")
+    registry = ModuleRegistry(manifests=[contacts, crm], runtime_version="0.2.0")
+    with TestClient(create_app(project_store=store, module_registry=registry)) as client:
+        project = client.post("/api/projects", json={"blueprint": _draft_blueprint()}).json()
+        installed = _install_module(client, project, crm).json()
+        project_id = project["project"]["id"]
+
+        dependency = client.get(f"/api/projects/{project_id}/modules/{contacts.id}/detach-plan")
+        assert dependency.status_code == 409
+        assert crm.id in dependency.json()["detail"]
+
+        disabled = client.put(
+            f"/api/projects/{project_id}/modules/{crm.id}/activation",
+            json={
+                "enabled": False,
+                "expected_revision": installed["project"]["revision"],
+                "confirm_changes": True,
+            },
+        )
+        assert disabled.status_code == 200
+        inactive_detach = client.get(
+            f"/api/projects/{project_id}/modules/{crm.id}/detach-plan"
+        )
+        assert inactive_detach.status_code == 409
+        assert "Najpierw włącz moduł" in inactive_detach.json()["detail"]
+
+
+def test_generic_project_save_cannot_bypass_module_activation_plan(tmp_path):
+    module = _installable_module()
+    store = ProjectStore(tmp_path / "projects.sqlite3")
+    with TestClient(
+        create_app(
+            project_store=store,
+            module_registry=ModuleRegistry(manifests=[module], runtime_version="0.2.0"),
+        )
+    ) as client:
+        project = client.post("/api/projects", json={"blueprint": _draft_blueprint()}).json()
+        installed = _install_module(client, project, module).json()
+        changed = copy.deepcopy(installed["blueprint"])
+        changed["modules"][0]["enabled"] = False
+        response = client.put(
+            f"/api/projects/{project['project']['id']}",
+            json={"blueprint": changed, "expected_revision": installed["project"]["revision"]},
+        )
+
+        assert response.status_code == 409
+        assert "operacji z katalogu modułów" in response.json()["detail"]
+        persisted = client.get(f"/api/projects/{project['project']['id']}").json()
+        assert persisted["blueprint"] == installed["blueprint"]
+        assert persisted["project"]["revision"] == installed["project"]["revision"]
+
+        detached = copy.deepcopy(installed["blueprint"])
+        detached["modules"] = []
+        bypass_detach = client.put(
+            f"/api/projects/{project['project']['id']}",
+            json={"blueprint": detached, "expected_revision": installed["project"]["revision"]},
+        )
+        assert bypass_detach.status_code == 409

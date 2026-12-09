@@ -15,6 +15,8 @@ from core.blueprint import (
     Action,
     Blueprint,
     BlueprintMeta,
+    BlueprintModule,
+    BlueprintModuleContributions,
     Entity,
     EntityField,
     FieldType,
@@ -27,7 +29,8 @@ from core.blueprint import (
     WorkflowCondition,
     WorkflowTrigger,
 )
-from runtime.api import RuntimeConfig
+from runtime.api import RuntimeConfig, prepare_runtime
+from runtime.modules import active_runtime_blueprint
 from runtime.permissions import RuntimePrincipal
 from runtime.records import RecordStore
 from runtime.schema import (
@@ -147,6 +150,49 @@ def test_apply_schema_creates_tables_and_records_blueprint_hash(blueprint, engin
     with engine.connect() as connection:
         hashes = connection.execute(select(ledger.c.blueprint_hash)).scalars().all()
     assert hashes == [blueprint_fingerprint(blueprint)]
+
+
+def test_disabled_module_hides_runtime_api_and_preserves_existing_entity_data(engine):
+    blueprint = Blueprint(
+        meta=BlueprintMeta(name="Moduł z danymi"),
+        entities=[
+            Entity(
+                name="contact",
+                label="Kontakt",
+                fields=[EntityField(name="name", label="Nazwa", type=FieldType.TEXT)],
+            )
+        ],
+        roles=[Role(name="admin", label="Administrator", admin=True)],
+        modules=[
+            BlueprintModule(
+                id="business.contacts",
+                version="1.0.0",
+                manifest_sha256="a" * 64,
+                enabled=False,
+                contributions=BlueprintModuleContributions(entities=["contact"]),
+            )
+        ],
+    )
+    principal = RuntimePrincipal(role="admin", user_id="tester")
+    apply_schema(engine, blueprint)
+    RecordStore(blueprint, engine).create("contact", {"name": "Zachować"}, principal)
+
+    effective = active_runtime_blueprint(blueprint)
+    assert effective.entities == []
+    assert effective.modules == []
+    config = RuntimeConfig(
+        blueprint=blueprint,
+        engine=engine,
+        principal_dependency=lambda: principal,
+        migrate_on_startup=False,
+    )
+    prepare_runtime(config)
+    contact_table = Table("contact", MetaData(), autoload_with=engine)
+    with engine.connect() as connection:
+        assert connection.execute(select(contact_table.c.name)).scalar_one() == "Zachować"
+
+    with TestClient(create_app(config, serve_builder_ui=False)) as client:
+        assert client.get("/api/runtime/contact").status_code == 404
 
 
 def test_apply_schema_is_idempotent(blueprint, engine):

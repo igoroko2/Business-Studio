@@ -105,6 +105,7 @@ def test_bundled_crm_module_is_discoverable_and_installable_into_preview(tmp_pat
                 "id": CRM_ID,
                 "version": CRM_VERSION,
                 "manifest_sha256": expected_fingerprint,
+                    "enabled": True,
                 "configuration": {},
                 "contributions": {
                     "entities": [

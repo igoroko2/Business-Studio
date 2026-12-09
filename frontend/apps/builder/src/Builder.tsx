@@ -38,7 +38,9 @@ import {
 } from "./templates";
 import {
   configureModule as configureModuleInProject,
+  detachModule as detachModuleFromProject,
   installModule as installModuleToProject,
+  setModuleActivation as setModuleActivationInProject,
   upgradeModule as upgradeModuleInProject,
   type ModuleInstallConfiguration,
 } from "./modules";
@@ -730,6 +732,112 @@ export function Builder({ initial }: { initial?: Blueprint }) {
     }
   }
 
+  async function activateProjectModule(
+    moduleId: string,
+    enabled: boolean,
+    reviewedRevision: number,
+  ): Promise<void> {
+    const project = activeProjectRef.current;
+    if (!project) throw new Error("Najpierw utwórz lub otwórz zapisany projekt.");
+    if (saveStatus === "conflict" || moduleInstallConflictRef.current) {
+      throw new Error("Najpierw rozwiąż konflikt wersji projektu.");
+    }
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const snapshot = stateRef.current.blueprint;
+    await queueSave(project.id, snapshot);
+    if (activeProjectRef.current?.id !== project.id || stateRef.current.blueprint !== snapshot) {
+      throw new Error("Projekt zmienił się podczas zapisu. Sprawdź plan zmiany modułu ponownie.");
+    }
+    const expectedRevision = revisionsRef.current.get(project.id);
+    if (expectedRevision === undefined) throw new Error("Nie znam aktualnej wersji projektu.");
+    if (expectedRevision !== reviewedRevision) {
+      throw new Error("Projekt zmienił się od przygotowania planu. Sprawdź plan ponownie.");
+    }
+    const saved = await setModuleActivationInProject(
+      project.id,
+      moduleId,
+      enabled,
+      reviewedRevision,
+    );
+    revisionsRef.current.set(saved.project.id, saved.project.revision);
+    setProjects((current) =>
+      current.map((item) => (item.id === saved.project.id ? saved.project : item)),
+    );
+    if (activeProjectRef.current?.id === project.id) {
+      activeProjectRef.current = saved.project;
+      setActiveProject(saved.project);
+      if (stateRef.current.blueprint === snapshot) {
+        setBaselineEntities(saved.blueprint.entities);
+        dispatch({ type: "load", blueprint: saved.blueprint });
+        setSaveError(null);
+        setSaveStatus("saved");
+      } else {
+        moduleInstallConflictRef.current = true;
+        if (saveTimerRef.current !== null) {
+          window.clearTimeout(saveTimerRef.current);
+          saveTimerRef.current = null;
+        }
+        setSaveError(
+          "Stan modułu zapisano na serwerze, ale edytor zmienił się podczas operacji. Wczytaj wersję serwera i ponownie zastosuj lokalne zmiany.",
+        );
+        setSaveStatus("conflict");
+      }
+    }
+  }
+
+  async function detachProjectModule(
+    moduleId: string,
+    reviewedRevision: number,
+  ): Promise<void> {
+    const project = activeProjectRef.current;
+    if (!project) throw new Error("Najpierw utwórz lub otwórz zapisany projekt.");
+    if (saveStatus === "conflict" || moduleInstallConflictRef.current) {
+      throw new Error("Najpierw rozwiąż konflikt wersji projektu.");
+    }
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const snapshot = stateRef.current.blueprint;
+    await queueSave(project.id, snapshot);
+    if (activeProjectRef.current?.id !== project.id || stateRef.current.blueprint !== snapshot) {
+      throw new Error("Projekt zmienił się podczas zapisu. Sprawdź plan odłączenia ponownie.");
+    }
+    const expectedRevision = revisionsRef.current.get(project.id);
+    if (expectedRevision === undefined) throw new Error("Nie znam aktualnej wersji projektu.");
+    if (expectedRevision !== reviewedRevision) {
+      throw new Error("Projekt zmienił się od przygotowania planu. Sprawdź plan ponownie.");
+    }
+    const saved = await detachModuleFromProject(project.id, moduleId, reviewedRevision);
+    revisionsRef.current.set(saved.project.id, saved.project.revision);
+    setProjects((current) =>
+      current.map((item) => (item.id === saved.project.id ? saved.project : item)),
+    );
+    if (activeProjectRef.current?.id === project.id) {
+      activeProjectRef.current = saved.project;
+      setActiveProject(saved.project);
+      if (stateRef.current.blueprint === snapshot) {
+        setBaselineEntities(saved.blueprint.entities);
+        dispatch({ type: "load", blueprint: saved.blueprint });
+        setSaveError(null);
+        setSaveStatus("saved");
+      } else {
+        moduleInstallConflictRef.current = true;
+        if (saveTimerRef.current !== null) {
+          window.clearTimeout(saveTimerRef.current);
+          saveTimerRef.current = null;
+        }
+        setSaveError(
+          "Moduł odłączono na serwerze, ale edytor zmienił się podczas operacji. Wczytaj wersję serwera i ponownie zastosuj lokalne zmiany.",
+        );
+        setSaveStatus("conflict");
+      }
+    }
+  }
+
   async function openProjectHistory() {
     const project = activeProjectRef.current;
     if (!project) return;
@@ -1084,6 +1192,8 @@ export function Builder({ initial }: { initial?: Blueprint }) {
               onInstall={installProjectModule}
               onUpgrade={upgradeProjectModule}
               onConfigure={configureProjectModule}
+              onActivation={activateProjectModule}
+              onDetach={detachProjectModule}
             />
           </main>
         ) : mode === "data" ? (

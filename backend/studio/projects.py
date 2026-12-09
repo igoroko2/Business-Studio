@@ -50,6 +50,10 @@ class ProjectArchived(ProjectError):
     """The project was archived and must be restored before editing."""
 
 
+class ModuleLifecycleRequired(ProjectError):
+    """Module pins may only change through the reviewed module lifecycle API."""
+
+
 class InvalidProjectBlueprint(ProjectError):
     """The document is not a supported App Blueprint."""
 
@@ -283,6 +287,8 @@ class ProjectStore:
         raw_document: dict[str, Any],
         expected_revision: int,
         note: str,
+        *,
+        allow_module_changes: bool = False,
     ) -> dict[str, Any]:
         document = _blueprint_document(raw_document)
         encoded = _canonical(document)
@@ -301,6 +307,13 @@ class ProjectStore:
             if current_revision != expected_revision:
                 raise ProjectConflict(current_revision)
             current_document = json.loads(row["blueprint_json"])
+            if (
+                not allow_module_changes
+                and current_document.get("modules", []) != document.get("modules", [])
+            ):
+                raise ModuleLifecycleRequired(
+                    "Zmiany przypiętych modułów wymagają podglądu i operacji z katalogu modułów."
+                )
             if current_document != document:
                 next_revision = current_revision + 1
                 connection.execute(
@@ -373,7 +386,13 @@ class ProjectStore:
             if source is None:
                 raise ProjectNotFound("Nie znaleziono wskazanej wersji projektu.")
             document = json.loads(source["blueprint_json"])
-            if document == json.loads(row["blueprint_json"]):
+            current_document = json.loads(row["blueprint_json"])
+            if document.get("modules", []) != current_document.get("modules", []):
+                raise ModuleLifecycleRequired(
+                    "Przywrócenie zmieniłoby stan przypiętych modułów. "
+                    "Najpierw użyj kontrolowanej operacji w katalogu modułów."
+                )
+            if document == current_document:
                 return self._detail(row)
             next_revision = expected_revision + 1
             encoded = _canonical(document)
@@ -456,6 +475,8 @@ def create_projects_router(store: ProjectStore) -> APIRouter:
                 status_code=409,
                 detail={"message": str(error), "current_revision": error.current_revision},
             ) from error
+        except ModuleLifecycleRequired as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
         except InvalidProjectBlueprint as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
 
@@ -488,6 +509,8 @@ def create_projects_router(store: ProjectStore) -> APIRouter:
                 status_code=409,
                 detail={"message": str(error), "current_revision": error.current_revision},
             ) from error
+        except ModuleLifecycleRequired as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
 
     @router.patch("/{project_id}/archive")
     def archive_project(project_id: str, request: ProjectArchiveRequest) -> dict[str, Any]:

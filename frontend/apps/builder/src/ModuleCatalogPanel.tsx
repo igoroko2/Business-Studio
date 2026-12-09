@@ -2,12 +2,16 @@ import { useEffect, useMemo, useState } from "react";
 
 import {
   fetchModuleCatalog,
+  fetchModuleActivationPlan,
+  fetchModuleDetachPlan,
   fetchModuleInstallPlan,
   fetchModuleUpgradePlan,
   filterModuleCatalog,
   type ModuleCatalogEntry,
   type ModuleInstallConfiguration,
   type ModuleInstallPlan,
+  type ModuleActivationPlan,
+  type ModuleDetachPlan,
   type ModuleManifest,
   type ModuleUpgradePlan,
 } from "./modules";
@@ -29,6 +33,12 @@ type ModuleCatalogPanelProps = {
     configuration: Record<string, string | number | boolean | null>,
     expectedRevision: number,
   ) => Promise<void>;
+  onActivation?: (
+    moduleId: string,
+    enabled: boolean,
+    expectedRevision: number,
+  ) => Promise<void>;
+  onDetach?: (moduleId: string, expectedRevision: number) => Promise<void>;
 };
 
 type ModuleCatalogPanelStateProps = Omit<ModuleCatalogPanelProps, "initialCatalog"> & {
@@ -91,6 +101,8 @@ function ModuleCatalogPanelState({
   onInstall,
   onUpgrade,
   onConfigure,
+  onActivation,
+  onDetach,
   catalog,
   loading,
   catalogError,
@@ -116,6 +128,18 @@ function ModuleCatalogPanelState({
   const [configurationBusy, setConfigurationBusy] = useState<string | null>(null);
   const [configurationError, setConfigurationError] = useState<{ key: string; message: string } | null>(null);
   const [configurationMessage, setConfigurationMessage] = useState<{ key: string; message: string } | null>(null);
+  const [activationPlan, setActivationPlan] = useState<ModuleActivationPlan | null>(null);
+  const [activationFor, setActivationFor] = useState<string | null>(null);
+  const [activationBusy, setActivationBusy] = useState<string | null>(null);
+  const [activationError, setActivationError] = useState<{ key: string; message: string } | null>(null);
+  const [activationMessage, setActivationMessage] = useState<{ key: string; message: string } | null>(null);
+  const [confirmActivation, setConfirmActivation] = useState(false);
+  const [detachPlan, setDetachPlan] = useState<ModuleDetachPlan | null>(null);
+  const [detachFor, setDetachFor] = useState<string | null>(null);
+  const [detachBusy, setDetachBusy] = useState<string | null>(null);
+  const [detachError, setDetachError] = useState<{ key: string; message: string } | null>(null);
+  const [detachMessage, setDetachMessage] = useState<{ key: string; message: string } | null>(null);
+  const [confirmDetach, setConfirmDetach] = useState(false);
 
   const modules = catalog?.modules ?? [];
   const categories = useMemo(
@@ -188,6 +212,108 @@ function ModuleCatalogPanelState({
       });
     } finally {
       setUpgradeBusy(null);
+    }
+  }
+
+  async function showActivationPlan(entry: ModuleCatalogEntry, enabled: boolean) {
+    if (!activeProject) return;
+    const key = `${entry.manifest.id}@${entry.manifest.version}`;
+    setActivationBusy(key);
+    setActivationError(null);
+    setActivationMessage(null);
+    setActivationPlan(null);
+    setActivationFor(key);
+    setConfirmActivation(false);
+    try {
+      setActivationPlan(await fetchModuleActivationPlan(
+        activeProject.id,
+        entry.manifest.id,
+        enabled,
+      ));
+    } catch (reason) {
+      setActivationError({
+        key,
+        message: reason instanceof Error ? reason.message : "Nie udało się przygotować zmiany modułu.",
+      });
+    } finally {
+      setActivationBusy(null);
+    }
+  }
+
+  async function applyActivation(entry: ModuleCatalogEntry, selectedPlan: ModuleActivationPlan) {
+    if (!activeProject || !onActivation || !confirmActivation) return;
+    const key = `${entry.manifest.id}@${entry.manifest.version}`;
+    setActivationBusy(key);
+    setActivationError(null);
+    setActivationMessage(null);
+    try {
+      await onActivation(
+        entry.manifest.id,
+        selectedPlan.activation.enabled,
+        selectedPlan.project_revision,
+      );
+      setActivationMessage({
+        key,
+        message: selectedPlan.activation.enabled
+          ? "Moduł włączono w zapisanym szkicu."
+          : "Moduł wyłączono w szkicu; definicje i dane encji pozostały zachowane.",
+      });
+      setActivationFor(null);
+      setActivationPlan(null);
+    } catch (reason) {
+      setActivationError({
+        key,
+        message: reason instanceof Error ? reason.message : "Nie udało się zmienić stanu modułu.",
+      });
+    } finally {
+      setActivationBusy(null);
+    }
+  }
+
+  async function showDetachPlan(entry: ModuleCatalogEntry) {
+    if (!activeProject) return;
+    const key = `${entry.manifest.id}@${entry.manifest.version}`;
+    setDetachBusy(key);
+    setDetachError(null);
+    setDetachMessage(null);
+    setActivationFor(null);
+    setActivationPlan(null);
+    setDetachFor(key);
+    setDetachPlan(null);
+    setConfirmDetach(false);
+    try {
+      setDetachPlan(await fetchModuleDetachPlan(activeProject.id, entry.manifest.id));
+    } catch (reason) {
+      setDetachError({
+        key,
+        message: reason instanceof Error ? reason.message : "Nie udało się przygotować odłączenia modułu.",
+      });
+    } finally {
+      setDetachBusy(null);
+    }
+  }
+
+  async function applyDetach(entry: ModuleCatalogEntry, selectedPlan: ModuleDetachPlan) {
+    if (!activeProject || !onDetach || !confirmDetach) return;
+    const key = `${entry.manifest.id}@${entry.manifest.version}`;
+    setDetachBusy(key);
+    setDetachError(null);
+    setDetachMessage(null);
+    try {
+      await onDetach(entry.manifest.id, selectedPlan.project_revision);
+      setDetachMessage({
+        key,
+        message: "Moduł odłączono. Jego elementy i dane pozostają w projekcie, ale nie będą już aktualizowane z katalogu.",
+      });
+      setDetachFor(null);
+      setDetachPlan(null);
+    } catch (reason) {
+      setDetachError({
+        key,
+        message: reason instanceof Error ? reason.message : "Nie udało się odłączyć modułu.",
+      });
+    } finally {
+      setDetachBusy(null);
     }
   }
 
@@ -499,6 +625,7 @@ function ModuleCatalogPanelState({
                         <UpgradeChangeList title="Dodane" changes={upgradePlan.upgrade.added} />
                         <UpgradeChangeList title="Zmienione" changes={upgradePlan.upgrade.updated} />
                         <UpgradeChangeList title="Usuwane" changes={upgradePlan.upgrade.removed} />
+                        <PreservedCustomizationList changes={upgradePlan.upgrade.preserved_customizations} />
                         <label className="bs-module-upgrade-confirm">
                           <input
                             type="checkbox"
@@ -530,7 +657,7 @@ function ModuleCatalogPanelState({
                         {configurationFor === key && (
                           <div className="bs-module-plan" aria-label="Konfiguracja przypiętego modułu">
                             <strong>Ustawienia modułu</strong>
-                            <small>Wartości zapisują się w Blueprint. Moduł wykorzysta je w Runtime tylko wtedy, gdy ma jawnie zdefiniowaną obsługę tych ustawień.</small>
+                            <small>Powiązane ustawienia trafiają do zwykłych właściwości Blueprintu i są renderowane przez Runtime. Ustawienia bez jawnego powiązania pozostają zapisane, ale nie zmieniają działania aplikacji.</small>
                             <ConfigurationFields
                               manifest={manifest}
                               values={configurationDraft[manifest.id] ?? {}}
@@ -553,8 +680,116 @@ function ModuleCatalogPanelState({
                         )}
                       </>
                     )}
+                    {pinned?.version === manifest.version && (
+                      <>
+                        <p className="bs-module-availability is-ready" role="status">
+                          Runtime: {pinned.enabled === false ? "moduł wyłączony" : "moduł aktywny"}
+                        </p>
+                        <button
+                          type="button"
+                          className="bs-module-plan-button"
+                          disabled={!canInstall || !activeProject || !onActivation || activationBusy === key}
+                          onClick={() => void showActivationPlan(entry, pinned.enabled === false)}
+                        >
+                          {activationBusy === key
+                            ? activationPlan ? "Zmieniam…" : "Sprawdzam wpływ…"
+                            : activationFor === key
+                              ? "Odśwież plan stanu"
+                              : pinned.enabled === false ? "Włącz moduł" : "Wyłącz moduł"}
+                        </button>
+                        {activationFor === key && activationPlan && (
+                          <div className="bs-module-plan" aria-label="Plan zmiany stanu modułu">
+                            <strong>{activationPlan.activation.enabled ? "Plan włączenia" : "Plan wyłączenia"}</strong>
+                            <ul>
+                              {Object.entries(activationPlan.activation.contributions ?? {}).map(([kind, identifiers]) => (
+                                <li key={kind}>{kind}: {identifiers.length ? identifiers.join(", ") : "brak"}</li>
+                              ))}
+                            </ul>
+                            <small>
+                              Zmiana zapisze nową rewizję szkicu. Runtime ukryje wkłady modułu; wyłączenie zachowa definicje encji, tabele i istniejące rekordy. Nie zmienia wdrożonych wydań.
+                            </small>
+                            {activationPlan.activation.retained_entities.length > 0 && (
+                              <p>Dane zachowane dla encji: {activationPlan.activation.retained_entities.join(", ")}.</p>
+                            )}
+                            {activationPlan.activation.requires_confirmation && (
+                              <label className="bs-module-upgrade-confirm">
+                                <input
+                                  type="checkbox"
+                                  checked={confirmActivation}
+                                  onChange={(event) => setConfirmActivation(event.target.checked)}
+                                />
+                                <span>Przejrzałem zakres i zatwierdzam zmianę stanu modułu.</span>
+                              </label>
+                            )}
+                            <button
+                              type="button"
+                              className="bs-module-plan-button"
+                              disabled={!canInstall || activationBusy === key || (activationPlan.activation.requires_confirmation && !confirmActivation)}
+                              onClick={() => void applyActivation(entry, activationPlan)}
+                            >
+                              {activationBusy === key ? "Zapisuję…" : "Zastosuj zmianę w szkicu"}
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    )}
+                    {pinned?.version === manifest.version && pinned.enabled !== false && (
+                      <>
+                        <button
+                          type="button"
+                          className="bs-module-plan-button"
+                          disabled={!activeProject || !onDetach || detachBusy === key}
+                          onClick={() => void showDetachPlan(entry)}
+                        >
+                          {detachBusy === key
+                            ? detachPlan ? "Odłączam…" : "Sprawdzam wpływ…"
+                            : detachFor === key ? "Odśwież plan odłączenia" : "Odłącz moduł"}
+                        </button>
+                        {detachFor === key && detachPlan && (
+                          <div className="bs-module-plan" aria-label="Plan odłączenia modułu">
+                            <strong>Plan odłączenia {manifest.name}</strong>
+                            {detachPlan.detachment.retained_contributions && (
+                              <ul>
+                                {Object.entries(detachPlan.detachment.retained_contributions).map(([kind, identifiers]) => (
+                                  <li key={kind}>{kind}: {identifiers.length ? identifiers.join(", ") : "brak"}</li>
+                                ))}
+                              </ul>
+                            )}
+                            <small>
+                              Usunięty zostanie wyłącznie pin katalogu. Strony, role, workflow, encje, tabele i istniejące rekordy pozostaną w projekcie jako jego zwykłe elementy. Moduł przestanie otrzymywać aktualizacje; ponowne dodanie pakietu może wymagać ręcznego rozwiązania kolizji.
+                            </small>
+                            {!detachPlan.detachment.ownership_known && (
+                              <p>Ten starszy moduł nie ma zapisanego inwentarza własności. Cały projekt pozostanie bez zmian poza usunięciem pinu, ale nie można wiarygodnie wskazać, które elementy pierwotnie dostarczył moduł.</p>
+                            )}
+                            {detachPlan.detachment.retained_entities.length > 0 && (
+                              <p>Dane zachowane dla encji: {detachPlan.detachment.retained_entities.join(", ")}.</p>
+                            )}
+                            <label className="bs-module-upgrade-confirm">
+                              <input
+                                type="checkbox"
+                                checked={confirmDetach}
+                                onChange={(event) => setConfirmDetach(event.target.checked)}
+                              />
+                              <span>Rozumiem, że odłączam aktualizacje modułu, zachowując jego elementy i dane.</span>
+                            </label>
+                            <button
+                              type="button"
+                              className="bs-module-plan-button"
+                              disabled={detachBusy === key || !confirmDetach}
+                              onClick={() => void applyDetach(entry, detachPlan)}
+                            >
+                              {detachBusy === key ? "Zapisuję…" : "Odłącz i zachowaj elementy"}
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    )}
                     {configurationError?.key === key && <p className="bs-module-plan-error" role="alert">{configurationError.message}</p>}
                     {configurationMessage?.key === key && <p className="bs-module-installed" role="status">{configurationMessage.message}</p>}
+                    {activationError?.key === key && <p className="bs-module-plan-error" role="alert">{activationError.message}</p>}
+                    {activationMessage?.key === key && <p className="bs-module-installed" role="status">{activationMessage.message}</p>}
+                    {detachError?.key === key && <p className="bs-module-plan-error" role="alert">{detachError.message}</p>}
+                    {detachMessage?.key === key && <p className="bs-module-installed" role="status">{detachMessage.message}</p>}
                     {upgradeError?.key === key && <p className="bs-module-plan-error" role="alert">{upgradeError.message}</p>}
                     {upgradeMessage?.key === key && <p className="bs-module-installed" role="status">{upgradeMessage.message}</p>}
                     {activePlan && planError?.key === key && (
@@ -673,6 +908,41 @@ function UpgradeChangeList({
       {rows.length === 0
         ? <p>Brak</p>
         : <ul>{rows.map((row) => <li key={`${row.kind}:${row.value}`}>{row.kind}: {row.value}</li>)}</ul>}
+    </div>
+  );
+}
+
+export function PreservedCustomizationList({
+  changes,
+}: {
+  changes: ModuleUpgradePlan["upgrade"]["preserved_customizations"];
+}) {
+  const rows = [
+    ...changes.pages.map((id) =>
+      `Strona ${id}: zachowam układ i treść ze szkicu; zmiany manifestu na tej stronie nie zostaną zastosowane.`,
+    ),
+    ...changes.entities.map((entity) => {
+      const details: string[] = [];
+      if (entity.custom_fields.length) details.push(`pola własne: ${entity.custom_fields.join(", ")}`);
+      if (entity.customized_field_labels.length) {
+        details.push(`etykiety pól: ${entity.customized_field_labels.join(", ")}`);
+      }
+      if (entity.customized_properties.length) {
+        const labels: Record<string, string> = {
+          label: "nazwa encji",
+          label_plural: "nazwa mnoga",
+          display_field: "pole wyświetlane",
+        };
+        details.push(`właściwości: ${entity.customized_properties.map((item) => labels[item] ?? item).join(", ")}`);
+      }
+      if (entity.field_order_preserved) details.push("kolejność pól");
+      return `Encja ${entity.name}: zachowam ${details.join("; ")}.`;
+    }),
+  ];
+  return (
+    <div className="bs-module-upgrade-changes" aria-label="Zachowane dostosowania klienta">
+      <strong>Zachowane dostosowania klienta</strong>
+      {rows.length === 0 ? <p>Brak</p> : <ul>{rows.map((row) => <li key={row}>{row}</li>)}</ul>}
     </div>
   );
 }
