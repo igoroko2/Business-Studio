@@ -1,6 +1,6 @@
 # Etap 9 — Business Modules & Template Library
 
-**Status:** w toku · **Bieżący podetap:** 9.5 — biblioteka szablonów.
+**Status:** w toku · **Bieżący podetap:** 9.6 — import i eksport pakietów szablonów.
 
 ## Kolejność prac
 
@@ -10,7 +10,27 @@
 4. **9.4 CRM referencyjny** — kompletny moduł biznesowy oparty wyłącznie na funkcjach wspieranych przez Blueprint i Runtime, z testami od modelu do Live Preview.
 5. **9.5 Biblioteka szablonów** — szablony z pinned modules i walidacją przed utworzeniem projektu.
 6. **9.6 Import i eksport** — zapis projektu jako szablonu oraz walidowany import/eksport z usuwaniem danych i sekretów.
-7. Kolejne moduły realizować według wartości biznesowej i zależności.
+7. **9.7 Cykl życia modułów** — konfiguracja, aktywacja/dezaktywacja i aktualizacja/odinstalowanie z zachowaniem zmian klienta oraz kontrolą destrukcyjnych skutków.
+8. **9.8 Domknięcie CRM** — tagi, pola własne i audyt operacji danych po uzgodnieniu zgodnych kontraktów Blueprint/Runtime.
+9. Kolejne moduły realizować według wartości biznesowej i zależności.
+
+## 9.6 — przenośne pakiety szablonów
+
+- Dodano ścisły format `business-studio.template` w wersji 1 oparty o pełny Blueprint. Import sprawdza aktualny schemat, możliwość publikacji, dokładne wersje i SHA-256 manifestów modułów oraz kompletny graf zależności.
+- Eksport odbywa się z zapisanego projektu. Zastępuje nazwę/opis projektu nazwą/opisem szablonu, czyści `theme.logo_text` i usuwa domyślne wartości pól encji. Zwraca wyłącznie ścieżki usuniętych wartości.
+- Przed eksportem Builder wymaga jawnego potwierdzenia ręcznego przeglądu. Skan blokuje typowe adresy e-mail i telefony, prywatne IP/hosty, sekrety, tokeny, klucze licencyjne, sekrety w URL, prywatne klucze oraz popularne struktury rekordów. Zawartość JSON nie jest wykonywana.
+- Builder pobiera szablon jako JSON. Import przyjmuje plik do 2 MiB, odrzuca zduplikowane klucze JSON, wymaga potwierdzenia pochodzenia i przeglądu, waliduje pakiet ponownie po stronie serwera i tworzy nowy szkic. Nie nadpisuje istniejącego projektu, nie wykonuje migracji i nie dodaje pliku do zaufanego katalogu manifestów.
+- Ograniczenia: skanowanie jest heurystyczne i nie wykryje każdej nazwy klienta, danych wpisanych jako zwykły tekst ani każdego nieznanego formatu rekordu. Ręczny przegląd Blueprintu przed udostępnieniem pliku pozostaje wymagany. Trwały, użytkownikowy katalog importowanych szablonów nie jest częścią 9.6.
+- Brak indywidualnych kont użytkowników i pełnego `user_id` pozostaje ograniczeniem SEC-02; szablony nie powinny zawierać sekretów ani rzeczywistych danych klientów. Nie zmieniono CCRM, Smart Home Registry, wdrożeń ani baz klientów.
+
+### Weryfikacja 9.6 (lokalna, Windows)
+
+- Backend: **282 passed, 5 skipped**; pominięte testy wymagają `TEST_DATABASE_URL` dla PostgreSQL.
+- Frontend Vitest: **214 passed** w 30 plikach. TypeScript wszystkich czterech projektów i produkcyjne buildy Buildera oraz Runtime UI: zaliczone.
+- Ruff backendu i `git diff --check`: zaliczone.
+- Pozostają ostrzeżenia deprecacyjne z OpenTelemetry i `starlette.testclient`/httpx; Vite wypisuje ostrzeżenie o CJS API.
+- Commit `f9087e0` jest wypchnięty na `codex/stage-9-template-import-export`. GitHub connector odmówił utworzenia draft PR (403 `Resource not accessible by integration`); [porównanie 9.6 z 9.5](https://github.com/igoroko2/Business-Studio/compare/codex/stage-9-template-library...codex/stage-9-template-import-export?expand=1) jest gotowe do ręcznego otwarcia.
+- Nie wykonano GitHub Actions/CI ani ręcznego odbioru w przeglądarce; nie uruchamiano `act` ani testów na fizycznym Raspberry Pi.
 
 ## 9.1 — zrealizowane na bieżącej gałęzi
 
