@@ -24,13 +24,13 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Body, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from core.blueprint import BranchStep, ForEachStep, IntegrationCallStep, TryCatchStep, WorkflowStep
-from core.integrations import IntegrationManifest, IntegrationRegistry
+from core.integrations import IntegrationRegistry
 from core.loader import load_document
 from runtime.modules import active_runtime_blueprint
 from runtime.rest_integrations import RestOriginAllowlist
-from studio.connections import ConnectionErrorBase, ConnectionManager
+from studio.connections import ConnectionManager
 from studio.projects import ProjectNotFound, ProjectStore
+from studio.runtime_integrations import RuntimeIntegrationConfigError, prepare_runtime_integrations
 
 MAX_BLUEPRINT_BYTES = 1_000_000
 MAX_PREVIEWS = 5
@@ -631,20 +631,6 @@ def loaded_blueprint_roles(document: dict[str, Any]):
     return active_runtime_blueprint(result.blueprint).roles
 
 
-def _integration_steps(steps: list[WorkflowStep]):
-    for step in steps:
-        if isinstance(step, IntegrationCallStep):
-            yield step
-        elif isinstance(step, BranchStep):
-            yield from _integration_steps(step.then_steps)
-            yield from _integration_steps(step.else_steps)
-        elif isinstance(step, ForEachStep):
-            yield from _integration_steps(step.steps)
-        elif isinstance(step, TryCatchStep):
-            yield from _integration_steps(step.try_steps)
-            yield from _integration_steps(step.catch_steps)
-
-
 def _preview_rest_runtime(
     blueprint,
     project_id: str | None,
@@ -653,89 +639,22 @@ def _preview_rest_runtime(
     registry: IntegrationRegistry | None,
     origins: RestOriginAllowlist,
 ) -> dict[str, Any]:
-    if registry is None:
-        return {}
-    steps = [
-        step for workflow in blueprint.workflows for step in _integration_steps(workflow.steps)
-    ]
-    rest_steps = []
-    manifests: dict[tuple[str, str], IntegrationManifest] = {}
-    for step in steps:
-        if step.action is None or step.integration_version is None:
-            continue
-        manifest = registry.get(step.integration, step.integration_version)
-        action = (
-            next((item for item in manifest.actions if item.id == step.action), None)
-            if manifest is not None
-            else None
-        )
-        if manifest is not None and action is not None and action.rest is not None:
-            rest_steps.append((step, manifest))
-            manifests[(manifest.id, manifest.version)] = manifest
-    if not rest_steps:
-        return {}
-    if projects is None or connections is None or not project_id:
-        raise PreviewError(
-            "Akcje REST w Live Preview wymagają zapisanego projektu i połączenia testowego."
-        )
+    if project_id and projects is not None:
+        try:
+            projects.get(project_id)
+        except ProjectNotFound as error:
+            raise PreviewError("Nie znaleziono aktywnego projektu Live Preview.") from error
     try:
-        projects.get(project_id)
-    except ProjectNotFound as error:
-        raise PreviewError("Nie znaleziono aktywnego projektu Live Preview.") from error
-    problems = registry.validate_blueprint(blueprint)
-    blocking = [item for item in problems if item["severity"] == "error"]
-    if blocking:
-        raise PreviewError("Konfiguracja akcji REST w Blueprincie jest niepoprawna.")
-    try:
-        test_connections = connections.list(project_id, "test")
-    except (ConnectionErrorBase, ProjectNotFound) as error:
-        raise PreviewError("Nie można odczytać połączeń testowych projektu.") from error
-
-    credentials_by_connection: dict[str, dict[str, str]] = {}
-    origin_map: dict[str, str] = {}
-    for step, manifest in rest_steps:
-        origin = origins.get(manifest.id, manifest.version)
-        if origin is None:
-            raise PreviewError(
-                "Origin tej wersji integracji REST nie znajduje się na allowliście serwera."
-            )
-        if not step.connection_name:
-            raise PreviewError("Wybierz połączenie testowe dla każdej akcji REST.")
-        candidate = next(
-            (
-                item
-                for item in test_connections
-                if item["integration_id"] == manifest.id
-                and item["integration_version"] == manifest.version
-                and item["name"] == step.connection_name
-                and item["enabled"]
-                and item["manifest_status"] == "current"
-            ),
-            None,
+        return prepare_runtime_integrations(
+            blueprint,
+            project_id,
+            connections,
+            registry,
+            origins,
+            environment="test",
         )
-        if candidate is None:
-            raise PreviewError("Nie znaleziono aktywnego połączenia testowego dla akcji REST.")
-        key = f"{manifest.id}@{manifest.version}:{step.connection_name}"
-        if key not in credentials_by_connection:
-            try:
-                credentials_by_connection[key] = connections.run_with_credentials(
-                    candidate["id"],
-                    project_id=project_id,
-                    integration_id=manifest.id,
-                    integration_version=manifest.version,
-                    environment="test",
-                    operation=lambda value: dict(value),
-                )
-            except ConnectionErrorBase as error:
-                raise PreviewError(
-                    "Nie można udostępnić połączenia testowego temu podglądowi."
-                ) from error
-        origin_map[f"{manifest.id}@{manifest.version}"] = origin.rendered
-    return {
-        "credentials_by_connection": credentials_by_connection,
-        "manifests": [item.model_dump(mode="json") for item in manifests.values()],
-        "origins": origin_map,
-    }
+    except RuntimeIntegrationConfigError as error:
+        raise PreviewError(str(error)) from error
 
 
 def create_preview_router(

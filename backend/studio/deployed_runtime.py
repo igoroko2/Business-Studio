@@ -18,6 +18,7 @@ from core.loader import load_document
 from runtime.api import RuntimeConfig
 from runtime.licensing import LicenseManager, TrustStore
 from runtime.permissions import RuntimePrincipal
+from runtime.rest_config import load_rest_integration_actions
 from studio.app import create_app
 from studio.runtime_ui import RuntimeUIFiles
 
@@ -36,6 +37,7 @@ def create_deployed_runtime():
         workflow_activation_file = Path(config["workflow_activation_file"])
         database_url = os.environ["BUSINESS_STUDIO_DB_URL"]
         app_id = config.get("app_id")
+        integration_secrets_file = os.environ.get("BUSINESS_STUDIO_INTEGRATION_SECRETS_FILE")
         trust_store = TrustStore.load(
             Path(os.environ["BUSINESS_STUDIO_LICENSE_TRUST_STORE"]),
             expected_sha256=os.environ.get("BUSINESS_STUDIO_LICENSE_TRUST_STORE_SHA256"),
@@ -48,6 +50,15 @@ def create_deployed_runtime():
     if not loaded.ok or loaded.blueprint is None:
         raise RuntimeError("Blueprint wdrożenia nie przeszedł walidacji.")
     blueprint = loaded.blueprint
+    try:
+        integration_actions = load_rest_integration_actions(
+            config.get("integration_manifests", []),
+            config.get("integration_origins", {}),
+            Path(integration_secrets_file) if integration_secrets_file else None,
+            config_root=config_root,
+        )
+    except (OSError, TypeError, ValueError) as error:
+        raise RuntimeError("Konfiguracja integracji Runtime jest niepoprawna.") from error
     users = auth.get("tokens")
     if not isinstance(users, list) or not users:
         raise RuntimeError("Brakuje tokenów logowania Runtime.")
@@ -95,6 +106,7 @@ def create_deployed_runtime():
             integration_registry=IntegrationRegistry(
                 root=Path(__file__).resolve().parent / "integration_manifests"
             ),
+            integration_actions=integration_actions,
         )
     )
 
