@@ -7,6 +7,7 @@ describe("sekcje Inspectora", () => {
     expect(inspectorSectionForProperty("gap", { type: "number", label: "Odstęp", group: "Układ" })).toBe("layout");
     expect(inspectorSectionForProperty("columns", { type: "field_list", label: "Kolumny" })).toBe("data");
     expect(inspectorSectionForProperty("workflow_id", { type: "workflow", label: "Workflow" })).toBe("actions");
+    expect(inspectorSectionForProperty("workflow_bindings", { type: "workflow_bindings", label: "Parametry", group: "Akcje" })).toBe("actions");
     expect(inspectorSectionForProperty("text", { type: "string", label: "Tekst" })).toBe("general");
   });
 

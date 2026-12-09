@@ -5,6 +5,7 @@
 
 import { createBuiltinRegistry } from "@business-studio/components";
 import {
+  AppIcon,
   emptyBlueprint,
   applicationThemeStyle,
   findNode,
@@ -36,8 +37,11 @@ import {
   type TemplatePackageExportResponse,
 } from "./templates";
 import { installModule as installModuleToProject, type ModuleInstallConfiguration } from "./modules";
+import { ReleasePanel } from "./ReleasePanel";
 import { PropertiesPanel } from "./PropertiesPanel";
 import { ProjectHistoryDialog } from "./ProjectHistoryDialog";
+import { CommandPalette } from "./CommandPalette";
+import type { BuilderCommand } from "./commandPaletteUtils";
 import {
   canSetPageMenuParent,
   createReducer,
@@ -86,6 +90,7 @@ export function Builder({ initial }: { initial?: Blueprint }) {
   const [showTemplateLibrary, setShowTemplateLibrary] = useState(false);
   const [showTemplateImport, setShowTemplateImport] = useState(false);
   const [showTemplateExport, setShowTemplateExport] = useState(false);
+  const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [showProjectHistory, setShowProjectHistory] = useState(false);
   const [historyProject, setHistoryProject] = useState<ProjectSummary | null>(null);
   const [projectRevisions, setProjectRevisions] = useState<ProjectRevision[] | null>(null);
@@ -105,6 +110,7 @@ export function Builder({ initial }: { initial?: Blueprint }) {
   const [previewBlueprintSnapshot, setPreviewBlueprintSnapshot] = useState<string | null>(null);
   const [previewBusy, setPreviewBusy] = useState(false);
   const [previewMessage, setPreviewMessage] = useState<string | null>(null);
+  const [deploymentKey, setDeploymentKey] = useState("");
   const [canvasMenu, setCanvasMenu] = useState<{ x: number; y: number } | null>(null);
   const [layerRevision, setLayerRevision] = useState(0);
   const activeProjectRef = useRef<ProjectSummary | null>(null);
@@ -261,6 +267,16 @@ export function Builder({ initial }: { initial?: Blueprint }) {
 
   useEffect(() => {
     function onShortcut(event: KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setShowCommandPalette((open) => !open);
+        return;
+      }
+      if (event.key === "Escape" && showCommandPalette) {
+        event.preventDefault();
+        setShowCommandPalette(false);
+        return;
+      }
       if (event.key === "Escape" && canvasMenu) {
         event.preventDefault();
         setCanvasMenu(null);
@@ -292,7 +308,7 @@ export function Builder({ initial }: { initial?: Blueprint }) {
     }
     window.addEventListener("keydown", onShortcut);
     return () => window.removeEventListener("keydown", onShortcut);
-  }, [canvasMenu, mode, state.clipboard, state.future.length, state.past.length, state.selectedId, layerRevision, page?.id, hasLockedSelection]);
+  }, [canvasMenu, hasLockedSelection, layerRevision, mode, page?.id, showCommandPalette, state.clipboard, state.future.length, state.past.length, state.selectedId]);
 
   const selectedNode = page && state.selectedId ? findNode(page.root, state.selectedId) : null;
   const selectedLocations = page ? state.selectedIds.map((id) => findParent(page.root, id)) : [];
@@ -691,6 +707,50 @@ export function Builder({ initial }: { initial?: Blueprint }) {
     }
   }
 
+  const commands = useMemo<BuilderCommand[]>(() => {
+    const tools: BuilderCommand[] = [
+      { id: "tool-pages", label: "Otwórz Builder i strony", detail: "Projektowanie Canvas", keywords: ["builder", "canvas", "komponenty", "menu"], run: () => updatePreferences({ mode: "pages" }) },
+      { id: "tool-data", label: "Otwórz model danych", detail: `${state.blueprint.entities.length} encji`, keywords: ["dane", "encje", "pola", "relacje"], run: () => updatePreferences({ mode: "data" }) },
+      { id: "tool-workflows", label: "Otwórz Workflow", detail: `${state.blueprint.workflows?.length ?? 0} automatyzacji`, keywords: ["workflow", "automatyzacje", "warunki"], run: () => updatePreferences({ mode: "workflows" }) },
+      { id: "tool-permissions", label: "Otwórz role i uprawnienia", detail: `${state.blueprint.roles.length} ról`, keywords: ["użytkownicy", "dostęp", "rbac"], run: () => updatePreferences({ mode: "permissions" }) },
+      { id: "tool-theme", label: "Otwórz motyw aplikacji", detail: state.blueprint.theme?.appearance ?? "light", keywords: ["wygląd", "kolory", "logo", "responsywność"], run: () => updatePreferences({ mode: "theme" }) },
+    ];
+    const pages = state.blueprint.pages.map((item): BuilderCommand => ({
+      id: `page-${item.id}`,
+      label: `Otwórz stronę: ${item.title}`,
+      detail: item.path,
+      keywords: ["strona", "menu", "nawigacja"],
+      run: () => {
+        updatePreferences({ mode: "pages" });
+        dispatch({ type: "selectPage", pageId: item.id });
+      },
+    }));
+    const projectCommands = projects.map((project): BuilderCommand => ({
+      id: `project-${project.id}`,
+      label: `Otwórz projekt: ${project.name}`,
+      detail: `Wersja robocza ${project.revision}`,
+      keywords: ["projekt", "aplikacja", "przełącz"],
+      disabled: project.id === activeProject?.id,
+      run: () => { void openProject(project.id); },
+    }));
+    const actions: BuilderCommand[] = [
+      { id: "new-page", label: "Utwórz nową stronę", detail: "Dodaj widok do aplikacji", keywords: ["dodaj", "nawigacja", "menu"], run: () => { updatePreferences({ mode: "pages" }); dispatch({ type: "addPage", title: "Nowa strona" }); } },
+      { id: "new-project", label: "Utwórz nowy projekt", keywords: ["aplikacja", "CRM", "ERP"], run: () => beginCreateProject() },
+      { id: "project-history", label: "Otwórz historię projektu", keywords: ["wersje", "przywróć", "cofnij"], disabled: !activeProject, run: () => { void openProjectHistory(); } },
+      { id: "validate-blueprint", label: "Sprawdź Blueprint", detail: checking ? "Walidacja trwa" : "Zweryfikuj projekt", keywords: ["walidacja", "błędy", "publikacja"], disabled: checking, run: () => { void check(); } },
+      { id: "undo", label: "Cofnij ostatnią zmianę", keywords: ["undo", "historia"], disabled: state.past.length === 0, run: () => dispatch({ type: "undo" }) },
+      { id: "redo", label: "Ponów cofniętą zmianę", keywords: ["redo", "historia"], disabled: state.future.length === 0, run: () => dispatch({ type: "redo" }) },
+      ...(preview
+        ? [
+            { id: "refresh-preview", label: "Odśwież Live Preview", detail: previewBusy ? "Operacja trwa" : "Zbuduj podgląd ponownie", keywords: ["runtime", "testy"], disabled: previewBusy, run: () => { void refreshPreview(); } },
+            { id: "stop-preview", label: "Zatrzymaj Live Preview", keywords: ["runtime", "testy"], disabled: previewBusy, run: () => { void stopPreview(); } },
+          ]
+        : [{ id: "start-preview", label: "Uruchom Live Preview", detail: previewKey.trim() ? "Uruchom izolowany Runtime" : "Najpierw wpisz klucz Preview w pasku narzędzi", keywords: ["runtime", "testy", "podgląd"], disabled: previewBusy || !previewKey.trim(), run: () => { void startPreview(); } }]),
+      { id: "toggle-theme", label: `Włącz motyw ${preferences.theme === "dark" ? "jasny" : "ciemny"}`, keywords: ["wygląd", "dark mode", "jasny", "ciemny"], run: () => updatePreferences({ theme: preferences.theme === "dark" ? "light" : "dark" }) },
+    ];
+    return [...tools, ...projectCommands, ...pages, ...actions];
+  }, [activeProject, checking, preferences.theme, preview, previewBusy, previewKey, projects, state.blueprint, state.future.length, state.past.length]);
+
   if (!initial && workspaceLoading && !activeProject) {
     return (
       <div className="bs-project-home" data-theme={preferences.theme} role="status" aria-live="polite">
@@ -792,6 +852,7 @@ export function Builder({ initial }: { initial?: Blueprint }) {
         activeProject={activeProject}
         saveStatus={activeProject ? saveStatus : "saved"}
         saveError={saveError}
+        onOpenCommandPalette={() => setShowCommandPalette(true)}
         onOpenProject={openProject}
         onCreateProject={() => beginCreateProject()}
         onOpenHistory={() => void openProjectHistory()}
@@ -800,6 +861,7 @@ export function Builder({ initial }: { initial?: Blueprint }) {
         onReloadServerVersion={() => void reloadServerVersion()}
         onRetrySave={() => void retryCurrentSave()}
       />
+      {showCommandPalette && <CommandPalette commands={commands} onClose={() => setShowCommandPalette(false)} />}
       {workspaceError && <p className="bs-workspace-error" role="alert">{workspaceError}</p>}
       <div
         className="bs-layout"
@@ -811,7 +873,7 @@ export function Builder({ initial }: { initial?: Blueprint }) {
         <ToolRail mode={mode} onModeChange={(nextMode) => updatePreferences({ mode: nextMode })} />
         <aside className={`bs-sidebar${preferences.leftPanelCollapsed ? " is-collapsed" : ""}`} aria-label="Panel narzędzia">
           <div className="bs-panel-heading">
-            <strong>{mode === "pages" ? "Strony" : mode === "data" ? "Model danych" : mode === "workflows" ? "Workflow" : mode === "permissions" ? "Uprawnienia" : mode === "modules" ? "Katalog modułów" : "Motyw"}</strong>
+            <strong>{mode === "pages" ? "Strony" : mode === "data" ? "Model danych" : mode === "workflows" ? "Workflow" : mode === "permissions" ? "Uprawnienia" : mode === "modules" ? "Katalog modułów" : mode === "releases" ? "Wydania" : "Motyw"}</strong>
             <button
               type="button"
               aria-label={preferences.leftPanelCollapsed ? "Rozwiń panel narzędzia" : "Zwiń panel narzędzia"}
@@ -874,6 +936,13 @@ export function Builder({ initial }: { initial?: Blueprint }) {
               <p>Wersjonowane pakiety deklaratywne</p>
               <p>Podgląd zgodności i zależności</p>
               <p>Bez uruchamiania kodu modułu</p>
+            </div>
+          ) : mode === "releases" ? (
+            <div className="bs-model-summary">
+              <h4>Publikowanie</h4>
+              <p>Wersje Blueprintu</p>
+              <p>Rejestr wydań</p>
+              <p>Bez wdrażania Runtime</p>
             </div>
           ) : (
             <div className="bs-model-summary">
@@ -940,6 +1009,15 @@ export function Builder({ initial }: { initial?: Blueprint }) {
               onChange={(theme: ApplicationTheme) => dispatch({ type: "setTheme", theme })}
             />
           </main>
+        ) : mode === "releases" ? (
+          <ReleasePanel
+            key={activeProject?.id ?? "no-project"}
+            project={activeProject}
+            blueprint={state.blueprint}
+            apiKey={deploymentKey}
+            onApiKeyChange={setDeploymentKey}
+            blueprintSaved={Boolean(activeProject && saveStatus === "saved")}
+          />
         ) : (
           <main
             id="bs-main-content"
@@ -1009,6 +1087,7 @@ export function Builder({ initial }: { initial?: Blueprint }) {
                   >
                   <RenderView
                     root={editorRoot ?? page.root}
+                    scopeKey={page.id}
                     ctx={{
                   data,
                   entities: state.blueprint.entities,
@@ -1068,7 +1147,7 @@ export function Builder({ initial }: { initial?: Blueprint }) {
         />
         <aside className={`bs-inspector${preferences.inspectorCollapsed ? " is-collapsed" : ""}`} aria-label="Inspektor">
           <div className="bs-panel-heading">
-            {!preferences.inspectorCollapsed && <strong>Właściwości</strong>}
+            {!preferences.inspectorCollapsed && <strong>{mode === "releases" ? "Informacje" : "Właściwości"}</strong>}
             <button
               type="button"
               aria-label={preferences.inspectorCollapsed ? "Rozwiń inspektor" : "Zwiń inspektor"}
@@ -1109,13 +1188,15 @@ export function Builder({ initial }: { initial?: Blueprint }) {
             mode === "data" ? <p className="bs-empty">Pola i relacje edytujesz w modelu danych.</p> :
               mode === "permissions" ? <p className="bs-empty">Uprawnienia konfiguruje się w narzędziu „Uprawnienia”.</p> :
                 mode === "theme" ? <p className="bs-empty">Motyw aplikacji klienta jest częścią Blueprintu. Motyw Buildera zmienia się osobno w górnym pasku.</p> :
-                  mode === "modules" && <p className="bs-empty">Wybierz moduł w katalogu, aby sprawdzić jego manifest i dodać go do bieżącego szkicu.</p>
+                  mode === "modules" ? <p className="bs-empty">Wybierz moduł w katalogu, aby sprawdzić jego manifest i dodać go do bieżącego szkicu.</p> :
+                  mode === "releases" && <p className="bs-empty">Wersja opublikowana jest niezmienną kopią Blueprintu. Wdrożenie to oddzielna operacja.</p>
           )}
           {mode === "pages" && state.selectedIds.length <= 1 && (
             <PropertiesPanel
               registry={registry}
               blueprint={state.blueprint}
               node={selectedNode ?? null}
+              pageRoot={page?.root}
               responsiveViewport={preferences.viewport}
               readOnly={Boolean(selectedNode && isNodeLocked(selectedNode.id))}
               onChange={(name, value) =>
@@ -1207,6 +1288,7 @@ function Toolbar({
   activeProject,
   saveStatus,
   saveError,
+  onOpenCommandPalette,
   onOpenProject,
   onCreateProject,
   onOpenHistory,
@@ -1241,6 +1323,7 @@ function Toolbar({
   activeProject: ProjectSummary | null;
   saveStatus: "loading" | "saved" | "dirty" | "saving" | "error" | "conflict";
   saveError: string | null;
+  onOpenCommandPalette: () => void;
   onOpenProject: (projectId: string) => void;
   onCreateProject: () => void;
   onOpenHistory: () => void;
@@ -1269,6 +1352,17 @@ function Toolbar({
         onChange={(e) => dispatch({ type: "rename", name: e.target.value })}
         aria-label="Nazwa aplikacji"
       />
+      <button
+        id="bs-command-trigger"
+        className="bs-command-trigger"
+        type="button"
+        onClick={onOpenCommandPalette}
+        aria-keyshortcuts="Control+K Meta+K"
+      >
+        <span aria-hidden="true">⌕</span>
+        <span>Szukaj</span>
+        <kbd>Ctrl/⌘ K</kbd>
+      </button>
       {activeProject && (
         <div className="bs-project-picker">
           <select
@@ -1382,12 +1476,13 @@ function ToolRail({
   onModeChange: (mode: BuilderMode) => void;
 }) {
   const tools = [
-    { id: "pages" as const, label: "Builder", icon: "▦" },
-    { id: "data" as const, label: "Dane", icon: "◉" },
-    { id: "workflows" as const, label: "Workflow", icon: "⌘" },
-    { id: "modules" as const, label: "Moduły", icon: "◇" },
-    { id: "permissions" as const, label: "Uprawnienia", icon: "♙" },
-    { id: "theme" as const, label: "Motyw", icon: "◐" },
+    { id: "pages" as const, label: "Builder", icon: "builder" as const },
+    { id: "data" as const, label: "Dane", icon: "data" as const },
+    { id: "workflows" as const, label: "Workflow", icon: "workflow" as const },
+    { id: "modules" as const, label: "Moduły", icon: "inventory" as const },
+    { id: "permissions" as const, label: "Uprawnienia", icon: "permissions" as const },
+    { id: "theme" as const, label: "Motyw", icon: "theme" as const },
+    { id: "releases" as const, label: "Wydania", icon: "file" as const },
   ];
   return (
     <nav className="bs-tool-rail" aria-label="Narzędzia projektu">
@@ -1400,7 +1495,7 @@ function ToolRail({
           onClick={() => onModeChange(tool.id)}
           title={tool.label}
         >
-          <span className="bs-tool-icon" aria-hidden="true">{tool.icon}</span>
+          <span className="bs-tool-icon"><AppIcon name={tool.icon} /></span>
           <span>{tool.label}</span>
         </button>
       ))}
@@ -1570,7 +1665,7 @@ function Pages({
               onClick={() => dispatch({ type: "selectPage", pageId: p.id })}
             >
               <span>
-                {p.menu_icon && <span className="bs-page-icon" aria-hidden="true">{PAGE_MENU_ICONS.find((icon) => icon.id === p.menu_icon)?.glyph}</span>}
+                {p.menu_icon && <span className="bs-page-icon"><AppIcon name={p.menu_icon} /></span>}
                 {p.menu_parent_id && <span className="bs-page-child-mark" aria-hidden="true">↳ </span>}
                 {p.title}
               </span>

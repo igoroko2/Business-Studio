@@ -11,6 +11,15 @@ import type {
 } from "@business-studio/renderer";
 import { useEffect, useState, type FormEvent } from "react";
 import {
+  formatWorkflowRunDate,
+  workflowRunDuration,
+  workflowRunEventLabel,
+  workflowRunStatusLabel,
+  workflowStepLabel,
+  workflowStepStatusLabel,
+} from "./workflowRunPresentation";
+import {
+  collectWorkflowRecordOutputCandidates,
   collectWorkflowScalarOutputNames,
   variableNamesFromReferences,
   workflowReferencesForStep,
@@ -21,13 +30,16 @@ type Role = { name: string; label: string };
 
 function WorkflowOutputsEditor({
   workflow,
+  entities,
   onChange,
 }: {
   workflow: Workflow;
+  entities: Entity[];
   onChange: (outputs: WorkflowOutput[]) => void;
 }) {
   const outputs = workflow.outputs ?? [];
   const variables = collectWorkflowScalarOutputNames(workflow.steps);
+  const recordCandidates = collectWorkflowRecordOutputCandidates(workflow.steps);
   const isManual = workflow.trigger.event === "manual";
 
   function addOutput() {
@@ -36,17 +48,38 @@ function WorkflowOutputsEditor({
     onChange([...outputs, { name: available, label: `Wynik ${outputs.length + 1}` }]);
   }
 
+  function addRecordOutput() {
+    const available = recordCandidates.find((candidate) => !outputs.some((output) => output.name === candidate.name));
+    const entity = entities.find((candidate) => candidate.name === available?.entity);
+    if (!available || !entity || outputs.length >= 25 || !isManual) return;
+    const initialField = entity.fields.find((field) => field.name === entity.display_field) ?? entity.fields[0];
+    onChange([...outputs, {
+      name: available.name,
+      label: `Kolekcja ${outputs.length + 1}`,
+      value_type: "records",
+      entity: entity.name,
+      fields: initialField ? [initialField.name] : [],
+    }]);
+  }
+
   return (
     <section className="bs-workflow-outputs" aria-label={`Wyniki workflow ${workflow.name}`}>
       <h3>Wyniki workflow</h3>
-      <p>Wybierz zmienne dostępne po zakończeniu. W Runtime wyświetlane są tylko wartości skalarne; wyniki nie trafiają do historii wykonań.</p>
+      <p>Wybierz końcowe wyniki. Skalary i jawnie wybrane pola rekordów trafiają tylko do odpowiedzi ręcznego uruchomienia; nie trafiają do historii wykonań.</p>
       {!isManual && outputs.length > 0 && (
         <p className="bs-error" role="alert">Wyniki są dostępne tylko dla workflow ręcznych. Usuń je albo zmień wyzwalacz.</p>
       )}
       {outputs.map((output, index) => {
-        const valid = variables.includes(output.name);
+        const isRecords = output.value_type === "records";
+        const candidates = isRecords ? recordCandidates : variables.map((name) => ({ name, entity: "" }));
+        const valid = candidates.some((candidate) => candidate.name === output.name);
         const usedByOthers = new Set(outputs.filter((_, itemIndex) => itemIndex !== index).map((item) => item.name));
-        const choices = variables.filter((name) => name === output.name || !usedByOthers.has(name));
+        const choices = candidates.filter((candidate) => candidate.name === output.name || !usedByOthers.has(candidate.name));
+        const outputEntity = entities.find((entity) => entity.name === output.entity);
+        const selectedFields = output.fields ?? [];
+        const hasAvailableRecordCandidate = recordCandidates.some((candidate) =>
+          candidate.name === output.name || !usedByOthers.has(candidate.name),
+        );
         return (
           <div className="bs-workflow-output-row" key={index}>
             <label>
@@ -65,12 +98,24 @@ function WorkflowOutputsEditor({
                 aria-label={`Zmienna wyniku ${index + 1}`}
                 aria-invalid={!valid}
                 value={output.name}
-                onChange={(event) => onChange(outputs.map((item, itemIndex) =>
-                  itemIndex === index ? { ...item, name: event.target.value } : item,
-                ))}
+                onChange={(event) => {
+                  const candidate = candidates.find((item) => item.name === event.target.value);
+                  onChange(outputs.map((item, itemIndex) => {
+                    if (itemIndex !== index || !candidate) return item;
+                    if (!isRecords) return { ...item, name: candidate.name };
+                    const entity = entities.find((item) => item.name === candidate.entity);
+                    const initialField = entity?.fields.find((field) => field.name === entity.display_field) ?? entity?.fields[0];
+                    return {
+                      ...item,
+                      name: candidate.name,
+                      entity: candidate.entity,
+                      fields: item.entity === candidate.entity ? item.fields : initialField ? [initialField.name] : [],
+                    };
+                  }));
+                }}
               >
-                {!valid && <option value={output.name} disabled>{output.name} — nie jest bezpieczną zmienną skalarną końcową</option>}
-                {choices.map((name) => <option key={name} value={name}>{name}</option>)}
+                {!valid && <option value={output.name} disabled>{output.name} — niedostępna zmienna końcowa</option>}
+                {choices.map((candidate) => <option key={candidate.name} value={candidate.name}>{candidate.name}</option>)}
               </select>
             </label>
             <label>
@@ -78,18 +123,70 @@ function WorkflowOutputsEditor({
               <select
                 aria-label={`Typ wyniku ${index + 1}`}
                 value={output.value_type ?? "text"}
-                onChange={(event) => onChange(outputs.map((item, itemIndex) =>
-                  itemIndex === index
-                    ? { ...item, value_type: event.target.value as WorkflowOutput["value_type"] }
-                    : item,
-                ))}
+                onChange={(event) => {
+                  const valueType = event.target.value as WorkflowOutput["value_type"];
+                  if (valueType === "records") {
+                    const candidate = recordCandidates.find((item) =>
+                      item.name === output.name || !usedByOthers.has(item.name),
+                    );
+                    const entity = entities.find((item) => item.name === candidate?.entity);
+                    const initialField = entity?.fields.find((field) => field.name === entity.display_field) ?? entity?.fields[0];
+                    onChange(outputs.map((item, itemIndex) => itemIndex === index
+                      ? {
+                          ...item,
+                          name: candidate?.name ?? item.name,
+                          value_type: "records",
+                          entity: candidate?.entity,
+                          fields: initialField ? [initialField.name] : [],
+                        }
+                      : item));
+                  } else {
+                    const available = variables.find((name) =>
+                      name === output.name || !usedByOthers.has(name),
+                    );
+                    onChange(outputs.map((item, itemIndex) => itemIndex === index
+                      ? {
+                          ...item,
+                          name: available ?? item.name,
+                          value_type: valueType,
+                          entity: undefined,
+                          fields: undefined,
+                        }
+                      : item));
+                  }
+                }}
               >
                 <option value="text">Tekst</option>
                 <option value="number">Liczba</option>
                 <option value="boolean">Tak/Nie</option>
                 <option value="date">Data</option>
+                <option value="records" disabled={!hasAvailableRecordCandidate}>Kolekcja rekordów</option>
               </select>
             </label>
+            {isRecords && outputEntity && (
+              <fieldset className="bs-workflow-output-fields">
+                <legend>Pola udostępniane komponentom (maks. 20)</legend>
+                {outputEntity.fields.map((field) => (
+                  <label key={field.name}>
+                    <input
+                      type="checkbox"
+                      checked={selectedFields.includes(field.name)}
+                      disabled={!selectedFields.includes(field.name) && selectedFields.length >= 20}
+                      onChange={(event) => onChange(outputs.map((item, itemIndex) => {
+                        if (itemIndex !== index) return item;
+                        const nextFields = event.target.checked
+                          ? [...selectedFields, field.name]
+                          : selectedFields.filter((name) => name !== field.name);
+                        return { ...item, fields: nextFields };
+                      }))}
+                    />
+                    {field.label || field.name} <code>{field.name}</code>
+                  </label>
+                ))}
+                {selectedFields.length === 0 && <small role="alert">Wybierz co najmniej jedno pole.</small>}
+                {!outputEntity.fields.length && <small>Encja nie ma pól do udostępnienia.</small>}
+              </fieldset>
+            )}
             <button type="button" className="bs-danger" aria-label={`Usuń wynik ${output.label}`} onClick={() =>
               onChange(outputs.filter((_, itemIndex) => itemIndex !== index))
             }>
@@ -98,12 +195,21 @@ function WorkflowOutputsEditor({
           </div>
         );
       })}
-      {variables.length === 0 && (
-        <p className="bs-feature-note">Ustaw zmienną tekstową, liczbową lub logiczną poza pętlą. Wynik musi być dostępny po każdej ścieżce.</p>
+      {variables.length === 0 && recordCandidates.length === 0 && (
+        <p className="bs-feature-note">Ustaw zmienną skalarną lub dodaj query_records poza pętlą. Wynik musi być dostępny po każdej ścieżce.</p>
       )}
       <button type="button" onClick={addOutput} disabled={!isManual || outputs.length >= 25 || variables.every((name) => outputs.some((output) => output.name === name))}>
         + Dodaj wynik
       </button>
+      {recordCandidates.length > 0 && (
+        <button
+          type="button"
+          onClick={addRecordOutput}
+          disabled={!isManual || outputs.length >= 25 || recordCandidates.every((candidate) => outputs.some((output) => output.name === candidate.name))}
+        >
+          + Dodaj kolekcję rekordów
+        </button>
+      )}
     </section>
   );
 }
@@ -338,6 +444,7 @@ export function WorkflowPanel({
           />
           <WorkflowOutputsEditor
             workflow={workflow}
+            entities={entities}
             onChange={(outputs) => update(index, { outputs })}
           />
           {workflow.trigger.event === "manual" && (
@@ -381,7 +488,7 @@ export function WorkflowPanel({
   );
 }
 
-type WorkflowRunStep = { type?: string; status?: string };
+type WorkflowRunStep = { type?: string; name?: string; entity?: string; status?: string };
 type WorkflowRun = {
   id: number;
   workflow_id: string;
@@ -389,6 +496,7 @@ type WorkflowRun = {
   event?: string;
   started_at?: string;
   finished_at?: string;
+  entity?: string | null;
   steps?: WorkflowRunStep[];
   detail?: { steps?: WorkflowRunStep[]; error?: string | null };
   error?: string | null;
@@ -418,14 +526,30 @@ function WorkflowRunHistory({ runs }: { runs: WorkflowRun[] }) {
         {runs.map((run) => {
           const steps = run.steps ?? run.detail?.steps ?? [];
           const error = run.error ?? run.detail?.error;
+          const duration = workflowRunDuration(run.started_at, run.finished_at);
+          const startedLabel = run.started_at ? formatWorkflowRunDate(run.started_at) : null;
           return (
             <li key={run.id}>
-              <strong>{run.status === "success" ? "Sukces" : run.status === "failed" ? "Błąd" : run.status}</strong>
-              {run.started_at && <time dateTime={run.started_at}>{new Date(run.started_at).toLocaleString()}</time>}
-              <span>{steps.length} kroków</span>
+              <div className="bs-workflow-run-heading">
+                <strong className="bs-workflow-run-status" data-status={run.status}>{workflowRunStatusLabel(run.status)}</strong>
+                {run.started_at && startedLabel && <time dateTime={run.started_at}>{startedLabel}</time>}
+              </div>
+              <div className="bs-workflow-run-metadata">
+                {run.event && <span>{workflowRunEventLabel(run.event)}</span>}
+                {run.entity && <span>Encja: {run.entity}</span>}
+                {duration && <span>Czas: {duration}</span>}
+                <span>{steps.length} kroków</span>
+              </div>
               {error && <span className="bs-error">{error.slice(0, 500)}</span>}
               {steps.length > 0 && (
-                <ul>{steps.map((step, index) => <li key={`${run.id}-${index}`}>{step.type ?? "Krok"}: {step.status ?? "wykonano"}</li>)}</ul>
+                <ul>{steps.map((step, index) => (
+                  <li key={`${run.id}-${index}`}>
+                    {workflowStepLabel(step.type)}
+                    {step.entity && ` · ${step.entity}`}
+                    {step.name && ` · ${step.name}`}
+                    {`: ${workflowStepStatusLabel(step.status)}`}
+                  </li>
+                ))}</ul>
               )}
             </li>
           );
@@ -794,6 +918,7 @@ function WorkflowStepList({
   onChange,
   depth = 0,
   minSteps = 0,
+  expandedOverride,
 }: {
   steps: WorkflowStep[];
   entities: Entity[];
@@ -805,8 +930,13 @@ function WorkflowStepList({
   onChange: (steps: WorkflowStep[]) => void;
   depth?: number;
   minSteps?: number;
+  expandedOverride?: boolean;
 }) {
   const [newType, setNewType] = useState<StepType>(entities.length ? "create_record" : "set_variable");
+  const [allExpanded, setAllExpanded] = useState(expandedOverride ?? true);
+  useEffect(() => {
+    if (expandedOverride !== undefined) setAllExpanded(expandedOverride);
+  }, [expandedOverride]);
   function updateStep(index: number, step: WorkflowStep) {
     const updated = [...steps];
     updated[index] = step;
@@ -843,6 +973,15 @@ function WorkflowStepList({
               <option value="integration_call">Integracja (zaawansowane)</option>
             </select>
           </label>
+          <button
+            type="button"
+            className="bs-workflow-collapse-toggle"
+            aria-label={`${allExpanded ? "Zwiń" : "Rozwiń"} konfigurację wszystkich kroków`}
+            disabled={steps.length === 0}
+            onClick={() => setAllExpanded((expanded) => !expanded)}
+          >
+            {allExpanded ? "Zwiń wszystkie" : "Rozwiń wszystkie"}
+          </button>
           <button type="button" disabled={depth >= 8 || steps.length >= 50 || (newType !== "set_variable" && newType !== "branch" && entities.length === 0)} onClick={() => onChange([...steps, makeStep(newType, entities)])}>+ Dodaj</button>
         </div>
       </div>
@@ -872,6 +1011,7 @@ function WorkflowStepList({
             )}
             depth={depth}
             minSteps={minSteps}
+            expandedByDefault={allExpanded}
             canDelete={steps.length > minSteps}
             onChange={(updated) => updateStep(index, updated)}
             onMove={(offset) => moveStep(index, offset)}
@@ -902,6 +1042,7 @@ function WorkflowStepEditor({
   references,
   depth,
   minSteps,
+  expandedByDefault,
   canDelete,
   onChange,
   onMove,
@@ -917,12 +1058,14 @@ function WorkflowStepEditor({
   references: string[];
   depth: number;
   minSteps: number;
+  expandedByDefault: boolean;
   canDelete: boolean;
   onChange: (step: WorkflowStep) => void;
   onMove: (offset: -1 | 1) => void;
   onDelete: () => void;
 }) {
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(expandedByDefault);
+  useEffect(() => setExpanded(expandedByDefault), [expandedByDefault]);
   const entity = "entity" in step ? entities.find((item) => item.name === step.entity) : undefined;
   const editor = (() => {
     switch (step.type) {
@@ -976,8 +1119,8 @@ function WorkflowStepEditor({
         return <>
           <ConditionEditor label="Warunek" value={step.condition} entityName={triggerEntity} triggerEvent={triggerEvent} entities={entities} references={references} required onChange={(condition) => condition && onChange({ ...step, condition })} />
           <div className="bs-workflow-branch">
-            <section><h4>Jeśli warunek jest spełniony</h4><WorkflowStepList steps={step.then_steps} entities={entities} triggerEntity={triggerEntity} triggerEvent={triggerEvent} triggerParameters={triggerParameters} inheritedVariables={variableNamesFromReferences(references)} depth={depth + 1} onChange={(then_steps) => onChange({ ...step, then_steps })} /></section>
-            <section><h4>W przeciwnym razie</h4><WorkflowStepList steps={step.else_steps} entities={entities} triggerEntity={triggerEntity} triggerEvent={triggerEvent} triggerParameters={triggerParameters} inheritedVariables={variableNamesFromReferences(references)} depth={depth + 1} onChange={(else_steps) => onChange({ ...step, else_steps })} /></section>
+            <section><h4>Jeśli warunek jest spełniony</h4><WorkflowStepList steps={step.then_steps} entities={entities} triggerEntity={triggerEntity} triggerEvent={triggerEvent} triggerParameters={triggerParameters} inheritedVariables={variableNamesFromReferences(references)} depth={depth + 1} expandedOverride={expandedByDefault} onChange={(then_steps) => onChange({ ...step, then_steps })} /></section>
+            <section><h4>W przeciwnym razie</h4><WorkflowStepList steps={step.else_steps} entities={entities} triggerEntity={triggerEntity} triggerEvent={triggerEvent} triggerParameters={triggerParameters} inheritedVariables={variableNamesFromReferences(references)} depth={depth + 1} expandedOverride={expandedByDefault} onChange={(else_steps) => onChange({ ...step, else_steps })} /></section>
           </div>
         </>;
       case "for_each":
@@ -995,6 +1138,7 @@ function WorkflowStepEditor({
             inheritedVariables={[...variableNamesFromReferences(references), step.item_variable]}
             depth={depth + 1}
             minSteps={1}
+            expandedOverride={expandedByDefault}
             onChange={(steps) => onChange({ ...step, steps })}
           />
         </>;
@@ -1004,8 +1148,8 @@ function WorkflowStepEditor({
             <label>Zapisz błąd w zmiennej<input value={step.error_variable} onChange={(event) => onChange({ ...step, error_variable: event.target.value })} /></label>
           </div>
           <div className="bs-workflow-branch">
-            <section><h4>Spróbuj wykonać</h4><WorkflowStepList steps={step.try_steps} entities={entities} triggerEntity={triggerEntity} triggerEvent={triggerEvent} triggerParameters={triggerParameters} inheritedVariables={variableNamesFromReferences(references)} depth={depth + 1} minSteps={1} onChange={(try_steps) => onChange({ ...step, try_steps })} /></section>
-            <section><h4>Jeśli wystąpi błąd</h4><WorkflowStepList steps={step.catch_steps} entities={entities} triggerEntity={triggerEntity} triggerEvent={triggerEvent} triggerParameters={triggerParameters} inheritedVariables={[...variableNamesFromReferences(references), step.error_variable ?? ""]} depth={depth + 1} onChange={(catch_steps) => onChange({ ...step, catch_steps })} /></section>
+            <section><h4>Spróbuj wykonać</h4><WorkflowStepList steps={step.try_steps} entities={entities} triggerEntity={triggerEntity} triggerEvent={triggerEvent} triggerParameters={triggerParameters} inheritedVariables={variableNamesFromReferences(references)} depth={depth + 1} minSteps={1} expandedOverride={expandedByDefault} onChange={(try_steps) => onChange({ ...step, try_steps })} /></section>
+            <section><h4>Jeśli wystąpi błąd</h4><WorkflowStepList steps={step.catch_steps} entities={entities} triggerEntity={triggerEntity} triggerEvent={triggerEvent} triggerParameters={triggerParameters} inheritedVariables={[...variableNamesFromReferences(references), step.error_variable ?? ""]} depth={depth + 1} expandedOverride={expandedByDefault} onChange={(catch_steps) => onChange({ ...step, catch_steps })} /></section>
           </div>
         </>;
       default:
