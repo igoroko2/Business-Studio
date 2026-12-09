@@ -104,7 +104,7 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Pozostałe limity formatu walut i odbiór wizualny są niezrealizowane.
 - Nie wykonano odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.
 
-## 11.4a — globalny zakres dat dla KPI i wykresów
+## 11.4a — globalny zakres dat dla KPI i wykresów (PR #88)
 
 - Nowy komponent `date_filter` udostępnia na stronie dostępne pola „Od” i „Do” oraz czyszczenie zakresu. Na jednej stronie może istnieć najwyżej jeden taki komponent.
 - KPI i wykresy mogą wskazać własne pole typu `date` jako `global_date_field`. Zakres działa łącznie z istniejącymi filtrami analitycznymi i jest włączny; niewypełniona granica nie dodaje warunku. Nie jest wymagany kod ani SQL.
