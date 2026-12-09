@@ -47,6 +47,7 @@ const DATA_PROP_NAMES = new Set([
   "entity", "field", "field_list", "columns", "filter_field", "filter_operator",
   "filter_value", "sort_field", "sort_order", "page_size", "searchable", "group_by",
   "value_field", "aggregate", "analytics_filters", "fields", "workflow_defaults",
+  "comparison_enabled", "comparison_date_field", "comparison_window_days", "comparison_timezone",
 ]);
 
 export function inspectorSectionForProperty(name: string, definition: PropDefinition): InspectorSectionId {
@@ -54,6 +55,7 @@ export function inspectorSectionForProperty(name: string, definition: PropDefini
   if (group?.includes("wygląd")) return "appearance";
   if (group?.includes("układ")) return "layout";
   if (group?.includes("dane")) return "data";
+  if (group?.includes("porówn")) return "data";
   if (group?.includes("walid")) return "validation";
   if (group?.includes("zdarzen")) return "events";
   if (group?.includes("akcj")) return "actions";

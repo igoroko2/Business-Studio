@@ -45,6 +45,10 @@ describe("powiązania danych", () => {
       entity: "klient",
       value_field: "wartosc",
     });
+    expect(getEntityBindingDefaults("stat", {
+      ...entity,
+      fields: [...entity.fields, { name: "utworzono", label: "Utworzono", type: "datetime" }],
+    })).toMatchObject({ comparison_date_field: "utworzono" });
   });
 
   it("ustawia liczenie rekordów, gdy encja nie ma pól liczbowych", () => {
@@ -69,6 +73,10 @@ describe("powiązania danych", () => {
       group_by: undefined,
       value_field: undefined,
       aggregate: undefined,
+    });
+    expect(clearedEntityBindings("stat")).toMatchObject({
+      entity: undefined,
+      comparison_date_field: undefined,
     });
   });
 

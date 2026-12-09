@@ -60,7 +60,12 @@ export function getEntityBindingDefaults(nodeType: string, entity: Entity): Reco
         aggregate: numericField ? "sum" : "count",
       };
     case "stat":
-      return { entity: entity.name, value_field: numericField?.name, analytics_filters: [] };
+      return {
+        entity: entity.name,
+        value_field: numericField?.name,
+        analytics_filters: [],
+        comparison_date_field: fields.find((field) => field.type === "date" || field.type === "datetime")?.name,
+      };
     default:
       return { entity: entity.name };
   }
@@ -85,7 +90,12 @@ export function clearedEntityBindings(nodeType: ViewNode["type"]): Record<string
       Object.assign(cleared, { group_by: undefined, value_field: undefined, aggregate: undefined, analytics_filters: [] });
       break;
     case "stat":
-      Object.assign(cleared, { value_field: undefined, analytics_filters: [] });
+      Object.assign(cleared, {
+        value_field: undefined,
+        analytics_filters: [],
+        comparison_enabled: false,
+        comparison_date_field: undefined,
+      });
       break;
   }
   return cleared;

@@ -474,7 +474,15 @@ function PropEditor({
             id={id}
             type="checkbox"
             checked={Boolean(shownValue)}
-            onChange={(e) => onChange(name, e.target.checked)}
+            onChange={(e) => {
+              if (node.type === "stat" && name === "comparison_enabled" && e.target.checked) {
+                const dateFields = componentFieldOptions(blueprint, node, ["date", "datetime"]);
+                const current = dateFields.find((field) => field.name === node.props?.comparison_date_field);
+                onChangeMany({ comparison_enabled: true, comparison_date_field: current?.name ?? dateFields[0]?.name });
+              } else {
+                onChange(name, e.target.checked);
+              }
+            }}
           />
         </label>
       );
@@ -518,16 +526,23 @@ function PropEditor({
                   )
                   .map((workflow) => ({ value: workflow.id, label: workflow.name }));
       if (def.type === "field") {
+        const allowedFieldTypes = def.field_types ??
+          (node.type === "stat" && name === "value_field" ? ["integer", "decimal"] : undefined);
+        const fields = componentFieldOptions(blueprint, node, allowedFieldTypes);
+        if (node.type === "stat" && name === "comparison_date_field" && fields.length === 0) {
+          return (
+            <div className="bs-prop" role="status">
+              <span>{def.label}</span>
+              <small>Dodaj do encji pole typu Data albo Data i czas, aby porównać okresy.</small>
+            </div>
+          );
+        }
         return (
           <SearchableFieldBinding
             key={`${node.id}:${node.props?.entity ?? ""}:${name}`}
             id={id}
             label={def.label}
-            fields={componentFieldOptions(
-              blueprint,
-              node,
-              def.field_types ?? (node.type === "stat" && name === "value_field" ? ["integer", "decimal"] : undefined),
-            )}
+            fields={fields}
             value={typeof shownValue === "string" ? shownValue : ""}
             onChange={(next) => {
               if (node.type === "table" && name === "filter_field") {
@@ -569,7 +584,10 @@ function PropEditor({
                   ...(nextValue === "workflow_output" ? { analytics_filters: [] } : {}),
                 });
               } else if (node.type === "stat" && name === "value_source") {
-                onChangeMany({ value_source: nextValue, ...(nextValue === "workflow_output" ? { analytics_filters: [] } : {}) });
+                onChangeMany({
+                  value_source: nextValue,
+                  ...(nextValue === "workflow_output" ? { analytics_filters: [], comparison_enabled: false } : {}),
+                });
               } else if (node.type === "button" && name === "workflow_id") {
                 onChangeMany({ workflow_id: nextValue || undefined, workflow_bindings: {} });
               } else {
@@ -701,6 +719,9 @@ function PropEditor({
             value={String(shownValue ?? "")}
             onChange={(e) => onChange(name, e.target.value)}
           />
+          {node.type === "stat" && name === "comparison_timezone" && (
+            <small>Użyj nazwy IANA, np. Europe/Warsaw. Okno dat uwzględnia lokalną dobę i zmianę czasu.</small>
+          )}
         </label>
       );
   }
@@ -1092,6 +1113,11 @@ export function PropertiesPanel({
       (name !== "analytics_filters" || (
         (node.type === "stat" && node.props?.value_source !== "workflow_output") ||
         (node.type === "chart" && node.props?.data_source !== "workflow_output")
+      )) &&
+      (!name.startsWith("comparison_") || (
+        node.type === "stat" &&
+        node.props?.value_source !== "workflow_output" &&
+        (name === "comparison_enabled" || node.props?.comparison_enabled === true)
       )) &&
       (name !== "content" || (
         node.type !== "text" || node.props?.content_source !== "workflow_output"

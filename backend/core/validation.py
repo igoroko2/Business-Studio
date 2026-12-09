@@ -892,6 +892,49 @@ class Validator:
                 elif entity is not None and aggregate in NUMERIC_AGGREGATES:
                     self._check_numeric_field(node, entity, "value_field", where)
 
+            if node.props.get("comparison_enabled") is True:
+                if node.props.get("value_source") == "workflow_output":
+                    self._error(
+                        f"{where}.comparison_enabled",
+                        "Porównanie okresów wymaga źródła danych wskazującego encję.",
+                    )
+                date_field_name = node.props.get("comparison_date_field")
+                date_field = next(
+                    (item for item in entity.fields if item.name == date_field_name), None
+                ) if entity is not None and isinstance(date_field_name, str) else None
+                if entity is None:
+                    self._error(
+                        f"{where}.comparison_enabled",
+                        "Porównanie okresów wymaga wskazania encji.",
+                    )
+                elif date_field is None or date_field.type not in {
+                    FieldType.DATE,
+                    FieldType.DATETIME,
+                }:
+                    self._error(
+                        f"{where}.comparison_date_field",
+                        "Wskaż istniejące pole daty albo daty i czasu.",
+                    )
+                else:
+                    filters = node.props.get("analytics_filters", [])
+                    if isinstance(filters, list) and any(
+                        isinstance(rule, dict) and rule.get("field") == date_field_name
+                        for rule in filters
+                    ):
+                        self._error(
+                            f"{where}.analytics_filters",
+                            "Pole daty porównania nie może być równocześnie filtrem analitycznym.",
+                        )
+                timezone_name = node.props.get("comparison_timezone", "UTC")
+                if isinstance(timezone_name, str):
+                    try:
+                        ZoneInfo(timezone_name)
+                    except (ZoneInfoNotFoundError, ValueError):
+                        self._error(
+                            f"{where}.comparison_timezone",
+                            "Podaj prawidłową strefę czasową IANA, np. Europe/Warsaw.",
+                        )
+
         if node.type == "chart":
             aggregate = node.props.get("aggregate")
             if aggregate is not None and aggregate != "count":

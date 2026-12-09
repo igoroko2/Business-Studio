@@ -103,5 +103,7 @@ describe("wbudowany katalog", () => {
     expect(registry.get("chart")?.props["aggregate"]?.options).toEqual(["count", "sum", "avg", "min", "max"]);
     expect(registry.get("chart")?.props["analytics_filters"]?.type).toBe("analytics_filters");
     expect(registry.get("stat")?.props["analytics_filters"]?.type).toBe("analytics_filters");
+    expect(registry.get("stat")?.props["comparison_enabled"]?.default).toBe(false);
+    expect(registry.get("stat")?.props["comparison_date_field"]?.field_types).toEqual(["date", "datetime"]);
   });
 });

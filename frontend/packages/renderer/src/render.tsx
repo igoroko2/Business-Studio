@@ -9,7 +9,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 import type { Entity, EntityField, ResponsiveLayout, ViewNode, Workflow, WorkflowOutputValue, WorkflowParameter, WorkflowRecordCollectionValue } from "./blueprint";
-import { aggregate, buildRelationLookupRequests, filterAnalyticsRecords, groupAggregate, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, tableFilterConfig, type Aggregate, type AggregateQuery, type AggregateResult, type AnalyticsFilter, type DataPage, type DataRecord, type DataSource, type RecordHistoryPage } from "./data";
+import { aggregate, buildRelationLookupRequests, filterAnalyticsRecords, formatMetricValue, groupAggregate, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, tableFilterConfig, type Aggregate, type AggregateComparisonQuery, type AggregateComparisonResult, type AggregateQuery, type AggregateResult, type AnalyticsFilter, type DataPage, type DataRecord, type DataSource, type RecordHistoryPage } from "./data";
 import { initialFormFieldValue, mergeUntouchedFormValues, resolveFormWorkflowDefaults, resolveWorkflowFormInputs, type WorkflowInputBindings } from "./formBindings";
 
 const EMPTY_COLUMNS: string[] = [];
@@ -1319,6 +1319,11 @@ type AggregateLoadState =
   | { key: string; status: "loaded"; result: AggregateResult }
   | { key: string; status: "error"; message: string };
 
+type ComparisonLoadState =
+  | { key: string; status: "loading" }
+  | { key: string; status: "loaded"; result: AggregateComparisonResult }
+  | { key: string; status: "error"; message: string };
+
 function useRuntimeAggregate(
   ctx: RenderContext,
   entity: string,
@@ -1355,10 +1360,40 @@ function useRuntimeAggregate(
   return state?.key === queryKey ? state : undefined;
 }
 
-function formatAggregateValue(value: number | string | null): string {
-  const numeric = value === null ? 0 : Number(value);
-  if (!Number.isFinite(numeric)) return "—";
-  return Number.isInteger(numeric) ? String(numeric) : numeric.toFixed(2);
+function useRuntimeComparison(
+  ctx: RenderContext,
+  entity: string,
+  query: AggregateComparisonQuery,
+  enabled = true,
+): ComparisonLoadState | undefined {
+  const queryKey = enabled && ctx.mode === "runtime" && ctx.data.queryComparison && entity
+    ? JSON.stringify({ entity, ...query })
+    : "";
+  const [state, setState] = useState<ComparisonLoadState>();
+
+  useEffect(() => {
+    const request = ctx.data.queryComparison;
+    if (!queryKey || !request) {
+      setState(undefined);
+      return;
+    }
+    const controller = new AbortController();
+    setState({ key: queryKey, status: "loading" });
+    void request(entity, query, controller.signal).then((result) => {
+      if (!controller.signal.aborted) setState({ key: queryKey, status: "loaded", result });
+    }).catch((reason: unknown) => {
+      if (!controller.signal.aborted) {
+        setState({
+          key: queryKey,
+          status: "error",
+          message: reason instanceof Error ? reason.message : "Nie udało się porównać okresów.",
+        });
+      }
+    });
+    return () => controller.abort();
+  }, [ctx.data, ctx.mode, enabled, entity, query.aggregate, query.dateField, query.filters, query.timezone, query.valueField, query.windowDays, queryKey]);
+
+  return state?.key === queryKey ? state : undefined;
 }
 
 function StatView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactNode {
@@ -1367,11 +1402,28 @@ function StatView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
   const kind = prop<Aggregate>(node, "aggregate", "count");
   const valueField = prop<string | undefined>(node, "value_field", undefined);
   const filters = prop<AnalyticsFilter[]>(node, "analytics_filters", EMPTY_ANALYTICS_FILTERS);
+  const comparisonEnabled = prop<boolean>(node, "comparison_enabled", false);
+  const comparisonDateField = prop(node, "comparison_date_field", "");
+  const comparisonWindowDays = prop(node, "comparison_window_days", 30);
+  const comparisonTimezone = prop(node, "comparison_timezone", "UTC");
   const remote = useRuntimeAggregate(
     ctx,
     entity,
     { aggregate: kind, valueField, filters },
-    valueSource !== "workflow_output",
+    valueSource !== "workflow_output" && !comparisonEnabled,
+  );
+  const comparison = useRuntimeComparison(
+    ctx,
+    entity,
+    {
+      aggregate: kind,
+      valueField,
+      dateField: comparisonDateField,
+      windowDays: comparisonWindowDays,
+      timezone: comparisonTimezone,
+      filters,
+    },
+    valueSource !== "workflow_output" && comparisonEnabled,
   );
   if (valueSource === "workflow_output") {
     const workflowId = node.props?.workflow_id;
@@ -1389,8 +1441,40 @@ function StatView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
       </div>
     );
   }
+  if (ctx.mode === "runtime" && comparisonEnabled) {
+    const result = comparison?.status === "loaded" ? comparison.result : undefined;
+    const value = result ? formatMetricValue(result.current, { fixedFractionForNonInteger: true }) : "—";
+    const status = comparison?.status === "error"
+      ? comparison.message
+      : comparison?.status === "loaded"
+        ? undefined
+        : ctx.data.queryComparison ? "Ładowanie porównania okresów…" : "Runtime nie obsługuje porównania okresów.";
+    const changeText = result ? formatMetricValue(result.change, { fixedFractionForNonInteger: true }) : "";
+    const percentText = result?.change_percent === null || !result
+      ? undefined
+      : formatMetricValue(result.change_percent, { minimumFractionDigits: 2 });
+    const changeIsNegative = result ? String(result.change).trim().startsWith("-") : false;
+    const changeIsZero = result ? /^-?0+(?:\.0+)?$/.test(String(result.change).trim()) : false;
+    const trend = changeIsZero ? "flat" : changeIsNegative ? "down" : "up";
+    return (
+      <div className="bs-stat">
+        <div className="bs-stat-value">{value}</div>
+        <div className="bs-stat-label">{prop(node, "label", entityLabel(ctx, entity))}</div>
+        {result && (
+          <div className={`bs-stat-trend bs-stat-trend-${trend}`}>
+            <span aria-hidden="true">{trend === "up" ? "↑" : trend === "down" ? "↓" : "→"}</span>
+            <span>{percentText === undefined
+              ? `Zmiana: ${changeText}; brak wartości bazowej do obliczenia procentu.`
+              : `${percentText}% vs poprzednie ${comparisonWindowDays} dni`}</span>
+          </div>
+        )}
+        {result && <small className="bs-stat-previous">Poprzedni okres: {formatMetricValue(result.previous, { fixedFractionForNonInteger: true })}</small>}
+        {status && <small role={comparison?.status === "error" ? "alert" : "status"}>{status}</small>}
+      </div>
+    );
+  }
   if (ctx.mode === "runtime" && ctx.data.queryAggregate) {
-    const value = remote?.status === "loaded" ? formatAggregateValue(remote.result.value) : "—";
+    const value = remote?.status === "loaded" ? formatMetricValue(remote.result.value, { fixedFractionForNonInteger: true }) : "—";
     const status = remote?.status === "error"
       ? remote.message
       : remote?.status === "loaded"
@@ -1407,14 +1491,14 @@ function StatView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
   const value = aggregate(filterAnalyticsRecords(ctx.data.list(entity), filters), kind, valueField);
   return (
     <div className="bs-stat">
-      <div className="bs-stat-value">{Number.isInteger(value) ? value : value.toFixed(2)}</div>
+      <div className="bs-stat-value">{formatMetricValue(value, { fixedFractionForNonInteger: true })}</div>
       <div className="bs-stat-label">{prop(node, "label", entityLabel(ctx, entity))}</div>
     </div>
   );
 }
 
 type ChartKind = "bar" | "line" | "pie";
-type ChartGroup = { key: string; value: number };
+type ChartGroup = { key: string; value: number; displayValue?: number | string };
 
 const PIE_CHART_COLORS = [
   "var(--app-primary, #4f46e5)",
@@ -1431,8 +1515,8 @@ function chartColor(index: number): string {
   return PIE_CHART_COLORS[index % PIE_CHART_COLORS.length] ?? "var(--app-primary, #4f46e5)";
 }
 
-function formatChartValue(value: number): string {
-  return Number.isInteger(value) ? String(value) : String(Number(value.toFixed(2)));
+function formatChartValue(value: number | string): string {
+  return formatMetricValue(value, { fixedFractionForNonInteger: false });
 }
 
 function ChartEmptyState({ children }: { children: string }): ReactNode {
@@ -1458,7 +1542,7 @@ function BarChart({ groups }: { groups: ChartGroup[] }): ReactNode {
               <span className="bs-chart-zero" style={{ left: `${zeroPosition}%` }} />
               <span className="bs-chart-bar" style={{ left: `${left}%`, width: `${width}%` }} />
             </span>
-            <span className="bs-chart-value">{formatChartValue(group.value)}</span>
+            <span className="bs-chart-value">{formatChartValue(group.displayValue ?? group.value)}</span>
           </div>
         );
       })}
@@ -1498,7 +1582,7 @@ function LineChart({ groups }: { groups: ChartGroup[] }): ReactNode {
       <polyline className="bs-chart-line" points={points.map((point) => `${point.x},${point.y}`).join(" ")} />
       {points.map((point) => (
         <circle key={point.key} className="bs-chart-point" cx={point.x} cy={point.y} r="4">
-          <title>{`${point.key}: ${formatChartValue(point.value)}`}</title>
+          <title>{`${point.key}: ${formatChartValue(point.displayValue ?? point.value)}`}</title>
         </circle>
       ))}
       {points.map((point, index) => (
@@ -1540,7 +1624,7 @@ function PieChart({ groups }: { groups: ChartGroup[] }): ReactNode {
           angle += (group.value / total) * Math.PI * 2;
           return (
             <path key={group.key} className="bs-chart-pie-slice" d={pieSlicePath(start, angle)} fill={chartColor(index)}>
-              <title>{`${group.key}: ${formatChartValue(group.value)}`}</title>
+              <title>{`${group.key}: ${formatChartValue(group.displayValue ?? group.value)}`}</title>
             </path>
           );
         })}
@@ -1552,7 +1636,7 @@ function PieChart({ groups }: { groups: ChartGroup[] }): ReactNode {
             <li key={group.key} className="bs-chart-legend-item">
               <span className="bs-chart-legend-swatch" style={{ backgroundColor: colorIndex < 0 ? "transparent" : chartColor(colorIndex) }} aria-hidden="true" />
               <span className="bs-chart-key" title={group.key}>{group.key}</span>
-              <span className="bs-chart-value">{formatChartValue(group.value)}</span>
+              <span className="bs-chart-value">{formatChartValue(group.displayValue ?? group.value)}</span>
             </li>
           );
         })}
@@ -1587,9 +1671,9 @@ function ChartView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
     Boolean(entity && groupBy && ctx.data.queryAggregate);
   const configuredKind = prop<string>(node, "kind", "bar");
   const kind: ChartKind = configuredKind === "line" || configuredKind === "pie" ? configuredKind : "bar";
-  const groups = serverBacked
+  const groups: ChartGroup[] = serverBacked
     ? remote?.status === "loaded"
-      ? remote.result.groups.map((group) => ({ key: group.key, value: Number(group.value) }))
+      ? remote.result.groups.map((group) => ({ key: group.key, value: Number(group.value), displayValue: group.value }))
           .filter((group) => Number.isFinite(group.value))
       : []
     : groupBy ? groupAggregate(sourceRecords, groupBy, aggregateKind, valueField) : [];
@@ -1613,7 +1697,7 @@ function ChartView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
         <small role="status">Wyniki ograniczono do limitu grup wykresu.</small>
       )}
       <ul className="bs-chart-sr-only" aria-label={`Dane wykresu ${label}`}>
-        {groups.map((group) => <li key={group.key}>{`${group.key}: ${formatChartValue(group.value)}`}</li>)}
+        {groups.map((group) => <li key={group.key}>{`${group.key}: ${formatChartValue(group.displayValue ?? group.value)}`}</li>)}
       </ul>
     </div>
   );

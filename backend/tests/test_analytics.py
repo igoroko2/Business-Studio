@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 import pytest
 
 from runtime.analytics import AnalyticsWindowError, comparison_change, comparison_windows
+from runtime.records import _safe_analytics_value
 
 
 def test_date_windows_use_complete_calendar_days_in_requested_timezone():
@@ -70,3 +71,9 @@ def test_comparison_change_is_exact_and_uses_half_up_two_decimal_percentage():
 def test_zero_previous_value_has_no_percentage():
     assert comparison_change("12.50", 0) == ("12.50", None)
     assert comparison_change(0, 0) == ("0", None)
+
+
+def test_analytics_json_keeps_integers_exact_beyond_javascript_safe_range():
+    assert _safe_analytics_value(9_007_199_254_740_991) == 9_007_199_254_740_991
+    assert _safe_analytics_value(9_007_199_254_740_992) == "9007199254740992"
+    assert _safe_analytics_value(-9_007_199_254_740_992) == "-9007199254740992"

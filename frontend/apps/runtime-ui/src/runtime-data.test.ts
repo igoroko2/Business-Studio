@@ -153,6 +153,59 @@ describe("RuntimeDataSource.queryAggregate", () => {
   });
 });
 
+describe("RuntimeDataSource.queryComparison", () => {
+  it("requests the typed period comparison with configured filters and role headers", async () => {
+    let requestedUrl = "";
+    let requestedHeaders: HeadersInit | undefined;
+    let requestedSignal: AbortSignal | null | undefined;
+    const fetcher: typeof fetch = async (input, init) => {
+      requestedUrl = String(input);
+      requestedHeaders = init?.headers;
+      requestedSignal = init?.signal;
+      return new Response(JSON.stringify({ current: "12345678901234.5000", previous: "100.0000", change: "12345678901134.5000", change_percent: "12345678901134.50" }), { status: 200 });
+    };
+    const source = new RuntimeDataSource({}, () => ({ "X-Preview-Role": "owner" }), fetcher);
+    const controller = new AbortController();
+
+    await expect(source.queryComparison("order", {
+      aggregate: "sum",
+      valueField: "amount",
+      dateField: "created_at",
+      windowDays: 14,
+      timezone: "Europe/Warsaw",
+      filters: [{ field: "status", operator: "equals", value: "open" }],
+    }, controller.signal)).resolves.toEqual({
+      current: "12345678901234.5000",
+      previous: "100.0000",
+      change: "12345678901134.5000",
+      change_percent: "12345678901134.50",
+    });
+
+    const url = new URL(requestedUrl, "http://localhost");
+    expect(url.pathname).toBe("/api/runtime/analytics/order/comparison");
+    expect(url.searchParams.get("aggregate")).toBe("sum");
+    expect(url.searchParams.get("value_field")).toBe("amount");
+    expect(url.searchParams.get("date_field")).toBe("created_at");
+    expect(url.searchParams.get("window_days")).toBe("14");
+    expect(url.searchParams.get("timezone")).toBe("Europe/Warsaw");
+    expect(url.searchParams.getAll("filter")).toEqual([
+      JSON.stringify({ field: "status", operator: "equals", value: "open" }),
+    ]);
+    expect(requestedHeaders).toEqual({ "X-Preview-Role": "owner" });
+    expect(requestedSignal).toBe(controller.signal);
+  });
+
+  it("rejects malformed or non-finite comparison values", async () => {
+    const fetcher: typeof fetch = async () => new Response(JSON.stringify({
+      current: "Infinity", previous: "0", change: "Infinity", change_percent: null,
+    }), { status: 200 });
+    const source = new RuntimeDataSource({}, () => ({}), fetcher);
+    await expect(source.queryComparison("order", {
+      aggregate: "count", dateField: "created_at", windowDays: 30, timezone: "UTC",
+    })).rejects.toThrow("nieprawidłowy wynik porównania");
+  });
+});
+
 describe("RuntimeDataSource.history", () => {
   it("requests an encoded record history with active credentials and returns its total", async () => {
     let requestedUrl = "";

@@ -4153,6 +4153,21 @@ fieldset.bs-prop {
   color: var(--muted);
 }
 
+.bs-stat-trend {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+  margin-top: 6px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.bs-stat-trend-up { color: var(--ok, #15803d); }
+.bs-stat-trend-down { color: var(--danger, #b91c1c); }
+.bs-stat-trend-flat, .bs-stat-previous { color: var(--muted); }
+.bs-stat-previous { display: block; margin-top: 3px; }
+
 .bs-chart-row {
   display: grid;
   grid-template-columns: minmax(5rem, 120px) minmax(0, 1fr) minmax(3rem, 60px);
