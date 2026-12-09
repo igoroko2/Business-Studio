@@ -4,7 +4,9 @@
 
 PR 10.4 należy utworzyć ręcznie z bazą `codex/stage-10-connection-manager`: [porównaj 10.3 → 10.4](https://github.com/igoroko2/Business-Studio/compare/codex/stage-10-connection-manager...codex/stage-10-rest-connector?expand=1).
 
-Rozszerzenie wdrożeniowego Runtime jest na `codex/stage-10-rest-runtime`; PR należy utworzyć po scaleniu 10.4 z bazą `codex/stage-10-rest-connector`.
+Rozszerzenie wdrożeniowego Runtime jest przebazowane lokalnie na `codex/stage-10-rest-runtime`; [porównaj 10.4 → wdrożeniowy Runtime](https://github.com/igoroko2/Business-Studio/compare/codex/stage-10-rest-connector...codex/stage-10-rest-runtime?expand=1). Rebase zakończę i wypchnę gałąź przed utworzeniem PR przez użytkownika.
+
+## Kolejność
 
 ## 10.1 — trwała kolejka workflow
 
