@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Entity } from "./blueprint";
-import { aggregate, buildRelationLookupRequests, filterAnalyticsRecords, groupAggregate, groupSum, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, SampleDataSource, tableFilterConfig } from "./data";
+import { aggregate, buildRelationLookupRequests, filterAnalyticsRecords, formatMetricValue, groupAggregate, groupSum, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, SampleDataSource, tableFilterConfig } from "./data";
 
 const entities: Entity[] = [
   {
@@ -281,5 +281,23 @@ describe("relationLookupQuery", () => {
     expect(relationLookupQuery(undefined, "ignored", -1)).toEqual({
       columns: [], search: "", limit: 25, offset: 0,
     });
+  });
+});
+
+describe("precyzyjne formatowanie metryk", () => {
+  it("keeps large decimal values exact and rounds half up to two places", () => {
+    expect(formatMetricValue("12345678901234.5000", { fixedFractionForNonInteger: true }))
+      .toBe("12345678901234.50");
+    expect(formatMetricValue("1.005", { fixedFractionForNonInteger: true })).toBe("1.01");
+    expect(formatMetricValue("-1.005", { fixedFractionForNonInteger: true })).toBe("-1.01");
+    expect(formatMetricValue("9007199254740993.25", { fixedFractionForNonInteger: true }))
+      .toBe("9007199254740993.25");
+  });
+
+  it("formats counts without decimal places and percentages with two digits", () => {
+    expect(formatMetricValue("40.0000", { fixedFractionForNonInteger: true })).toBe("40");
+    expect(formatMetricValue("12.5", { minimumFractionDigits: 2 })).toBe("12.50");
+    expect(formatMetricValue("1e2")).toBe("100");
+    expect(formatMetricValue("Infinity")).toBe("—");
   });
 });

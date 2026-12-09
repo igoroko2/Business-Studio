@@ -149,6 +149,8 @@ export interface DataSource {
   queryPage?(entity: string, query: TableQuery, signal?: AbortSignal): Promise<DataPage>;
   /** Runtime computes metrics on the server over the full permission-scoped dataset. */
   queryAggregate?(entity: string, query: AggregateQuery, signal?: AbortSignal): Promise<AggregateResult>;
+  /** Runtime compares adjacent periods using the same READ/own-scoped analytics contract. */
+  queryComparison?(entity: string, query: AggregateComparisonQuery, signal?: AbortSignal): Promise<AggregateComparisonResult>;
   /** Resolve a bounded set of related records through the same permission-scoped Runtime API. */
   resolveRecords?(entity: string, ids: Array<number | string>, signal?: AbortSignal): Promise<DataRecord[]>;
 }
@@ -304,6 +306,77 @@ export interface AggregateResult {
   value: number | string | null;
   groups: AggregateGroup[];
   truncated: boolean;
+}
+
+export interface AggregateComparisonQuery {
+  aggregate: Aggregate;
+  valueField?: string;
+  dateField: string;
+  windowDays: number;
+  timezone: string;
+  filters?: AnalyticsFilter[];
+}
+
+export interface AggregateComparisonResult {
+  current: number | string;
+  previous: number | string;
+  change: number | string;
+  change_percent: number | string | null;
+}
+
+/** Format a bounded decimal string without passing through imprecise JS Number arithmetic. */
+export function formatMetricValue(
+  value: number | string | null,
+  options: { minimumFractionDigits?: 0 | 2; fixedFractionForNonInteger?: boolean } = {},
+): string {
+  if (value === null) return "0";
+  if (typeof value === "number" && !Number.isFinite(value)) return "—";
+  const raw = String(value).trim();
+  if (raw.length === 0 || raw.length > 128) return "—";
+  const match = /^([+-]?)(\d+)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(raw);
+  if (!match) return "—";
+
+  const sign = match[1] === "-" ? "-" : "";
+  let integerText = match[2] ?? "0";
+  let fractionText = match[3] ?? "";
+  const exponent = Number(match[4] ?? 0);
+  if (!Number.isSafeInteger(exponent) || Math.abs(exponent) > 128) return "—";
+  if (match[4] !== undefined && exponent !== 0) {
+    const digits = integerText + fractionText;
+    const decimalPosition = integerText.length + exponent;
+    if (decimalPosition <= 0) {
+      fractionText = `${"0".repeat(-decimalPosition)}${digits}`;
+      integerText = "0";
+    } else if (decimalPosition >= digits.length) {
+      integerText = `${digits}${"0".repeat(decimalPosition - digits.length)}`;
+      fractionText = "";
+    } else {
+      integerText = digits.slice(0, decimalPosition);
+      fractionText = digits.slice(decimalPosition);
+    }
+  }
+  if (integerText.length > 128 || fractionText.length > 256) return "—";
+  const hasInputFraction = /[1-9]/.test(fractionText);
+
+  let integer: bigint;
+  try {
+    integer = BigInt(integerText);
+  } catch {
+    return "—";
+  }
+  let cents = Number((fractionText + "00").slice(0, 2));
+  if ((fractionText[2] ?? "0") >= "5") cents += 1;
+  if (cents >= 100) {
+    integer += 1n;
+    cents = 0;
+  }
+  const hasFraction = cents !== 0;
+  const fraction = String(cents).padStart(2, "0");
+  const showFraction = options.minimumFractionDigits === 2 ||
+    ((hasFraction || hasInputFraction) && options.fixedFractionForNonInteger !== false);
+  const integerValue = integer.toString();
+  const negative = sign === "-" && (integer !== 0n || cents !== 0);
+  return `${negative ? "-" : ""}${integerValue}${showFraction ? `.${fraction}` : hasFraction ? `.${fraction.replace(/0+$/, "")}` : ""}`;
 }
 
 /** Liczy agregat z listy rekordów. Wartości nieliczbowe są pomijane. */

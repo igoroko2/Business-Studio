@@ -2,16 +2,17 @@
 
 ## Aktualny etap
 
-- **Stan na:** 2026-12-09.
+- **Stan na:** 2026-12-10.
 - **Etap:** 11 — Business Intelligence & Reporting (w toku; bez deklarowania ukończenia Etapu 10).
-- **Podetap:** 11.3a — porównania okresów w Runtime. PR #83 jest scalony; PR #84 i #85 są otwarte, gotowe do przeglądu i wymagają scalania w tej kolejności. Bieżąca gałąź `codex/stage-11-comparison-metrics` dodaje serwerowy kontrakt metryk porównawczych.
-- **`origin/main`:** `bca609a` po scaleniu PR #83 (agregacje Runtime). PR #63–#74 oraz promocje #79–#83 są w `main`.
+- **Podetap:** 11.3b — Builder Inspector i Runtime KPI dla porównania okresów. Bieżąca gałąź `codex/stage-11-kpi-comparison-ui` zawiera implementację i czeka na pełną lokalną weryfikację oraz PR.
+- **`origin/main`:** `c50cd80` po scaleniu PR #85; PR #84 i #85 są scalone. PR #86 jest gotowy i powinien zostać scalony przed PR #87.
 - **PR #75–#78:** scalone kolejno do gałęzi bazowych stosu; później promowane do `main` przez PR #79–#82.
 - **PR #79–#82:** scalone kolejno do `main` (REST Connector, REST Runtime, Webhooks, Email), każdy z GitHub Actions **5/5**.
 - **PR #83:** scalony do `main`; agregacje server-side, autoryzacja `own`, poprawne KPI/wykresy i ograniczenie pobieranych danych. GitHub CI **5/5**.
-- **PR #84:** otwarty i gotowy do przeglądu, 11.2a; wielokrotne typowane filtry analityczne bez SQL w Blueprint/API. GitHub CI **5/5**.
-- **PR #85:** otwarty i gotowy do przeglądu, 11.2b; wizualny Inspector filtrów dla KPI/wykresów, walidacja Blueprint, filtrowanie Canvas. Lokalnie backend **437 passed, 6 skipped**, Vitest **276 passed**, TypeScript czterech projektów, oba buildy UI, Ruff, `pip check`, JSON katalogu i `git diff --check`; GitHub CI **5/5**. Scalanie po #84.
-- **PR #86 / 11.3a:** draft otwarty z gałęzi `codex/stage-11-comparison-metrics`; porównuje metryki w jednym zapytaniu SQL z filtrami, `own`, strefą IANA i dokładnym wynikiem dziesiętnym. Pełny backend **447 passed, 6 skipped**, Ruff oraz `git diff --check` zaliczone lokalnie. GitHub CI i PostgreSQL CI są w toku; UI formatowania i ustawień porównania pozostaje do późniejszej części 11.3.
+- **PR #84:** scalony do `main`; dodaje wielokrotne typowane filtry analityczne bez SQL w Blueprint/API. GitHub CI **5/5**.
+- **PR #85:** scalony do `main`; dodaje wizualny Inspector filtrów dla KPI/wykresów oraz walidację Blueprint. GitHub CI **5/5**.
+- **PR #86 / 11.3a:** otwarty, gotowy do przeglądu i mergeable; porównuje metryki w jednym zapytaniu SQL z filtrami, `own`, strefą IANA i dokładnym wynikiem dziesiętnym. Pełny backend **447 passed, 6 skipped**, Ruff, `pip check`, `git diff --check` oraz GitHub/PostgreSQL CI **5/5**.
+- **PR #87 / 11.3b:** implementacja konfiguracji porównania w Inspectorze oraz renderowania trendu KPI jest na gałęzi `codex/stage-11-kpi-comparison-ui`; pełny backend **453 passed, 6 skipped**, pełny Vitest **281 passed**, TypeScript czterech projektów, buildy UI, Ruff i `git diff --check` zaliczone. Sześć testów PostgreSQL pominięto lokalnie. Lokalny Vite 5.4.11/Vitest 2.1.8 nie odpowiada lockfile Vite 8.4.2/Vitest 5.1.2, więc test/build frontendowy wymaga potwierdzenia przez GitHub CI. PR nie został jeszcze utworzony.
 - **Weryfikacja 11.1 (lokalna, po aktualizacji z `main` przez PR #82):** backend **427 passed, 6 skipped**, Vitest **271 passed**, TypeScript wszystkich czterech projektów, buildy Buildera i Runtime UI, Ruff, `pip check` i `git diff --check` zaliczone. PostgreSQL CI dla PR #83 przeszło; ostrzeżenia: OpenTelemetry i Starlette/httpx.
 - **PR #71:** został scalony do gałęzi harmonogramu; monitoring trafił do `main` przez PR #73.
 - **PR #72:** scalony do `main` merge commitem `c859345`; lokalnie backend XLSX **14 passed**, Runtime UI **5 passed**, TypeScript Runtime UI, Ruff i `pip check` zaliczone.
@@ -222,7 +223,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Monitorować GitHub Actions i PostgreSQL CI dla PR #84, poprawiać wykryte błędy, a po ich przejściu dokończyć widoczny edytor filtrów w Inspectorze. Kolejne części Etapu 11: metryki, dashboardy, raporty i eksport. Pełny odbiór etapów 8–10, SEC-02, test na fizycznym Raspberry Pi oraz wdrożenie pilota pozostają otwarte.
+Utworzyć draft PR dla 11.3b i monitorować wszystkie kontrole GitHub/PostgreSQL. Kolejność scalania: #86 → #87. Następnie kontynuować Etap 11 od dashboardów, raportów i eksportu. Pełny odbiór etapów 8–10, SEC-02, test na fizycznym Raspberry Pi oraz wdrożenie pilota pozostają otwarte.
 
 ## Postęp 9.1 — deklaratywny Module Registry (2026-12-09)
 

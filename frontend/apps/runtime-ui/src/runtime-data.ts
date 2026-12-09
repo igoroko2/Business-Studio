@@ -1,4 +1,4 @@
-import type { AggregateQuery, AggregateResult, DataPage, DataRecord, DataSource, RecordHistoryPage, TableQuery } from "@business-studio/renderer";
+import type { AggregateComparisonQuery, AggregateComparisonResult, AggregateQuery, AggregateResult, DataPage, DataRecord, DataSource, RecordHistoryPage, TableQuery } from "@business-studio/renderer";
 
 export type RuntimeHeaders = () => Record<string, string>;
 
@@ -11,6 +11,15 @@ async function responseError(response: Response): Promise<Error> {
     // Keep the HTTP status message when the server does not return JSON.
   }
   return new Error(detail);
+}
+
+function validMetric(value: unknown): value is number | string {
+  if (typeof value === "number") return Number.isFinite(value);
+  if (typeof value !== "string" || value.length > 128) return false;
+  const match = /^[+-]?\d+(?:\.\d*)?(?:[eE]([+-]?\d+))?$/.exec(value.trim());
+  if (!match) return false;
+  const exponent = Number(match[1] ?? 0);
+  return Number.isSafeInteger(exponent) && Math.abs(exponent) <= 128;
 }
 
 export class RuntimeDataSource implements DataSource {
@@ -75,12 +84,9 @@ export class RuntimeDataSource implements DataSource {
     );
     if (!response.ok) throw await responseError(response);
     const result = await response.json() as Partial<AggregateResult>;
-    const validValue = (value: unknown) =>
-      (typeof value === "number" && Number.isFinite(value)) ||
-      (typeof value === "string" && value.trim() !== "" && Number.isFinite(Number(value)));
     if (!Array.isArray(result.groups) || result.groups.length > 100 ||
-        !result.groups.every((group) => group && typeof group.key === "string" && validValue(group.value)) ||
-        !(result.value === null || validValue(result.value)) || typeof result.truncated !== "boolean") {
+        !result.groups.every((group) => group && typeof group.key === "string" && validMetric(group.value)) ||
+        !(result.value === null || validMetric(result.value)) || typeof result.truncated !== "boolean") {
       throw new Error("Runtime zwrócił nieprawidłowy wynik agregacji.");
     }
     return {
@@ -88,6 +94,32 @@ export class RuntimeDataSource implements DataSource {
       groups: result.groups,
       truncated: result.truncated,
     } as AggregateResult;
+  };
+
+  queryComparison = async (
+    entity: string,
+    query: AggregateComparisonQuery,
+    signal?: AbortSignal,
+  ): Promise<AggregateComparisonResult> => {
+    const parameters = new URLSearchParams({
+      aggregate: query.aggregate,
+      date_field: query.dateField,
+      window_days: String(query.windowDays),
+      timezone: query.timezone,
+    });
+    if (query.valueField) parameters.set("value_field", query.valueField);
+    for (const filter of query.filters ?? []) parameters.append("filter", JSON.stringify(filter));
+    const response = await this.fetcher(
+      `/api/runtime/analytics/${encodeURIComponent(entity)}/comparison?${parameters.toString()}`,
+      { credentials: "same-origin", headers: this.getHeaders(), signal },
+    );
+    if (!response.ok) throw await responseError(response);
+    const result = await response.json() as Partial<AggregateComparisonResult>;
+    if (!validMetric(result.current) || !validMetric(result.previous) || !validMetric(result.change) ||
+        !(result.change_percent === null || validMetric(result.change_percent))) {
+      throw new Error("Runtime zwrócił nieprawidłowy wynik porównania okresów.");
+    }
+    return result as AggregateComparisonResult;
   };
 
   resolveRecords = async (entity: string, ids: Array<number | string>, signal?: AbortSignal): Promise<DataRecord[]> => {

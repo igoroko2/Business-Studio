@@ -569,4 +569,39 @@ describe("PropertiesPanel field picker", () => {
     expect(markup).not.toContain('id="prop-entity"');
     expect(markup).not.toContain("Encja źródłowa");
   });
+
+  it("shows period comparison settings only when enabled and binds them to date fields", () => {
+    const blueprint = emptyBlueprint();
+    blueprint.entities = [{
+      name: "zamowienie",
+      label: "Zamówienie",
+      fields: [
+        { name: "wartosc", label: "Wartość", type: "decimal" },
+        { name: "utworzono", label: "Utworzono", type: "datetime" },
+        { name: "status", label: "Status", type: "text" },
+      ],
+    }];
+    const renderStat = (props: Record<string, unknown>) => renderToStaticMarkup(
+      <PropertiesPanel
+        registry={createBuiltinRegistry()}
+        blueprint={blueprint}
+        node={{ id: "orders-total", type: "stat", props: { entity: "zamowienie", aggregate: "sum", value_field: "wartosc", ...props } }}
+        responsiveViewport="desktop"
+        onResponsiveChange={() => undefined}
+        onChange={() => undefined}
+        onChangeMany={() => undefined}
+      />,
+    );
+
+    const disabled = renderStat({ comparison_enabled: false });
+    expect(disabled).toContain("Porównaj z poprzednim okresem");
+    expect(disabled).not.toContain("Długość okresu (dni)");
+    expect(disabled).not.toContain("Strefa czasowa IANA");
+
+    const enabled = renderStat({ comparison_enabled: true, comparison_date_field: "utworzono" });
+    expect(enabled).toContain("Długość okresu (dni)");
+    expect(enabled).toContain('id="prop-comparison_date_field"');
+    expect(enabled).toContain("Utworzono · utworzono · Data i czas");
+    expect(enabled).toContain("Europe/Warsaw");
+  });
 });

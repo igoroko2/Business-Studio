@@ -153,6 +153,7 @@
           "field_types": ["text", "integer", "decimal", "boolean", "date", "datetime", "email", "phone", "enum", "relation"]
         },
         "value_field": { "type": "field", "label": "Pole wartości", "field_types": ["integer", "decimal"] },
+        "analytics_filters": { "type": "analytics_filters", "label": "Filtry danych", "group": "Dane" },
         "analytics_filters": { "type": "analytics_filters", "label": "Filtry danych", "group": "Dane" }
       }
     },
@@ -179,7 +180,33 @@
           "options": ["count", "sum", "avg", "min", "max"]
         },
         "value_field": { "type": "field", "label": "Pole wartości" },
-        "analytics_filters": { "type": "analytics_filters", "label": "Filtry danych", "group": "Dane" }
+        "analytics_filters": { "type": "analytics_filters", "label": "Filtry danych", "group": "Dane" },
+        "comparison_enabled": {
+          "type": "boolean",
+          "label": "Porównaj z poprzednim okresem",
+          "group": "Porównanie",
+          "default": false
+        },
+        "comparison_date_field": {
+          "type": "field",
+          "label": "Pole daty",
+          "group": "Porównanie",
+          "field_types": ["date", "datetime"]
+        },
+        "comparison_window_days": {
+          "type": "number",
+          "label": "Długość okresu (dni)",
+          "group": "Porównanie",
+          "default": 30,
+          "min": 1,
+          "max": 366
+        },
+        "comparison_timezone": {
+          "type": "string",
+          "label": "Strefa czasowa IANA",
+          "group": "Porównanie",
+          "default": "UTC"
+        }
       }
     }
   ]

@@ -217,7 +217,9 @@ def _safe_analytics_value(value: Any) -> int | str:
     if isinstance(value, bool):
         return int(value)
     if isinstance(value, int):
-        return value
+        # JSON numbers are parsed as IEEE-754 by Runtime UIs. Preserve 64-bit
+        # database integers that JavaScript Number cannot represent exactly.
+        return value if abs(value) <= 9_007_199_254_740_991 else str(value)
     if isinstance(value, float):
         if not math.isfinite(value):
             raise RecordValidationError("Wynik agregacji nie jest skończoną liczbą.")

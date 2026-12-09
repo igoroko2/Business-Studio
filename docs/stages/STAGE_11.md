@@ -82,12 +82,22 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Weryfikacja 11.2b lokalnie: backend **437 passed, 6 skipped**, Vitest **276 passed** (39 plików), TypeScript wszystkich czterech projektów, buildy Buildera i Runtime UI, Ruff, `pip check`, kontrola JSON katalogu i `git diff --check` zaliczone. Sześć pominiętych testów wymaga PostgreSQL. GitHub CI dla PR #85 przeszło **5/5**.
 - Ręczny odbiór przeglądarkowy pominięto zgodnie z prośbą użytkownika.
 
-## 11.3a — porównanie okresów w Runtime
+## 11.3a — porównanie okresów w Runtime (PR #86)
 
 - `GET /api/runtime/analytics/{entity}/comparison` porównuje `count`, `sum`, `avg`, `min` lub `max` dla wskazanego pola daty i tego samego zestawu opcjonalnych filtrów analitycznych.
 - Okno ma od 1 do 366 dni i korzysta z jawnej strefy IANA (`timezone`, domyślnie `UTC`). Dla pola `date` porównywane są dwa sąsiednie zakresy pełnych lokalnych dni, łącznie z bieżącym dniem. Dla `datetime` zakres bieżący kończy się w chwili żądania, a poprzedni ma te same lokalne godziny zegarowe; granice są przekazywane do SQL w UTC.
 - Oba agregaty są liczone jednym zapytaniem SQL, ograniczonym do READ oraz `own`. Identyfikatory pól pochodzą z Blueprintu, operacje są wybierane z zamkniętego zestawu, a filtry pozostają typowane i parametryzowane. Pole daty porównania nie może być równocześnie filtrem.
 - Wyniki bazowe zachowują dokładny typ (`int` lub tekst dziesiętny). `change` jest dokładną różnicą dziesiętną; `change_percent` dzieli różnicę przez bezwzględną wartość poprzedniego okresu i zaokrągla do 2 miejsc metodą half-up. Dla poprzedniej wartości równej zero procent zmiany wynosi `null`.
-- API nie wprowadza jeszcze prezentacji w Inspectorze/Runtime, walut ani konfigurowalnego formatowania wartości; to pozostaje do następnych części 11.3. Formatowanie obecnego komponentu nadal wymaga osobnego sprawdzenia pod kątem utraty precyzji w JavaScript.
-- Lokalnie: pełny backend **447 passed, 6 skipped**, w tym 12 testów analitycznych zaliczonych; Ruff, `pip check` i `git diff --check` zaliczone. Sześć testów wymagających PostgreSQL pominięto lokalnie; draft PR #86 czeka na wynik GitHub/PostgreSQL CI przed scaleniem.
+- Builderowy i Runtime UI komponent wskaźnika otrzymuje konfigurację porównania w części 11.3b; w Builder Canvas nadal pokazuje agregat przykładowych danych, a rzeczywisty trend renderuje Runtime.
+- Nadal nie ma formatów walut ani ustawień lokalizowanych; wartości KPI i wykresów są prezentowane bez symbolu waluty i grupowania tysięcy.
+- PR #86 jest otwarty i gotowy do przeglądu, oparty na scalonych PR #84 i #85. GitHub CI i PostgreSQL CI: **5/5**. Lokalnie pełny backend: **447 passed, 6 skipped**, Ruff, `pip check` i `git diff --check` zaliczone; pominięte testy wymagają lokalnego PostgreSQL.
 - Nie wykonano testu wizualnego w przeglądarce ani na Raspberry Pi.
+
+## 11.3b — konfiguracja i prezentacja porównania KPI (PR #87)
+
+- Blueprint `stat` ma opcję porównania z poprzednim okresem, wybór pola `date`/`datetime`, długość okna 1–366 dni i strefę IANA. Inspector pokazuje pola zaawansowane po włączeniu opcji; przy braku pól daty wyjaśnia, czego brakuje.
+- Przełączenie wskaźnika na wynik workflow wyłącza porównanie encji. Zmiana encji dopasowuje pole daty, jeśli istnieje; walidator Blueprint sprawdza encję, pole, źródło, filtry i strefę czasową.
+- Runtime korzysta z endpointu porównania, pokazuje bieżącą wartość, trend procentowy, poprzedni okres i czytelny stan błędu/ładowania. Request można anulować przy zmianie komponentu lub konfiguracji.
+- Formatter KPI i etykiet wykresów zachowuje wartości dziesiętne jako tekst, aby nie zgubić precyzji dużych liczb. Wartości osi wykresu nadal są rzutowane na `Number` do geometrii SVG i są przybliżone; etykiety zachowują tekst zwrócony przez serwer.
+- Lokalna weryfikacja podetapu: pełny backend **453 passed, 6 skipped**; pełny Vitest **281 passed**; TypeScript czterech projektów; buildy Buildera i Runtime UI; Ruff i `git diff --check` zaliczone. Sześć pominiętych testów wymaga PostgreSQL. Uwaga: zastane lokalne `node_modules` nie odpowiadają `package-lock.json` (lokalnie Vite 5.4.11/Vitest 2.1.8, lockfile Vite 8.4.2/Vitest 5.1.2), więc frontendowe wyniki lokalne są orientacyjne; autorytatywna weryfikacja wersji lockfile jest w GitHub CI. Pozostałe limity formatu walut i odbiór wizualny są niezrealizowane.
+- Nie wykonano odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.

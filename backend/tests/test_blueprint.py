@@ -513,6 +513,44 @@ def test_stat_sum_requires_value_field(doc):
     assert any("value_field" in m for m in messages(doc))
 
 
+def test_stat_period_comparison_accepts_a_date_field_and_iana_timezone(doc):
+    stat = doc["pages"][0]["root"]["children"][0]["children"][1]
+    stat["props"].update({
+        "comparison_enabled": True,
+        "comparison_date_field": "wazna_do",
+        "comparison_window_days": 14,
+        "comparison_timezone": "Europe/Warsaw",
+    })
+    assert messages(doc) == []
+
+
+@pytest.mark.parametrize(
+    ("patch", "message"),
+    [
+        ({"comparison_date_field": "stan"}, "istniejące pole daty"),
+        ({"comparison_timezone": "Not/A-Timezone"}, "strefę czasową IANA"),
+        ({"comparison_window_days": 0}, "nie może być mniejsza niż 1"),
+    ],
+)
+def test_stat_period_comparison_rejects_invalid_configuration(doc, patch, message):
+    stat = doc["pages"][0]["root"]["children"][0]["children"][1]
+    stat["props"].update({"comparison_enabled": True, "comparison_date_field": "wazna_do", **patch})
+    assert any(message in item for item in messages(doc))
+
+
+def test_stat_period_comparison_rejects_a_date_filter_and_workflow_output(doc):
+    stat = doc["pages"][0]["root"]["children"][0]["children"][1]
+    stat["props"].update({
+        "comparison_enabled": True,
+        "comparison_date_field": "wazna_do",
+        "analytics_filters": [{"field": "wazna_do", "operator": "gte", "value": "2026-01-01"}],
+    })
+    assert any("nie może być równocześnie filtrem" in item for item in messages(doc))
+
+    stat["props"].update({"value_source": "workflow_output"})
+    assert any("wymaga źródła danych wskazującego encję" in item for item in messages(doc))
+
+
 def test_button_can_reference_only_an_enabled_manual_workflow(doc):
     doc["workflows"] = [{
         "id": "recalculate",
