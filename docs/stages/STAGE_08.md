@@ -166,6 +166,10 @@ Business Studio jest wewnętrznym narzędziem firmy wdrożeniowej, nie publiczny
 - W Blueprint v1 dodano ograniczone nadpisania `tablet` i `mobile` dla szerokości, wysokości minimalnej i układu kontenerów. Inspector edytuje nadpisania, Toolbar przełącza rozmiar Canvas, a współdzielony Renderer stosuje je jednakowo w Builderze i Runtime. Ustawienia desktopowe pozostają bazowe.
 - Weryfikacja: backend 119 testów, w tym 51 testów Blueprint; Ruff bez uwag; TypeScript dla czterech pakietów bez diagnostyk. Vitest/Vite nie uruchomiono, ponieważ brakuje lokalnych `node`/`npm`; ręczny odbiór wizualny pozostaje po stronie użytkownika.
 
+### Ograniczenia uprawnienia `own`
+
+- Edytor ról wyjaśnia, że `own` filtruje rekordy według `created_by`, a token wdrożenia nie identyfikuje indywidualnej osoby. Zmiana nie dodaje kont ani sesji; te pozostają w etapie 12.
+
 ### Bieżące uzupełnienie — projektant stron i menu
 
 - Lista stron pozwala zmieniać kolejność, etykietę menu i widoczność pozycji w menu Runtime. Zmiany treści trafiają do Blueprintu i obsługują Undo/Redo.

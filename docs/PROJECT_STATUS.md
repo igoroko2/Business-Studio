@@ -119,6 +119,8 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Postęp 8.6 — role, motyw i widoki responsywne
 
+- PR #47 wyjaśnia w edytorze ról, że `own` filtruje po `created_by`, ale token wdrożenia nie oznacza indywidualnego konta. Model kont pozostaje w etapie 12.
+
 - Dodano widok edycji ról: administrator, widoczne strony, uprawnienia odczytu/tworzenia/zmiany/usuwania dla encji oraz zakres „wszystkie/własne rekordy”.
 - Edycje trafiają do wersjonowanego Blueprintu, obsługują Undo/Redo i walidację po stronie backendu. Runtime nadal egzekwuje uprawnienia na API.
 - Ostatniego administratora nie można usunąć ani wyłączyć; roli używanej przez workflow harmonogramu nie można usunąć bez wcześniejszego odłączenia.
