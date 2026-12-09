@@ -3,11 +3,12 @@
 ## Aktualny etap
 
 - **Etap:** 9 — Business Modules & Template Library.
-- **Podetap:** 9.6 — bezpieczny import i eksport przenośnych pakietów szablonów. Implementacja jest gotowa; trwa końcowa regresja i przekazanie gałęzi.
-- **Baza pracy:** gałąź `codex/stage-9-template-import-export`, oparta o wypchniętą gałąź 9.5 `codex/stage-9-template-library` (commit `b800c34`). Etap 9 jest celowo rozwijany odrębnie od oczekujących zmian Etapu 8.
+- **Podetap:** 9.7 — bezpieczny cykl życia modułów; 9.6 (import/eksport pakietów szablonów) jest lokalnie ukończone.
+- **Baza pracy:** gałąź 9.6 `codex/stage-9-template-import-export`, commit `f9087e0`, wypchnięty do `origin`; jest oparta o wypchniętą gałąź 9.5 `codex/stage-9-template-library` (commit `b800c34`). Etap 9 jest rozwijany odrębnie od oczekujących zmian Etapu 8.
 - **Gałąź 9.5:** `codex/stage-9-template-library`, wypchnięta do `origin`; commit implementacji `330b1f2`.
 - **Weryfikacja 9.5:** backend **268 passed, 5 skipped** (pominięte testy wymagają `TEST_DATABASE_URL` dla PostgreSQL); Vitest **210 passed**; TypeScript czterech projektów, buildy Buildera i Runtime UI, Ruff i `git diff --check` — zaliczone. Pozostają ostrzeżenia OpenTelemetry, Starlette/httpx i Vite CJS API. Nie było CI ani wizualnego odbioru przeglądarkowego.
 - **Weryfikacja 9.6:** backend **282 passed, 5 skipped** (pominięte testy wymagają `TEST_DATABASE_URL` dla PostgreSQL); Vitest **214 passed**; TypeScript wszystkich czterech projektów, produkcyjne buildy Buildera i Runtime UI, Ruff oraz `git diff --check` — zaliczone. Pozostają ostrzeżenia deprecacyjne OpenTelemetry, Starlette/httpx i Vite CJS API. To testy lokalne; nie było CI ani ręcznego odbioru przeglądarkowego.
+- **PR 9.6:** GitHub connector odmówił utworzenia draft PR (403 `Resource not accessible by integration`). [Ręczne porównanie 9.6 z 9.5](https://github.com/igoroko2/Business-Studio/compare/codex/stage-9-template-library...codex/stage-9-template-import-export?expand=1). Merge nadal wykonuje użytkownik.
 - **Weryfikacja lokalna Etapu 9.4:** backend **264 passed, 5 skipped** (PostgreSQL wymaga `TEST_DATABASE_URL`); Vitest **207 passed**; TypeScript wszystkich czterech projektów; produkcyjne buildy Buildera i Runtime UI; Ruff i `git diff --check` — zaliczone. Test CRM uruchomił prawdziwy worker Preview i użył syntetycznych rekordów. Zostały ostrzeżenia OpenTelemetry, Starlette/httpx i Vite CJS API. Ręczny odbiór przeglądarkowy pozostaje niewykonany zgodnie z Twoją prośbą.
 - **GitHub:** PR 9.3, 9.4 i 9.5 nie zostały utworzone: GitHub connector zwrócił 403 `Resource not accessible by integration`, a lokalny `gh` ma nieprawidłowy token i brak łączności z API. [Porównanie 9.5 z 9.4](https://github.com/igoroko2/Business-Studio/compare/codex/stage-9-crm-reference-module...codex/stage-9-template-library?expand=1) jest gotowe do ręcznego utworzenia PR. Bez PR nie ma CI dla tych zmian; merge pozostaje ręczny.
 - **Etap 8:** nie jest ukończony. Na `main` nadal brakuje ochrony usuwania schematu oraz kilku gałęzi wiązań danych/UX. Ręczny odbiór UI i test fizycznego Raspberry Pi również pozostają niewykonane.
@@ -187,7 +188,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Wypchnąć zakończoną gałąź 9.6 i przygotować ręczny link PR. Następnie dokończyć cykl życia modułów (konfiguracja, aktywacja/dezaktywacja, aktualizacja bez nadpisywania zmian klienta i kontrolowane usunięcie) oraz brakujące funkcje CRM, zanim dodawać kolejne moduły. Nie deklarować gotowości produkcyjnej bez SEC-02. Nie włączać niezweryfikowanego kodu ani automatycznych migracji SQL. Nie modyfikować CCRM i Smart Home Registry.
+Użytkownik może ręcznie utworzyć draft PR 9.6 z powyższego linku; prace trwają niezależnie w 9.7. Dokończyć cykl życia modułów bez nadpisywania zmian klienta, a potem brakujące funkcje CRM, zanim dodawać kolejne moduły. Nie deklarować gotowości produkcyjnej bez SEC-02. Nie włączać niezweryfikowanego kodu ani automatycznych migracji SQL. Nie modyfikować CCRM i Smart Home Registry.
 
 ## Postęp 9.1 — deklaratywny Module Registry (2026-12-09)
 

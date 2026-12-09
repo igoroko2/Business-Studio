@@ -29,6 +29,7 @@
 - Frontend Vitest: **214 passed** w 30 plikach. TypeScript wszystkich czterech projektów i produkcyjne buildy Buildera oraz Runtime UI: zaliczone.
 - Ruff backendu i `git diff --check`: zaliczone.
 - Pozostają ostrzeżenia deprecacyjne z OpenTelemetry i `starlette.testclient`/httpx; Vite wypisuje ostrzeżenie o CJS API.
+- Commit `f9087e0` jest wypchnięty na `codex/stage-9-template-import-export`. GitHub connector odmówił utworzenia draft PR (403 `Resource not accessible by integration`); [porównanie 9.6 z 9.5](https://github.com/igoroko2/Business-Studio/compare/codex/stage-9-template-library...codex/stage-9-template-import-export?expand=1) jest gotowe do ręcznego otwarcia.
 - Nie wykonano GitHub Actions/CI ani ręcznego odbioru w przeglądarce; nie uruchamiano `act` ani testów na fizycznym Raspberry Pi.
 
 ## 9.1 — zrealizowane na bieżącej gałęzi
