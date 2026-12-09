@@ -173,7 +173,15 @@ export type WorkflowStep =
   | { type: "query_records"; entity: string; variable: string; limit?: number }
   | { type: "for_each"; items: WorkflowValue; item_variable: string; steps: WorkflowStep[] }
   | { type: "try_catch"; error_variable?: string; try_steps: WorkflowStep[]; catch_steps: WorkflowStep[] }
-  | { type: "integration_call"; integration: string; payload?: Record<string, WorkflowValue>; result_variable?: string | null }
+  | {
+      type: "integration_call";
+      integration: string;
+      action?: string | null;
+      integration_version?: string | null;
+      integration_sha256?: string | null;
+      payload?: Record<string, WorkflowValue>;
+      result_variable?: string | null;
+    }
   | { type: "branch"; condition: WorkflowCondition; then_steps: WorkflowStep[]; else_steps: WorkflowStep[] };
 
 export interface Workflow {

@@ -10,6 +10,7 @@ import type {
   WorkflowValue,
 } from "@business-studio/renderer";
 import { useEffect, useState, type FormEvent } from "react";
+import { loadIntegrations, type IntegrationAction, type IntegrationManifest } from "./integrations";
 import {
   formatWorkflowRunDate,
   workflowRunDuration,
@@ -221,6 +222,7 @@ export function WorkflowPanel({
   previewId,
   previewKey,
   previewCurrent,
+  integrationCatalog: providedIntegrationCatalog,
   onChange,
 }: {
   workflows: Workflow[];
@@ -229,11 +231,28 @@ export function WorkflowPanel({
   previewId: string | null;
   previewKey: string;
   previewCurrent: boolean;
+  integrationCatalog?: IntegrationManifest[];
   onChange: (workflows: Workflow[]) => void;
 }) {
   const [runs, setRuns] = useState<WorkflowRun[]>([]);
   const [runBusy, setRunBusy] = useState(false);
   const [runError, setRunError] = useState<string | null>(null);
+  const [loadedIntegrationCatalog, setLoadedIntegrationCatalog] = useState<IntegrationManifest[]>([]);
+  const [integrationCatalogError, setIntegrationCatalogError] = useState<string | null>(null);
+  const integrationCatalog = providedIntegrationCatalog ?? loadedIntegrationCatalog;
+
+  useEffect(() => {
+    if (providedIntegrationCatalog !== undefined) return;
+    const controller = new AbortController();
+    loadIntegrations(controller.signal)
+      .then(setLoadedIntegrationCatalog)
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setIntegrationCatalogError(error instanceof Error ? error.message : String(error));
+        }
+      });
+    return () => controller.abort();
+  }, [providedIntegrationCatalog]);
 
   useEffect(() => {
     setRuns([]);
@@ -436,12 +455,14 @@ export function WorkflowPanel({
           <WorkflowStepList
             steps={workflow.steps}
             entities={entities}
+            integrationCatalog={integrationCatalog}
             triggerEntity={workflow.trigger.entity ?? ""}
             triggerEvent={workflow.trigger.event}
             triggerParameters={workflow.trigger.parameters ?? []}
             triggerLabel={workflowTriggerLabel(workflow.trigger, entities)}
             onChange={(steps) => update(index, { steps })}
           />
+          {integrationCatalogError && <p className="bs-error" role="status">Katalog integracji: {integrationCatalogError}</p>}
           <WorkflowOutputsEditor
             workflow={workflow}
             entities={entities}
@@ -795,7 +816,8 @@ function WorkflowValueEditor({
             {(field.options ?? []).map((option) => <option key={option} value={option}>{option}</option>)}
           </select>
         ) : activeKind === "boolean" ? (
-          <select aria-label={label} value={typeof value === "boolean" ? String(value) : "false"} onChange={(event) => onChange(event.target.value === "true")}>
+          <select aria-label={label} value={typeof value === "boolean" ? String(value) : ""} onChange={(event) => onChange(event.target.value === "true")}>
+            <option value="" disabled>Wybierz wartość</option>
             <option value="true">Tak</option>
             <option value="false">Nie</option>
           </select>
@@ -910,6 +932,7 @@ function ConditionEditor({
 function WorkflowStepList({
   steps,
   entities,
+  integrationCatalog,
   triggerEntity,
   triggerEvent,
   triggerParameters = [],
@@ -922,6 +945,7 @@ function WorkflowStepList({
 }: {
   steps: WorkflowStep[];
   entities: Entity[];
+  integrationCatalog: IntegrationManifest[];
   triggerEntity: string;
   triggerEvent: WorkflowTrigger["event"];
   triggerParameters?: WorkflowParameter[];
@@ -970,7 +994,7 @@ function WorkflowStepList({
               <option value="branch">Warunek IF / ELSE</option>
               <option value="for_each">Dla każdego (zaawansowane)</option>
               <option value="try_catch">Obsługa błędu (zaawansowane)</option>
-              <option value="integration_call">Integracja (zaawansowane)</option>
+              <option value="integration_call" disabled={!integrationCatalog.some((item) => item.actions.length > 0)}>Integracja</option>
             </select>
           </label>
           <button
@@ -1000,6 +1024,7 @@ function WorkflowStepList({
             index={index}
             stepCount={steps.length}
             entities={entities}
+            integrationCatalog={integrationCatalog}
             triggerEntity={triggerEntity}
             triggerEvent={triggerEvent}
             triggerParameters={triggerParameters}
@@ -1036,6 +1061,7 @@ function WorkflowStepEditor({
   index,
   stepCount,
   entities,
+  integrationCatalog,
   triggerEntity,
   triggerEvent,
   triggerParameters,
@@ -1052,6 +1078,7 @@ function WorkflowStepEditor({
   index: number;
   stepCount: number;
   entities: Entity[];
+  integrationCatalog: IntegrationManifest[];
   triggerEntity: string;
   triggerEvent: WorkflowTrigger["event"];
   triggerParameters: WorkflowParameter[];
@@ -1119,8 +1146,8 @@ function WorkflowStepEditor({
         return <>
           <ConditionEditor label="Warunek" value={step.condition} entityName={triggerEntity} triggerEvent={triggerEvent} entities={entities} references={references} required onChange={(condition) => condition && onChange({ ...step, condition })} />
           <div className="bs-workflow-branch">
-            <section><h4>Jeśli warunek jest spełniony</h4><WorkflowStepList steps={step.then_steps} entities={entities} triggerEntity={triggerEntity} triggerEvent={triggerEvent} triggerParameters={triggerParameters} inheritedVariables={variableNamesFromReferences(references)} depth={depth + 1} expandedOverride={expandedByDefault} onChange={(then_steps) => onChange({ ...step, then_steps })} /></section>
-            <section><h4>W przeciwnym razie</h4><WorkflowStepList steps={step.else_steps} entities={entities} triggerEntity={triggerEntity} triggerEvent={triggerEvent} triggerParameters={triggerParameters} inheritedVariables={variableNamesFromReferences(references)} depth={depth + 1} expandedOverride={expandedByDefault} onChange={(else_steps) => onChange({ ...step, else_steps })} /></section>
+            <section><h4>Jeśli warunek jest spełniony</h4><WorkflowStepList steps={step.then_steps} entities={entities} integrationCatalog={integrationCatalog} triggerEntity={triggerEntity} triggerEvent={triggerEvent} triggerParameters={triggerParameters} inheritedVariables={variableNamesFromReferences(references)} depth={depth + 1} expandedOverride={expandedByDefault} onChange={(then_steps) => onChange({ ...step, then_steps })} /></section>
+            <section><h4>W przeciwnym razie</h4><WorkflowStepList steps={step.else_steps} entities={entities} integrationCatalog={integrationCatalog} triggerEntity={triggerEntity} triggerEvent={triggerEvent} triggerParameters={triggerParameters} inheritedVariables={variableNamesFromReferences(references)} depth={depth + 1} expandedOverride={expandedByDefault} onChange={(else_steps) => onChange({ ...step, else_steps })} /></section>
           </div>
         </>;
       case "for_each":
@@ -1132,6 +1159,7 @@ function WorkflowStepEditor({
           <WorkflowStepList
             steps={step.steps}
             entities={entities}
+            integrationCatalog={integrationCatalog}
             triggerEntity={triggerEntity}
             triggerEvent={triggerEvent}
             triggerParameters={triggerParameters}
@@ -1148,15 +1176,158 @@ function WorkflowStepEditor({
             <label>Zapisz błąd w zmiennej<input value={step.error_variable} onChange={(event) => onChange({ ...step, error_variable: event.target.value })} /></label>
           </div>
           <div className="bs-workflow-branch">
-            <section><h4>Spróbuj wykonać</h4><WorkflowStepList steps={step.try_steps} entities={entities} triggerEntity={triggerEntity} triggerEvent={triggerEvent} triggerParameters={triggerParameters} inheritedVariables={variableNamesFromReferences(references)} depth={depth + 1} minSteps={1} expandedOverride={expandedByDefault} onChange={(try_steps) => onChange({ ...step, try_steps })} /></section>
-            <section><h4>Jeśli wystąpi błąd</h4><WorkflowStepList steps={step.catch_steps} entities={entities} triggerEntity={triggerEntity} triggerEvent={triggerEvent} triggerParameters={triggerParameters} inheritedVariables={[...variableNamesFromReferences(references), step.error_variable ?? ""]} depth={depth + 1} expandedOverride={expandedByDefault} onChange={(catch_steps) => onChange({ ...step, catch_steps })} /></section>
+            <section><h4>Spróbuj wykonać</h4><WorkflowStepList steps={step.try_steps} entities={entities} integrationCatalog={integrationCatalog} triggerEntity={triggerEntity} triggerEvent={triggerEvent} triggerParameters={triggerParameters} inheritedVariables={variableNamesFromReferences(references)} depth={depth + 1} minSteps={1} expandedOverride={expandedByDefault} onChange={(try_steps) => onChange({ ...step, try_steps })} /></section>
+            <section><h4>Jeśli wystąpi błąd</h4><WorkflowStepList steps={step.catch_steps} entities={entities} integrationCatalog={integrationCatalog} triggerEntity={triggerEntity} triggerEvent={triggerEvent} triggerParameters={triggerParameters} inheritedVariables={[...variableNamesFromReferences(references), step.error_variable ?? ""]} depth={depth + 1} expandedOverride={expandedByDefault} onChange={(catch_steps) => onChange({ ...step, catch_steps })} /></section>
           </div>
         </>;
+      case "integration_call": {
+        const integrationStep = step as Extract<WorkflowStep, { type: "integration_call" }>;
+        const catalogManifest = integrationCatalog.find(
+          (item) => item.id === integrationStep.integration
+            && item.version === integrationStep.integration_version,
+        );
+        const manifestChanged = Boolean(
+          catalogManifest && catalogManifest.manifest_sha256 !== integrationStep.integration_sha256,
+        );
+        const selectedManifest = manifestChanged ? undefined : catalogManifest;
+        const selectedAction = selectedManifest?.actions.find((item) => item.id === integrationStep.action);
+        const selectedVersion = integrationStep.integration && integrationStep.integration_version
+          ? `${integrationStep.integration}@${integrationStep.integration_version}`
+          : "";
+        function chooseManifest(value: string) {
+          const separator = value.lastIndexOf("@");
+          const manifest = integrationCatalog.find(
+            (item) => item.id === value.slice(0, separator) && item.version === value.slice(separator + 1),
+          );
+          const action = manifest?.actions[0];
+          if (!manifest || !action) {
+            onChange({
+              ...integrationStep,
+              integration: "",
+              action: null,
+              integration_version: null,
+              integration_sha256: null,
+              payload: {},
+            });
+            return;
+          }
+          const payload = Object.fromEntries(
+            Object.entries(integrationStep.payload ?? {}).filter(([id]) => action.inputs.some((input) => input.id === id)),
+          );
+          onChange({
+            ...integrationStep,
+            integration: manifest.id,
+            integration_version: manifest.version,
+            integration_sha256: manifest.manifest_sha256,
+            action: action.id,
+            payload,
+          });
+        }
+        function updateAction(action: IntegrationAction) {
+          const payload = Object.fromEntries(
+            Object.entries(integrationStep.payload ?? {}).filter(([id]) => action.inputs.some((input) => input.id === id)),
+          );
+          onChange({
+            ...integrationStep,
+            action: action.id,
+            payload,
+          });
+        }
+        function adoptUpdatedManifest() {
+          if (!catalogManifest) return;
+          const action = catalogManifest.actions.find((item) => item.id === integrationStep.action)
+            ?? catalogManifest.actions[0];
+          if (!action) return;
+          const payload = Object.fromEntries(
+            Object.entries(integrationStep.payload ?? {}).filter(([id]) => action.inputs.some((input) => input.id === id)),
+          );
+          onChange({
+            ...integrationStep,
+            action: action.id,
+            integration_sha256: catalogManifest.manifest_sha256,
+            payload,
+          });
+        }
+        const manifestOptions = integrationCatalog.filter(
+          (item) => item.actions.length > 0 && item.status === "active",
+        );
+        return <div className="bs-workflow-grid">
+          <label>
+            Integracja
+            <select aria-label="Integracja" value={selectedVersion} onChange={(event) => chooseManifest(event.target.value)}>
+              <option value="">Wybierz zarejestrowaną integrację</option>
+              {manifestOptions.map((item) => (
+                <option key={`${item.id}@${item.version}`} value={`${item.id}@${item.version}`}>
+                  {item.name} · v{item.version}
+                </option>
+              ))}
+            </select>
+          </label>
+          {manifestOptions.length === 0 && (
+            <p className="bs-feature-note" role="status">
+              Brak zarejestrowanych akcji. Katalog zawiera wyłącznie zaufane manifesty JSON; poświadczenia i kod wykonawczy pozostają poza Blueprintem.
+            </p>
+          )}
+          {selectedManifest && selectedAction && <>
+            <label>
+              Akcja
+              <select aria-label="Akcja integracji" value={selectedAction.id} onChange={(event) => {
+                const next = selectedManifest.actions.find((item) => item.id === event.target.value);
+                if (next) updateAction(next);
+              }}>
+                {selectedManifest.actions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </select>
+            </label>
+            {selectedManifest.status !== "active" && (
+              <p className="bs-feature-note" role="status">Ta przypięta wersja integracji ma status: {selectedManifest.status}.</p>
+            )}
+            {selectedAction.description && <p className="bs-feature-note">{selectedAction.description}</p>}
+            {selectedAction.inputs.map((input) => (
+              <WorkflowValueEditor
+                key={`${selectedManifest.id}:${selectedManifest.version}:${selectedAction.id}:${input.id}`}
+                label={`${input.label}${input.required ? " *" : ""}`}
+                field={{
+                  name: input.id,
+                  label: input.label,
+                  type: input.type === "number" ? "decimal" : input.type,
+                  required: input.required,
+                }}
+                value={integrationStep.payload?.[input.id]}
+                references={references}
+                onChange={(value) => {
+                  const payload = { ...(integrationStep.payload ?? {}) };
+                  if (value === undefined) delete payload[input.id];
+                  else payload[input.id] = value;
+                  onChange({ ...integrationStep, payload });
+                }}
+              />
+            ))}
+            <label>
+              Zapisz wynik jako
+              <input value={integrationStep.result_variable ?? ""} onChange={(event) => onChange({ ...integrationStep, result_variable: event.target.value || null })} />
+            </label>
+            <p className="bs-feature-note">
+              Wersja {selectedManifest.version} jest zapisana w Blueprint. Limit deklarowany przez manifest: {selectedManifest.limits.timeout_seconds} s, {selectedManifest.limits.requests_per_minute} wywołań/min. Poświadczenia nie są częścią tej konfiguracji.
+            </p>
+          </>}
+          {manifestChanged && catalogManifest && (
+            <p className="bs-feature-note" role="status">
+              Treść manifestu {catalogManifest.id}@{catalogManifest.version} zmieniła się. Sprawdź zmianę i jawnie przypnij nowy SHA-256.
+              <button type="button" onClick={adoptUpdatedManifest}>Przypnij aktualną treść manifestu</button>
+            </p>
+          )}
+          {!selectedManifest && !manifestChanged && integrationStep.integration && (
+            <>
+              <p className="bs-feature-note" role="status">
+                Ten krok używa starej integracji albo niezgodnego manifestu „{integrationStep.integration}”. Zachowaliśmy jego konfigurację. Wybierz manifest, aby przypiąć jego dokładną wersję, SHA-256 i akcję.
+              </p>
+              <JsonEditor<WorkflowStep> label="Zaawansowana konfiguracja starego kroku" value={integrationStep} onChange={onChange} />
+            </>
+          )}
+        </div>;
+      }
       default:
-        return <>
-          <p className="bs-feature-note">Konfiguracja JSON jest dostępna tylko dla kroku integracji, ponieważ wymaga wybranego providera. Nie wpisuj tu sekretów.</p>
-          <JsonEditor<WorkflowStep> label="Zaawansowana konfiguracja kroku integracji" value={step} onChange={onChange} />
-        </>;
+        return null;
     }
   })();
   return (

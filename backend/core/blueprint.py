@@ -33,6 +33,7 @@ RESERVED_ENTITY_PREFIX = "business_studio_"
 # Kolumny dodawane automatycznie przez Runtime do każdej tabeli.
 RESERVED_FIELD_NAMES = frozenset({"id", "created_at", "updated_at", "created_by"})
 MODULE_ID = r"^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$"
+INTEGRATION_REFERENCE = r"^(?:[a-z][a-z0-9_]{0,62}|[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*)$"
 _MODULE_NUMERIC_IDENTIFIER = r"(?:0|[1-9][0-9]*)"
 _MODULE_PRERELEASE_IDENTIFIER = r"(?:0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)"
 MODULE_VERSION = (
@@ -348,12 +349,24 @@ class TryCatchStep(StrictModel):
 
 
 class IntegrationCallStep(StrictModel):
-    """Calls a host-registered integration, never a URL supplied by a Blueprint."""
+    """Calls a host-registered integration action, never a URL from a Blueprint."""
 
     type: Literal["integration_call"]
-    integration: str = Field(pattern=IDENTIFIER)
+    integration: str = Field(pattern=INTEGRATION_REFERENCE, max_length=128)
+    action: str | None = Field(default=None, pattern=IDENTIFIER)
+    integration_version: str | None = Field(default=None, pattern=MODULE_VERSION, max_length=128)
+    integration_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     payload: dict[str, WorkflowValue] = Field(default_factory=dict)
     result_variable: str | None = Field(default=None, pattern=IDENTIFIER)
+
+    @model_validator(mode="after")
+    def check_action_pin(self) -> IntegrationCallStep:
+        pin_fields = (self.action, self.integration_version, self.integration_sha256)
+        any_missing = any(value is None for value in pin_fields)
+        any_pinned = any(value is not None for value in pin_fields)
+        if any_missing and any_pinned:
+            raise ValueError("Akcja integracji wymaga dokładnej wersji i SHA-256 manifestu.")
+        return self
 
 
 class BranchStep(StrictModel):

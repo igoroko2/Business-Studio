@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { WorkflowPanel } from "./WorkflowPanel";
+import type { IntegrationManifest } from "./integrations";
 
 const entities = [{
   name: "customer",
@@ -105,7 +106,7 @@ describe("WorkflowPanel visual configuration", () => {
     expect(markup).not.toContain("Konfiguracja kroku");
   });
 
-  it("labels unsupported steps as advanced JSON rather than hiding their limitations", () => {
+  it("preserves legacy integration steps and explains that their provider is not registered", () => {
     const markup = renderToStaticMarkup(
       <WorkflowPanel
         workflows={[{
@@ -122,8 +123,125 @@ describe("WorkflowPanel visual configuration", () => {
         onChange={() => undefined}
       />,
     );
-    expect(markup).toContain("Zaawansowana konfiguracja kroku");
-    expect(markup).toContain("providera");
+    expect(markup).toContain("Zaawansowana konfiguracja starego kroku");
+    expect(markup).toContain("starej integracji albo niezgodnego manifestu");
+  });
+
+  it("visually configures a version-pinned integration action and its declared inputs", () => {
+    const integrationCatalog: IntegrationManifest[] = [{
+      manifest_version: 1,
+      id: "example.mail",
+      version: "1.2.0",
+      manifest_sha256: "a".repeat(64),
+      name: "Przykładowa poczta",
+      description: "",
+      category: "communication",
+      type: "email",
+      status: "active",
+      documentation: "",
+      compatibility: { min_version: "0.2.0" },
+      limits: { timeout_seconds: 30, requests_per_minute: 60 },
+      auth_methods: ["api_key"],
+      credential_fields: [{ id: "api_key", label: "Klucz API", required: true }],
+      actions: [{
+        id: "send_message",
+        name: "Wyślij wiadomość",
+        description: "Wysyła wiadomość przez hosta.",
+        inputs: [{ id: "recipient", label: "Odbiorca", type: "text", required: true, description: "" }],
+        outputs: [],
+        required_permissions: ["send"],
+      }],
+      triggers: [],
+      required_permissions: [],
+    }];
+    const markup = renderToStaticMarkup(
+      <WorkflowPanel
+        workflows={[{
+          id: "send_mail",
+          name: "Wyślij e-mail",
+          trigger: { event: "manual" },
+          steps: [{
+            type: "integration_call",
+            integration: "example.mail",
+            integration_version: "1.2.0",
+            integration_sha256: "a".repeat(64),
+            action: "send_message",
+            payload: { recipient: { ref: "trigger.event" } },
+          }],
+        }]}
+        entities={entities}
+        roles={[]}
+        previewId={null}
+        previewKey=""
+        previewCurrent={false}
+        integrationCatalog={integrationCatalog}
+        onChange={() => undefined}
+      />,
+    );
+
+    expect(markup).toContain("Integracja");
+    expect(markup).toContain("Wyślij wiadomość");
+    expect(markup).toContain("Odbiorca");
+    expect(markup).toContain("Wersja 1.2.0 jest zapisana w Blueprint");
+    expect(markup).toContain("Poświadczenia nie są częścią tej konfiguracji");
+    expect(markup).not.toContain("Zaawansowana konfiguracja starego kroku");
+  });
+
+  it("requires explicit confirmation when a pinned manifest changes without a version bump", () => {
+    const integrationCatalog: IntegrationManifest[] = [{
+      manifest_version: 1,
+      id: "example.mail",
+      version: "1.2.0",
+      manifest_sha256: "a".repeat(64),
+      name: "Przykładowa poczta",
+      description: "",
+      category: "communication",
+      type: "email",
+      status: "active",
+      documentation: "",
+      compatibility: { min_version: "0.2.0" },
+      limits: { timeout_seconds: 30, requests_per_minute: 60 },
+      auth_methods: ["api_key"],
+      credential_fields: [{ id: "api_key", label: "Klucz API", required: true }],
+      actions: [{
+        id: "send_message",
+        name: "Wyślij wiadomość",
+        description: "",
+        inputs: [{ id: "recipient", label: "Odbiorca", type: "text", required: true, description: "" }],
+        outputs: [],
+        required_permissions: [],
+      }],
+      triggers: [],
+      required_permissions: [],
+    }];
+    const markup = renderToStaticMarkup(
+      <WorkflowPanel
+        workflows={[{
+          id: "send_mail",
+          name: "Wyślij e-mail",
+          trigger: { event: "manual" },
+          steps: [{
+            type: "integration_call",
+            integration: "example.mail",
+            integration_version: "1.2.0",
+            integration_sha256: "b".repeat(64),
+            action: "send_message",
+            payload: { recipient: "test@example.invalid" },
+          }],
+        }]}
+        entities={entities}
+        roles={[]}
+        previewId={null}
+        previewKey=""
+        previewCurrent={false}
+        integrationCatalog={integrationCatalog}
+        onChange={() => undefined}
+      />,
+    );
+
+    expect(markup).toContain("Treść manifestu example.mail@1.2.0 zmieniła się");
+    expect(markup).toContain("Przypnij aktualną treść manifestu");
+    expect(markup).not.toContain('selected="">Wyślij wiadomość</option>');
   });
 
   it("configures loops and error handling with nested visual steps", () => {

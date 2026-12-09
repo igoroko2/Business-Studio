@@ -130,6 +130,27 @@ def test_release_versions_are_immutable_and_rollback_creates_new_draft(
     assert [item["version"] for item in manager.store.list_versions(app_id)] == [3, 2, 1]
 
 
+def test_release_creation_rejects_unregistered_pinned_integration(deployment_manager):
+    manager, document, _private_key, _payload, _commands = deployment_manager
+    document["workflows"] = [{
+        "id": "send_mail",
+        "name": "Wyślij wiadomość",
+        "enabled": True,
+        "trigger": {"event": "manual"},
+        "steps": [{
+            "type": "integration_call",
+            "integration": "example.mail",
+            "integration_version": "1.2.0",
+            "integration_sha256": "a" * 64,
+            "action": "send_message",
+            "payload": {},
+        }],
+    }]
+
+    with pytest.raises(DeploymentError, match="piny integracji"):
+        manager.create_app(document, "Invalid integration pin")
+
+
 def test_release_rejects_unsupported_component_version(deployment_manager):
     manager, document, _private_key, _payload, _commands = deployment_manager
     unsupported = json.loads(json.dumps(document))

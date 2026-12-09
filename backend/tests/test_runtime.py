@@ -1402,6 +1402,117 @@ def test_registered_integration_receives_payload_without_blueprint_url(blueprint
     assert received == [({"message": "Test"}, "admin")]
 
 
+def test_pinned_integration_action_uses_exact_host_executor_key(blueprint, engine):
+    from core.blueprint import IntegrationCallStep
+    from core.integrations import IntegrationManifest, IntegrationRegistry
+
+    manifest = IntegrationManifest.model_validate({
+        "manifest_version": 1,
+        "id": "example.mail",
+        "version": "1.2.0",
+        "name": "Test mail",
+        "category": "communication",
+        "type": "email",
+        "compatibility": {"min_version": "0.2.0"},
+        "actions": [{"id": "send_message", "name": "Send message"}],
+    })
+    registry = IntegrationRegistry(manifests=[manifest])
+    manifest_sha256 = registry.fingerprint(manifest)
+
+    received = []
+
+    def send_message(payload, principal):
+        received.append((payload, principal.user_id))
+        return {"accepted": True}
+
+    blueprint.workflows = [
+        Workflow(
+            id="send_mail",
+            name="Wyślij wiadomość",
+            trigger=WorkflowTrigger(event="manual"),
+            steps=[
+                IntegrationCallStep(
+                    type="integration_call",
+                    integration="example.mail",
+                    integration_version="1.2.0",
+                    integration_sha256=manifest_sha256,
+                    action="send_message",
+                    payload={"recipient": "test@example.invalid"},
+                    result_variable="delivery",
+                )
+            ],
+        )
+    ]
+    apply_schema(engine, blueprint)
+    principal = RuntimePrincipal(role="admin", user_id="u-admin")
+    executor = WorkflowExecutor(
+        blueprint,
+        engine,
+        integration_actions={
+            "example.mail@1.2.0:send_message": send_message,
+        },
+        integration_registry=registry,
+    )
+
+    result = executor.dispatch("manual", None, None, principal, workflow_id="send_mail")
+
+    assert result[0]["status"] == "success"
+    assert received == [({"recipient": "test@example.invalid"}, "u-admin")]
+    integration_trace = next(
+        step for step in result[0]["steps"] if step["type"] == "integration_call"
+    )
+    assert integration_trace["version"] == "1.2.0"
+    assert integration_trace["action"] == "send_message"
+
+
+def test_pinned_integration_action_fails_closed_on_manifest_hash_mismatch(blueprint, engine):
+    from core.blueprint import IntegrationCallStep
+    from core.integrations import IntegrationManifest, IntegrationRegistry
+
+    manifest = IntegrationManifest.model_validate({
+        "manifest_version": 1,
+        "id": "example.mail",
+        "version": "1.2.0",
+        "name": "Test mail",
+        "category": "communication",
+        "type": "email",
+        "compatibility": {"min_version": "0.2.0"},
+        "actions": [{"id": "send_message", "name": "Send message"}],
+    })
+    registry = IntegrationRegistry(manifests=[manifest])
+    called = []
+    blueprint.workflows = [Workflow(
+        id="send_mail",
+        name="Wyślij wiadomość",
+        trigger=WorkflowTrigger(event="manual"),
+        steps=[IntegrationCallStep(
+            type="integration_call",
+            integration="example.mail",
+            integration_version="1.2.0",
+            integration_sha256="a" * 64,
+            action="send_message",
+        )],
+    )]
+    apply_schema(engine, blueprint)
+    executor = WorkflowExecutor(
+        blueprint,
+        engine,
+        integration_actions={
+            "example.mail@1.2.0:send_message": lambda *_args: called.append(True),
+        },
+        integration_registry=registry,
+    )
+
+    result = executor.dispatch(
+        "manual", None, None, RuntimePrincipal(role="admin", user_id="u-admin"),
+        workflow_id="send_mail",
+    )
+
+    assert result[0]["status"] == "failed"
+    assert called == []
+    assert "skrót przypiętego manifestu" in result[0]["error"].lower()
+
+
 def test_scheduled_workflow_claims_due_run_and_records_log(blueprint, engine):
     from datetime import UTC, datetime, timedelta
 

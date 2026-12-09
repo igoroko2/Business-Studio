@@ -13,6 +13,7 @@ from fastapi import HTTPException, Request, status
 from fastapi.responses import JSONResponse
 from sqlalchemy import create_engine
 
+from core.integrations import IntegrationRegistry
 from core.loader import load_document
 from runtime.api import RuntimeConfig
 from runtime.licensing import LicenseManager, TrustStore
@@ -91,6 +92,9 @@ def create_deployed_runtime():
             migrate_on_startup=True,
             license_manager=license_manager,
             workflow_activation_file=workflow_activation_file,
+            integration_registry=IntegrationRegistry(
+                root=Path(__file__).resolve().parent / "integration_manifests"
+            ),
         )
     )
 

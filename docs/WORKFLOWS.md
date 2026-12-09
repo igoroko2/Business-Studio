@@ -78,6 +78,39 @@ przyjmuje URL, sekretu ani nagłówków z Blueprintu. Host przekazuje mapę
 dozwolonych providerów przez `RuntimeConfig.integrations`; dzięki temu aplikacja
 hostująca kontroluje egress, sekrety, timeouty i dostępne usługi.
 
+## Deklaratywny rejestr integracji (Etap 10.2)
+
+Manifesty z `backend/studio/integration_manifests/` opisują wersję, kategorię,
+typ połączenia, kompatybilność Runtime, limity, metody uwierzytelniania,
+metadane wymaganych poświadczeń, akcje, triggery oraz typowane wejścia i wyjścia.
+`GET /api/integrations` zwraca katalog metadanych. Rejestr odrzuca zduplikowane
+klucze JSON i wersje, nieznane pola oraz deklaracje punktów wejścia; nie importuje
+ani nie uruchamia kodu manifestu.
+
+Builder zapisuje w kroku workflow identyfikator integracji, wersję, SHA-256
+manifestu i akcję. Walidator sprawdza pin, akcję, wymagane i dodatkowe pola,
+typy wartości oraz referencje do danych. Zmiana treści manifestu bez zmiany
+wersji unieważnia pin i wymaga jawnego potwierdzenia aktualizacji.
+
+Nowe akcje są dostępne wyłącznie przez zaufaną mapę hosta
+`RuntimeConfig.integration_actions` pod kluczem `integration@version:action`.
+Starsze akcje zachowują `RuntimeConfig.integrations`. Katalog przekazuje
+wyłącznie nazwy wymaganych pól poświadczeń; wartości sekretów, adresy URL i
+nagłówki nie trafiają do Blueprintu. Manifest nie oznacza, że istnieje kod
+providera — Runtime odrzuca akcję, której host nie zarejestrował.
+
+Deployment Manager sprawdza przypięte manifesty przy tworzeniu i publikowaniu
+wydania. Preview oraz wdrożony Runtime weryfikują ponownie identyfikator,
+wersję, SHA-256 i istnienie akcji bezpośrednio przed wywołaniem providera.
+Brak manifestu lub zmieniona treść zatrzymują krok workflow. Host musi dostarczyć
+do każdego Runtime zgodny, niezmienny katalog manifestów.
+
+`required_permissions` w manifeście i akcji jest na tym etapie metadanymi
+kontraktu, a nie samodzielnie egzekwowanym wpisem RBAC. Zaufany provider dostaje
+`RuntimePrincipal` i odpowiada za autoryzację działania. Nie wolno uznawać
+deklaracji w manifeście za kontrolę dostępu; jej mapowanie do uprawnień użytkownika
+pozostaje do zaprojektowania.
+
 ## Ograniczenia wykonania
 
 - maksymalnie 500 kroków na jedno uruchomienie;

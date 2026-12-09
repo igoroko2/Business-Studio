@@ -18,6 +18,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
 from core.blueprint import Action, Blueprint, Scope, Workflow
+from core.integrations import IntegrationRegistry
 from runtime.data_transfer import (
     MAX_EXPORT_ROWS,
     DataTransferError,
@@ -62,6 +63,12 @@ class RuntimeConfig:
     integrations: Mapping[str, Callable[..., Any]] | None = None
     license_manager: LicenseManager | None = None
     workflow_activation_file: Path | None = None
+    # Exact executor keys use "integration@version:action". Legacy provider
+    # callbacks in `integrations` remain supported for pre-registry Blueprints.
+    integration_actions: Mapping[
+        str, Callable[[dict[str, Any], RuntimePrincipal], Any]
+    ] | None = None
+    integration_registry: IntegrationRegistry | None = None
 
     @property
     def effective_blueprint(self) -> Blueprint:
@@ -156,10 +163,20 @@ def _manual_workflow_parameters(raw: bytes, workflow: Workflow) -> dict[str, Any
     return values
 
 
-def create_runtime_router(config: RuntimeConfig) -> APIRouter:
+def create_runtime_router(
+    config: RuntimeConfig,
+    *,
+    integration_registry: IntegrationRegistry | None = None,
+) -> APIRouter:
     router = APIRouter(prefix="/api/runtime", tags=["Runtime"])
     blueprint = config.effective_blueprint
-    workflows = WorkflowExecutor(blueprint, config.engine, config.integrations)
+    workflows = WorkflowExecutor(
+        blueprint,
+        config.engine,
+        config.integrations,
+        config.integration_actions,
+        config.integration_registry or integration_registry,
+    )
     store = RecordStore(blueprint, config.engine, workflow_enqueuer=workflows)
     principal = Depends(config.principal_dependency)
 

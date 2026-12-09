@@ -26,6 +26,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
+from core.integrations import IntegrationRegistry
 from core.loader import load_document
 from runtime.licensing import (
     LicenseManager,
@@ -582,6 +583,7 @@ class DeploymentManager:
         repository_root: Path | None = None,
         command_runner=None,
         health_check=None,
+        integration_registry: IntegrationRegistry | None = None,
     ) -> None:
         if len(access_key) < 32:
             raise ValueError("BUSINESS_STUDIO_DEPLOYMENT_KEY musi mieć co najmniej 32 znaki.")
@@ -593,6 +595,7 @@ class DeploymentManager:
             self.root.chmod(0o700)
         self.access_key = access_key
         self.license_trust_store = license_trust_store
+        self.integration_registry = integration_registry or IntegrationRegistry()
         self.bind_host = bind_host
         self.public_host = public_host or "127.0.0.1"
         self.repository_root = repository_root or Path(__file__).resolve().parents[2]
@@ -658,6 +661,7 @@ class DeploymentManager:
         loaded = load_document(document)
         if not loaded.ok or loaded.blueprint is None:
             raise DeploymentError("Blueprint nie przeszedł walidacji publikacyjnej.")
+        self._validate_integrations(loaded.blueprint)
         base = _slug(loaded.blueprint.meta.name)
         app_id = f"{base}-{secrets.token_hex(4)}"
         installation_id = str(uuid.uuid4())
@@ -675,6 +679,7 @@ class DeploymentManager:
         loaded = load_document(document)
         if not loaded.ok or loaded.blueprint is None:
             raise DeploymentError("Blueprint nie przeszedł walidacji publikacyjnej.")
+        self._validate_integrations(loaded.blueprint)
         return self.store.add_version(
             app_id, loaded.blueprint.model_dump(mode="json"), note, "draft"
         )
@@ -694,7 +699,18 @@ class DeploymentManager:
         loaded = load_document(item["blueprint"])
         if not loaded.ok:
             raise DeploymentError("Blueprint nie przeszedł ponownej walidacji publikacyjnej.")
+        if loaded.blueprint is None:
+            raise DeploymentError("Blueprint nie przeszedł ponownej walidacji publikacyjnej.")
+        self._validate_integrations(loaded.blueprint)
         return self.store.publish(app_id, version)
+
+    def _validate_integrations(self, blueprint) -> None:
+        problems = self.integration_registry.validate_blueprint(blueprint)
+        if problems:
+            details = "; ".join(problem["message"] for problem in problems[:3])
+            raise DeploymentError(
+                f"Blueprint zawiera nieprawidłowe piny integracji: {details}"
+            )
 
     def activate_license(self, app_id: str, document: dict[str, Any]) -> dict[str, Any]:
         app = self.store.get_app(app_id)
