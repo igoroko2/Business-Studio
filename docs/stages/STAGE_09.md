@@ -30,6 +30,7 @@
 - Vitest: **217 passed** w 30 plikach. TypeScript wszystkich czterech projektów, produkcyjne buildy Buildera i Runtime UI oraz Ruff — zaliczone.
 - `git diff --check` — zaliczone. Pozostają ostrzeżenia deprecacyjne OpenTelemetry, `starlette.testclient`/httpx i Vite CJS API.
 - Nie wykonano GitHub Actions/CI, ręcznego odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.
+- Commit `71d4aa1` został wypchnięty na `codex/stage-9-module-lifecycle`. Connector GitHub odmówił draft PR (403 `Resource not accessible by integration`); [porównanie z gałęzią 9.6](https://github.com/igoroko2/Business-Studio/compare/codex/stage-9-template-import-export...codex/stage-9-module-lifecycle?expand=1) można otworzyć ręcznie.
 
 ## 9.6 — przenośne pakiety szablonów
 
