@@ -487,6 +487,44 @@ describe("layout rendered from Blueprint", () => {
     expect(runtimeHtml).toContain('aria-label="Szukaj w polu Klient"');
   });
 
+  it("does not render a broad activity list when a required relation filter has no selection", () => {
+    const root: ViewNode = {
+      id: "contact-activity",
+      type: "table",
+      props: {
+        entity: "activity",
+        columns: ["subject", "contact_id"],
+        filter_field: "contact_id",
+        filter_interactive: true,
+        filter_required: true,
+      },
+      children: [],
+    };
+    const entities = [
+      { name: "contact", label: "Kontakt", display_field: "name", fields: [{ name: "name", label: "Nazwa", type: "text" as const }] },
+      { name: "activity", label: "Aktywność", fields: [
+        { name: "subject", label: "Temat", type: "text" as const },
+        { name: "contact_id", label: "Kontakt", type: "relation" as const, target: "contact" },
+      ] },
+    ];
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{
+          data: {
+            list: (entity) => entity === "activity" ? [{ id: 1, subject: "Nie może być widoczne bez wyboru", contact_id: 42 }] : [],
+          },
+          entities,
+          mode: "runtime",
+        }}
+      />,
+    );
+
+    expect(html).toContain("Wybierz kontakt, aby zobaczyć wyniki.");
+    expect(html).not.toContain("Nie może być widoczne bez wyboru");
+    expect(html).toContain("Wybierz rekord");
+  });
+
   it("shows per-record update and delete actions only in the Runtime", () => {
     const root: ViewNode = {
       id: "root",

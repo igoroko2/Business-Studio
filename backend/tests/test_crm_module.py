@@ -17,7 +17,7 @@ from studio.projects import ProjectStore
 ROOT = Path(__file__).resolve().parents[2]
 PREVIEW_KEY = "crm-module-preview-test-key-at-least-thirty-two-characters"
 CRM_ID = "business.crm"
-CRM_VERSION = "1.0.0"
+CRM_VERSION = "1.3.0"
 
 
 def _draft_blueprint() -> dict:
@@ -85,6 +85,7 @@ def test_bundled_crm_module_is_discoverable_and_installable_into_preview(tmp_pat
             "1.0.0",
             "1.1.0",
             "1.2.0",
+            "1.3.0",
         }
         crm_entry = next(item for item in crm_entries if item["manifest"]["version"] == CRM_VERSION)
         assert crm_entry["installable"] is True
@@ -161,6 +162,25 @@ def test_bundled_crm_module_is_discoverable_and_installable_into_preview(tmp_pat
             "crm_activities",
             "crm_opportunities",
         }
+        contacts_page = next(page for page in blueprint["pages"] if page["id"] == "crm_contacts")
+        contact_activity_card = next(
+            node
+            for node in contacts_page["root"]["children"]
+            if node["id"] == "crm_contact_activity_card"
+        )
+        activity_timeline = contact_activity_card["children"][0]
+        assert activity_timeline["props"] == {
+            "entity": "crm_activity",
+            "columns": ["subject", "kind", "status", "due_at", "details"],
+            "page_size": 10,
+            "searchable": True,
+            "filter_field": "contact_id",
+            "filter_interactive": True,
+            "filter_required": True,
+            "filter_operator": "equals",
+            "sort_field": "due_at",
+            "sort_order": "desc",
+        }
 
         status, company, _ = _preview_request(
             connection,
@@ -176,6 +196,7 @@ def test_bundled_crm_module_is_discoverable_and_installable_into_preview(tmp_pat
             },
         )
         assert status == 201
+
         assert company["country"] == "Polska"
 
         status, duplicate_company, _ = _preview_request(
@@ -199,6 +220,23 @@ def test_bundled_crm_module_is_discoverable_and_installable_into_preview(tmp_pat
                 "email": "jan@example.test",
                 "company_id": company["id"],
                 "status": "Aktywny",
+            },
+        )
+        assert status == 201
+
+        status, newer_activity, _ = _preview_request(
+            connection,
+            token,
+            "POST",
+            "/api/runtime/crm_activity",
+            body={
+                "subject": "Spotkanie z klientem",
+                "kind": "Spotkanie",
+                "status": "Zakończone",
+                "due_at": "2026-12-11T14:00:00+01:00",
+                "company_id": company["id"],
+                "contact_id": contact["id"],
+                "details": "Nowsza aktywność syntetyczna.",
             },
         )
         assert status == 201
@@ -266,6 +304,16 @@ def test_bundled_crm_module_is_discoverable_and_installable_into_preview(tmp_pat
         assert [row["id"] for row in rows] == [activity["id"]]
         assert headers["x-total-count"] == "1"
 
+        status, contact_activity, headers = _preview_request(
+            connection,
+            token,
+            "GET",
+            f"/api/runtime/crm_activity?filter_field=contact_id&filter_operator=equals&filter_value={contact['id']}&sort_field=due_at&sort_order=desc",
+        )
+        assert status == 200, contact_activity
+        assert [row["id"] for row in contact_activity] == [newer_activity["id"], activity["id"]]
+        assert headers["x-total-count"] == "2"
+
         status, forbidden, _ = _preview_request(
             connection,
             token,
@@ -311,6 +359,13 @@ def test_bundled_crm_module_is_discoverable_and_installable_into_preview(tmp_pat
             token,
             "DELETE",
             f"/api/runtime/crm_activity/{activity['id']}",
+        )
+        assert status == 204
+        status, deleted_newer_activity, _ = _preview_request(
+            connection,
+            token,
+            "DELETE",
+            f"/api/runtime/crm_activity/{newer_activity['id']}",
         )
         assert status == 204
         status, deleted_opportunity, _ = _preview_request(

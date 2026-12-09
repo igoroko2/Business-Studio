@@ -357,6 +357,21 @@ def test_interactive_table_filter_rejects_non_relation_fields(doc):
     assert any("Interaktywny filtr wymaga pola relacji" in message for message in messages(doc))
 
 
+def test_required_interactive_relation_filter_is_valid(doc):
+    table = doc["pages"][2]["root"]["children"][0]
+    table["props"].update(
+        {"filter_field": "klient", "filter_interactive": True, "filter_required": True}
+    )
+    result = load_document(doc)
+    assert result.ok, errors(result.problems)
+
+
+def test_required_table_filter_requires_interactive_relation_filter(doc):
+    table = doc["pages"][1]["root"]["children"][0]
+    table["props"]["filter_required"] = True
+    assert any("Wymagany wybór rekordu wymaga" in message for message in messages(doc))
+
+
 def test_enum_prop_out_of_range(doc):
     doc["pages"][0]["root"]["children"][1]["children"][0]["props"]["kind"] = "radar"
     assert any("poza dozwolonymi" in m for m in messages(doc))

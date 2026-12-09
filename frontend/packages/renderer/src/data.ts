@@ -32,6 +32,16 @@ export function tableFilterConfig(
   return { filterOperator: operator, filterValue: String(configuredValue ?? "") };
 }
 
+/** A required interactive relation filter must never fall back to an unfiltered list. */
+export function requiredRelationFilterIsMissing(
+  field: EntityField | undefined,
+  interactive: boolean,
+  required: boolean,
+  selectedValue: string,
+): boolean {
+  return required && interactive && field?.type === "relation" && !selectedValue.trim();
+}
+
 export interface TableQuery extends TableQueryConfig {
   search: string;
   limit: number;

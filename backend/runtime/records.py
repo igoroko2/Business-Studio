@@ -393,8 +393,13 @@ class RecordStore:
                     conditions.append(func.lower(column) == filter_value.strip().lower())
                     value = None
                 else:
+                    raw_value: Any = filter_value.strip()
+                    if field.type in {FieldType.INTEGER, FieldType.RELATION} and re.fullmatch(
+                        r"[+-]?[0-9]+", raw_value
+                    ):
+                        raw_value = int(raw_value)
                     value = validate_record(
-                        entity, {filter_field: filter_value.strip()}, partial=True
+                        entity, {filter_field: raw_value}, partial=True
                     )[filter_field]
                 if value is not None:
                     conditions.append(column == value)

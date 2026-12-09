@@ -641,6 +641,13 @@ class Validator:
                     "Interaktywny filtr wymaga pola relacji z encją docelową.",
                 )
 
+        if node.type == "table" and node.props.get("filter_required") is True:
+            if node.props.get("filter_interactive") is not True:
+                self._error(
+                    f"{where}.filter_required",
+                    "Wymagany wybór rekordu wymaga włączonego interaktywnego filtra relacji.",
+                )
+
         if node.type == "table" and entity is not None:
             for prop_name in ("filter_field", "sort_field"):
                 field_name = node.props.get(prop_name)

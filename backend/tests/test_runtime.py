@@ -550,8 +550,11 @@ def test_runtime_query_filters_searches_and_sorts_before_pagination(blueprint, e
     apply_schema(engine, blueprint)
     admin = RuntimePrincipal(role="admin", user_id="u-admin")
     store = RecordStore(blueprint, engine)
+    customers = {}
     for name in ["Alpha", "Bravo", "Charlie", "Delta", "Echo"]:
-        store.create("customer", {"name": name}, admin)
+        customers[name] = store.create("customer", {"name": name}, admin)
+    store.create("task", {"title": "Zadanie Alpha", "customer_id": customers["Alpha"]["id"]}, admin)
+    store.create("task", {"title": "Zadanie Bravo", "customer_id": customers["Bravo"]["id"]}, admin)
     client = TestClient(
         create_app(
             RuntimeConfig(
@@ -581,6 +584,18 @@ def test_runtime_query_filters_searches_and_sorts_before_pagination(blueprint, e
     assert response.status_code == 200
     assert response.headers["X-Total-Count"] == "4"
     assert [row["name"] for row in response.json()] == ["Charlie", "Bravo"]
+
+    relation_response = client.get(
+        "/api/runtime/task",
+        params=[
+            ("filter_field", "customer_id"),
+            ("filter_operator", "equals"),
+            ("filter_value", str(customers["Alpha"]["id"])),
+        ],
+    )
+
+    assert relation_response.status_code == 200
+    assert [row["title"] for row in relation_response.json()] == ["Zadanie Alpha"]
 
 
 def test_runtime_query_rejects_fields_outside_entity_definition(blueprint, engine):

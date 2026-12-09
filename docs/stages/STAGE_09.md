@@ -1,6 +1,6 @@
 # Etap 9 — Business Modules & Template Library
 
-**Status:** w toku · **Bieżący podetap:** 9.8 — domknięcie modułu CRM. Historia zmian CRUD jest zaimplementowana lokalnie; tagi i końcowy odbiór CRM pozostają otwarte.
+**Status:** w toku · **Bieżący podetap:** 9.8 — domknięcie modułu CRM. Typowane tagi, historia zmian CRUD i filtrowana oś aktywności są zaimplementowane i lokalnie zweryfikowane; push/PR/CI, pola własne i odbiór końcowy pozostają otwarte.
 
 ## Kolejność prac
 
@@ -11,7 +11,7 @@
 5. **9.5 Biblioteka szablonów** — szablony z pinned modules i walidacją przed utworzeniem projektu.
 6. **9.6 Import i eksport** — zapis projektu jako szablonu oraz walidowany import/eksport z usuwaniem danych i sekretów.
 7. **9.7 Cykl życia modułów** — konfiguracja, aktywacja/dezaktywacja i aktualizacja/odinstalowanie z zachowaniem zmian klienta oraz kontrolą destrukcyjnych skutków.
-8. **9.8 Domknięcie CRM** — tagi, pola własne i audyt operacji danych po uzgodnieniu zgodnych kontraktów Blueprint/Runtime.
+8. **9.8 Domknięcie CRM** — typowane tagi, pola własne, audyt operacji danych oraz ergonomiczna oś aktywności po uzgodnieniu zgodnych kontraktów Blueprint/Runtime.
 9. Kolejne moduły realizować według wartości biznesowej i zależności.
 
 ## 9.7 — cykl życia modułów (w toku)
@@ -160,6 +160,15 @@
 
 - Integracja modułów z Runtime wymaga jawnego modelu ownership zmian, aby aktualizacja standardowego modułu nie nadpisywała konfiguracji klienta.
 - Własne rozszerzenia modułów i migracje danych nie mogą być sprowadzone do bezpiecznego manifestu bez osobnego kontraktu. Nie dodawać w tej iteracji wykonywalnych hooków.
+
+## 9.8 — status bieżący: tagi, historia i aktywności kontaktu
+
+- CRM `1.2.0` dostarcza typowane tagi; CRM `1.3.0` dodaje tabelę aktywności kontaktu na stronie kontaktów. Wybór kontaktu jest obowiązkowy, filtr działa po stronie Runtime, a kolejność wynika z `due_at` malejąco. Poprawiono też filtrowanie równości w Runtime, aby identyfikatory relacji przekazywane w URL były konwertowane do bezpiecznego typu całkowitego.
+- Wspólny komponent tabeli otrzymuje opcję `filter_required`. Blueprint odrzuca tę opcję bez interaktywnego filtra relacji; Runtime nie wysyła zapytania bez wyboru relacji. Chroni to przed przypadkowym pokazaniem listy wszystkich aktywności.
+- Oś pokazuje rekordy `crm_activity`, nie historię CRUD kontaktu. Połączenie obu strumieni, pola własne, ręczny odbiór UI, CI/PostgreSQL oraz pełne SEC-02 pozostają otwarte. Historia zmian nie zastępuje indywidualnych kont ani audytu produkcyjnego.
+- Pełny backend: **317 passed, 5 skipped**; pominięte testy wymagają PostgreSQL przez `TEST_DATABASE_URL`. Test modułu CRM uruchomił Live Preview i zweryfikował filtrowanie po kontakcie oraz kolejność aktywności.
+- Vitest: **228 passed** w 30 plikach. TypeScript wszystkich czterech projektów, buildy produkcyjne Buildera i Runtime UI, Ruff i `git diff --check` — zaliczone. Pozostają ostrzeżenia deprecacyjne OpenTelemetry, Starlette/httpx i Vite CJS API.
+- Zmiana jest zweryfikowana lokalnie na `codex/stage-9-crm-audit`; CI i ręczny odbiór przeglądarkowy nie zostały wykonane. Merge pozostaje ręczny.
 - Brak wdrożenia testowego i odbioru użytkownika oznacza, że etap nie jest ukończony po 9.1.
 
 ## 9.8 — historia zmian Runtime (częściowo ukończone)
@@ -171,7 +180,7 @@
 - `actor_user_id` jest identyfikatorem przekazanym przez bieżącą warstwę hosta, nie dowodem tożsamości konkretnej osoby. Wspólny token na rolę i brak pełnego SEC-02 pozostają ograniczeniem; wpisy nie rozwiązują ani nie zamykają SEC-02.
 - Tabele Runtime mają teraz ogólny panel historii rekordu; Builder nie ma historii rewizji Blueprintu powiązanej z historią danych. Dziennik nie ma polityki retencji. Nie należy deklarować zgodności regulacyjnej ani gotowości produkcyjnej; trzeba określić retencję, backup i ochronę danych w Etapie 12.
 - Pola własne CRM korzystają z istniejącego edytora modelu danych jako zwykłe pola encji; aktualizacja modułu zachowuje dodane pola i kolejność. Nie ma osobnego typu pola własnego CRM.
-- Tagi pozostają otwarte. Blueprint nie ma obecnie typowanej relacji wiele-do-wielu; nie zapisujemy list tagów jako niezwalidowanego tekstu ani JSON w polu CRM.
+- Pierwotny audyt 9.8 pozostawił tagi otwarte z powodu braku relacji wiele-do-wielu. Późniejsze wydanie CRM `1.2.0` dostarcza walidowane pola list tagów bez niejawnej relacji wiele-do-wielu.
 - **Weryfikacja lokalna audytu 9.8:** pełny backend **310 passed, 5 skipped** (testy pominięte wymagają PostgreSQL przez `TEST_DATABASE_URL`); po końcowej zmianie filtrowania historii testy Runtime **54 passed**. Ruff i `git diff --check` zaliczone. Pozostają ostrzeżenia deprecacyjne OpenTelemetry i Starlette/httpx.
 - Commit `6844d10` wypchnięto na `codex/stage-9-crm-audit`, bazującą na `codex/stage-9-module-activation`. Próba utworzenia draft PR przez GitHub connector została odrzucona błędem 403 `Resource not accessible by integration`. [Porównanie 9.8 z 9.7 i formularz ręcznego PR](https://github.com/igoroko2/Business-Studio/compare/codex/stage-9-module-activation...codex/stage-9-crm-audit?expand=1). Nie ma jeszcze CI PostgreSQL dla tej gałęzi.
 - Renderer Runtime pokazuje przy tabeli akcję „Historia”; panel pobiera historię dla aktywnej roli, jest stronicowany i bezpiecznie renderuje wartości jako tekst. Ekran pokazuje jawne ograniczenie: na razie nie przewija dalej niż do offsetu 5000. Nie wykonano kontroli w przeglądarce zgodnie z wcześniejszą prośbą.

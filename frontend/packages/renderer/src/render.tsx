@@ -9,7 +9,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 import type { Entity, EntityField, ResponsiveLayout, ViewNode, Workflow, WorkflowOutputValue, WorkflowParameter } from "./blueprint";
-import { aggregate, buildRelationLookupRequests, groupAggregate, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, tableFilterConfig, type Aggregate, type DataPage, type DataRecord, type DataSource, type RecordHistoryPage } from "./data";
+import { aggregate, buildRelationLookupRequests, groupAggregate, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, tableFilterConfig, type Aggregate, type DataPage, type DataRecord, type DataSource, type RecordHistoryPage } from "./data";
 import { initialFormFieldValue, mergeUntouchedFormValues, resolveFormWorkflowDefaults } from "./formBindings";
 
 const EMPTY_COLUMNS: string[] = [];
@@ -220,6 +220,7 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   const filterOperator = prop<"contains" | "equals">(node, "filter_operator", "contains");
   const filterValue = prop(node, "filter_value", "");
   const filterInteractive = prop<boolean>(node, "filter_interactive", false);
+  const filterRequired = prop<boolean>(node, "filter_required", false);
   const entityDefinition = ctx.entities.find((item) => item.name === entity);
   const filterFieldDefinition = entityDefinition?.fields.find((field) => field.name === filterField);
   const relationFilterField = filterInteractive && filterFieldDefinition?.type === "relation" && filterFieldDefinition.target
@@ -259,6 +260,12 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
     Boolean(relationFilterField),
     relationFilterValue,
   );
+  const requiredFilterMissing = requiredRelationFilterIsMissing(
+    filterFieldDefinition,
+    Boolean(relationFilterField),
+    filterRequired,
+    relationFilterValue,
+  );
   const configuredSortField = prop<string | undefined>(node, "sort_field", undefined);
   const configuredSortOrder = prop<"asc" | "desc">(node, "sort_order", "asc");
   const sortField = sortOverride?.field ?? configuredSortField;
@@ -281,6 +288,12 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   useEffect(() => {
     if (!queryPage) {
       setServerPage(null);
+      setServerLoading(false);
+      setServerError(null);
+      return;
+    }
+    if (requiredFilterMissing) {
+      setServerPage({ records: [], total: 0 });
       setServerLoading(false);
       setServerError(null);
       return;
@@ -318,6 +331,7 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
     entity,
     columns,
     filterField,
+    requiredFilterMissing,
     activeFilter.filterOperator,
     activeFilter.filterValue,
     sortField,
@@ -328,14 +342,14 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
     pageSize,
   ]);
 
-  const filtered = queryPage ? [] : queryTableRecords(ctx.data.list(entity), {
+  const filtered = queryPage || requiredFilterMissing ? [] : queryTableRecords(ctx.data.list(entity), {
     columns,
     filterField,
     ...activeFilter,
     sortField,
     sortOrder,
   }, searchable ? search : "");
-  const total = queryPage ? (serverPage?.total ?? 0) : filtered.length;
+  const total = requiredFilterMissing ? 0 : queryPage ? (serverPage?.total ?? 0) : filtered.length;
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const activePage = Math.min(page, pageCount - 1);
   const rows = queryPage ? (serverPage?.records ?? EMPTY_RECORDS) : filtered.slice(activePage * pageSize, (activePage + 1) * pageSize);
@@ -440,7 +454,9 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
     setEditingId(null);
     setPage(0);
   }
-  const emptyMessage = serverError
+  const emptyMessage = requiredFilterMissing
+    ? `Wybierz ${relationFilterField?.label.toLocaleLowerCase("pl-PL") ?? "powiązany rekord"}, aby zobaczyć wyniki.`
+    : serverError
     ? "Nie udało się wczytać rekordów."
     : queryPage && serverLoading && !serverPage
       ? "Ładowanie rekordów…"
@@ -466,7 +482,7 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
             records={ctx.mode === "runtime" ? EMPTY_RECORDS : ctx.data.list(relationFilterTarget)}
             queryPage={queryPage}
             displayField={relationDisplayField}
-            emptyLabel="Wszystkie rekordy"
+            emptyLabel={filterRequired ? "Wybierz rekord" : "Wszystkie rekordy"}
             onChange={(value) => {
               setRelationFilterValue(String(value ?? ""));
               setPage(0);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Entity } from "./blueprint";
-import { aggregate, buildRelationLookupRequests, groupAggregate, groupSum, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, SampleDataSource, tableFilterConfig } from "./data";
+import { aggregate, buildRelationLookupRequests, groupAggregate, groupSum, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, SampleDataSource, tableFilterConfig } from "./data";
 
 const entities: Entity[] = [
   {
@@ -59,6 +59,20 @@ describe("tableFilterConfig", () => {
       filterOperator: "equals",
       filterValue: "42",
     });
+  });
+});
+
+describe("requiredRelationFilterIsMissing", () => {
+  const relation = { name: "contact_id", label: "Kontakt", type: "relation" as const, target: "contact" };
+
+  it("blocks results until a required related record is selected", () => {
+    expect(requiredRelationFilterIsMissing(relation, true, true, "  ")).toBe(true);
+    expect(requiredRelationFilterIsMissing(relation, true, true, "42")).toBe(false);
+  });
+
+  it("does not alter optional or non-interactive filters", () => {
+    expect(requiredRelationFilterIsMissing(relation, true, false, "")).toBe(false);
+    expect(requiredRelationFilterIsMissing(relation, false, true, "")).toBe(false);
   });
 });
 

@@ -721,6 +721,7 @@ export function PropertiesPanel({
           field.name === node.props?.filter_field && field.type === "relation",
         )
       )) &&
+      (name !== "filter_required" || (node.type === "table" && node.props?.filter_interactive === true)) &&
       !(node.type === "stat" && workflowOutputBinding && (name === "aggregate" || name === "value_field")) &&
       !(node.type === "stat" && name === "value_field" && (node.props?.aggregate ?? "count") === "count"),
   );

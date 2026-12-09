@@ -103,6 +103,7 @@
         "searchable": { "type": "boolean", "label": "Wyszukiwanie", "group": "Dane", "default": true },
         "filter_field": { "type": "field", "label": "Pole filtra", "group": "Dane", "field_types": ["text", "long_text", "integer", "decimal", "boolean", "date", "datetime", "email", "phone", "enum", "relation"] },
         "filter_interactive": { "type": "boolean", "label": "Użytkownik wybiera rekord relacji", "group": "Dane", "default": false },
+        "filter_required": { "type": "boolean", "label": "Wymagaj wyboru relacji przed pokazaniem rekordów", "group": "Dane", "default": false },
         "filter_operator": { "type": "enum", "label": "Warunek filtra", "group": "Dane", "default": "contains", "options": ["contains", "equals"] },
         "filter_value": { "type": "string", "label": "Wartość filtra", "group": "Dane", "default": "" },
         "sort_field": { "type": "field", "label": "Sortuj według", "group": "Dane", "field_types": ["text", "long_text", "integer", "decimal", "boolean", "date", "datetime", "email", "phone", "enum", "relation"] },
