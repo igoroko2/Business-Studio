@@ -175,8 +175,13 @@ def claim_workflow_effect(
         completed=False,
         created_at=datetime.now(UTC),
     ).on_conflict_do_nothing(index_elements=[_effects.c.idempotency_key])
-    inserted = connection.execute(statement)
-    if inserted.rowcount == 1:
+    # Do not rely on DBAPI ``rowcount`` for INSERT .. ON CONFLICT. Drivers can
+    # report it differently for this statement; PostgreSQL may otherwise make
+    # a newly inserted, still-uncommitted effect look like a replay below.
+    inserted_key = connection.execute(
+        statement.returning(_effects.c.idempotency_key)
+    ).scalar_one_or_none()
+    if inserted_key is not None:
         return True, None
     existing = connection.execute(
         select(_effects).where(_effects.c.idempotency_key == idempotency_key)
