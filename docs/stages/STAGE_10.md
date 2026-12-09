@@ -4,7 +4,7 @@
 
 PR 10.4 należy utworzyć ręcznie z bazą `codex/stage-10-connection-manager`: [porównaj 10.3 → 10.4](https://github.com/igoroko2/Business-Studio/compare/codex/stage-10-connection-manager...codex/stage-10-rest-connector?expand=1).
 
-Rozszerzenie wdrożeniowego Runtime jest przebazowane lokalnie na `codex/stage-10-rest-runtime`; [porównaj 10.4 → wdrożeniowy Runtime](https://github.com/igoroko2/Business-Studio/compare/codex/stage-10-rest-connector...codex/stage-10-rest-runtime?expand=1). Rebase zakończę i wypchnę gałąź przed utworzeniem PR przez użytkownika.
+Rozszerzenie wdrożeniowego Runtime jest przebazowane i wypchnięte na `codex/stage-10-rest-runtime` (commit `231228b`); [porównaj 10.4 → wdrożeniowy Runtime](https://github.com/igoroko2/Business-Studio/compare/codex/stage-10-rest-connector...codex/stage-10-rest-runtime?expand=1). Użytkownik tworzy PR ręcznie po scaleniu bazowego konektora REST.
 
 ## Kolejność
 
