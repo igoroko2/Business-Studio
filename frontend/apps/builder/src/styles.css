@@ -1708,7 +1708,8 @@ body {
 }
 
 .bs-workflow-test,
-.bs-workflow-history-actions {
+.bs-workflow-history-actions,
+.bs-workflow-job-monitor {
   display: grid;
   gap: 12px;
   margin-top: 16px;
@@ -1780,6 +1781,26 @@ body {
   color: var(--muted);
   font-size: 0.875rem;
 }
+
+.bs-workflow-job-monitor-heading {
+  display: grid;
+  gap: 4px;
+}
+.bs-workflow-job-monitor-heading h3,
+.bs-workflow-job-monitor-heading span,
+.bs-workflow-job-monitor > p { margin: 0; }
+.bs-workflow-job-monitor-heading span,
+.bs-workflow-job-monitor > p,
+.bs-workflow-job-metadata { color: var(--muted); font-size: 0.875rem; }
+.bs-workflow-job-monitor ol { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.bs-workflow-job-monitor ol > li { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--panel); }
+.bs-workflow-job-heading,
+.bs-workflow-job-metadata { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.bs-workflow-job-heading { justify-content: space-between; }
+.bs-workflow-job-heading strong[data-status="completed"] { color: var(--ok); }
+.bs-workflow-job-heading strong[data-status="failed"] { color: var(--danger); }
+.bs-workflow-job-error { margin: 0; color: var(--danger); font-size: 0.875rem; overflow-wrap: anywhere; }
+.bs-workflow-job-monitor button { justify-self: start; }
 
 .bs-workflow-run-history summary {
   cursor: pointer;

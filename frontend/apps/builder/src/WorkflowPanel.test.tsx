@@ -355,6 +355,8 @@ describe("WorkflowPanel visual configuration", () => {
     expect(markup).toContain("Blueprint zmienił się od ostatniego Preview");
     expect(markup).toContain("disabled=\"\"");
     expect(markup).toContain("Odśwież historię wykonań");
+    expect(markup).toContain("Kolejka zadań workflow");
+    expect(markup).toContain("Odśwież Preview, aby zobaczyć zadania");
   });
 
   it("enables a manual workflow test only for an active current preview", () => {

@@ -57,16 +57,30 @@ PR #70 dodaje codzienną godzinę lokalną z jawną strefą IANA, zachowując is
 
 PR #70 przebazowano na `e893b19`; po rebase backend `test_blueprint.py` + `test_runtime.py`: **184 passed**, Builder **11 passed**, TypeScript wszystkich czterech projektów i Ruff zaliczone. GitHub CI uruchomi się ponownie po wypchnięciu; pełny backend suite, CI i odbiór przeglądarkowy pozostają do wykonania.
 
-## 10.9 — monitoring workflow
+## 10.9 — integracje w Workflow Designer
 
-PR #71 bazuje na gałęzi PR #70. Dotychczasowe CI przeszło. Nie scalać go przed #70; po scaleniu harmonogramu zmienić bazę #71 na `main` i ponownie uruchomić CI. Monitoring pokazuje historię i status wykonania z maskowaniem danych poufnych oraz kontrolowane ponawianie.
+Skumulowana gałąź `codex/stage-10-email-connector` dodaje wybór aktywnego, wersjonowanego manifestu i jego akcji w kroku workflow. Builder pokazuje typowane pola wejściowe manifestu, pozwala wiązać wartości z referencjami workflow i wybiera połączenie testowe bieżącego projektu dla REST/e-mail. Blueprint przypina wersję i SHA-256 manifestu; nie zapisuje sekretów ani dowolnego URL. Zmiana treści przypiętego manifestu wymaga jawnego potwierdzenia aktualizacji.
+
+Test `WorkflowPanel` sprawdza wizualny wybór akcji i wejść, a testy backendu weryfikują przypięcie manifestu i wykonanie przez zarejestrowany provider. Lokalna regresja skumulowanej gałęzi e-maila: backend **418 passed, 6 skipped**, Vitest **268 passed**, TypeScript czterech projektów, buildy Buildera i Runtime UI, Ruff oraz `pip check` zaliczone. Sześć pominiętych testów wymaga PostgreSQL. CI stosu nie zostało uruchomione.
+
+## 10.10 — monitoring workflow
+
+PR #71 bazuje na gałęzi PR #70 i jest przebazowywany po aktualizacji harmonogramu. Dodaje do panelu Workflow podgląd do 50 ostatnich trwałych zadań Live Preview:
+
+- Pokazuje status `pending`/`running`/`completed`/`failed`, identyfikator, workflow, zdarzenie, encję, próbę, termin kolejnej próby, utworzenie i heartbeat.
+- Historia wykonań i zadania kolejki odświeżają się wspólnie. Stare lub nieaktualne Preview nie pozwala uruchomić retry.
+- Ponowić można tylko zadanie `failed`; Runtime ponownie weryfikuje administratora, stan zadania i zgodność odcisku Blueprintu. Builder nie zmienia bezpośrednio danych kolejki.
+- API Runtime maskuje popularne postacie tokenów Bearer/Basic, haseł, kluczy, tokenów w URL oraz poświadczeń w userinfo URL; komunikat błędu jest ograniczony do 1000 znaków, a Builder wyświetla maksymalnie 500. Maskowanie wzorców nie gwarantuje usunięcia każdego możliwego sekretu; integracje muszą unikać umieszczania sekretów i danych klientów w błędach.
+- Podgląd i retry przechodzą przez Studio Preview API z kluczem Studio i kontrolą administratora Preview; Runtime ponownie egzekwuje uprawnienia. Brak oddzielnego audytu operatora retry pozostaje ograniczeniem SEC-02.
+
+Dotychczasowe CI #71 przeszło, ale po rebase uruchomi się ponownie. Nie scalać monitoringu przed PR #70; po scaleniu harmonogramu zmienić bazę #71 na `main` i ponownie sprawdzić CI. Przed rebase: backend **357 passed, 6 skipped**, Vitest **261 passed**, TypeScript czterech projektów, buildy UI i Ruff zaliczone. Te wyniki nie potwierdzają jeszcze przebazowanego kandydata.
 
 ## Kolejność dalszej pracy
 
-1. Dokończyć PR #67–#69 i włączyć sprawdzone konektory do `main` w kolejności stosu.
-2. Przebazować PR #70 na bieżący `main`, zaliczyć CI i scalić harmonogram.
-3. Następnie zmienić bazę PR #71 na `main`, ponownie sprawdzić CI i scalić monitoring.
-4. Przebazować PR #72 XLSX na bieżący `main`, zaliczyć CI i scalić import/eksport XLSX.
-5. Zweryfikować przepływy w syntetycznym Preview, ręcznie w UI i na PostgreSQL; nie deklarować testu fizycznego Raspberry Pi bez wykonania.
+  1. Zaktualizować PR #68 i #69 o poprawkę fixture z #67, sprawdzić CI i scalać w kolejności stosu.
+  2. Poczekać na CI PR #70 i scalić harmonogram do `main`.
+  3. Po #70 zmienić bazę PR #71 na `main`, ponownie sprawdzić CI i scalić monitoring.
+  4. Przebazować PR #72 XLSX na bieżący `main`, zaliczyć CI i scalić import/eksport XLSX.
+  5. Zweryfikować przepływy w syntetycznym Preview, ręcznie w UI i na PostgreSQL; nie deklarować testu fizycznego Raspberry Pi bez wykonania.
 
 Żadna z tych prac nie modyfikuje CCRM, Smart Home Registry, produkcyjnych środowisk ani danych klientów.

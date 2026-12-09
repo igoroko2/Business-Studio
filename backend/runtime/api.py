@@ -96,6 +96,30 @@ MAX_MANUAL_WORKFLOW_TEXT_LENGTH = 5_000
 MAX_IMPORT_BYTES = 2 * 1024 * 1024
 MAX_IMPORT_MAPPING_BYTES = 8 * 1024
 
+_WORKFLOW_ERROR_SECRET_PATTERNS = (
+    re.compile(r"(?i)\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/-]+=*"),
+    re.compile(r"\b(?:ghp_|github_pat_|gho_|ghu_|ghs_|ghr_|xox[baprs]-|sk-)[A-Za-z0-9_-]{8,}\b"),
+    re.compile(
+        r"(?i)(\b(?:password|passwd|secret|client[_-]?secret|secret[_-]?key|api[_-]?key|key|token|access[_-]?token|refresh[_-]?token|authorization)\b\s*[:=]\s*)(?:\"[^\"]*\"|'[^']*'|[^\s,;&]+)"
+    ),
+    re.compile(r"(?i)([?&](?:token|key|api_key|access_token|refresh_token|client_secret|password|secret)=)[^&\s]+"),
+    re.compile(r"(?i)(https?://)[^/@\s:]+:[^/@\s]+(@)"),
+)
+
+
+def _redact_workflow_job_error(value: str | None) -> str | None:
+    if value is None:
+        return None
+    result = value
+    for pattern in _WORKFLOW_ERROR_SECRET_PATTERNS:
+        def replace_secret(match: re.Match[str]) -> str:
+            prefix = match.group(1) if match.lastindex else ""
+            suffix = match.group(2) if match.lastindex and match.lastindex >= 2 else ""
+            return f"{prefix}[ukryto]{suffix}"
+
+        result = pattern.sub(replace_secret, result)
+    return result[:1_000]
+
 
 def _manual_workflow_parameters(raw: bytes, workflow: Workflow) -> dict[str, Any]:
     if len(raw) > MAX_MANUAL_WORKFLOW_BODY_BYTES:
@@ -258,7 +282,10 @@ def create_runtime_router(
             raise HTTPException(
                 status_code=403, detail="Kolejka workflow jest dostępna dla administratora."
             )
-        return workflows.queue.list_jobs(limit=limit)
+        return [
+            {**job, "last_error": _redact_workflow_job_error(job["last_error"])}
+            for job in workflows.queue.list_jobs(limit=limit)
+        ]
 
     @router.post("/workflows/jobs/{job_id}/retry")
     def retry_workflow_job(
