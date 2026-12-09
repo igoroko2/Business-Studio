@@ -91,6 +91,61 @@ w repozytorium, Blueprint, logach ani zgłoszeniach. Utrata wszystkich kluczy Fe
 trwałą utratę zapisanych poświadczeń integracji. Backup bazy `integration-connections.sqlite3`
 i kluczy szyfrujących musi być wykonywany razem i przechowywany z ograniczonym dostępem.
 
+## Konektor REST — tylko Live Preview testowe
+
+Podetap 10.4 udostępnia deklaratywne akcje HTTPS przez rzeczywisty Runtime w Live Preview.
+Na tym etapie nie traktuj ich jako konfiguracji produkcyjnej wdrożenia klienta.
+Do wykonania przepływu trzeba mieć aktywne połączenie `test` w projekcie oraz wskazać
+jego nazwę w kroku REST. Poświadczenia `production` nigdy nie trafiają do Live Preview.
+
+Origin jest konfiguracją administratora serwera i nie może pochodzić z Blueprintu.
+Ustaw dokładną mapę `integration-id@version` do HTTPS originu w `.env`, np.:
+
+```dotenv
+BUSINESS_STUDIO_REST_ORIGIN_ALLOWLIST={"vendor.crm@1.2.3":"https://api.vendor.example"}
+```
+
+Origin nie może zawierać ścieżki, query, poświadczeń ani wildcardów. Konektor odrzuca
+adresy prywatne/loopback/link-local i DNS, w którym choć jedna odpowiedź nie jest publiczna.
+Po sprawdzeniu DNS łączy się z przypiętym adresem IP, a TLS nadal weryfikuje nazwę hosta.
+Nie używa proxy ze zmiennych środowiska, nie podąża za przekierowaniami, ogranicza timeout,
+żądania/minutę i wielkość request/response, i nie ponawia automatycznie operacji.
+Odpowiedź HTTP błędu nie jest logowana ani zwracana; workflow otrzymuje jedynie bezpieczny
+komunikat o klasie błędu/statusie.
+
+Podczas uruchamiania preview wybrane sekrety `test` są odczytywane po stronie serwera,
+przekazywane tylko do dedykowanego procesu Runtime i przechowywane w jego prywatnym katalogu
+tymczasowym. Zatrzymanie lub sprzątnięcie preview usuwa ten katalog. Na Linux plik jest
+tworzony z uprawnieniami `0600`; na Windows ochrona opiera się na ACL katalogu tymczasowego
+bieżącego użytkownika. Nie wysyłaj kluczy w Blueprintie, zgłoszeniach ani logach.
+
+Przykładowy wpis (własny, zaufany manifest serwera) używa deklaracji bez base URL-a:
+
+```json
+{
+  "id": "vendor.crm",
+  "version": "1.2.3",
+  "type": "rest",
+  "rest_auth": {"method": "bearer", "api_key_field": "token"},
+  "actions": [{
+    "id": "get_customer",
+    "name": "Pobierz klienta",
+    "inputs": [{"id": "customer_id", "label": "ID klienta", "required": true}],
+    "outputs": [{"id": "label", "label": "Nazwa"}],
+    "rest": {
+      "method": "GET",
+      "path": "/customers/{customer_id}",
+      "response_fields": {"label": "/data/name"}
+    }
+  }]
+}
+```
+
+Kompletny manifest wymaga też `manifest_version`, `category`, `compatibility`,
+`auth_methods`, `credential_fields` i pozostałych wymaganych pól schematu. Allowlista hostów
+pozostaje poza manifestem i Blueprintem. Paginacja kursorem ograniczona jest do 100 stron,
+10 000 elementów i 4 MiB danych.
+
 Rotacja klucza Fernet:
 
 1. Zrób zaszyfrowany backup bazy Connection Manager i zachowaj stary klucz.

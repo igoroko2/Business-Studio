@@ -1,7 +1,7 @@
 export interface IntegrationField {
   id: string;
   label: string;
-  type: "text" | "number" | "boolean" | "date";
+  type: "text" | "number" | "boolean" | "date" | "array";
   required: boolean;
   description: string;
 }
@@ -13,6 +13,20 @@ export interface IntegrationAction {
   inputs: IntegrationField[];
   outputs: IntegrationField[];
   required_permissions: string[];
+  rest?: {
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+    path: string;
+    query_fields: Record<string, string>;
+    body_fields: Record<string, string>;
+    response_fields: Record<string, string>;
+    pagination?: {
+      cursor_parameter: string;
+      next_cursor_pointer: string;
+      items_pointer: string;
+      max_pages: number;
+      initial_cursor: string | null;
+    } | null;
+  } | null;
 }
 
 export interface IntegrationManifest {
@@ -30,6 +44,13 @@ export interface IntegrationManifest {
   limits: { timeout_seconds: number; requests_per_minute: number };
   auth_methods: Array<"none" | "api_key" | "oauth2" | "basic">;
   credential_fields: Array<{ id: string; label: string; required: boolean }>;
+  rest_auth?: {
+    method: "none" | "api_key_header" | "bearer" | "basic";
+    api_key_field: string | null;
+    username_field: string | null;
+    password_field: string | null;
+    header_name: string | null;
+  } | null;
   actions: IntegrationAction[];
   triggers: Array<{
     id: string;

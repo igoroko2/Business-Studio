@@ -114,6 +114,7 @@ export function Builder({ initial }: { initial?: Blueprint }) {
   const [preferences, setPreferences] = useState<BuilderPreferences>(loadBuilderPreferences);
   const mode = preferences.mode;
   const [previewKey, setPreviewKey] = useState("");
+  const [connectionAccessKey, setConnectionAccessKey] = useState("");
   const [preview, setPreview] = useState<{ id: string; url: string } | null>(null);
   const [previewBlueprintSnapshot, setPreviewBlueprintSnapshot] = useState<string | null>(null);
   const [previewBusy, setPreviewBusy] = useState(false);
@@ -128,9 +129,18 @@ export function Builder({ initial }: { initial?: Blueprint }) {
   const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const saveTimerRef = useRef<number | null>(null);
   const moduleInstallConflictRef = useRef(false);
+  const connectionProjectIdRef = useRef<string | null>(activeProject?.id ?? null);
 
   activeProjectRef.current = activeProject;
   stateRef.current = state;
+
+  useEffect(() => {
+    const projectId = activeProject?.id ?? null;
+    if (connectionProjectIdRef.current !== projectId) {
+      connectionProjectIdRef.current = projectId;
+      setConnectionAccessKey("");
+    }
+  }, [activeProject?.id]);
 
   const page = currentPage(state);
   const layerProjectId = activeProject?.id ?? "scratch";
@@ -353,7 +363,10 @@ export function Builder({ initial }: { initial?: Blueprint }) {
     setPreviewBusy(true);
     setPreviewMessage(null);
     try {
-      const response = await fetch("/api/previews", {
+      const projectQuery = activeProject?.id
+        ? `?project_id=${encodeURIComponent(activeProject.id)}`
+        : "";
+      const response = await fetch(`/api/previews${projectQuery}`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Studio-Preview-Key": key },
         body: snapshot,
@@ -375,7 +388,10 @@ export function Builder({ initial }: { initial?: Blueprint }) {
     setPreviewBusy(true);
     setPreviewMessage(null);
     try {
-      const response = await fetch(`/api/previews/${encodeURIComponent(preview.id)}/refresh`, {
+      const projectQuery = activeProject?.id
+        ? `?project_id=${encodeURIComponent(activeProject.id)}`
+        : "";
+      const response = await fetch(`/api/previews/${encodeURIComponent(preview.id)}/refresh${projectQuery}`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Studio-Preview-Key": previewKey },
         body: snapshot,
@@ -1196,6 +1212,8 @@ export function Builder({ initial }: { initial?: Blueprint }) {
             key={activeProject?.id ?? "no-project"}
             projectId={activeProject?.id ?? null}
             projectName={activeProject?.name ?? null}
+            accessKey={connectionAccessKey}
+            onAccessKeyChange={setConnectionAccessKey}
           />
         ) : mode === "modules" ? (
           <main id="bs-main-content" className="bs-modules-canvas" tabIndex={-1}>
@@ -1227,6 +1245,8 @@ export function Builder({ initial }: { initial?: Blueprint }) {
               previewId={preview?.id ?? null}
               previewKey={previewKey}
               previewCurrent={previewIsCurrent}
+              projectId={activeProject?.id ?? null}
+              connectionAccessKey={connectionAccessKey}
               onChange={(workflows) => dispatch({ type: "setWorkflows", workflows })}
             />
           </main>

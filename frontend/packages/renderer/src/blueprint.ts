@@ -179,6 +179,7 @@ export type WorkflowStep =
       action?: string | null;
       integration_version?: string | null;
       integration_sha256?: string | null;
+      connection_name?: string | null;
       payload?: Record<string, WorkflowValue>;
       result_variable?: string | null;
     }
