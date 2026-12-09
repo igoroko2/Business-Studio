@@ -85,7 +85,8 @@ class ReleaseStore:
                     app_id TEXT PRIMARY KEY,
                     name TEXT NOT NULL,
                     installation_id TEXT NOT NULL UNIQUE,
-                    created_at TEXT NOT NULL
+                    created_at TEXT NOT NULL,
+                    source_project_id TEXT
                 );
                 CREATE TABLE IF NOT EXISTS release_versions (
                     app_id TEXT NOT NULL REFERENCES release_apps(app_id),
@@ -123,6 +124,15 @@ class ReleaseStore:
                 );
                 """
             )
+            app_columns = {
+                row["name"] for row in connection.execute("PRAGMA table_info(release_apps)")
+            }
+            if "source_project_id" not in app_columns:
+                connection.execute("ALTER TABLE release_apps ADD COLUMN source_project_id TEXT")
+            connection.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_release_apps_source_project "
+                "ON release_apps(source_project_id) WHERE source_project_id IS NOT NULL"
+            )
         if os.name != "nt":
             try:
                 self.path.chmod(0o600)
@@ -145,17 +155,39 @@ class ReleaseStore:
         finally:
             connection.close()
 
-    def create_app(self, app_id: str, name: str, installation_id: str) -> None:
+    def create_app(
+        self,
+        app_id: str,
+        name: str,
+        installation_id: str,
+        source_project_id: str | None = None,
+    ) -> None:
         with self._lock, self._session() as connection:
+            if source_project_id is not None:
+                existing = connection.execute(
+                    "SELECT app_id FROM release_apps WHERE source_project_id=?",
+                    (source_project_id,),
+                ).fetchone()
+                if existing is not None:
+                    raise DeploymentError("Projekt ma już przypisany rejestr wydań.")
             connection.execute(
-                "INSERT INTO release_apps VALUES (?, ?, ?, ?)",
-                (app_id, name, installation_id, _now()),
+                "INSERT INTO release_apps "
+                "(app_id, name, installation_id, created_at, source_project_id) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (app_id, name, installation_id, _now(), source_project_id),
             )
 
     def get_app(self, app_id: str) -> dict[str, Any] | None:
         with self._session() as connection:
             row = connection.execute(
                 "SELECT * FROM release_apps WHERE app_id=?", (app_id,)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def get_app_by_project_id(self, project_id: str) -> dict[str, Any] | None:
+        with self._session() as connection:
+            row = connection.execute(
+                "SELECT * FROM release_apps WHERE source_project_id=?", (project_id,)
             ).fetchone()
         return dict(row) if row else None
 
@@ -617,14 +649,21 @@ class DeploymentManager:
             timeout=120,
         )
 
-    def create_app(self, document: dict[str, Any], note: str = "") -> dict[str, Any]:
+    def create_app(
+        self,
+        document: dict[str, Any],
+        note: str = "",
+        source_project_id: str | None = None,
+    ) -> dict[str, Any]:
         loaded = load_document(document)
         if not loaded.ok or loaded.blueprint is None:
             raise DeploymentError("Blueprint nie przeszedł walidacji publikacyjnej.")
         base = _slug(loaded.blueprint.meta.name)
         app_id = f"{base}-{secrets.token_hex(4)}"
         installation_id = str(uuid.uuid4())
-        self.store.create_app(app_id, loaded.blueprint.meta.name, installation_id)
+        self.store.create_app(
+            app_id, loaded.blueprint.meta.name, installation_id, source_project_id
+        )
         version = self.store.add_version(
             app_id, loaded.blueprint.model_dump(mode="json"), note, "draft"
         )
@@ -1310,6 +1349,7 @@ class CreateReleaseRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     blueprint: dict[str, Any]
     change_note: str = Field(default="", max_length=1000)
+    project_id: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class DeployRequest(BaseModel):
@@ -1341,7 +1381,24 @@ def create_deployment_router(manager: DeploymentManager) -> APIRouter:
 
     @router.post("/apps", dependencies=auth, status_code=201)
     def create_app(request: CreateReleaseRequest) -> dict[str, Any]:
-        return call(manager.create_app, request.blueprint, request.change_note)
+        return call(
+            manager.create_app,
+            request.blueprint,
+            request.change_note,
+            request.project_id,
+        )
+
+    @router.get("/projects/{project_id}/app", dependencies=auth)
+    def get_project_app(project_id: str) -> dict[str, Any]:
+        app = manager.store.get_app_by_project_id(project_id)
+        if app is None:
+            raise HTTPException(status_code=404, detail="Projekt nie ma rejestru wydań.")
+        return {
+            "app_id": app["app_id"],
+            "name": app["name"],
+            "created_at": app["created_at"],
+            "source_project_id": app["source_project_id"],
+        }
 
     @router.get("/apps/{app_id}", dependencies=auth)
     def get_status(app_id: str) -> dict[str, Any]:

@@ -16,12 +16,16 @@ export type {
   WorkflowCondition,
   WorkflowParameter,
   WorkflowOutput,
+  WorkflowOutputScalar,
   WorkflowOutputValue,
+  WorkflowRecordCollectionValue,
   WorkflowStep,
   WorkflowTrigger,
   WorkflowValue,
 } from "./blueprint";
 export { DEFAULT_APPLICATION_THEME, FORMAT_VERSION, PAGE_MENU_ICONS, emptyBlueprint } from "./blueprint";
+export { AppIcon } from "./icons";
+export type { AppIconName, BuilderIconName } from "./icons";
 
 export { checkTree } from "./tree";
 export type { TreeProblem } from "./tree";
@@ -43,8 +47,8 @@ export {
 export { aggregate, buildRelationLookupRequests, groupAggregate, groupSum, nextTableSort, SampleDataSource, tableFilterConfig } from "./data";
 export type { Aggregate, DataPage, DataRecord, DataSource, RelationLookupRequest, TableQuery, TableQueryConfig, TableSort } from "./data";
 
-export { formFieldWorkflowOutputs, formWorkflowValueIsCompatible, mergeUntouchedFormValues, outputTypeForFormField, resolveFormWorkflowDefaults, retainFormWorkflowDefaults } from "./formBindings";
-export type { WorkflowFieldBinding, WorkflowFieldBindings } from "./formBindings";
+export { formFieldWorkflowOutputs, formWorkflowValueIsCompatible, mergeUntouchedFormValues, outputTypeForFormField, resolveFormWorkflowDefaults, retainFormWorkflowDefaults, resolveWorkflowFormInputs, workflowFormInputOptions } from "./formBindings";
+export type { WorkflowFieldBinding, WorkflowFieldBindings, WorkflowFormInputBinding, WorkflowFormInputOption, WorkflowInputBindings } from "./formBindings";
 
 export { RenderNode, RenderView } from "./render";
 export type { RenderContext } from "./render";

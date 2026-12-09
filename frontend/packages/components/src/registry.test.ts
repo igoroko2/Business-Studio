@@ -95,6 +95,7 @@ describe("wbudowany katalog", () => {
   it("udostępnia właściwości działania i grupy z rejestru", () => {
     const registry = createBuiltinRegistry();
     expect(registry.get("button")?.props["workflow_id"]?.type).toBe("workflow");
+    expect(registry.get("button")?.props["workflow_bindings"]?.type).toBe("workflow_bindings");
     expect(registry.get("form")?.props["workflow_defaults"]?.type).toBe("workflow_defaults");
     expect(registry.get("table")?.props["filter_field"]?.group).toBe("Dane");
     expect(registry.get("chart")?.props["value_field"]?.field_types).toEqual(["integer", "decimal"]);

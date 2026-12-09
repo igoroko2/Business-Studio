@@ -2,12 +2,11 @@
 
 ## Aktualny etap
 
-- **Etap:** 9 — Business Modules & Template Library.
-- **Podetap:** 9.4 — CRM referencyjny. Rejestr, katalog i transakcyjna instalacja do szkicu są wypchnięte na gałęzi Etapu 9.
-- **Baza pracy:** `origin/main` zawierający scalony PR #44. Etap 9 jest celowo rozwijany na osobnej gałęzi od oczekujących zmian Etapu 8.
-- **Bieżąca gałąź bazowa:** `codex/stage-9-module-registry-foundation`, commit `3f8665f` wypchnięty. Zawiera rejestr JSON-only, katalog, dokładne piny SemVer i atomową instalację wkładu do szkicu.
-- **Weryfikacja lokalna Etapu 9.3:** backend **263 passed, 5 skipped** (PostgreSQL wymaga `TEST_DATABASE_URL`); Vitest **207 passed**; TypeScript wszystkich czterech projektów; produkcyjne buildy Buildera i Runtime UI; Ruff i `git diff --check` — zaliczone. Dwa ostrzeżenia deprecacyjne pochodzą z OpenTelemetry i `starlette.testclient`/httpx. GitHub connector odmówił utworzenia PR 403 `Resource not accessible by integration`, dlatego PR/CI jeszcze nie istnieją. Ręczny odbiór przeglądarkowy pozostaje niewykonany zgodnie z Twoją prośbą.
-- **Etap 8:** nie jest ukończony. Na `main` nadal brakuje ochrony usuwania schematu oraz kilku gałęzi wiązań danych/UX. Ręczny odbiór UI i test fizycznego Raspberry Pi również pozostają niewykonane.
+- **Etap 9.3:** rejestr i katalog modułów oraz instalacja do szkicu; gałąź uzgodniona z `main` po PR #52. Odbiór użytkowy 8.7 pozostaje osobny.
+- **Etap:** 8 — Professional Builder & UI/UX.
+- **Podetap:** 8.8 — Data Binding Designer, częściowo wdrożony. PR #28–#45 są scalone; odbiór 8.7 i cały Etap 8 pozostają otwarte.
+- **Baza audytu:** `main` po scaleniu PR #45 (`68bfc52`).
+- **PR #45:** na `main` są domyślne wartości workflow dla pól enum, test syntetycznego CRM w izolowanym Runtime Preview, wspólne ikony SVG oraz kolekcje wyników workflow dla tabel i wykresów.
 - **PR #43:** scalony do `main` merge commitem `11008df`; dodaje agregacje wykresów i renderowanie liniowe/kołowe we wspólnym rendererze.
 - **PR #42:** scalony do `main` merge commitem `e4bbff1`; obsługuje daty ISO jako wyniki workflow i wartości początkowe pól formularza.
 - **PR #41:** scalony do `main`; GitHub Actions CI `48168099603` oraz PostgreSQL integration `48168099650` zakończyły się sukcesem.
@@ -16,6 +15,7 @@
 - **PR #38:** scalony 2026-12-08; commit `813c42d` jest przodkiem `origin/main`. CI run `48109534088` oraz PostgreSQL integration run `48109534147` przeszły.
 - **PR #39:** scalony 2026-12-08 do `c6dbc59`. CI run `48112753427` oraz PostgreSQL integration run `48112753418` przeszły; 5/5 kontroli zakończonych sukcesem.
 - **PR #40:** scalony do `origin/main` commitem `99b3d61`. CI run `48163369265` (backend, frontend, runtime-image, security-scan) oraz PostgreSQL 16 run `48163369258` zakończyły się powodzeniem.
+- **PR #44:** scalony do `main` merge commitem `13ac34c`; 5 kontroli GitHub zakończyło się powodzeniem. Dodaje ochronę przed usuwaniem encji i pól używanych przez Blueprint.
 - **PR #36:** zamknięty przez użytkownika 2026-12-08; SEC-08 jest już w scalonym PR #35. PR #36 zawierał wyłącznie nieaktualne dokumenty i miał konflikt w `docs/PROJECT_STATUS.md`; nie scalać.
 - **Roadmap źródłowy:** [MASTER_ROADMAP.md](MASTER_ROADMAP.md) — śledzona w repozytorium kopia zatwierdzonego planu etapów 8–15.
 - **Zakres zatwierdzony przez użytkownika:** realizacja etapów 8–15 etapami.
@@ -107,7 +107,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 - Tabela obsługuje konfigurowalne pole i warunek filtra (`contains`/`equals`), wyszukiwanie, sortowanie i stronicowanie na danych pobranych przez Runtime.
 - Przycisk może uruchomić aktywny workflow ręczny. Wybór workflow jest ograniczony do aktywnych wyzwalaczy ręcznych, walidowany przy publikacji i wykonywany przez Runtime API.
 - Endpoint ręcznego workflow już wymaga roli administratora; Runtime przekazuje rolę, pokazuje błąd HTTP i odświeża dane po wykonaniu.
-- Ograniczenia: wykonanie z przycisku jest admin-only i nie przekazuje parametrów. Pełny wizualny projektant źródeł danych i zdarzeń pozostaje do realizacji.
+- Ograniczenia: wykonanie z przycisku jest admin-only; Runtime prosi o jawnie zadeklarowane parametry, ale Builder nie wiąże ich dynamicznie z wartościami formularza. Pełny wizualny projektant źródeł danych i zdarzeń pozostaje do realizacji.
 - Weryfikacja kodu z tamtej zmiany: backend 109 testów, frontend 89 testów, Ruff, TypeScript i buildy Vite zaliczone.
 
 ## Postęp 8.5 — ERD i przegląd zmian modelu
@@ -119,6 +119,8 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 - Testy ręcznego workflow oraz historia wykonania używają chronionego API Studio, które przekazuje do Runtime wyłącznie stałe ścieżki i administratora Preview. UI wymaga aktywnej instancji z aktualnym Blueprintem.
 
 ## Postęp 8.6 — role, motyw i widoki responsywne
+
+- PR #47 wyjaśnia w edytorze ról, że `own` filtruje po `created_by`, ale token wdrożenia nie oznacza indywidualnego konta. Model kont pozostaje w etapie 12.
 
 - Dodano widok edycji ról: administrator, widoczne strony, uprawnienia odczytu/tworzenia/zmiany/usuwania dla encji oraz zakres „wszystkie/własne rekordy”.
 - Edycje trafiają do wersjonowanego Blueprintu, obsługują Undo/Redo i walidację po stronie backendu. Runtime nadal egzekwuje uprawnienia na API.
@@ -139,7 +141,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 ## Pozostałe braki do Etapu 8
 
 1. Canvas nie ma współrzędnego freeform. Ustawienia lock/hide są lokalne dla przeglądarki, nie synchronizują się między urządzeniami.
-2. Przycisk uruchamia ręczne workflow tylko jako administrator. Workflow przyjmują teraz jawnie zadeklarowane parametry wejściowe; powiązanie z innymi zdarzeniami formularzy i pozostałe akcje pozostają do zaprojektowania.
+2. Przycisk uruchamia ręczne workflow tylko jako administrator. PR #48 pozwala przekazać typowane pola formularza z tej samej strony; niewiązane dane wejściowe nadal podaje się przy uruchomieniu. Inne akcje przycisku pozostają poza tym zakresem.
 3. Workflow Designer pokazuje wyzwalacz, sekwencję kroków i rozgałęzienia IF/ELSE w układzie zgodnym z drzewiastym Blueprintem; kroki można przesuwać góra/dół, a ich konfigurację zwijać. Nie ma dowolnego łączenia węzłów ani osobnego modelu krawędzi. `for_each` i `try_catch` mają formularze; integracje nadal wymagają zaawansowanego JSON. Test i historia w UI są ograniczone do aktywnych workflow ręcznych w bieżącym Preview.
 4. Motyw klienta i responsywne nadpisania są już dostępne; wymagają jeszcze ręcznego sprawdzenia wizualnego po stronie użytkownika.
 5. ERD jest podglądem relacji, a nie edytorem ich kierunku/kardynalności. Ostrzeżenia schematu są Blueprint diffem, nie planem względem konkretnej bazy wdrożenia.
@@ -174,6 +176,10 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 - Kandydat UI: Vitest **129 passed**; TypeScript wszystkich czterech projektów, buildy Vite obu aplikacji, Ruff i `git diff --check` — zaliczone po zmianie podsumowania tabeli. Push nie wyzwolił CI; wymagany jest draft PR.
 - Nie wykonano testu wizualnego w przeglądarce ani na Raspberry Pi. Użytkownik wykonuje ręczny odbiór UI.
 
+## 8.13 — Wydania w Builderze
+
+- PR #46 dodaje powiązanie zapisanego projektu z Deployment Managerem i obsługę szkiców oraz publikacji niezmiennych wydań w narzędziu Wydania. Publikacja nie uruchamia wdrożenia Runtime.
+
 ## Ryzyka i ograniczenia
 
 - Backup rejestru projektów Studio nie jest jeszcze automatyzowany; zostanie pokryty w audycie backupu Etapu 12.
@@ -184,7 +190,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Kontynuować 9.4: pierwszy rzeczywisty moduł CRM, ograniczony do istniejących możliwości Blueprint/Runtime, z testami od manifestu i instalacji po Live Preview. PR 9.3 pozostaje bez auto-merge; ręczne utworzenie PR i CI pozostaje po stronie użytkownika z powodu 403 connectora. Nie włączać niezweryfikowanego kodu ani automatycznych migracji SQL. Nie modyfikować CCRM i Smart Home Registry.
+Odbiór 8.7 nadal wymaga ręcznego sprawdzenia interfejsu oraz publikacji i testowego wdrożenia z health check i rollback. Test syntetycznego CRM przez API nie zastępuje tych kontroli. Compose Preview nie uruchamia Deployment Managera; nie montować Docker socketu jako obejścia.
 
 ## Postęp 9.1 — deklaratywny Module Registry (2026-12-09)
 
@@ -200,7 +206,7 @@ Kontynuować 9.4: pierwszy rzeczywisty moduł CRM, ograniczony do istniejących 
 - Blueprint przechowuje unikalne piny modułów (ID, dokładny SemVer, SHA-256 manifestu i konfigurację bez sekretów); Runtime nadal konsumuje zwykłe encje, strony, role i workflow. Nie ładuje kodu modułu.
 - Endpoint instalacji wymaga bieżącej rewizji, sprawdza graf zależności, wersje, kompatybilność, konfigurację i kolizje; istniejących elementów nie nadpisuje. Wkład i piny zapisuje jako jedną niezmienną rewizję szkicu. Ponowienie dla już przypiętych wersji jest idempotentne.
 - Builder najpierw opróżnia kolejkę zapisu bieżących zmian, potem instaluje i wczytuje zwrócony Blueprint. Użytkownik widzi zakres instalacji oraz formularze pól manifestu. Instalacja nie uruchamia SQL, nie dotyka wdrożeń ani danych klientów.
-- Weryfikacja: backend **263 passed, 5 skipped**; Vitest **207 passed**; TypeScript wszystkich czterech projektów; buildy Buildera i Runtime UI; Ruff; `git diff --check` zaliczone. CI czeka na PR. Nie wykonano kontroli w przeglądarce ani na Raspberry Pi.
+- Odbiór UI, Raspberry Pi i CI PR pozostają odrębnymi kontrolami.
 - Otwarte: konfiguracja już zainstalowanego modułu, aktualizacja, aktywacja/dezaktywacja, usunięcie, przypięcie modułu do wydania, moduły CRM i szablony. Nie oznaczać Etapu 9 jako ukończonego.
 
 ## Postęp po scaleniu PR #39 — Inspector i spójność modelu
