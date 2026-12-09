@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  configureModule,
   fetchModuleInstallPlan,
   fetchModuleUpgradePlan,
   filterModuleCatalog,
@@ -179,6 +180,30 @@ describe("module catalog helpers", () => {
           target_version: "1.1.0",
           expected_revision: 4,
           confirm_changes: true,
+        }),
+      }),
+    );
+  });
+
+  it("saves validated module settings against an expected project revision", async () => {
+    const result = {
+      project: { id: "project-1", name: "CRM", revision: 5, archived_at: null },
+      blueprint: { format_version: 1 },
+      configured: true,
+    };
+    const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => result });
+    vi.stubGlobal("fetch", fetch);
+
+    await expect(configureModule("project/1", "business.crm", 4, { region: "pl" }))
+      .resolves.toEqual(result);
+
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/projects/project%2F1/modules/business.crm/configuration",
+      expect.objectContaining({
+        method: "PUT",
+        body: JSON.stringify({
+          expected_revision: 4,
+          configuration: { region: "pl" },
         }),
       }),
     );

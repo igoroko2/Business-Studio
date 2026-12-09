@@ -99,4 +99,41 @@ describe("ModuleCatalogPanel", () => {
     expect(markup).toContain("Aktualizuj z 1.0.0");
     expect(markup).toContain("1.1.0");
   });
+
+  it("offers configuration for an installed module with declared settings", () => {
+    const configurable = {
+      ...manifest,
+      manifest: {
+        ...manifest.manifest,
+        configuration: {
+          region: {
+            type: "enum" as const,
+            label: "Region",
+            required: true,
+            default: null,
+            options: ["pl", "eu"],
+            min: null,
+            max: null,
+            max_length: null,
+          },
+        },
+      },
+    };
+    const markup = renderToStaticMarkup(
+      <ModuleCatalogPanel
+        initialCatalog={{ runtime_version: "0.2.0", modules: [configurable] }}
+        activeProject={{ id: "project-1", name: "CRM klienta", revision: 3 }}
+        installedModules={[{
+          id: "business.crm",
+          version: "1.0.0",
+          manifest_sha256: "a".repeat(64),
+          configuration: { region: "pl" },
+        }]}
+        canInstall
+        onConfigure={async () => undefined}
+      />,
+    );
+
+    expect(markup).toContain("Konfiguruj moduł");
+  });
 });

@@ -9,7 +9,12 @@ from studio.app import create_app
 from studio.projects import ProjectStore
 
 
-def _manifest(version: str, fields: list[dict]) -> ModuleManifest:
+def _manifest(
+    version: str,
+    fields: list[dict],
+    *,
+    configuration: dict | None = None,
+) -> ModuleManifest:
     return ModuleManifest.model_validate(
         {
             "id": "business.contacts",
@@ -17,6 +22,7 @@ def _manifest(version: str, fields: list[dict]) -> ModuleManifest:
             "name": "Contacts",
             "category": "business",
             "compatibility": {"min_version": "0.2.0"},
+            "configuration": configuration or {},
             "exports": {
                 "entities": [
                     {
@@ -205,6 +211,108 @@ def test_module_upgrade_rejects_changed_module_contributions(tmp_path):
     assert "zmieniony albo usunięty" in preview.json()["detail"]
     assert current["blueprint"]["entities"][0]["label"] == "Edycja użytkownika"
     assert current["blueprint"]["modules"][0]["version"] == "1.0.0"
+
+
+def test_module_configuration_update_is_revisioned_validated_and_idempotent(tmp_path):
+    manifest = _manifest(
+        "1.0.0",
+        [{"name": "name", "label": "Nazwa", "type": "text"}],
+        configuration={
+            "region": {
+                "type": "enum",
+                "label": "Region",
+                "required": True,
+                "options": ["pl", "eu"],
+            },
+            "limit": {
+                "type": "integer",
+                "label": "Limit",
+                "default": 10,
+                "min": 1,
+                "max": 20,
+            },
+        },
+    )
+    registry = ModuleRegistry(manifests=[manifest], runtime_version="0.2.0")
+    store = ProjectStore(tmp_path / "projects.sqlite3")
+    with TestClient(create_app(project_store=store, module_registry=registry)) as client:
+        project = _project(client)
+        project_id = project["project"]["id"]
+        installed = client.post(
+            f"/api/projects/{project_id}/modules/{manifest.id}/install",
+            json={
+                "version": manifest.version,
+                "expected_revision": project["project"]["revision"],
+                "configuration": {manifest.id: {"region": "pl"}},
+            },
+        ).json()
+        path = f"/api/projects/{project_id}/modules/{manifest.id}/configuration"
+        invalid = client.put(
+            path,
+            json={
+                "expected_revision": installed["project"]["revision"],
+                "configuration": {"region": "us", "limit": 21},
+            },
+        )
+        current_after_invalid = client.get(f"/api/projects/{project_id}").json()
+        updated = client.put(
+            path,
+            json={
+                "expected_revision": installed["project"]["revision"],
+                "configuration": {"region": "eu", "limit": 15},
+            },
+        )
+        unchanged = client.put(
+            path,
+            json={
+                "expected_revision": updated.json()["project"]["revision"],
+                "configuration": {"region": "eu", "limit": 15},
+            },
+        )
+        revisions = client.get(f"/api/projects/{project_id}/revisions").json()["revisions"]
+
+    assert invalid.status_code == 422
+    assert current_after_invalid["project"]["revision"] == 2
+    assert current_after_invalid["blueprint"]["modules"][0]["configuration"] == {
+        "region": "pl",
+        "limit": 10,
+    }
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["configured"] is True
+    assert updated.json()["project"]["revision"] == 3
+    assert updated.json()["blueprint"]["modules"][0]["configuration"] == {
+        "region": "eu",
+        "limit": 15,
+    }
+    assert unchanged.status_code == 200
+    assert unchanged.json()["configured"] is False
+    assert unchanged.json()["project"]["revision"] == 3
+    assert [entry["revision"] for entry in revisions] == [3, 2, 1]
+
+
+def test_module_configuration_rejects_stale_or_unknown_module_without_changes(tmp_path):
+    manifest = _manifest("1.0.0", [{"name": "name", "label": "Nazwa", "type": "text"}])
+    registry = ModuleRegistry(manifests=[manifest], runtime_version="0.2.0")
+    store = ProjectStore(tmp_path / "projects.sqlite3")
+    with TestClient(create_app(project_store=store, module_registry=registry)) as client:
+        project = _project(client)
+        installed = _install(client, project, manifest)
+        project_id = project["project"]["id"]
+        path = f"/api/projects/{project_id}/modules/{manifest.id}/configuration"
+        stale = client.put(
+            path,
+            json={"expected_revision": 1, "configuration": {}},
+        )
+        missing = client.put(
+            f"/api/projects/{project_id}/modules/business.missing/configuration",
+            json={"expected_revision": installed["project"]["revision"], "configuration": {}},
+        )
+        current = client.get(f"/api/projects/{project_id}").json()
+
+    assert stale.status_code == 409
+    assert stale.json()["detail"]["current_revision"] == 2
+    assert missing.status_code == 404
+    assert current["project"]["revision"] == 2
 
 
 def test_bundled_crm_upgrade_adds_only_optional_company_website_field(tmp_path):

@@ -8,6 +8,7 @@ import {
   type ModuleCatalogEntry,
   type ModuleInstallConfiguration,
   type ModuleInstallPlan,
+  type ModuleManifest,
   type ModuleUpgradePlan,
 } from "./modules";
 import type { BlueprintModule } from "@business-studio/renderer";
@@ -19,6 +20,7 @@ export function ModuleCatalogPanel({
   canInstall = false,
   onInstall,
   onUpgrade,
+  onConfigure,
 }: {
   initialCatalog?: { runtime_version: string; modules: ModuleCatalogEntry[] };
   activeProject?: { id: string; name: string; revision: number } | null;
@@ -30,6 +32,11 @@ export function ModuleCatalogPanel({
     configuration: ModuleInstallConfiguration,
   ) => Promise<boolean>;
   onUpgrade?: (moduleId: string, version: string, expectedRevision: number) => Promise<void>;
+  onConfigure?: (
+    moduleId: string,
+    configuration: Record<string, string | number | boolean | null>,
+    expectedRevision: number,
+  ) => Promise<void>;
 }) {
   const [catalog, setCatalog] = useState(initialCatalog ?? null);
   const [loading, setLoading] = useState(!initialCatalog);
@@ -51,6 +58,10 @@ export function ModuleCatalogPanel({
   const [upgradeError, setUpgradeError] = useState<{ key: string; message: string } | null>(null);
   const [upgradeMessage, setUpgradeMessage] = useState<{ key: string; message: string } | null>(null);
   const [confirmUpgrade, setConfirmUpgrade] = useState(false);
+  const [configurationFor, setConfigurationFor] = useState<string | null>(null);
+  const [configurationBusy, setConfigurationBusy] = useState<string | null>(null);
+  const [configurationError, setConfigurationError] = useState<{ key: string; message: string } | null>(null);
+  const [configurationMessage, setConfigurationMessage] = useState<{ key: string; message: string } | null>(null);
 
   useEffect(() => {
     if (initialCatalog) return;
@@ -204,6 +215,42 @@ export function ModuleCatalogPanel({
       });
     } finally {
       setInstallBusy(null);
+    }
+  }
+
+  function openConfiguration(entry: ModuleCatalogEntry, pinned: BlueprintModule) {
+    const values = Object.fromEntries(
+      Object.entries(entry.manifest.configuration).map(([name, field]) => {
+        const current = pinned.configuration[name];
+        return [name, current === undefined ? (field.default === null ? "" : String(field.default)) : String(current)];
+      }),
+    );
+    setConfigurationDraft((current) => ({ ...current, [entry.manifest.id]: values }));
+    setConfigurationError(null);
+    setConfigurationMessage(null);
+    setConfigurationFor(`${entry.manifest.id}@${entry.manifest.version}`);
+  }
+
+  async function saveConfiguration(entry: ModuleCatalogEntry) {
+    if (!activeProject || !onConfigure) return;
+    const key = `${entry.manifest.id}@${entry.manifest.version}`;
+    setConfigurationBusy(key);
+    setConfigurationError(null);
+    setConfigurationMessage(null);
+    try {
+      const values = parseConfigurationDraft(
+        entry.manifest,
+        configurationDraft[entry.manifest.id] ?? {},
+      );
+      await onConfigure(entry.manifest.id, values, activeProject.revision);
+      setConfigurationMessage({ key, message: "Konfigurację zapisano jako nową rewizję szkicu." });
+    } catch (reason) {
+      setConfigurationError({
+        key,
+        message: reason instanceof Error ? reason.message : "Nie udało się zapisać konfiguracji.",
+      });
+    } finally {
+      setConfigurationBusy(null);
     }
   }
 
@@ -434,6 +481,44 @@ export function ModuleCatalogPanel({
                         </button>
                       </div>
                     )}
+                    {pinned?.version === manifest.version && Object.keys(manifest.configuration).length > 0 && (
+                      <>
+                        <button
+                          type="button"
+                          className="bs-module-plan-button"
+                          disabled={!canInstall || !activeProject || !onConfigure || configurationBusy === key}
+                          onClick={() => openConfiguration(entry, pinned)}
+                        >
+                          {configurationFor === key ? "Odśwież ustawienia" : "Konfiguruj moduł"}
+                        </button>
+                        {configurationFor === key && (
+                          <div className="bs-module-plan" aria-label="Konfiguracja przypiętego modułu">
+                            <strong>Ustawienia modułu</strong>
+                            <small>Wartości zapisują się w Blueprint. Moduł wykorzysta je w Runtime tylko wtedy, gdy ma jawnie zdefiniowaną obsługę tych ustawień.</small>
+                            <ConfigurationFields
+                              manifest={manifest}
+                              values={configurationDraft[manifest.id] ?? {}}
+                              onChange={(name, value) => updateConfigValue(manifest.id, name, value)}
+                            />
+                            <div className="bs-module-config-actions">
+                              <button type="button" className="bs-module-plan-button" onClick={() => setConfigurationFor(null)}>
+                                Anuluj
+                              </button>
+                              <button
+                                type="button"
+                                className="bs-module-plan-button"
+                                disabled={!canInstall || configurationBusy === key}
+                                onClick={() => void saveConfiguration(entry)}
+                              >
+                                {configurationBusy === key ? "Zapisuję…" : "Zapisz konfigurację"}
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    )}
+                    {configurationError?.key === key && <p className="bs-module-plan-error" role="alert">{configurationError.message}</p>}
+                    {configurationMessage?.key === key && <p className="bs-module-installed" role="status">{configurationMessage.message}</p>}
                     {upgradeError?.key === key && <p className="bs-module-plan-error" role="alert">{upgradeError.message}</p>}
                     {upgradeMessage?.key === key && <p className="bs-module-installed" role="status">{upgradeMessage.message}</p>}
                     {activePlan && planError?.key === key && (
@@ -455,6 +540,80 @@ export function ModuleCatalogPanel({
       [moduleId]: { ...current[moduleId], [name]: value },
     }));
   }
+}
+
+function ConfigurationFields({
+  manifest,
+  values,
+  onChange,
+}: {
+  manifest: ModuleManifest;
+  values: Record<string, string>;
+  onChange: (name: string, value: string) => void;
+}) {
+  return (
+    <fieldset className="bs-module-config">
+      <legend>Konfiguracja · {manifest.name}</legend>
+      {Object.entries(manifest.configuration).map(([name, field]) => {
+        const displayed = values[name] ?? (field.default === null ? "" : String(field.default));
+        return (
+          <label key={name}>
+            <span>{field.label}{field.required ? " *" : ""}</span>
+            {field.type === "enum" || field.type === "boolean" ? (
+              <select
+                value={displayed}
+                required={field.required}
+                onChange={(event) => onChange(name, event.target.value)}
+              >
+                <option value="">Wybierz…</option>
+                {(field.type === "enum" ? field.options : ["true", "false"]).map((option) => (
+                  <option key={option} value={option}>
+                    {field.type === "boolean" ? (option === "true" ? "Tak" : "Nie") : option}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                type={field.type === "date" ? "date" : field.type === "integer" || field.type === "decimal" ? "number" : "text"}
+                step={field.type === "decimal" ? "any" : undefined}
+                min={field.min ?? undefined}
+                max={field.max ?? undefined}
+                maxLength={field.max_length ?? undefined}
+                value={displayed}
+                required={field.required}
+                onChange={(event) => onChange(name, event.target.value)}
+              />
+            )}
+          </label>
+        );
+      })}
+    </fieldset>
+  );
+}
+
+function parseConfigurationDraft(
+  manifest: ModuleManifest,
+  draft: Record<string, string>,
+): Record<string, string | number | boolean | null> {
+  const values: Record<string, string | number | boolean | null> = {};
+  for (const [name, field] of Object.entries(manifest.configuration)) {
+    const raw = draft[name] ?? "";
+    if (raw === "") {
+      if (field.required && field.default === null) {
+        throw new Error(`Uzupełnij wymagane ustawienie: ${field.label}.`);
+      }
+      continue;
+    }
+    if (field.type === "boolean") values[name] = raw === "true";
+    else if (field.type === "integer" || field.type === "decimal") {
+      const number = Number(raw);
+      if (!Number.isFinite(number) || (field.type === "integer" && !Number.isInteger(number))) {
+        throw new Error(`Wartość ustawienia „${field.label}” musi być liczbą${field.type === "integer" ? " całkowitą" : ""}.`);
+      }
+      values[name] = number;
+    } else values[name] = raw;
+  }
+  return values;
 }
 
 function UpgradeChangeList({

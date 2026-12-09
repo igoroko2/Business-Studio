@@ -82,6 +82,12 @@ export interface ModuleUpgradeResult {
   upgrade: ModuleUpgradeChanges;
 }
 
+export interface ModuleConfigurationResult {
+  project: ProjectSummary;
+  blueprint: Blueprint;
+  configured: boolean;
+}
+
 export type ModuleInstallConfiguration = Record<
   string,
   Record<string, string | number | boolean | null>
@@ -175,6 +181,30 @@ export async function upgradeModule(
     throw new Error(`Nie udało się zaktualizować modułu: ${detail}`);
   }
   return (await response.json()) as ModuleUpgradeResult;
+}
+
+export async function configureModule(
+  projectId: string,
+  moduleId: string,
+  expectedRevision: number,
+  configuration: Record<string, string | number | boolean | null>,
+): Promise<ModuleConfigurationResult> {
+  const path = `/api/projects/${encodeURIComponent(projectId)}/modules/${encodeURIComponent(moduleId)}/configuration`;
+  const response = await fetch(path, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ expected_revision: expectedRevision, configuration }),
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null) as { detail?: unknown } | null;
+    const detail = typeof body?.detail === "string"
+      ? body.detail
+      : typeof body?.detail === "object" && body.detail !== null && "message" in body.detail
+        ? String((body.detail as { message: unknown }).message)
+        : `Błąd ${response.status}.`;
+    throw new Error(`Nie udało się zapisać konfiguracji modułu: ${detail}`);
+  }
+  return (await response.json()) as ModuleConfigurationResult;
 }
 
 export function filterModuleCatalog(

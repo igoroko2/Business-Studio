@@ -36,6 +36,7 @@ import {
   type TemplatePackageExportResponse,
 } from "./templates";
 import {
+  configureModule as configureModuleInProject,
   installModule as installModuleToProject,
   upgradeModule as upgradeModuleInProject,
   type ModuleInstallConfiguration,
@@ -660,6 +661,59 @@ export function Builder({ initial }: { initial?: Blueprint }) {
     }
   }
 
+  async function configureProjectModule(
+    moduleId: string,
+    configuration: Record<string, string | number | boolean | null>,
+    _reviewedRevision: number,
+  ): Promise<void> {
+    const project = activeProjectRef.current;
+    if (!project) throw new Error("Najpierw utwórz lub otwórz zapisany projekt.");
+    if (saveStatus === "conflict" || moduleInstallConflictRef.current) {
+      throw new Error("Najpierw rozwiąż konflikt wersji projektu.");
+    }
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const snapshot = stateRef.current.blueprint;
+    await queueSave(project.id, snapshot);
+    if (activeProjectRef.current?.id !== project.id || stateRef.current.blueprint !== snapshot) {
+      throw new Error("Projekt zmienił się podczas zapisu. Ponów konfigurację po zapisaniu zmian.");
+    }
+    const expectedRevision = revisionsRef.current.get(project.id);
+    if (expectedRevision === undefined) throw new Error("Nie znam aktualnej wersji projektu.");
+    const saved = await configureModuleInProject(
+      project.id,
+      moduleId,
+      expectedRevision,
+      configuration,
+    );
+    revisionsRef.current.set(saved.project.id, saved.project.revision);
+    setProjects((current) =>
+      current.map((item) => (item.id === saved.project.id ? saved.project : item)),
+    );
+    if (activeProjectRef.current?.id === project.id) {
+      activeProjectRef.current = saved.project;
+      setActiveProject(saved.project);
+      if (stateRef.current.blueprint === snapshot) {
+        setBaselineEntities(saved.blueprint.entities);
+        dispatch({ type: "load", blueprint: saved.blueprint });
+        setSaveError(null);
+        setSaveStatus("saved");
+      } else {
+        moduleInstallConflictRef.current = true;
+        if (saveTimerRef.current !== null) {
+          window.clearTimeout(saveTimerRef.current);
+          saveTimerRef.current = null;
+        }
+        setSaveError(
+          "Konfigurację zapisano na serwerze, ale edytor zmienił się podczas operacji. Zapis wstrzymano; wczytaj wersję serwera i ponownie zastosuj lokalne zmiany.",
+        );
+        setSaveStatus("conflict");
+      }
+    }
+  }
+
   async function openProjectHistory() {
     const project = activeProjectRef.current;
     if (!project) return;
@@ -960,6 +1014,7 @@ export function Builder({ initial }: { initial?: Blueprint }) {
               canInstall={Boolean(activeProject && saveStatus !== "conflict" && !workspaceLoading)}
               onInstall={installProjectModule}
               onUpgrade={upgradeProjectModule}
+              onConfigure={configureProjectModule}
             />
           </main>
         ) : mode === "data" ? (

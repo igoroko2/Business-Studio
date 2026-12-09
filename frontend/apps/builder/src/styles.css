@@ -804,6 +804,13 @@ body {
   font: inherit;
 }
 
+.bs-module-config-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .bs-module-config input:focus-visible,
 .bs-module-config select:focus-visible {
   outline: 2px solid var(--focus-ring);
