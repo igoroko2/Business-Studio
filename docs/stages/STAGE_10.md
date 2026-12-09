@@ -35,7 +35,7 @@ Istniejąca gałąź `codex/stage-10-connection-manager` dodaje połączenia prz
 
 Test adapter może być jawnie zarejestrowany wyłącznie dla środowiska testowego. Połączenie produkcyjne nie może trafić do testera. Usunięcie/rotacja lokalna nie unieważnia tokenu u dostawcy. Wspólny administracyjny klucz Studio nie daje indywidualnego RBAC ani actor ID; to ograniczenie pozostaje otwarte do SEC-02 i blokuje użycie produkcyjne. Nie dodano jeszcze providerów ani testerów usług zewnętrznych.
 
-Poprzednia lokalna weryfikacja przed ponownym rebase: backend **349 passed, 6 skipped**, Vitest **261 passed**, TypeScript czterech projektów, buildy Buildera i Runtime UI, Ruff i `git diff --check` zaliczone. Po rebase na nowej bazie 10.2 trzeba powtórzyć testy; GitHub CI i odbiór UI nie zostały wykonane.
+Po przebazowaniu na zaktualizowaną 10.2 dodano limit 64 KiB dla żądań konfiguracji połączeń; nadmiarowe body jest odrzucane przed parsowaniem JSON-u. Lokalna regresja: backend **375 passed, 6 skipped**, Vitest **266 passed**, TypeScript czterech projektów, buildy Buildera i Runtime UI, Ruff, `git diff --check` i `pip check` zaliczone. Sześć pominiętych testów wymaga PostgreSQL. Pozostały dwa ostrzeżenia deprecacyjne: OpenTelemetry i Starlette/httpx. GitHub CI, przeglądarkowy odbiór UI i test fizycznego Raspberry Pi nie zostały wykonane.
 
 ## 10.4–10.6 — konektory
 

@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from core.integrations import IntegrationManifest, IntegrationRegistry
 from studio.app import create_app
 from studio.connections import (
+    MAX_CONNECTION_REQUEST_BYTES,
     ConnectionCreateRequest,
     ConnectionManager,
     ConnectionUnavailable,
@@ -276,6 +277,25 @@ def test_api_auth_and_invalid_payload_never_echo_provider_secret(tmp_path):
         )
         assert rotated.status_code == 200
         assert "rotated-secret-not-returned" not in rotated.text
+
+
+def test_api_rejects_oversized_connection_request_before_json_parsing(tmp_path):
+    manager, projects, project_id, registry, _request, _ = build_manager(tmp_path)
+    app = create_app(
+        serve_builder_ui=False,
+        project_store=projects,
+        integration_registry=registry,
+        connection_manager=manager,
+    )
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/connections",
+            headers={"X-Studio-Connections-Key": ACCESS_KEY},
+            content=b" " * (MAX_CONNECTION_REQUEST_BYTES + 1),
+        )
+
+    assert response.status_code == 413
 
 
 def test_test_adapter_failure_is_generic_and_never_leaks_exception(tmp_path):

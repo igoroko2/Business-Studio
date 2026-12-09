@@ -4,10 +4,10 @@
 
 - **Stan na:** 2026-12-09.
 - **Etap:** 10 — Integrations Hub & Automation.
-- **Podetap:** 10.3 — Connection Manager. Przenoszę istniejącą implementację na zweryfikowaną bazę 10.2 i uruchamiam pełną regresję; użytkownik tworzy i scala PR-y ręcznie.
+- **Podetap:** 10.3 — Connection Manager. Implementacja jest przebazowana na zweryfikowaną 10.2, pełna regresja przeszła; użytkownik tworzy i scala PR-y ręcznie.
 - **10.1:** trwała kolejka workflow jest przebazowana na `origin/main` po PR #62, lokalnie zweryfikowana (**353 passed, 6 skipped**, Ruff i diff check). Jej PR nadal wymaga utworzenia/rozpatrzenia przez użytkownika przed scaleniem stosu 10.2.
 - **10.2 weryfikacja:** backend **364 passed, 6 skipped**; Ruff, diff check i `pip check` zaliczone. Vitest **262 passed**, TypeScript i buildy UI zaliczone po rebase przed ostatnią zmianą backendu. Required permissions pozostają metadanymi; dostarczonych providerów nadal nie ma.
-- **10.3:** istniejący Connection Manager jest przebazowywany na nową 10.2. Poprzedni wynik przed rebase: backend **349 passed, 6 skipped**, Vitest **261 passed**, TypeScript/buildy/Ruff/diff check zaliczone; bieżąca baza wymaga ponownej weryfikacji.
+- **10.3 weryfikacja:** backend **375 passed, 6 skipped**, Vitest **266 passed**, TypeScript czterech projektów, oba buildy UI, Ruff, diff check i `pip check` zaliczone. Sześć pominiętych testów wymaga PostgreSQL. GitHub CI, przeglądarkowy odbiór UI i test fizycznego Raspberry Pi nie zostały wykonane.
 - **`origin/main`:** `c84d1e2` (PR #62, import/eksport CSV/JSON). PR #59, #60, #61 i #62 są scalone.
 - **Etap 10.7:** CSV/JSON jest scalony. XLSX jest na osobnej gałęzi `codex/stage-10-xlsx-transfer`, jeden commit nad aktualnym `main`. Lokalna regresja: backend **344 passed, 6 skipped**, Vitest **260 passed**, wszystkie cztery kontrole TypeScript, oba buildy produkcyjne, Ruff i `pip check` zaliczone. GitHub CI jeszcze nie uruchomiono.
 - **Pozostałe gałęzie etapu 10:** rejestr integracji, Connection Manager, REST, webhooki i e-mail pozostają poza `main`; kolejność i nakładanie zmian opisuje `docs/stages/STAGE_10.md`.

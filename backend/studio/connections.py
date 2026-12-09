@@ -23,6 +23,7 @@ from studio.projects import ProjectNotFound, ProjectStore
 
 ConnectionEnvironment = Literal["test", "production"]
 MAX_CREDENTIAL_BYTES = 32_768
+MAX_CONNECTION_REQUEST_BYTES = 64 * 1024
 MAX_CONNECTIONS_PER_PROJECT = 500
 MAX_AUDIT_EVENTS = 10_000
 
@@ -633,6 +634,31 @@ def _validated_request(model: type[BaseModel], payload: Any) -> BaseModel:
         ) from error
 
 
+async def _read_limited_json(request: Request) -> Any:
+    raw_length = request.headers.get("content-length")
+    if raw_length is not None:
+        try:
+            content_length = int(raw_length)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail="Niepoprawna długość żądania.") from error
+        if content_length < 0:
+            raise HTTPException(status_code=400, detail="Niepoprawna długość żądania.")
+        if content_length > MAX_CONNECTION_REQUEST_BYTES:
+            raise HTTPException(status_code=413, detail="Żądanie przekracza dozwolony rozmiar.")
+
+    chunks: list[bytes] = []
+    size = 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > MAX_CONNECTION_REQUEST_BYTES:
+            raise HTTPException(status_code=413, detail="Żądanie przekracza dozwolony rozmiar.")
+        chunks.append(chunk)
+    try:
+        return json.loads(b"".join(chunks))
+    except (ValueError, UnicodeError) as error:
+        raise HTTPException(status_code=422, detail="Niepoprawny dokument JSON.") from error
+
+
 def _connection_error(error: ConnectionErrorBase) -> HTTPException:
     if isinstance(error, ConnectionNotFound):
         status_code = 404
@@ -673,12 +699,7 @@ def create_connections_router(manager: ConnectionManager | None) -> APIRouter:
     @router.post("", status_code=201)
     async def create_connection(request: Request) -> dict[str, Any]:
         active = require_manager(request)
-        try:
-            payload = await request.json()
-        except (ValueError, UnicodeError) as error:
-            raise HTTPException(
-                status_code=422, detail="Niepoprawne żądanie połączenia."
-            ) from error
+        payload = await _read_limited_json(request)
         data = _validated_request(ConnectionCreateRequest, payload)
         try:
             return {"connection": active.create(data)}
@@ -690,12 +711,7 @@ def create_connections_router(manager: ConnectionManager | None) -> APIRouter:
     @router.put("/{connection_id}/credentials")
     async def rotate_credentials(connection_id: str, request: Request) -> dict[str, Any]:
         active = require_manager(request)
-        try:
-            payload = await request.json()
-        except (ValueError, UnicodeError) as error:
-            raise HTTPException(
-                status_code=422, detail="Niepoprawne żądanie połączenia."
-            ) from error
+        payload = await _read_limited_json(request)
         data = _validated_request(ConnectionCredentialsRequest, payload)
         try:
             return {"connection": active.rotate(connection_id, data.credentials)}
