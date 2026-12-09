@@ -236,6 +236,39 @@ class PreviewManager:
             role_name,
         )
 
+    def workflow_jobs(
+        self,
+        preview_id: str,
+        limit: int = 50,
+        role_name: str = "admin",
+    ) -> tuple[int, Any]:
+        """Read bounded queue diagnostics from an isolated preview Runtime."""
+        session = self._get_admin_session(preview_id, role_name)
+        bounded_limit = max(1, min(100, int(limit)))
+        return self._request_runtime(
+            session,
+            "GET",
+            f"/api/runtime/workflows/jobs?limit={bounded_limit}",
+            role_name,
+        )
+
+    def retry_workflow_job(
+        self,
+        preview_id: str,
+        job_id: int,
+        role_name: str = "admin",
+    ) -> tuple[int, Any]:
+        """Retry one failed job in the current isolated preview Blueprint."""
+        session = self._get_admin_session(preview_id, role_name)
+        if job_id < 1:
+            raise PreviewError("Nieprawidłowy identyfikator zadania workflow.")
+        return self._request_runtime(
+            session,
+            "POST",
+            f"/api/runtime/workflows/jobs/{job_id}/retry",
+            role_name,
+        )
+
     def _get_admin_session(self, preview_id: str, role_name: str) -> PreviewSession:
         with self._lock:
             session = self._sessions.get(preview_id)
@@ -252,7 +285,9 @@ class PreviewManager:
                 None,
             )
             if not role or role.get("admin") is not True:
-                raise PreviewError("Testy workflow i ich historia wymagają roli administratora.")
+                raise PreviewError(
+                    "Testy, historia, kolejka i ponawianie workflow wymagają roli administratora."
+                )
             return session
 
     def _request_runtime(
@@ -732,6 +767,24 @@ def create_preview_router(
         active = authorize(request)
         try:
             status_code, result = active.workflow_runs(preview_id, limit)
+            return JSONResponse(status_code=status_code, content=result)
+        except PreviewError as error:
+            raise translate(error) from error
+
+    @router.get("/{preview_id}/workflow-jobs")
+    def preview_workflow_jobs(preview_id: str, request: Request, limit: int = 50) -> JSONResponse:
+        active = authorize(request)
+        try:
+            status_code, result = active.workflow_jobs(preview_id, limit)
+            return JSONResponse(status_code=status_code, content=result)
+        except PreviewError as error:
+            raise translate(error) from error
+
+    @router.post("/{preview_id}/workflow-jobs/{job_id}/retry")
+    def retry_preview_workflow_job(preview_id: str, job_id: int, request: Request) -> JSONResponse:
+        active = authorize(request)
+        try:
+            status_code, result = active.retry_workflow_job(preview_id, job_id)
             return JSONResponse(status_code=status_code, content=result)
         except PreviewError as error:
             raise translate(error) from error

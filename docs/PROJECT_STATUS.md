@@ -4,23 +4,21 @@
 
 - **Stan na:** 2026-12-09.
 - **Etap:** 10 — Integrations Hub & Automation.
-- **Podetap:** 10.6 — testowy sink e-mail dla Live Preview. PR #69 został lokalnie przebazowany na zaktualizowaną gałąź webhooków #68; po wypchnięciu oczekuje na CI.
-- **`origin/main`:** `e893b19`; PR #62 (CSV/JSON), #63 (kolejka workflow) i #64 (rejestr integracji) są scalone.
-- **10.4 weryfikacja lokalna:** backend **397 passed, 6 skipped**, Vitest **266 passed**, TypeScript czterech projektów, buildy Buildera i Runtime UI, Ruff, `pip check` i `git diff --check` zaliczone. Pominięte testy wymagają PostgreSQL; GitHub CI, odbiór przeglądarkowy i fizyczne Raspberry Pi nie były testowane.
-- **PR 10.4:** utwórz ręcznie z bazą `codex/stage-10-connection-manager`: [porównaj 10.3 → 10.4](https://github.com/igoroko2/Business-Studio/compare/codex/stage-10-connection-manager...codex/stage-10-rest-connector?expand=1).
-- **10.4 wdrożeniowy Runtime:** gałąź `codex/stage-10-rest-runtime` jest przebazowana i wypchnięta (commit `98c991a`) na zaktualizowany konektor REST. Przekazuje tylko używane połączenia `production` do Runtime wdrożenia przez snapshot per wdrożenie z montowaniem tylko do odczytu. Lokalnie: backend **400 passed, 6 skipped**, Vitest **266 passed**, TypeScript czterech projektów, buildy Buildera i Runtime UI, Ruff, `pip check` i diff check zaliczone. Pominięte testy wymagają PostgreSQL. GitHub CI i prawdziwy build/start Docker nie były wykonane. PR utwórz ręcznie po scaleniu konektora, z bazą `codex/stage-10-rest-connector`: [porównaj gałęzie](https://github.com/igoroko2/Business-Studio/compare/codex/stage-10-rest-connector...codex/stage-10-rest-runtime?expand=1).
-- **PR #68 / 10.5 — webhooki:** scalony do REST Runtime. Po rebase na poprawkę fixture `0640` lokalne REST + webhook tests miały **31 passed**; CI i PostgreSQL integration zakończyły się sukcesem.
-- **PR #69 / 10.6 — testowy sink e-mail:** lokalnie rebased na zaktualizowaną gałąź #68; REST + webhook + email tests **40 passed**, `WorkflowPanel` **12 passed**, TypeScript Buildera i Ruff zaliczone. Stary head miał czerwone CI; po wypchnięciu poprawionego branchu wymagane jest nowe CI. Sink nie łączy się z siecią ani nie zapisuje treści wiadomości; nie jest produkcyjnym konektorem SMTP.
-- **PR #70 / 10.8 — scheduler:** skierowany do `main` (`e893b19`); CI i PostgreSQL integration zakończyły się sukcesem. Oczekuje na merge użytkownika.
-- **PR #71 / 10.10 — monitoring:** wypchnięty na bazę PR #70. Po rebase `test_previews.py` + `test_runtime.py` **90 passed**, `WorkflowPanel` + prezentacja wykonania **14 passed**, TypeScript Buildera i Ruff zaliczone; CI i PostgreSQL integration zakończyły się sukcesem. Po scaleniu #70 zmienić bazę na `main` i ponownie zweryfikować.
-- **10.1:** trwała kolejka workflow (PR #63) jest scalona do `main`.
-- **10.2:** rejestr integracji (PR #64) jest scalony do `main`; wymagane uprawnienia providerów nadal nie są egzekwowane przez RBAC.
-- **10.3 weryfikacja:** backend **375 passed, 6 skipped**, Vitest **266 passed**, TypeScript czterech projektów, oba buildy UI, Ruff, diff check i `pip check` zaliczone. Sześć pominiętych testów wymaga PostgreSQL. GitHub CI, przeglądarkowy odbiór UI i test fizycznego Raspberry Pi nie zostały wykonane.
-- **PR #72 / 10.7 — XLSX:** otwarty do `main`, wymaga rebase na `e893b19` i ponownej weryfikacji; wcześniej zgłoszono konflikt dokumentacji.
-- **Pozostałe gałęzie etapu 10:** #65–#69 tworzą stos konektorów; #70 jest niezależnym PR-em schedulera do `main`, #71 zależy od #70, a #72 XLSX wymaga osobnego rebase.
+- **Podetap:** 10.6 — testowy sink e-mail. PR #78 jest otwarty jako draft na bazie PR #77; trwa integracja zmian z bazą i lokalna weryfikacja.
+- **`origin/main`:** `155c0e9` po PR #73 (monitoring Preview). PR #63 (kolejka), #64 (rejestr), #70 (scheduler), #72 (XLSX) i #73 (monitoring) są w `main`.
+- **PR #68–#69:** scalone kolejno do gałęzi bazowych stosu, nie bezpośrednio do `main`.
+- **PR #71:** scalony do `codex/stage-10-scheduler` (`f1620c7`); monitoring trafił do `main` przez PR #73.
+- **PR #72:** scalony do `main` merge commitem `c859345`; lokalnie backend XLSX **14 passed**, Runtime UI **5 passed**, TypeScript Runtime UI, Ruff i `pip check` zaliczone.
+- **PR #73:** monitoring #71 scalony do `main` (merge commit `155c0e9`); pełny backend **371 passed, 6 skipped**, Vitest **263 passed**, TypeScript czterech projektów, Ruff i GitHub Actions **5/5** zaliczone.
+- **PR #74:** Connection Manager gotowy do przeglądu. Pełny backend **382 passed, 6 skipped**, Vitest **267 passed**, TypeScript czterech projektów, Ruff oraz GitHub Actions **5/5** zaliczone.
+- **PR #75:** REST Connector na bazie PR #74. Testy connection/REST/integration **41 passed**, Builder **14 passed**, TypeScript czterech projektów, Ruff, `git diff --check` i GitHub Actions **5/5** zaliczone.
+- **PR #76:** REST Runtime na bazie PR #75. Testy connection/REST/runtime **118 passed**, Vitest **267 passed**, TypeScript czterech projektów, Ruff, `git diff --check` i GitHub Actions **5/5** zaliczone; PR oznaczono jako gotowy do przeglądu.
+- **PR #77:** Webhooks na bazie PR #76. Pełny backend **415 passed, 6 skipped**, Vitest **268 passed**, TypeScript czterech projektów, buildy Buildera i Runtime UI, Ruff, `pip check`, `git diff --check` i GitHub Actions **5/5** zaliczone. PR jest gotowy do przeglądu.
+- **PR #78:** Email na bazie PR #77; PR otwarty jako draft. Zmiany bazowe zostały scalone lokalnie; konflikty dotyczą dokumentacji i są uzgadniane. Testy i CI skumulowanego PR oczekują.
+- **Weryfikacja lokalna stosu 10:** rejestr **12 backend + 10 Builder**, Connection Manager **11 backend + 12 Builder**, REST Connector **36 backend + 12 Builder**, REST Runtime **47 backend**, webhooki **19 backend + 15 Builder**, e-mail **10 backend + 12 Builder**, scheduler **4 testy harmonogramu + 9 Builder**; Ruff zaliczony na każdej gałęzi.
+- **Etap 10.7:** PR #72 jest w `main`; testy transferu XLSX: backend **14 passed**, Runtime UI **5 passed**, TypeScript Runtime UI, Ruff i `pip check` zaliczone.
 - **Etap 9:** kod do PR #61 jest w `main`. Pozostają ręczny odbiór Buildera/Runtime Preview i sprawdzenie urządzeń docelowych. SEC-02 nadal wymaga indywidualnych kont, `user_id`, cyklu życia sesji/tokenów i audytu per użytkownik przed produkcją.
 - **Etap 8:** PR #28–#52 są scalone. Odbiór formalny pozostaje otwarty: syntetyczny scenariusz mini-CRM, Runtime Preview, kontrolowane wydanie/wdrożenie/rollback, odbiór UI i test na fizycznym Raspberry Pi.
-## Archiwalne notatki z wcześniejszych audytów
 - **Gałąź 9.5:** `codex/stage-9-template-library`, wypchnięta do `origin`; commit implementacji `330b1f2`.
 - **Weryfikacja 9.5:** backend **268 passed, 5 skipped** (pominięte testy wymagają `TEST_DATABASE_URL` dla PostgreSQL); Vitest **210 passed**; TypeScript czterech projektów, buildy Buildera i Runtime UI, Ruff i `git diff --check` — zaliczone. Pozostają ostrzeżenia OpenTelemetry, Starlette/httpx i Vite CJS API. Nie było CI ani wizualnego odbioru przeglądarkowego.
 - **Weryfikacja 9.6:** backend **282 passed, 5 skipped** (pominięte testy wymagają `TEST_DATABASE_URL` dla PostgreSQL); Vitest **214 passed**; TypeScript wszystkich czterech projektów, produkcyjne buildy Buildera i Runtime UI, Ruff oraz `git diff --check` — zaliczone. Pozostają ostrzeżenia deprecacyjne OpenTelemetry, Starlette/httpx i Vite CJS API. To testy lokalne; nie było CI ani ręcznego odbioru przeglądarkowego.
@@ -36,7 +34,7 @@
 - **Poprawka Dot — stan panelu Moduły:** PR #59 jest scalony. Stan formularzy i planów resetuje się po zmianie projektu przez klucz projektu; test sprawdza różne klucze dla projektów A/B i braku projektu.
 - **PR-y 9.3–9.6:** PR #53–#56 zostały scalone do `main`; PR #58 połączył sprawdzone prace 9.6 i część 9.7. Wcześniejsze próby tworzenia PR przez connector zwracały 403, ale ten problem nie blokuje już tych scalonych zmian.
 - **Weryfikacja lokalna Etapu 9.4:** backend **264 passed, 5 skipped** (PostgreSQL wymaga `TEST_DATABASE_URL`); Vitest **207 passed**; TypeScript wszystkich czterech projektów; produkcyjne buildy Buildera i Runtime UI; Ruff i `git diff --check` — zaliczone. Test CRM uruchomił prawdziwy worker Preview i użył syntetycznych rekordów. Zostały ostrzeżenia OpenTelemetry, Starlette/httpx i Vite CJS API. Ręczny odbiór przeglądarkowy pozostaje niewykonany zgodnie z Twoją prośbą.
-- **GitHub:** PR #53 (rejestr modułów/instalacja), #54 (CRM referencyjny), #55 (biblioteka szablonów), #56 (import/eksport) i #57–#58 (cykl życia/integrowanie zmian) są scalone. Dalsze otwieranie PR odbywa się ręcznie, ponieważ GitHub connector odmawiał tworzenia PR z kodem 403.
+- **GitHub:** PR #53 (rejestr modułów/instalacja), #54 (CRM referencyjny), #55 (biblioteka szablonów), #56 (import/eksport) i #57–#58 (cykl życia/integrowanie zmian) są scalone. Connector GitHub nie ma uprawnień do tworzenia PR; lokalne `gh` z dostępem repozytorium umożliwia ich obsługę.
 - **Etap 8:** PR #28–#52 są scalone do `main`. Kod głównego zakresu jest w repozytorium, ale etap nie jest formalnie ukończony: pozostają pełne testy użytkowe przepływu budowy aplikacji CRM, test kontrolowanego wydania/wdrożenia/rollbacku, ręczny odbiór UI i weryfikacja na fizycznym Raspberry Pi. Nie deklarować ich jako wykonanych bez dowodów.
 - **PR #43:** scalony do `main` merge commitem `11008df`; dodaje agregacje wykresów i renderowanie liniowe/kołowe we wspólnym rendererze.
 - **PR #44:** scalony do `main` merge commitem `13ac34c`; dodaje kontrolę referencji przed usuwaniem encji i pól. Gałąź `codex/stage-8-schema-deletion-guard` może nadal pokazywać własne commity, bo scalony PR pochodził z gałęzi `...-pr`; porównaj zawartość przed usunięciem starej gałęzi.
@@ -218,7 +216,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Użytkownik powinien utworzyć i rozpatrzyć PR dla gałęzi kolejki 10.1; dopiero po jej scaleniu gałęzie 10.2/10.3 staną się prostymi PR-ami do `main`. Kontynuować 10.4 na stosie 10.3 bez czekania na te akcje, przygotować PR dla XLSX po ustabilizowaniu bazy i uzupełniać testy PostgreSQL. Zmiany produkcyjne, pełny odbiór UI, test na fizycznym Raspberry Pi i SEC-02 pozostają otwarte. Nie modyfikować CCRM ani Smart Home Registry.
+Zakończyć uzgadnianie dokumentacji PR #78, wykonać lokalne testy, wypchnąć gałąź, sprawdzić CI i oznaczyć PR gotowy po zaliczeniu kontroli. Użytkownik scali PR-y #74–#78 w kolejności stosu. Po promocji konektorów wrócić do pozostałych wymagań Etapu 10. Pełny odbiór UI, test na fizycznym Raspberry Pi i SEC-02 pozostają otwarte. Nie modyfikować CCRM ani Smart Home Registry.
 
 ## Postęp 9.1 — deklaratywny Module Registry (2026-12-09)
 

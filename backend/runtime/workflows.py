@@ -15,10 +15,12 @@ import time
 from collections import deque
 from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime, timedelta
+from datetime import time as wall_time
 from decimal import Decimal
 from threading import Event, Thread
 from typing import Any
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import (
     Column,
@@ -32,6 +34,9 @@ from sqlalchemy import (
     insert,
     select,
     update,
+)
+from sqlalchemy import (
+    inspect as sa_inspect,
 )
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
@@ -103,6 +108,8 @@ _workflow_schedules = Table(
     _logs_meta,
     Column("workflow_id", String(63), primary_key=True),
     Column("interval_seconds", Integer, nullable=False),
+    Column("daily_time", String(5), nullable=True),
+    Column("timezone", String(64), nullable=True),
     Column("next_run_at", DateTime(timezone=True), nullable=False, index=True),
 )
 
@@ -114,7 +121,64 @@ class WorkflowExecutionError(RuntimeError):
 def ensure_workflow_log_table(engine: Engine) -> None:
     """Create the workflow run log and scheduler tables when Runtime is prepared."""
     _logs_meta.create_all(engine, tables=[_workflow_runs, _workflow_schedules], checkfirst=True)
+    _ensure_schedule_columns(engine)
     ensure_workflow_queue_tables(engine)
+
+
+def _ensure_schedule_columns(engine: Engine) -> None:
+    """Add calendar-schedule fields to Runtime databases created by earlier releases."""
+    existing = {column["name"] for column in sa_inspect(engine).get_columns(SCHEDULE_TABLE_NAME)}
+    missing = (("daily_time", 5), ("timezone", 64))
+    add_if_missing = engine.dialect.name == "postgresql"
+    with engine.begin() as connection:
+        for column_name, length in missing:
+            if column_name in existing:
+                continue
+            optional = " IF NOT EXISTS" if add_if_missing else ""
+            connection.exec_driver_sql(
+                f"ALTER TABLE {SCHEDULE_TABLE_NAME} ADD COLUMN{optional} "
+                f"{column_name} VARCHAR({length}) NULL"
+            )
+
+
+def _daily_instant(local_date: date, schedule_time: wall_time, zone: ZoneInfo) -> datetime | None:
+    """Resolve one local wall-clock occurrence; skip nonexistent DST times and choose fold 0."""
+    naive = datetime.combine(local_date, schedule_time)
+    candidates: list[datetime] = []
+    for fold in (0, 1):
+        local = naive.replace(tzinfo=zone, fold=fold)
+        round_trip = local.astimezone(UTC).astimezone(zone).replace(tzinfo=None)
+        if round_trip == naive:
+            instant = local.astimezone(UTC)
+            if instant not in candidates:
+                candidates.append(instant)
+    return min(candidates) if candidates else None
+
+
+def _next_daily_run(after: datetime, daily_time: str, timezone: str) -> datetime:
+    """Find the next valid daily wall-clock occurrence strictly after an instant."""
+    current = after.replace(tzinfo=UTC) if after.tzinfo is None else after.astimezone(UTC)
+    zone = ZoneInfo(timezone)
+    schedule_time = wall_time.fromisoformat(daily_time)
+    first_date = current.astimezone(zone).date()
+    for offset in range(0, 371):
+        instant = _daily_instant(first_date + timedelta(days=offset), schedule_time, zone)
+        if instant is not None and instant > current:
+            return instant
+    raise ValueError("Nie znaleziono następnego uruchomienia harmonogramu daily.")
+
+
+def _latest_daily_run(at: datetime, daily_time: str, timezone: str) -> datetime | None:
+    """Find the most recent valid daily wall-clock occurrence at or before an instant."""
+    current = at.replace(tzinfo=UTC) if at.tzinfo is None else at.astimezone(UTC)
+    zone = ZoneInfo(timezone)
+    schedule_time = wall_time.fromisoformat(daily_time)
+    last_date = current.astimezone(zone).date()
+    for offset in range(0, 371):
+        instant = _daily_instant(last_date - timedelta(days=offset), schedule_time, zone)
+        if instant is not None and instant <= current:
+            return instant
+    return None
 
 
 class WorkflowExecutor:
@@ -860,7 +924,10 @@ class WorkflowExecutor:
             workflow.id: workflow
             for workflow in self.blueprint.workflows
             if workflow.trigger.event == "scheduled"
-            and workflow.trigger.interval_seconds is not None
+            and (
+                workflow.trigger.interval_seconds is not None
+                or workflow.trigger.daily_time is not None
+            )
         }
         now = datetime.now(UTC)
         with self.engine.begin() as connection:
@@ -872,25 +939,39 @@ class WorkflowExecutor:
                     delete(_workflow_schedules).where(_workflow_schedules.c.workflow_id.in_(stale))
                 )
             for workflow_id, workflow in configured.items():
-                interval = workflow.trigger.interval_seconds
-                if interval is None:
-                    continue
+                daily_time = workflow.trigger.daily_time
+                timezone = workflow.trigger.timezone if daily_time is not None else None
+                # The legacy column is NOT NULL; daily_time governs this row when present.
+                interval = workflow.trigger.interval_seconds or 86_400
+                next_run = (
+                    _next_daily_run(now, daily_time, timezone or "UTC")
+                    if daily_time is not None
+                    else now + timedelta(seconds=interval)
+                )
                 row = existing.get(workflow_id)
                 if row is None:
                     connection.execute(
                         insert(_workflow_schedules).values(
                             workflow_id=workflow_id,
                             interval_seconds=interval,
-                            next_run_at=now + timedelta(seconds=interval),
+                            daily_time=daily_time,
+                            timezone=timezone,
+                            next_run_at=next_run,
                         )
                     )
-                elif row["interval_seconds"] != interval:
+                elif (
+                    row["interval_seconds"] != interval
+                    or row["daily_time"] != daily_time
+                    or row["timezone"] != timezone
+                ):
                     connection.execute(
                         update(_workflow_schedules)
                         .where(_workflow_schedules.c.workflow_id == workflow_id)
                         .values(
                             interval_seconds=interval,
-                            next_run_at=now + timedelta(seconds=interval),
+                            daily_time=daily_time,
+                            timezone=timezone,
+                            next_run_at=next_run,
                         )
                     )
 
@@ -916,15 +997,46 @@ class WorkflowExecutor:
                     (item for item in self.blueprint.workflows if item.id == row["workflow_id"]),
                     None,
                 )
-                interval = int(row["interval_seconds"])
                 original_due = row["next_run_at"]
                 if original_due.tzinfo is None:
                     original_due = original_due.replace(tzinfo=UTC)
-                missed_intervals = max(
-                    0, int((current - original_due).total_seconds() // interval)
-                )
-                latest_due = original_due + timedelta(seconds=missed_intervals * interval)
-                next_run = latest_due + timedelta(seconds=interval)
+                if row["daily_time"] is not None:
+                    timezone = row["timezone"]
+                    if not timezone:
+                        logger.error(
+                            "Harmonogram %s ma godzinę daily bez strefy czasowej.",
+                            row["workflow_id"],
+                        )
+                        connection.execute(
+                            update(_workflow_schedules)
+                            .where(_workflow_schedules.c.workflow_id == row["workflow_id"])
+                            .where(_workflow_schedules.c.next_run_at == row["next_run_at"])
+                            .values(next_run_at=current + timedelta(days=1))
+                        )
+                        continue
+                    latest_due = _latest_daily_run(current, row["daily_time"], timezone)
+                    if latest_due is None or latest_due < original_due:
+                        connection.execute(
+                            update(_workflow_schedules)
+                            .where(_workflow_schedules.c.workflow_id == row["workflow_id"])
+                            .where(_workflow_schedules.c.next_run_at == row["next_run_at"])
+                            .values(
+                                next_run_at=_next_daily_run(
+                                    current, row["daily_time"], timezone
+                                )
+                            )
+                        )
+                        continue
+                    next_run = _next_daily_run(
+                        latest_due, row["daily_time"], timezone
+                    )
+                else:
+                    interval = int(row["interval_seconds"])
+                    missed_intervals = max(
+                        0, int((current - original_due).total_seconds() // interval)
+                    )
+                    latest_due = original_due + timedelta(seconds=missed_intervals * interval)
+                    next_run = latest_due + timedelta(seconds=interval)
                 result = connection.execute(
                     update(_workflow_schedules)
                     .where(_workflow_schedules.c.workflow_id == row["workflow_id"])
