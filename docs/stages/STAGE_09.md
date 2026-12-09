@@ -44,7 +44,7 @@
 - Vitest: **207 passed** w 28 plikach.
 - TypeScript wszystkich czterech projektów, produkcyjny build Buildera, pełny Ruff backendu i `git diff --check`: zaliczone.
 - Dwa ostrzeżenia deprecacyjne z OpenTelemetry i `starlette.testclient`/httpx pozostają.
-- Nie ma jeszcze PR ani wyniku CI; GitHub PR connector zwrócił 403. Weryfikacja UI w przeglądarce pozostaje niewykonana zgodnie z prośbą użytkownika, a test fizycznego Raspberry Pi nie był możliwy.
+- Commit `3f8665f` jest wypchnięty. GitHub PR connector zwrócił 403 `Resource not accessible by integration`, dlatego PR i CI jeszcze nie istnieją. Weryfikacja UI w przeglądarce pozostaje niewykonana zgodnie z prośbą użytkownika, a test fizycznego Raspberry Pi nie był możliwy.
 
 ### Weryfikacja 9.1
 

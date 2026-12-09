@@ -3,10 +3,10 @@
 ## Aktualny etap
 
 - **Etap:** 9 — Business Modules & Template Library.
-- **Podetap:** 9.3 — instalacja modułów do szkicu. 9.1–9.2 są zrealizowane; instalacja manifestu i zależności do zapisanej rewizji projektu jest zaimplementowana lokalnie, trwa pełna walidacja przed publikacją gałęzi.
+- **Podetap:** 9.4 — CRM referencyjny. Rejestr, katalog i transakcyjna instalacja do szkicu są wypchnięte na gałęzi Etapu 9.
 - **Baza pracy:** `origin/main` zawierający scalony PR #44. Etap 9 jest celowo rozwijany na osobnej gałęzi od oczekujących zmian Etapu 8.
-- **Bieżąca gałąź:** `codex/stage-9-module-registry-foundation`. Dodała rejestr JSON-only, dokładne piny SemVer, kontrolę zgodności i zależności, walidację połączonego wkładu Blueprint oraz wyłącznie odczytowe API katalogu.
-- **Weryfikacja lokalna Etapu 9.3:** backend **263 passed, 5 skipped** (PostgreSQL wymaga `TEST_DATABASE_URL`); Vitest **207 passed**; TypeScript wszystkich czterech projektów; produkcyjne buildy Buildera i Runtime UI; Ruff i `git diff --check` — zaliczone. Dwa ostrzeżenia deprecacyjne pochodzą z OpenTelemetry i `starlette.testclient`/httpx. Zmiany 9.3 nie zostały jeszcze wypchnięte; PR/CI nie istnieją. Ręczny odbiór przeglądarkowy pozostaje niewykonany zgodnie z Twoją prośbą.
+- **Bieżąca gałąź bazowa:** `codex/stage-9-module-registry-foundation`, commit `3f8665f` wypchnięty. Zawiera rejestr JSON-only, katalog, dokładne piny SemVer i atomową instalację wkładu do szkicu.
+- **Weryfikacja lokalna Etapu 9.3:** backend **263 passed, 5 skipped** (PostgreSQL wymaga `TEST_DATABASE_URL`); Vitest **207 passed**; TypeScript wszystkich czterech projektów; produkcyjne buildy Buildera i Runtime UI; Ruff i `git diff --check` — zaliczone. Dwa ostrzeżenia deprecacyjne pochodzą z OpenTelemetry i `starlette.testclient`/httpx. GitHub connector odmówił utworzenia PR 403 `Resource not accessible by integration`, dlatego PR/CI jeszcze nie istnieją. Ręczny odbiór przeglądarkowy pozostaje niewykonany zgodnie z Twoją prośbą.
 - **Etap 8:** nie jest ukończony. Na `main` nadal brakuje ochrony usuwania schematu oraz kilku gałęzi wiązań danych/UX. Ręczny odbiór UI i test fizycznego Raspberry Pi również pozostają niewykonane.
 - **PR #43:** scalony do `main` merge commitem `11008df`; dodaje agregacje wykresów i renderowanie liniowe/kołowe we wspólnym rendererze.
 - **PR #42:** scalony do `main` merge commitem `e4bbff1`; obsługuje daty ISO jako wyniki workflow i wartości początkowe pól formularza.
@@ -184,7 +184,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Dokończyć odbiór i publikację podetapu 9.3, a następnie zaprojektować bezpieczną obsługę zmian konfiguracji, aktualizacji i usuwania modułów bez utraty danych ani nadpisania własnych zmian projektu. Nie włączać niezweryfikowanego kodu ani automatycznych migracji SQL. Równolegle pozostawić gałęzie Etapu 8 bez auto-merge; ich PR i odbiór GitHub wykonuje użytkownik.
+Kontynuować 9.4: pierwszy rzeczywisty moduł CRM, ograniczony do istniejących możliwości Blueprint/Runtime, z testami od manifestu i instalacji po Live Preview. PR 9.3 pozostaje bez auto-merge; ręczne utworzenie PR i CI pozostaje po stronie użytkownika z powodu 403 connectora. Nie włączać niezweryfikowanego kodu ani automatycznych migracji SQL. Nie modyfikować CCRM i Smart Home Registry.
 
 ## Postęp 9.1 — deklaratywny Module Registry (2026-12-09)
 
