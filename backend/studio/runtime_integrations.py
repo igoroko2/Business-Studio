@@ -1,0 +1,150 @@
+"""Prepare project-scoped REST connections for an isolated Runtime instance."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from core.blueprint import (
+    Blueprint,
+    BranchStep,
+    ForEachStep,
+    IntegrationCallStep,
+    TryCatchStep,
+    WorkflowStep,
+)
+from core.integrations import IntegrationManifest, IntegrationRegistry
+from runtime.rest_integrations import RestOriginAllowlist
+from studio.connections import ConnectionErrorBase, ConnectionManager
+from studio.projects import ProjectNotFound
+
+RuntimeEnvironment = Literal["test", "production"]
+
+
+class RuntimeIntegrationConfigError(ValueError):
+    """The Blueprint cannot be supplied with a safe, scoped Runtime connection."""
+
+
+def _integration_steps(steps: list[WorkflowStep]):
+    for step in steps:
+        if isinstance(step, IntegrationCallStep):
+            yield step
+        elif isinstance(step, BranchStep):
+            yield from _integration_steps(step.then_steps)
+            yield from _integration_steps(step.else_steps)
+        elif isinstance(step, ForEachStep):
+            yield from _integration_steps(step.steps)
+        elif isinstance(step, TryCatchStep):
+            yield from _integration_steps(step.try_steps)
+            yield from _integration_steps(step.catch_steps)
+
+
+def prepare_runtime_integrations(
+    blueprint: Blueprint,
+    project_id: str | None,
+    connections: ConnectionManager | None,
+    registry: IntegrationRegistry | None,
+    origins: RestOriginAllowlist,
+    *,
+    environment: RuntimeEnvironment,
+) -> dict[str, object]:
+    """Resolve referenced production/test connections without exposing secrets in Blueprint.
+
+    Only explicitly referenced, enabled connections for this project and environment are
+    copied into the private Runtime configuration. The returned object is intended for an
+    internal process boundary; callers must never return it in an API response or log it.
+    """
+    steps = [
+        step for workflow in blueprint.workflows for step in _integration_steps(workflow.steps)
+    ]
+    if not steps:
+        return {}
+    if registry is None:
+        raise RuntimeIntegrationConfigError("Rejestr integracji nie jest skonfigurowany.")
+
+    problems = registry.validate_blueprint(blueprint)
+    if any(item["severity"] == "error" for item in problems):
+        raise RuntimeIntegrationConfigError(
+            "Konfiguracja integracji w Blueprincie jest niepoprawna."
+        )
+
+    rest_steps: list[tuple[IntegrationCallStep, IntegrationManifest]] = []
+    manifests: dict[tuple[str, str], IntegrationManifest] = {}
+    for step in steps:
+        if step.action is None or step.integration_version is None:
+            raise RuntimeIntegrationConfigError(
+                "Każda akcja integracji musi wskazywać przypiętą wersję."
+            )
+        manifest = registry.get(step.integration, step.integration_version)
+        action = (
+            next((item for item in manifest.actions if item.id == step.action), None)
+            if manifest is not None
+            else None
+        )
+        if manifest is None or action is None:
+            raise RuntimeIntegrationConfigError("Nie znaleziono przypiętej akcji integracji.")
+        if action.rest is None:
+            raise RuntimeIntegrationConfigError(
+                "Ta akcja integracji nie ma jeszcze adaptera Runtime dla wdrożeń."
+            )
+        rest_steps.append((step, manifest))
+        manifests[(manifest.id, manifest.version)] = manifest
+
+    if not project_id or connections is None:
+        raise RuntimeIntegrationConfigError(
+            "Akcje REST wymagają zapisanego projektu i skonfigurowanych połączeń."
+        )
+
+    try:
+        available_connections = connections.list(project_id, environment)
+    except (ConnectionErrorBase, ProjectNotFound) as error:
+        raise RuntimeIntegrationConfigError("Nie można odczytać połączeń projektu.") from error
+
+    credentials_by_connection: dict[str, dict[str, str]] = {}
+    origin_map: dict[str, str] = {}
+    for step, manifest in rest_steps:
+        origin = origins.get(manifest.id, manifest.version)
+        if origin is None:
+            raise RuntimeIntegrationConfigError(
+                "Origin tej wersji integracji nie znajduje się na allowliście serwera."
+            )
+        if not step.connection_name:
+            raise RuntimeIntegrationConfigError("Wybierz połączenie dla każdej akcji REST.")
+        candidate = next(
+            (
+                item
+                for item in available_connections
+                if item["integration_id"] == manifest.id
+                and item["integration_version"] == manifest.version
+                and item["name"] == step.connection_name
+                and item["enabled"]
+                and item["manifest_status"] == "current"
+            ),
+            None,
+        )
+        if candidate is None:
+            environment_label = "testowego" if environment == "test" else "produkcyjnego"
+            raise RuntimeIntegrationConfigError(
+                f"Nie znaleziono aktywnego połączenia {environment_label} dla akcji REST."
+            )
+        key = f"{manifest.id}@{manifest.version}:{step.connection_name}"
+        if key not in credentials_by_connection:
+            try:
+                credentials_by_connection[key] = connections.run_with_credentials(
+                    candidate["id"],
+                    project_id=project_id,
+                    integration_id=manifest.id,
+                    integration_version=manifest.version,
+                    environment=environment,
+                    operation=lambda value: dict(value),
+                )
+            except ConnectionErrorBase as error:
+                raise RuntimeIntegrationConfigError(
+                    "Nie można udostępnić połączenia wybranej instancji Runtime."
+                ) from error
+        origin_map[f"{manifest.id}@{manifest.version}"] = origin.rendered
+
+    return {
+        "credentials_by_connection": credentials_by_connection,
+        "manifests": [item.model_dump(mode="json") for item in manifests.values()],
+        "origins": origin_map,
+    }

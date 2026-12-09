@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import socket
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from pydantic import ValidationError
 from core.blueprint import Blueprint, BlueprintMeta, IntegrationCallStep, Workflow, WorkflowTrigger
 from core.integrations import IntegrationManifest, IntegrationRegistry
 from runtime.permissions import RuntimePrincipal
+from runtime.rest_config import load_rest_integration_actions
 from runtime.rest_integrations import (
     RestActionExecutor,
     RestIntegrationError,
@@ -25,6 +27,10 @@ from runtime.rest_integrations import (
 from studio.connections import ConnectionCreateRequest, ConnectionManager
 from studio.previews import PreviewError, PreviewManager, _preview_rest_runtime
 from studio.projects import ProjectStore
+from studio.runtime_integrations import (
+    RuntimeIntegrationConfigError,
+    prepare_runtime_integrations,
+)
 
 
 def rest_manifest(**action_overrides):
@@ -432,7 +438,7 @@ def test_executor_factory_binds_only_allowlisted_rest_action_and_logical_connect
     assert set(executors) == {"example.api@1.0.0:get_item"}
     executor = executors["example.api@1.0.0:get_item"]
     assert executor.credential_resolver("sandbox") == {"token": "local-secret"}
-    with pytest.raises(RestIntegrationError, match="połączenia testowego"):
+    with pytest.raises(RestIntegrationError, match="połączenia integracji"):
         executor.credential_resolver("production")
 
 
@@ -513,6 +519,83 @@ def test_preview_exports_only_project_scoped_test_connection_credentials(tmp_pat
 
     with pytest.raises(PreviewError, match="połączenia testowego"):
         _preview_rest_runtime(blueprint, other_project_id, projects, manager, registry, allowlist)
+
+    deployed = prepare_runtime_integrations(
+        blueprint,
+        project_id,
+        manager,
+        registry,
+        allowlist,
+        environment="production",
+    )
+    assert deployed["credentials_by_connection"] == {
+        "example.api@1.0.0:crm-api": {"token": "prod-secret"}
+    }
+    with pytest.raises(RuntimeIntegrationConfigError, match="produkcyjnego"):
+        prepare_runtime_integrations(
+            blueprint,
+            other_project_id,
+            manager,
+            registry,
+            allowlist,
+            environment="production",
+        )
+    with pytest.raises(RuntimeIntegrationConfigError, match="odczytać połączeń projektu"):
+        prepare_runtime_integrations(
+            blueprint,
+            "deleted-project",
+            manager,
+            registry,
+            allowlist,
+            environment="production",
+        )
+
+
+def test_runtime_rest_config_loads_only_private_same_directory_secrets(tmp_path):
+    manifest = rest_manifest()
+    root = tmp_path / "config"
+    root.mkdir()
+    secrets_path = root / "integration-secrets.json"
+    secrets_path.write_text(
+        json.dumps({"example.api@1.0.0:crm-api": {"token": "production-only"}}),
+        encoding="utf-8",
+    )
+
+    actions = load_rest_integration_actions(
+        [manifest.model_dump(mode="json")],
+        {"example.api@1.0.0": "https://api.example.test"},
+        secrets_path,
+        config_root=root,
+    )
+
+    assert set(actions) == {"example.api@1.0.0:get_item"}
+    assert actions["example.api@1.0.0:get_item"].credential_resolver("crm-api") == {
+        "token": "production-only"
+    }
+    if os.name != "nt":
+        secrets_path.chmod(0o644)
+        with pytest.raises(ValueError, match="Uprawnienia"):
+            load_rest_integration_actions(
+                [manifest.model_dump(mode="json")],
+                {"example.api@1.0.0": "https://api.example.test"},
+                secrets_path,
+                config_root=root,
+            )
+        secrets_path.chmod(0o640)
+    with pytest.raises(ValueError, match="katalogu config"):
+        load_rest_integration_actions(
+            [manifest.model_dump(mode="json")],
+            {"example.api@1.0.0": "https://api.example.test"},
+            tmp_path / "outside-secrets.json",
+            config_root=root,
+        )
+    with pytest.raises(ValueError, match="Brakuje prywatnego"):
+        load_rest_integration_actions(
+            [manifest.model_dump(mode="json")],
+            {"example.api@1.0.0": "https://api.example.test"},
+            None,
+            config_root=root,
+        )
 
 
 def test_preview_worker_receives_test_secrets_in_private_file_and_cleans_them(tmp_path):

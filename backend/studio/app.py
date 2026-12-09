@@ -29,11 +29,12 @@ from runtime.licensing import LicenseManager, load_trust_store_from_env
 from runtime.rest_integrations import RestOriginAllowlist
 from runtime.workflows import WorkflowExecutor
 from studio.connections import ConnectionManager, create_connections_router
-from studio.deployments import DeploymentManager, create_deployment_router
+from studio.deployments import DeploymentError, DeploymentManager, create_deployment_router
 from studio.integrations import create_integrations_router
 from studio.modules import create_module_install_router, create_modules_router
 from studio.previews import PreviewManager, create_preview_router
 from studio.projects import ProjectStore, create_projects_router
+from studio.runtime_integrations import RuntimeIntegrationConfigError, prepare_runtime_integrations
 from studio.template_packages import create_template_packages_router
 from studio.templates import create_templates_router
 
@@ -167,7 +168,30 @@ def create_app(
         )
     )
     if deployment_manager is not None:
-        app.include_router(create_deployment_router(deployment_manager))
+        def deployment_runtime_integrations(
+            project_id: str | None, document: dict[str, Any]
+        ) -> dict[str, Any]:
+            loaded = load_document(document)
+            if not loaded.ok or loaded.blueprint is None:
+                raise DeploymentError("Blueprint wdrożenia nie przeszedł walidacji integracji.")
+            try:
+                return prepare_runtime_integrations(
+                    loaded.blueprint,
+                    project_id,
+                    connection_manager,
+                    integration_registry,
+                    rest_origins,
+                    environment="production",
+                )
+            except RuntimeIntegrationConfigError as error:
+                raise DeploymentError(str(error)) from error
+
+        app.include_router(
+            create_deployment_router(
+                deployment_manager,
+                integration_runtime_provider=deployment_runtime_integrations,
+            )
+        )
 
     if runtime is not None and runtime.license_manager is not None:
 

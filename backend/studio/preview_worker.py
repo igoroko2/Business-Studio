@@ -12,12 +12,12 @@ from fastapi import HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import create_engine, event
 
-from core.integrations import IntegrationManifest, IntegrationRegistry
+from core.integrations import IntegrationRegistry
 from core.loader import load_document
 from runtime.api import RuntimeConfig
 from runtime.modules import active_runtime_blueprint
 from runtime.permissions import RuntimePrincipal
-from runtime.rest_integrations import RestOriginAllowlist, create_rest_integration_actions
+from runtime.rest_config import load_rest_integration_actions
 from studio.app import create_app
 from studio.runtime_ui import RuntimeUIFiles
 
@@ -59,46 +59,17 @@ def create_preview_app():
         raise RuntimeError("Blueprint Preview nie przeszedł walidacji.")
     blueprint = loaded.blueprint
     preview_blueprint = active_runtime_blueprint(blueprint)
-    if (
-        not isinstance(manifest_documents, list)
-        or len(manifest_documents) > 256
-        or not isinstance(origin_documents, dict)
-    ):
-        raise RuntimeError("Konfiguracja REST podglądu jest nieprawidłowa.")
     try:
-        integration_manifests = [
-            IntegrationManifest.model_validate(item) for item in manifest_documents
-        ]
-        runtime_origins = RestOriginAllowlist(origin_documents)
-        if secrets_path is None:
-            credentials_by_connection = {}
-        else:
-            secrets_document = json.loads(secrets_path.read_text(encoding="utf-8"))
-            if (
-                not isinstance(secrets_document, dict)
-                or len(secrets_document) > 500
-                or any(
-                    not isinstance(key, str)
-                    or not isinstance(values, dict)
-                    or len(values) > 50
-                    or any(
-                        not isinstance(field, str)
-                        or not isinstance(value, str)
-                        or len(value) > 8192
-                        for field, value in values.items()
-                    )
-                    for key, values in secrets_document.items()
-                )
-            ):
-                raise ValueError("Niepoprawny zapis sekretów.")
-            credentials_by_connection = secrets_document
+        integration_actions = load_rest_integration_actions(
+            manifest_documents,
+            origin_documents,
+            secrets_path,
+            config_root=workdir,
+        )
     except (ValueError, OSError, TypeError) as error:
         raise RuntimeError(
             "Nie można odczytać bezpiecznej konfiguracji integracji podglądu."
         ) from error
-    integration_actions = create_rest_integration_actions(
-        integration_manifests, runtime_origins, credentials_by_connection
-    )
     engine = create_engine(
         f"sqlite+pysqlite:///{database_path.as_posix()}",
         future=True,

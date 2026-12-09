@@ -1,8 +1,10 @@
 # Etap 10 — Integrations Hub & Automation
 
-**Stan:** etap w toku. `origin/main` to `c84d1e2` po PR #62 (CSV/JSON). Gałąź 10.1 kolejki jest zweryfikowana na tej bazie, ale czeka na PR użytkownika. Gałąź 10.2 z walidacją dokładnych pinów jest wypchnięta jako baza 10.3; Connection Manager jest przebazowany i wypchnięty. REST 10.4 jest lokalnie zrebazowany na 10.3 i zweryfikowany; PR/CI nie zostały jeszcze wykonane. Użytkownik tworzy i scala PR-y.
+**Stan:** etap w toku. `origin/main` to `c84d1e2` po PR #62 (CSV/JSON). Gałąź 10.1 kolejki jest zweryfikowana na tej bazie, ale czeka na PR użytkownika. Gałąź 10.2 z walidacją dokładnych pinów jest wypchnięta jako baza 10.3; Connection Manager jest przebazowany i wypchnięty. REST 10.4 jest przebazowany i wypchnięty na 10.3. Wdrożeniowe rozszerzenie REST jest przebazowywane na aktualny konektor; użytkownik tworzy i scala PR-y.
 
 PR 10.4 należy utworzyć ręcznie z bazą `codex/stage-10-connection-manager`: [porównaj 10.3 → 10.4](https://github.com/igoroko2/Business-Studio/compare/codex/stage-10-connection-manager...codex/stage-10-rest-connector?expand=1).
+
+Rozszerzenie wdrożeniowego Runtime jest na `codex/stage-10-rest-runtime`; PR należy utworzyć po scaleniu 10.4 z bazą `codex/stage-10-rest-connector`.
 
 ## 10.1 — trwała kolejka workflow
 
@@ -55,6 +57,13 @@ Istnieją osobne gałęzie `codex/stage-10-connection-manager`, `codex/stage-10-
 - REST provider przyjmuje klucz idempotencji i pozostały czas wykonania z trwałej kolejki. Dla mutacji klucz jest przekazywany przez nagłówek `Idempotency-Key`; usługodawca zewnętrzny musi go honorować, aby bezpiecznie deduplikować żądania po retry.
 - Zmiana licencji zachowuje wyjątek dla endpointu podglądu importu, który wyłącznie waliduje dane.
 - Po rebase lokalna regresja: backend **397 passed, 6 skipped**, Vitest **266 passed**, TypeScript czterech projektów, oba buildy UI, Ruff, `pip check` i diff check zaliczone. Pominięte testy wymagają PostgreSQL. GitHub CI, ręczny odbiór UI i fizyczne Raspberry Pi nie są jeszcze zweryfikowane dla tej gałęzi.
+
+### REST 10.4 — Runtime wdrożeń
+
+- Gałąź `codex/stage-10-rest-runtime` przygotowuje dokładnie używane połączenia `production` projektu podczas wdrożenia. Runtime dostaje niezmienne manifesty/originy w konfiguracji i poświadczenia w osobnym pliku hosta podłączonym read-only; odpowiedzi API i Blueprint nie zawierają wartości sekretów.
+- Snapshot jest osobny dla każdego deploymentu, by zachować możliwość rollbacku. Rotacja/wyłączenie w Studio nie zmienia działającej instalacji do kolejnego wdrożenia. Po wycieku należy unieważnić dane u zewnętrznego providera. Snapshoty przechowywane na hoście zawierają jawne sekrety i wymagają ochrony systemu plików oraz retencji przy usuwaniu starych wdrożeń.
+- Po rebase lokalna regresja: backend **400 passed, 6 skipped**, Vitest **266 passed**, TypeScript czterech projektów, oba buildy UI, Ruff, `pip check` i diff check zaliczone. Pominięte testy wymagają PostgreSQL. GitHub CI, prawdziwy build i start Docker Runtime, odbiór UI oraz fizyczne Raspberry Pi pozostają do sprawdzenia.
+- `required_permissions` nie są egzekwowane przez RBAC. Dopóki nie zostanie ukończone SEC-02 i nie ma rzeczywistych providerów, produkcyjne użycie konektora przez klientów pozostaje zablokowane.
 
 ## 10.7 — Import/Export Center
 

@@ -521,7 +521,7 @@ def create_rest_integration_actions(
                 values = available.get(key)
                 if values is None:
                     raise RestIntegrationError(
-                        "Nie znaleziono skonfigurowanego połączenia testowego."
+                        "Nie znaleziono skonfigurowanego połączenia integracji."
                     )
                 return values
 
