@@ -6,6 +6,7 @@ import {
   type Blueprint,
   type DataRecord,
   type Page,
+  type Role,
   type WorkflowOutputValue,
 } from "@business-studio/renderer";
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -13,6 +14,8 @@ import { createRoot } from "react-dom/client";
 
 import { buildNavigationTree, findPageForPath, type NavigationNode } from "./navigation";
 import { RuntimeDataSource } from "./runtime-data";
+import { DataTransferDialog } from "./DataTransferDialog";
+import { transferCapabilities } from "./data-transfer";
 import { parseWorkflowOutputs } from "./workflow-outputs";
 import "../../../packages/renderer/src/responsive.css";
 import "./runtime.css";
@@ -93,6 +96,7 @@ function RuntimeApp() {
   const [workflowOutputs, setWorkflowOutputs] = useState<Record<string, Record<string, WorkflowOutputValue>>>({});
   const activeRoleRef = useRef(previewRole);
   const [license, setLicense] = useState<RuntimeLicenseStatus | null>(null);
+  const [dataTransferOpen, setDataTransferOpen] = useState(false);
 
   const load = useCallback(async (requestedRole = previewRole) => {
     setLoading(true);
@@ -167,6 +171,11 @@ function RuntimeApp() {
   );
   const page = runtime?.blueprint.pages.find((item) => item.id === pageId);
   const navigationTree = useMemo(() => buildNavigationTree(runtime?.blueprint.pages ?? []), [runtime?.blueprint.pages]);
+  const activeRole: Role | undefined = runtime?.blueprint.roles.find((item) => item.name === previewRole);
+  const canTransferData = activeRole && runtime?.blueprint.entities.some((entity) => {
+    const access = transferCapabilities(activeRole, entity);
+    return access.canExport || access.canImport;
+  });
 
   function navigateToPage(nextPage: Page) {
     const nextUrl = new URL(window.location.href);
@@ -280,9 +289,16 @@ function RuntimeApp() {
             </select>
           </label>
         )}
-        <button type="button" onClick={() => void load()} disabled={loading}>
-          {loading ? "Odświeżam…" : "Odśwież dane"}
-        </button>
+        <div className="runtime-header-actions">
+          {canTransferData && (
+            <button type="button" onClick={() => setDataTransferOpen(true)}>
+              Import / eksport
+            </button>
+          )}
+          <button type="button" onClick={() => void load()} disabled={loading}>
+            {loading ? "Odświeżam…" : "Odśwież dane"}
+          </button>
+        </div>
       </header>
       {previewToken && <p className="runtime-notice" role="status">Podgląd używa odizolowanych danych testowych.</p>}
       {license?.message && (
@@ -319,6 +335,25 @@ function RuntimeApp() {
           )}
         </main>
       </div>
+      {dataTransferOpen && activeRole && (
+        <DataTransferDialog
+          entities={runtime.blueprint.entities}
+          role={activeRole}
+          workflows={runtime.blueprint.workflows ?? []}
+          readOnly={license?.read_only ?? false}
+          getHeaders={() => requestHeaders(previewRole)}
+          onClose={() => setDataTransferOpen(false)}
+          onImported={(created, failedWorkflows) => {
+            setDataTransferOpen(false);
+            setNotice(
+              failedWorkflows > 0
+                ? `Dodano ${created} rekordów; ${failedWorkflows} workflow zakończyło się błędem.`
+                : `Dodano ${created} rekordów.`,
+            );
+            void load(previewRole);
+          }}
+        />
+      )}
     </div>
   );
 }
