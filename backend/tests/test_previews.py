@@ -226,6 +226,10 @@ def test_preview_workflow_proxy_runs_and_lists_history_only_with_studio_key(
 
             run_path = f"/api/previews/{preview_id}/workflows/preview_manual_test/run"
             assert client.post(run_path).status_code == 401
+            jobs_path = f"/api/previews/{preview_id}/workflow-jobs"
+            retry_path = f"{jobs_path}/999/retry"
+            assert client.get(jobs_path).status_code == 401
+            assert client.post(retry_path).status_code == 401
             missing_parameter = client.post(run_path, headers={"X-Studio-Preview-Key": ACCESS_KEY})
             assert missing_parameter.status_code == 422
             entered_value = "preview-only input"
@@ -249,6 +253,15 @@ def test_preview_workflow_proxy_runs_and_lists_history_only_with_studio_key(
             assert history.json()[0]["workflow_id"] == "preview_manual_test"
             assert history.json()[0]["status"] == "success"
             assert "#token=" not in history.text
+
+            jobs = client.get(
+                f"{jobs_path}?limit=20",
+                headers={"X-Studio-Preview-Key": ACCESS_KEY},
+            )
+            assert jobs.status_code == 200
+            assert jobs.json() == []
+            missing_job = client.post(retry_path, headers={"X-Studio-Preview-Key": ACCESS_KEY})
+            assert missing_job.status_code == 404
 
             missing = client.post(
                 f"/api/previews/{preview_id}/workflows/not_configured/run",

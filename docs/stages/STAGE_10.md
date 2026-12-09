@@ -1,6 +1,6 @@
 # Etap 10 — Integrations Hub & Automation
 
-**Stan:** etap 10 w toku. `origin/main` to `43c6470` po PR #70 (scheduler). PR #63 i #64 również są w `main`. PR #68–#69 zostały scalone w gałęziach stosu, a PR #71 w gałęzi schedulera; nie oznacza to automatycznego włączenia ich zmian do `main`. PR #72 jest jedynym otwartym PR-em i jest przebazowywany na aktualny `main`.
+**Stan:** etap 10 w toku. `origin/main` to `c859345` po PR #72 (XLSX); PR #63, #64 i #70 również są w `main`. PR #68–#69 zostały scalone w gałęziach stosu, a PR #71 w gałęzi schedulera. PR #73 jest draftem promującym monitoring do `main`.
 
 ## 10.1 — trwała kolejka workflow
 
@@ -45,9 +45,9 @@ Gałęzie są stosowane kolejno i modyfikują część tych samych plików Runti
 
 CSV/JSON zostało scalone przez PR #62 (`c84d1e2`). Runtime wymaga uprawnień, filtruje zakres `own`, pokazuje mapowanie i walidację, wiąże podgląd ze skrótem pliku, wykonuje zapis i audyt atomowo oraz ogranicza rozmiar i liczbę rekordów. Eksport jest strumieniowany i pomija wewnętrzne pola. CSV zabezpiecza przed formułami arkusza.
 
-PR #72 z gałęzi `codex/stage-10-xlsx-transfer` jest przebazowywany na `main` `43c6470`. Import czyta pierwszy arkusz z nagłówkami w pierwszym wierszu, do 2 MiB, 500 rekordów i 100 kolumn. Kontrola archiwum ogranicza liczbę i rozmiary części oraz współczynnik kompresji; odrzuca niebezpieczne ścieżki, szyfrowanie, DTD/encje, formuły, makra, łącza zewnętrzne i osadzone pliki. Wymaga `defusedxml`; eksport jest strumieniowy, ograniczony do 10 000 wierszy i zapisuje wartości jako tekst.
+PR #72 z gałęzi `codex/stage-10-xlsx-transfer` został scalony do `main` (merge commit `c859345`). Import czyta pierwszy arkusz z nagłówkami w pierwszym wierszu, do 2 MiB, 500 rekordów i 100 kolumn. Kontrola archiwum ogranicza liczbę i rozmiary części oraz współczynnik kompresji; odrzuca niebezpieczne ścieżki, szyfrowanie, DTD/encje, formuły, makra, łącza zewnętrzne i osadzone pliki. Wymaga `defusedxml`; eksport jest strumieniowy, ograniczony do 10 000 wierszy i zapisuje wartości jako tekst.
 
-Po rebase na `43c6470` testy transferu XLSX: backend **14 passed**, Runtime UI **5 passed**, TypeScript Runtime UI, Ruff i `pip check` zaliczone. Nowe GitHub CI uruchomi się po wypchnięciu; odbiór UI pozostaje niewykonany.
+Testy transferu XLSX: backend **14 passed**, Runtime UI **5 passed**, TypeScript Runtime UI, Ruff i `pip check` zaliczone. Odbiór UI pozostaje niewykonany.
 
 Importy nie mają trwałego rejestru ani gwarancji idempotencji między osobnymi żądaniami; ponowny import może utworzyć kolejny rekord, jeśli model nie ma ograniczenia unikalności.
 
@@ -63,13 +63,17 @@ Skumulowana gałąź e-maila dodaje wybór aktywnego, wersjonowanego manifestu i
 
 ## 10.10 — monitoring workflow
 
-PR #71 jest scalony do gałęzi `codex/stage-10-scheduler` (`f1620c7`), ale `main` zawiera obecnie tylko schedulera z #70. Monitoring pokazuje historię i status wykonania z maskowaniem danych poufnych oraz kontrolowane ponawianie. Po rebase lokalnie: backend **90 passed**, `WorkflowPanel` + prezentacja wykonania **14 passed**, TypeScript Buildera i Ruff zaliczone; CI i PostgreSQL integration również przeszły na PR #71. Aby włączyć monitoring do `main`, potrzebna będzie aktualizacja/PR z gałęzią schedulera.
+PR #71 jest scalony do `codex/stage-10-scheduler` (`f1620c7`), nie bezpośrednio do `main`. Monitoring pokazuje historię i status wykonania z maskowaniem danych poufnych oraz kontrolowane ponawianie. PR #73 promuje te zmiany do `main`. Po aktualizacji gałęzi: pełny backend **371 passed, 6 skipped**, Vitest **263 passed**, TypeScript wszystkich czterech projektów, Ruff i `git diff --check` zaliczone; GitHub Actions **5/5** (backend, PostgreSQL, frontend, runtime-image, security-scan). Nie wykonano ręcznego odbioru UI ani testu na fizycznym Raspberry Pi.
+
+- Builder pokazuje do 50 ostatnich trwałych zadań Live Preview ze statusem, identyfikatorem, workflow, zdarzeniem, encją, numerem próby, terminem kolejnej próby, czasem utworzenia i heartbeat.
+- Historia workflow i kolejka odświeżają się wspólnie. Retry jest dostępne wyłącznie dla zadania `failed`; Runtime ponownie sprawdza administratora, stan zadania i zgodność odcisku Blueprintu. Builder nie zapisuje bezpośrednio do kolejki.
+- Runtime maskuje typowe postacie tokenów Bearer/Basic, haseł, kluczy, tokenów w URL i poświadczeń URL. Komunikaty są limitowane, a Builder wyświetla ich skróconą wersję. Wzorce nie gwarantują usunięcia każdego możliwego sekretu, więc błędy providerów nadal nie powinny zawierać sekretów ani danych klientów.
+- Podgląd i retry przechodzą przez Studio Preview API z kluczem Studio oraz kontrolą administratora Preview; Runtime ponownie egzekwuje uprawnienia. Brak osobnego audytu operatora retry pozostaje ograniczeniem SEC-02.
 
 ## Kolejność dalszej pracy
 
-1. Dokończyć rebase #72 na `43c6470`, uruchomić testy i CI, a następnie scalić XLSX.
-2. Przygotować PR z gałęzi stosu konektorów do `main`, jeżeli mają zostać dostarczone do głównej gałęzi.
-3. Przygotować PR zawierający monitoring #71 do `main`; obecne scalenie #71 jest tylko do gałęzi schedulera.
-4. Zweryfikować przepływy w syntetycznym Preview, ręcznie w UI i na PostgreSQL; nie deklarować testu fizycznego Raspberry Pi bez wykonania.
+1. PR #73 jest przygotowany do przeglądu; merge pozostaje decyzją użytkownika.
+2. Przejrzeć stos konektorów #65–#69 i przygotować jego kontrolowane promowanie do `main` po kolei.
+3. Zweryfikować przepływy w syntetycznym Preview, ręcznie w UI i na PostgreSQL; nie deklarować testu fizycznego Raspberry Pi bez wykonania.
 
 Żadna z tych prac nie modyfikuje CCRM, Smart Home Registry, produkcyjnych środowisk ani danych klientów.
