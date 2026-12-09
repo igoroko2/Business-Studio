@@ -25,14 +25,14 @@ const manifest: ModuleCatalogEntry = {
 };
 
 describe("ModuleCatalogPanel", () => {
-  it("explains why an empty trusted catalog has no ready-made modules", () => {
+  it("explains how trusted manifests are added to an empty catalog", () => {
     const markup = renderToStaticMarkup(
       <ModuleCatalogPanel initialCatalog={{ runtime_version: "0.2.0", modules: [] }} />,
     );
 
     expect(markup).toContain("Brak gotowych modułów");
-    expect(markup).toContain("Pierwszym modułem referencyjnym będzie CRM");
     expect(markup).toContain("Katalog nie pokazuje przykładowych atrap");
+    expect(markup).toContain("Dodaj zaufany manifest modułu");
   });
 
   it("shows verified manifest details and requires a saved project before installation", () => {

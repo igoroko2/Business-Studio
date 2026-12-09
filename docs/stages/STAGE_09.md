@@ -1,6 +1,6 @@
 # Etap 9 — Business Modules & Template Library
 
-**Status:** w toku · **Bieżący podetap:** 9.3 — instalacja modułów do szkicu.
+**Status:** w toku · **Bieżący podetap:** 9.5 — biblioteka szablonów.
 
 ## Kolejność prac
 
@@ -45,6 +45,46 @@
 - TypeScript wszystkich czterech projektów, produkcyjny build Buildera, pełny Ruff backendu i `git diff --check`: zaliczone.
 - Dwa ostrzeżenia deprecacyjne z OpenTelemetry i `starlette.testclient`/httpx pozostają.
 - Commit `3f8665f` jest wypchnięty. GitHub PR connector zwrócił 403 `Resource not accessible by integration`, dlatego PR i CI jeszcze nie istnieją. Weryfikacja UI w przeglądarce pozostaje niewykonana zgodnie z prośbą użytkownika, a test fizycznego Raspberry Pi nie był możliwy.
+
+## 9.4 — moduł referencyjny CRM
+
+- Dodano zaufany manifest `business.crm@1.0.0` z firmami, kontaktami, aktywnościami/zadaniami i szansami sprzedaży. Pola i opcje wyświetlane użytkownikowi są opisane po polsku.
+- Moduł dostarcza pięć stron z pulpitowymi wskaźnikami, tabelami, wyszukiwaniem, formularzami i powiązaniami rekordów. Wszystkie widoki korzystają z komponentów już obsługiwanych przez wspólny Builder/Runtime renderer.
+- Dodano role `crm_manager`, `crm_sales` i `crm_viewer`; Runtime egzekwuje CRUD i ukrywa strony poza listą roli. Wszystkie zakresy rekordów są `all`; indywidualne konta, przypisanie opiekuna oraz zakres `own` czekają na SEC-02.
+- Test akceptacyjny instaluje pakiet do projektu, publikuje walidowalny Blueprint, uruchamia izolowany proces Live Preview i wykonuje tworzenie/odczyt/aktualizację/usunięcie danych syntetycznych przez API Runtime. Sprawdza też wyszukiwanie, relacje `restrict`/`set_null`, NIP unikalny, granice pola, RBAC i sprzątanie Preview.
+- Szczegóły: [moduł referencyjny CRM](../modules/CRM_REFERENCE_MODULE.md).
+
+### Ograniczenia i stan 9.4
+
+- To działający, deklaratywny rdzeń referencyjny, a nie pełny CRM gotowy dla klienta. Blueprint/Runtime nie obsługują jeszcze tagów, pól własnych, eksportu/importu, historii poprzednich wartości, indywidualnych opiekunów ani przypomnień wykonywanych przez trwałą kolejkę.
+- Brak powiązania właściciela rekordu i pełnego modelu tożsamości oznacza, że nie wolno traktować ról demonstracyjnych Preview jako produkcyjnego systemu użytkowników.
+- Ręcznego odbioru Buildera/Runtime w przeglądarce nie wykonano zgodnie z prośbą, by nie używać przeglądarki.
+- Rdzeń 9.4 spełnia kryterium rzeczywistego modułu referencyjnego: manifest jest instalowany, Blueprint walidowalny, operacje danych działają w Preview, a role są egzekwowane. Braki dotyczące tożsamości, audytu, tagów, pól własnych i importu/eksportu pozostają otwartymi wymaganiami produktu; są jawnie opisane i nie blokują rozpoczęcia szablonów.
+
+### Weryfikacja 9.4 (lokalna, Windows)
+
+- Backend: **264 passed, 5 skipped**; pominięte testy wymagają osobnego PostgreSQL z `TEST_DATABASE_URL`.
+- Test CRM uruchomił prawdziwy worker Live Preview i wykonał na izolowanej bazie syntetyczne operacje firmy, kontaktu, aktywności i szansy, w tym aktualizację, wyszukiwanie, ograniczenia DB i RBAC.
+- Vitest: **207 passed** w 28 plikach. TypeScript wszystkich czterech projektów, buildy Buildera i Runtime UI, Ruff i `git diff --check` — zaliczone.
+- Pozostają ostrzeżenia deprecacyjne OpenTelemetry, Starlette/httpx oraz komunikat Vite o CJS API.
+- Nie wykonano CI, testu na Raspberry Pi ani ręcznego odbioru w przeglądarce. Docker/Act nie są dostępne lokalnie; PR/CI wymagają wypchniętej gałęzi i działania GitHub Actions.
+
+## 9.5 — biblioteka szablonów i nowy projekt
+
+- Dodano ścisłe manifesty szablonów JSON. Każdy szablon wskazuje dokładne wersje modułów, motyw i metadane; nie przyjmuje rekordów, sekretów ani własnego wykonywalnego kodu.
+- Dodano katalog, widok szczegółów i plan instalacji. Przed utworzeniem Builder pokazuje dokładne piny modułów, liczbę i listę encji, stron i ról oraz liczbę workflow. Brak lub niezgodność przypiętej zależności oznacza stan niedostępny i blokuje utworzenie.
+- Manifest `crm-services@1.0.0` przypina `business.crm@1.0.0`. Utworzenie z niego przez Builder zapisuje nowy projekt z rewizją 1, prawidłowym motywem i walidowalnym Blueprintem. Aktywacja projektu następuje dopiero po otrzymaniu zapisanego projektu.
+- Katalog jest dostępny z ekranu startowego Buildera przez „Utwórz z szablonu”; użytkownik może też wybrać pusty projekt. Widok katalogu ma stany ładowania, błędu z ponowieniem, pustego katalogu i niedostępnych zależności.
+- Utworzenie projektu nie kopiuje rekordów ani sekretów i nie modyfikuje innych szkiców, wdrożeń ani baz klientów. Źródłem szablonów są wyłącznie dołączone, zaufane manifesty repozytorium; dodanie szablonu w interfejsie i import/eksport są zakresem 9.6.
+- Etap 9.5 nie zmienia udokumentowanych ograniczeń CRM 9.4: model użytkowników/`own`, pola własne, audyt zmian, import danych oraz przypomnienia trwałej kolejki pozostają niezaimplementowane.
+
+### Weryfikacja 9.5 (lokalna, Windows)
+
+- Vitest: **210 passed** w 29 plikach.
+- TypeScript wszystkich czterech projektów, produkcyjne buildy Buildera i Runtime UI, Ruff i `git diff --check` — zaliczone.
+- Pełny backend: **268 passed, 5 skipped**; pominięte testy wymagają `TEST_DATABASE_URL` dla PostgreSQL. API test szablonów: **4 passed**.
+- Commit `330b1f2` jest wypchnięty na `codex/stage-9-template-library`. GitHub connector odmówił utworzenia PR (403 `Resource not accessible by integration`); lokalny `gh` jest niezalogowany z powodu nieważnego tokenu i niedostępnego API. [Porównanie 9.5 z 9.4](https://github.com/igoroko2/Business-Studio/compare/codex/stage-9-crm-reference-module...codex/stage-9-template-library?expand=1) można otworzyć ręcznie.
+- PR/CI, ręczny odbiór przeglądarkowy i test fizycznego Raspberry Pi nie wykonane. Użytkownik klika UI samodzielnie; Docker/Act nie są dostępne w tym środowisku.
 
 ### Weryfikacja 9.1
 

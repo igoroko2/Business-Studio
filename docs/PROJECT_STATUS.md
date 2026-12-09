@@ -3,6 +3,8 @@
 ## Aktualny etap
 
 - **Etap 9.3:** rejestr i katalog modułów oraz instalacja do szkicu; gałąź uzgodniona z `main` po PR #52. Odbiór użytkowy 8.7 pozostaje osobny.
+- **Etap 9.4:** referencyjny moduł CRM w katalogu, z testami instalacji do szkicu i działania w Runtime Preview.
+- **Etap 9.5:** katalog szablonów i tworzenie szkicu z deklaratywnego szablonu.
 - **Etap:** 8 — Professional Builder & UI/UX.
 - **Podetap:** 8.8 — Data Binding Designer, częściowo wdrożony. PR #28–#45 są scalone; odbiór 8.7 i cały Etap 8 pozostają otwarte.
 - **Baza audytu:** `main` po scaleniu PR #45 (`68bfc52`).

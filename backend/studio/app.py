@@ -21,6 +21,7 @@ from core.blueprint import FORMAT_VERSION, blueprint_json_schema
 from core.components import load_catalog
 from core.loader import load_document
 from core.module_registry import ModuleRegistry
+from core.template_registry import TemplateRegistry
 from core.validation import is_publishable
 from runtime.api import RuntimeConfig, create_runtime_router, prepare_runtime
 from runtime.licensing import LicenseManager, load_trust_store_from_env
@@ -29,6 +30,7 @@ from studio.deployments import DeploymentManager, create_deployment_router
 from studio.modules import create_module_install_router, create_modules_router
 from studio.previews import PreviewManager, create_preview_router
 from studio.projects import ProjectStore, create_projects_router
+from studio.templates import create_templates_router
 
 VERSION = "0.2.0"
 logger = logging.getLogger(__name__)
@@ -117,10 +119,15 @@ def create_app(
         root=Path(__file__).resolve().parent / "module_manifests",
         runtime_version=VERSION,
     )
+    template_registry = TemplateRegistry(
+        root=Path(__file__).resolve().parent / "template_manifests",
+        module_registry=module_registry,
+    )
     project_store = project_store or ProjectStore()
     app.include_router(create_projects_router(project_store))
     app.include_router(create_modules_router(module_registry))
     app.include_router(create_module_install_router(module_registry, project_store))
+    app.include_router(create_templates_router(template_registry, project_store))
     app.include_router(create_preview_router(preview_manager))
     if deployment_manager is not None:
         app.include_router(create_deployment_router(deployment_manager))
