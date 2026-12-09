@@ -60,6 +60,7 @@ button:disabled { opacity: .6; cursor: default; }
 .runtime-nav button { display: flex; align-items: center; width: 100%; text-align: left; border-radius: var(--app-radius, 8px); background: var(--app-surface, #fff); }
 .runtime-nav button.runtime-nav-active { color: var(--app-primary, #4f46e5); border-color: var(--app-primary, #4f46e5); }
 .runtime-nav-icon { display: inline-grid; min-width: 20px; place-items: center; margin-right: 7px; color: var(--app-primary, #4f46e5); font-size: 15px; }
+.runtime-nav-icon svg { display: block; width: 1.15em; height: 1.15em; }
 .runtime-layout[data-navigation="top"] { display: flex; flex-direction: column; }
 .runtime-layout[data-navigation="top"] .runtime-nav { display: block; overflow: visible; border-right: 0; border-bottom: 1px solid var(--app-border, #dbe3ee); }
 .runtime-layout[data-navigation="top"] .runtime-nav > ul { flex-direction: row; align-items: flex-start; overflow: visible; }

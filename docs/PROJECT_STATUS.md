@@ -3,11 +3,10 @@
 ## Aktualny etap
 
 - **Etap:** 8 — Professional Builder & UI/UX.
-- **Podetap:** 8.8 — Data Binding Designer, częściowo wdrożony; równolegle przygotowuję brakujący interfejs wydań w 8.13. Odbiór 8.7 i cały Etap 8 pozostają otwarte.
-- **Baza audytu:** `origin/main` na `13ac34c` (merge PR #44; PR #28–#44 są scalone według aktualnej lokalnej referencji).
-- **Bieżąca gałąź:** `codex/stage-8-release-publishing-ui`, oparta na `origin/main`, commit `109d9d6` plus dokumentacja postępowa. Dodaje trwałe powiązanie projektu Buildera z rejestrem Deployment Managera oraz widok tworzenia szkiców i publikowania Blueprintów. Ta zmiana nie wdraża Runtime. Lokalna regresja przeszła; gałąź jest wypchnięta. Integracja GitHub odmówiła utworzenia PR (`403 Resource not accessible by integration`); wymagany ręczny PR.
-- **PR #44:** scalony do `main`; zabezpiecza usuwanie encji i pól używanych w stronach, rolach, relacjach i workflow.
-- **PR #43:** scalony do `main`; dodaje agregacje wykresów i renderowanie liniowe/kołowe we wspólnym rendererze.
+- **Podetap:** 8.8 — Data Binding Designer, częściowo wdrożony. PR #28–#45 są scalone; odbiór 8.7 i cały Etap 8 pozostają otwarte.
+- **Baza audytu:** `main` po scaleniu PR #45 (`68bfc52`).
+- **PR #45:** na `main` są domyślne wartości workflow dla pól enum, test syntetycznego CRM w izolowanym Runtime Preview, wspólne ikony SVG oraz kolekcje wyników workflow dla tabel i wykresów.
+- **PR #43:** scalony do `main` merge commitem `11008df`; dodaje agregacje wykresów i renderowanie liniowe/kołowe we wspólnym rendererze.
 - **PR #42:** scalony do `main` merge commitem `e4bbff1`; obsługuje daty ISO jako wyniki workflow i wartości początkowe pól formularza.
 - **PR #41:** scalony do `main`; GitHub Actions CI `48168099603` oraz PostgreSQL integration `48168099650` zakończyły się sukcesem.
 - **PR #41:** scalony do `main`; GitHub Actions CI `48168099603` oraz PostgreSQL integration `48168099650` zakończyły się sukcesem.
@@ -15,6 +14,7 @@
 - **PR #38:** scalony 2026-12-08; commit `813c42d` jest przodkiem `origin/main`. CI run `48109534088` oraz PostgreSQL integration run `48109534147` przeszły.
 - **PR #39:** scalony 2026-12-08 do `c6dbc59`. CI run `48112753427` oraz PostgreSQL integration run `48112753418` przeszły; 5/5 kontroli zakończonych sukcesem.
 - **PR #40:** scalony do `origin/main` commitem `99b3d61`. CI run `48163369265` (backend, frontend, runtime-image, security-scan) oraz PostgreSQL 16 run `48163369258` zakończyły się powodzeniem.
+- **PR #44:** scalony do `main` merge commitem `13ac34c`; 5 kontroli GitHub zakończyło się powodzeniem. Dodaje ochronę przed usuwaniem encji i pól używanych przez Blueprint.
 - **PR #36:** zamknięty przez użytkownika 2026-12-08; SEC-08 jest już w scalonym PR #35. PR #36 zawierał wyłącznie nieaktualne dokumenty i miał konflikt w `docs/PROJECT_STATUS.md`; nie scalać.
 - **Roadmap źródłowy:** [MASTER_ROADMAP.md](MASTER_ROADMAP.md) — śledzona w repozytorium kopia zatwierdzonego planu etapów 8–15.
 - **Zakres zatwierdzony przez użytkownika:** realizacja etapów 8–15 etapami.
@@ -106,7 +106,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 - Tabela obsługuje konfigurowalne pole i warunek filtra (`contains`/`equals`), wyszukiwanie, sortowanie i stronicowanie na danych pobranych przez Runtime.
 - Przycisk może uruchomić aktywny workflow ręczny. Wybór workflow jest ograniczony do aktywnych wyzwalaczy ręcznych, walidowany przy publikacji i wykonywany przez Runtime API.
 - Endpoint ręcznego workflow już wymaga roli administratora; Runtime przekazuje rolę, pokazuje błąd HTTP i odświeża dane po wykonaniu.
-- Ograniczenia: wykonanie z przycisku jest admin-only i nie przekazuje parametrów. Pełny wizualny projektant źródeł danych i zdarzeń pozostaje do realizacji.
+- Ograniczenia: wykonanie z przycisku jest admin-only; Runtime prosi o jawnie zadeklarowane parametry, ale Builder nie wiąże ich dynamicznie z wartościami formularza. Pełny wizualny projektant źródeł danych i zdarzeń pozostaje do realizacji.
 - Weryfikacja kodu z tamtej zmiany: backend 109 testów, frontend 89 testów, Ruff, TypeScript i buildy Vite zaliczone.
 
 ## Postęp 8.5 — ERD i przegląd zmian modelu
@@ -138,7 +138,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 ## Pozostałe braki do Etapu 8
 
 1. Canvas nie ma współrzędnego freeform. Ustawienia lock/hide są lokalne dla przeglądarki, nie synchronizują się między urządzeniami.
-2. Przycisk uruchamia ręczne workflow tylko jako administrator. Workflow przyjmują teraz jawnie zadeklarowane parametry wejściowe; powiązanie z innymi zdarzeniami formularzy i pozostałe akcje pozostają do zaprojektowania.
+2. Przycisk uruchamia ręczne workflow tylko jako administrator i pokazuje pola dla zadeklarowanych parametrów. Brakuje wiązania parametrów z aktualnym formularzem oraz innych akcji.
 3. Workflow Designer pokazuje wyzwalacz, sekwencję kroków i rozgałęzienia IF/ELSE w układzie zgodnym z drzewiastym Blueprintem; kroki można przesuwać góra/dół, a ich konfigurację zwijać. Nie ma dowolnego łączenia węzłów ani osobnego modelu krawędzi. `for_each` i `try_catch` mają formularze; integracje nadal wymagają zaawansowanego JSON. Test i historia w UI są ograniczone do aktywnych workflow ręcznych w bieżącym Preview.
 4. Motyw klienta i responsywne nadpisania są już dostępne; wymagają jeszcze ręcznego sprawdzenia wizualnego po stronie użytkownika.
 5. ERD jest podglądem relacji, a nie edytorem ich kierunku/kardynalności. Ostrzeżenia schematu są Blueprint diffem, nie planem względem konkretnej bazy wdrożenia.
@@ -173,6 +173,10 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 - Kandydat UI: Vitest **129 passed**; TypeScript wszystkich czterech projektów, buildy Vite obu aplikacji, Ruff i `git diff --check` — zaliczone po zmianie podsumowania tabeli. Push nie wyzwolił CI; wymagany jest draft PR.
 - Nie wykonano testu wizualnego w przeglądarce ani na Raspberry Pi. Użytkownik wykonuje ręczny odbiór UI.
 
+## 8.13 — Wydania w Builderze
+
+- PR #46 dodaje powiązanie zapisanego projektu z Deployment Managerem i obsługę szkiców oraz publikacji niezmiennych wydań w narzędziu Wydania. Publikacja nie uruchamia wdrożenia Runtime.
+
 ## Ryzyka i ograniczenia
 
 - Backup rejestru projektów Studio nie jest jeszcze automatyzowany; zostanie pokryty w audycie backupu Etapu 12.
@@ -183,7 +187,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Użytkownik może utworzyć draft PR z wypchniętej gałęzi `codex/stage-8-release-publishing-ui`; następnie sprawdzić CI i zdecydować o merge. Ja kontynuuję na osobnej, niezależnej gałęzi pozostałe wiązania danych 8.8. Nie uruchamiać deploymentu. Odbiór 8.7 i publikacji na syntetycznym mini CRM pozostają osobnym zadaniem. Docker, przeglądarka i fizyczne Raspberry Pi nie są dostępne/uruchamiane w tej sesji.
+Odbiór 8.7 nadal wymaga ręcznego sprawdzenia interfejsu oraz publikacji i testowego wdrożenia z health check i rollback. Test syntetycznego CRM przez API nie zastępuje tych kontroli. Compose Preview nie uruchamia Deployment Managera; nie montować Docker socketu jako obejścia.
 
 ## Postęp po scaleniu PR #39 — Inspector i spójność modelu
 
@@ -194,13 +198,6 @@ Użytkownik może utworzyć draft PR z wypchniętej gałęzi `codex/stage-8-rele
 - Build Vite uruchomiony początkowo z katalogu repozytorium zakończył się błędem braku `index.html`; po uruchomieniu z katalogów obu aplikacji buildy przeszły. Nie jest to błąd produktu.
 - Nie uruchomiono CI, nie utworzono PR i nie wykonano odbioru w przeglądarce. Następny krok GitHub wykonuje użytkownik.
 - Zmiana jest zgodna z bazowymi TXT: Business Studio pozostaje niezależną platformą, używa wspólnego wersjonowanego Blueprintu, a żadna zmiana nie dotyczy CCRM, Smart Home Registry, produkcyjnych danych ani infrastruktury.
-
-## Postęp 8.13 — interfejs wydań w Builderze (gałąź lokalna)
-
-- Dodano widok Wydania z kluczem podawanym tylko w pamięci, powiązaniem do aktualnego projektu, tworzeniem szkiców z zapisanego Blueprintu, historią wersji i publikacją szkicu.
-- Deployment Manager otrzymał addytywną migrację `source_project_id` oraz autoryzowany endpoint odczytu powiązania projektu. Stare rejestry pozostają dostępne; publikacja nie wykonuje wdrożenia Runtime.
-- Lokalna weryfikacja: backend **234 passed, 5 skipped** (testy PostgreSQL wymagają `TEST_DATABASE_URL`); Ruff — bez uwag; Vitest **201 passed** w 27 plikach; TypeScript wszystkich czterech projektów, buildy Buildera i Runtime UI oraz `git diff --check` — zaliczone. Pozostały dwa ostrzeżenia deprecacyjne bibliotek.
-- CI, wizualny odbiór w przeglądarce, Docker deployment i test na Raspberry Pi nie zostały wykonane. Integracja GitHub zwróciła 403 przy próbie utworzenia draft PR; ręczny link: `https://github.com/igoroko2/Business-Studio/pull/new/codex/stage-8-release-publishing-ui`.
 
 ## Postęp Data Binding Designer — parametry workflow
 

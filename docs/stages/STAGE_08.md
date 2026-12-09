@@ -1,5 +1,6 @@
 # Etap 8 — Professional Builder & UI/UX
 
+<<<<<<< codex/stage-8-release-publishing-ui
 ## 8.13 — Interfejs rejestru wydań w Builderze (prace lokalne)
 
 - Builder ma osobne narzędzie **Wydania**. Łączy zapisany projekt z istniejącym Deployment Managerem, tworzy szkice z zapisanego Blueprintu, pokazuje niezmienne wersje i pozwala opublikować szkic.
@@ -11,6 +12,9 @@
 - CI, odbiór wizualny w przeglądarce, Docker deployment oraz test na fizycznym Raspberry Pi pozostają niewykonane. Gałąź jest wypchnięta jako `codex/stage-8-release-publishing-ui`; connector GitHub zwrócił 403 przy próbie utworzenia draft PR. Ręczny link: `https://github.com/igoroko2/Business-Studio/pull/new/codex/stage-8-release-publishing-ui`.
 
 **Status:** PR #28–#44 są scalone do `main`; PR #42 dodaje typowane daty ISO jako wyniki workflow/formularzy, PR #43 agregacje wykresów, a PR #44 ochronę przed usuwaniem używanych encji i pól. Aktualna gałąź oraz jej weryfikacja są opisane powyżej. 8.8 i odbiór 8.7 pozostają otwarte; Etap 8 nie jest ukończony.
+=======
+**Status:** PR #28–#44 są scalone do `main`. PR #44 zabezpiecza usuwanie encji i pól używanych przez Blueprint. Gałąź `codex/stage-8-binding-completion` została wypchnięta i obejmuje m.in. wartości workflow dla pól enum, test syntetycznego CRM w izolowanym Runtime Preview, wspólne ikony SVG i wiązanie kolekcji workflow z tabelą/wykresem. Backend **240 passed, 5 skipped**, Vitest **206 passed**, Ruff, TypeScript czterech projektów, buildy Vite obu UI oraz `git diff --check` — zaliczone. Pięć testów wymaga PostgreSQL przez `TEST_DATABASE_URL`; dwa ostrzeżenia deprecacyjne pozostają. Draft PR nie został utworzony: GitHub integration zwraca 403. Link: https://github.com/igoroko2/Business-Studio/pull/new/codex/stage-8-binding-completion. Po utworzeniu sprawdzić CI. Brak ręcznego odbioru UI i testu na fizycznym Raspberry Pi. 8.8, odbiór 8.7 i cały Etap 8 pozostają otwarte.
+>>>>>>> main
 
 ## 1. Cel i granice
 
@@ -53,7 +57,7 @@ Poniższy opis dokumentuje stan repozytorium przed rozpoczęciem implementacji E
 ### Brakujące lub mylące zachowania
 
 - **Historia szkiców miała tylko API.** Kandydat 8.4 dodaje dialog przeglądu stron po 25 wersji i przywracanie przez istniejący endpoint; niezapisane zmiany najpierw trafiają do historii, a przywrócenie tworzy kolejną niezmienną rewizję z optymistyczną kontrolą wersji.
-- **Akcje przycisków są ograniczone.** Runtime uruchamia wskazany aktywny workflow ręczny; Builder nie przekazuje parametrów, a akcja nie skonfigurowana w Runtime była wcześniej widoczna jako aktywny przycisk bez działania. Kandydat 8.4 wyłącza takie przyciski i pokazuje wskazówkę konfiguracji. Canvas pozostaje edytorem i nie uruchamia workflow.
+- **Akcje przycisków są ograniczone.** Runtime uruchamia wskazany aktywny workflow ręczny i prosi o zadeklarowane parametry; uruchomienie nadal wymaga administratora Preview. Builder nie mapuje parametrów z pól formularza. Canvas pozostaje edytorem i nie uruchamia workflow.
 - **Canvas działa częściowo.** Komponenty można dodawać kliknięciem lub przeciągnąć do dozwolonego kontenera. Brakuje bezpośredniego resize, prowadnic/snap, zoomu, wielokrotnego zaznaczania, grupowania i kopiowania.
 - **Workflow nie jest wizualny.** Kroki są listą; warunki i konfiguracje kroków edytuje się jako JSON. Brakuje test run i podglądu historii wykonania w Builderze.
 - **Paleta i Inspektor są w trakcie poprawy.** Paleta ma wyszukiwarkę, kategorie, ikony i opisy; Inspektor nadal jest płaską listą pól. Drzewo pokazuje nazwę właściwości, jeśli jest dostępna, oraz mniejszy identyfikator techniczny.
@@ -152,7 +156,7 @@ Business Studio jest wewnętrznym narzędziem firmy wdrożeniowej, nie publiczny
 - Tabela obsługuje wyszukiwanie, stronicowanie, filtrowanie po wybranym polu (`contains`/`equals`) i sortowanie bez SQL oraz bez kodu użytkownika.
 - Przycisk może uruchomić aktywny workflow ręczny wybrany z listy. Runtime wywołuje istniejący endpoint; uprawnienia administratora są egzekwowane przez backend.
 - Walidacja sprawdza, czy wybrane workflow istnieje, jest aktywne i ma wyzwalacz ręczny. Błędy z Runtime są pokazywane przy komponencie.
-- Ograniczenia: przycisk nie przekazuje parametrów, a ręczne uruchomienia są admin-only; brak wizualnego projektanta źródeł danych dla zaawansowanych filtrów/parametrów.
+- Ograniczenia: przycisk wyświetla pola dla zadeklarowanych parametrów, ale nie mapuje ich z formularza; ręczne uruchomienia są admin-only. Brakuje wizualnego projektanta źródeł danych dla złożonych filtrów.
 - Weryfikacja po dodaniu Inspector: backend 109, frontend 89, Ruff, cztery TypeScript checks i oba buildy Vite — zaliczone.
 - Uzupełnienie po scaleniu PR #29: etykiety pól pokazują nazwę przyjazną, nazwę techniczną i typ; relacje również encję docelową. Zmiana encji czyści poprzednie zależne powiązania i ustawia użyteczne pola domyślne jako jedną operację Undo.
 - Metadane `field_types` w katalogu ograniczają wybór i walidację pól wykresu. Wskaźnik ukrywa pole przy `count` i zawęża je do pól liczbowych dla pozostałych agregatów; backend waliduje, że także `min`/`max` mają pole liczbowe, zgodnie z zachowaniem Renderera.
@@ -297,7 +301,7 @@ Po całym etapie integrator może bez edycji JSON:
 - Osadzone lub osobne okno Preview ma nadal uruchamiać rzeczywisty Runtime, nie imitację Canvas.
 - Makiety pokazują funkcje z kilku etapów. W Etapie 8 mogą być widoczne wyłącznie narzędzia działające lub jawnie oznaczone jako przyszłe.
 - Interaktywny browser pozostaje wyłączony na prośbę użytkownika; ręczne klikanie i odbiór UI wykonuje użytkownik.
-- Następny krok: wypchnąć `codex/stage-8-schema-deletion-guard-pr`, przygotować draft PR i przeanalizować CI; merge pozostaje ręczną decyzją użytkownika. Następnie kontynuować nieukończone wiązania danych 8.8 oraz formalny odbiór 8.7 na syntetycznym mini CRM. Test publikacji/deploymentu wymaga bezpiecznego dostępu do Deployment Managera; nie montować Docker socketu jako obejścia. Ręczny odbiór UI i test na fizycznym Raspberry Pi nie zostały wykonane.
+- PR #44 z ochroną usuwania encji i pól został scalony do `main`; GitHub Actions CI i testy integracji PostgreSQL zakończyły się powodzeniem.
 
 ### Kontynuacja 8.8 po scaleniu PR #39 — filtr i etykiety relacji w tabelach
 
@@ -334,4 +338,39 @@ Po całym etapie integrator może bez edycji JSON:
 - Referencje właściwości komponentów są rozpoznawane z katalogu typów `field` i `field_list`; obejmuje to kolumny, filtry i sortowanie tabel oraz pola wykresów, formularzy i wskaźników.
 - Analiza workflow sprawdza wyzwalacze, kroki CRUD/query, warunki, referencje rekordów i przenoszenie zmiennych przez kroki zagnieżdżone. Dialog nie odczytuje ani nie modyfikuje bazy danych; wdrożenie Blueprintu nadal podlega walidacji migracji Runtime.
 - Usunięcie pola wyświetlania wybiera prawidłowe pole zastępcze, a usunięcie jedynego pola encji jest zablokowane.
-- Oryginalna `codex/stage-8-schema-deletion-guard` pozostała zachowana; ta gałąź (`codex/stage-8-schema-deletion-guard-pr`) opiera się na aktualnym `origin/main`. Weryfikacja: Vitest **197 passed**, TypeScript czterech projektów, buildy Vite obu UI, `git diff --check` — zaliczone. Nie było zmian backendu. PR/CI i odbiór interfejsu pozostają do wykonania.
+- Oryginalna `codex/stage-8-schema-deletion-guard` nie figuruje już w aktywnych gałęziach GitHub. Została zastąpiona kodem z PR #44; bieżący `main` rozpoznaje referencje pól na podstawie typów komponentów z rejestru.
+
+### Kontynuacja 8.8 — domyślne wartości workflow dla pól enum
+
+- Tekstowy wynik aktywnego workflow ręcznego może ustawić początkową wartość pola enum formularza.
+- Runtime przyjmuje wartość tylko wtedy, gdy dokładnie odpowiada opcji pola. Backend dopuszcza deklarację wyjścia tekstowego dla enum; Renderer odrzuca brak opcji, nieznane wartości i wartości innego typu.
+- Inspector wyjaśnia, że wynik tekstowy musi dokładnie odpowiadać jednej z opcji pola. Wartość spoza listy nie staje się wartością formularza.
+- Lokalnie: backend **236 passed, 5 skipped**; Vitest **197 passed** w 26 plikach; Ruff, TypeScript czterech projektów, buildy Vite Buildera i Runtime UI oraz `git diff --check` — zaliczone. Pięć testów PostgreSQL pominięto bez `TEST_DATABASE_URL`; dwa ostrzeżenia deprecacyjne pozostają. Test wykonano na Windows, nie na fizycznym Raspberry Pi.
+- Ta zmiana jest wypchnięta na `codex/stage-8-binding-completion`; draft PR i CI nie powstały, bo GitHub integration zwraca 403 przy create PR.
+
+### Test akceptacyjny API — syntetyczny CRM w Live Preview
+
+- Nowy test tworzy projekt z `blueprint/examples/mini-crm.json`, zapisuje nową rewizję i otwiera ponownie zapisany Blueprint. Backend potwierdza, że Blueprint jest publikowalny.
+- Test uruchamia rzeczywisty proces Runtime Preview z oddzielną bazą SQLite, wyszukuje syntetycznego klienta jak tabela Runtime, tworzy i odczytuje powiązaną ofertę, wykonuje create/read/update/delete i zatrzymuje Preview ze sprzątnięciem danych. Ręczny workflow przyjmuje parametr i zwraca zadeklarowany wynik skalarny oraz ograniczoną kolekcję rekordów z wybranymi polami; asercja sprawdza identyfikator klienta i brak innych pól.
+- Test dodatkowo odrzuca brak tokenu Preview i niezdefiniowaną rolę oraz potwierdza, że rola `podglad` nie może utworzyć rekordu.
+- Jest to test integracyjny warstwy API/Runtime. Nie klika interfejsu Buildera, nie buduje ani nie wdraża kontenera klienta i nie zastępuje ręcznego odbioru UI.
+- Po rozszerzeniu kontroli dostępu i wyjścia kolekcji: `backend/tests/test_acceptance.py` — **1 passed** (wymaga loopback, uruchomiono lokalnie poza sandboxem). Dwa ostrzeżenia deprecacyjne bibliotek pozostają.
+- Pozostają: utworzenie draft PR i GitHub CI; ręczny odbiór UI; test publikacji i rzeczywistego testowego wdrożenia z health check oraz rollbackiem. W Compose Preview nie ma Deployment Managera; nie montować Docker socketu jako obejścia.
+
+- 8.8 jest częściowo ukończony: Builder wybiera encje, pola, filtry, sortowanie i agregacje oraz wiąże skalarne wyniki workflow z tekstem, wskaźnikami i formularzami. Kolekcje wyników workflow dla tabel i wykresów są zaimplementowane w bieżącej, jeszcze nieopublikowanej zmianie opisanej poniżej. Pozostają bogatsze filtry/wiele źródeł, brakujące scenariusze kryteriów 8.15 oraz odbiór 8.7.
+
+### Spójne ikony nawigacji Buildera i Runtime
+
+- Symbole znakowe zastąpiono jednym komponentem SVG współdzielonym przez Builder i Runtime. Identyfikatory menu w Blueprint v1 nie zmieniły się, więc istniejące projekty zachowują kompatybilność.
+- Ikony mają wspólny rozmiar, obrys i bieżący kolor tekstu; są dekoracyjne dla czytników ekranu, a etykiety narzędzi i stron pozostają tekstowe.
+- Weryfikacja: Vitest **198 passed**, cztery projekty TypeScript oraz produkcyjne buildy Buildera i Runtime UI — zaliczone. Nie wykonano kontroli wizualnej w przeglądarce zgodnie z prośbą użytkownika.
+
+### Kontynuacja 8.8 — kolekcje wyników workflow dla tabel i wykresów
+
+- Workflow ręczny może zadeklarować kolekcję rekordów z encją i jawnie wybranymi polami. Walidator wymaga, aby wynik wskazywał zmienną `query_records` o zgodnej encji, a tabela/wykres wiązały się z tą samą encją i wyłącznie polami udostępnionymi w wyniku.
+- Runtime ogranicza wynik do 100 rekordów, 20 wybranych pól oraz 1 MB odpowiedzi; tekst komórki jest ograniczony do 1000 znaków. Wyniki pozostają w bieżącej sesji Preview i nie trafiają do trwałej historii workflow.
+- Builder pozwala zadeklarować kolekcję i wybrać pola bez edycji JSON, a Inspector tabeli i wykresu pozwala wybrać aktywny workflow ręczny, kolekcję oraz dostępne pola.
+- Wspólny Renderer wyświetla tabelę lub agregowany wykres z kolekcji wyniku; lokalne wyszukiwanie, sortowanie i stronicowanie tabeli nie wykonują dodatkowych zapytań do backendu. Brak wyniku pokazuje wskazówkę uruchomienia workflow. Tabela nie udostępnia edycji rekordów dla tymczasowej kolekcji.
+- Weryfikacja lokalna: backend **240 passed, 5 skipped**; Vitest **206 passed** w 27 plikach; cztery projekty TypeScript, buildy Vite obu UI, Ruff i `git diff --check` — zaliczone. Pięć testów PostgreSQL pominięto bez `TEST_DATABASE_URL`; testów fizycznego Raspberry Pi i przeglądarkowego odbioru nie wykonano.
+- Ograniczenia: kolekcja jest wynikiem ręcznego workflow w sesji Preview, bez trwałego przechowywania; konfiguracja danych tabeli/wykresu nadal wymaga wyboru encji i pól w Inspectorze. Nie ma jeszcze wizualnego łączenia wielu źródeł ani wielokrotnego odświeżania wyniku w ramach długiej sesji.
+- Zmiana jest wypchnięta na `codex/stage-8-binding-completion`; GitHub integration odmówiła utworzenia draft PR (403). Utworzyć draft ręcznie z linku podanego na początku pliku i sprawdzić GitHub Actions. Nie scalać automatycznie.

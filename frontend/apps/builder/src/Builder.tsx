@@ -5,6 +5,7 @@
 
 import { createBuiltinRegistry } from "@business-studio/components";
 import {
+  AppIcon,
   emptyBlueprint,
   applicationThemeStyle,
   findNode,
@@ -1199,12 +1200,20 @@ function ToolRail({
   onModeChange: (mode: BuilderMode) => void;
 }) {
   const tools = [
+<<<<<<< codex/stage-8-release-publishing-ui
     { id: "pages" as const, label: "Builder", icon: "▦" },
     { id: "data" as const, label: "Dane", icon: "◉" },
     { id: "workflows" as const, label: "Workflow", icon: "⌘" },
     { id: "permissions" as const, label: "Uprawnienia", icon: "♙" },
     { id: "theme" as const, label: "Motyw", icon: "◐" },
     { id: "releases" as const, label: "Wydania", icon: "⇧" },
+=======
+    { id: "pages" as const, label: "Builder", icon: "builder" as const },
+    { id: "data" as const, label: "Dane", icon: "data" as const },
+    { id: "workflows" as const, label: "Workflow", icon: "workflow" as const },
+    { id: "permissions" as const, label: "Uprawnienia", icon: "permissions" as const },
+    { id: "theme" as const, label: "Motyw", icon: "theme" as const },
+>>>>>>> main
   ];
   return (
     <nav className="bs-tool-rail" aria-label="Narzędzia projektu">
@@ -1217,7 +1226,7 @@ function ToolRail({
           onClick={() => onModeChange(tool.id)}
           title={tool.label}
         >
-          <span className="bs-tool-icon" aria-hidden="true">{tool.icon}</span>
+          <span className="bs-tool-icon"><AppIcon name={tool.icon} /></span>
           <span>{tool.label}</span>
         </button>
       ))}
@@ -1387,7 +1396,7 @@ function Pages({
               onClick={() => dispatch({ type: "selectPage", pageId: p.id })}
             >
               <span>
-                {p.menu_icon && <span className="bs-page-icon" aria-hidden="true">{PAGE_MENU_ICONS.find((icon) => icon.id === p.menu_icon)?.glyph}</span>}
+                {p.menu_icon && <span className="bs-page-icon"><AppIcon name={p.menu_icon} /></span>}
                 {p.menu_parent_id && <span className="bs-page-child-mark" aria-hidden="true">↳ </span>}
                 {p.title}
               </span>
