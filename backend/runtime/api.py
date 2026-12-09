@@ -300,6 +300,26 @@ def create_runtime_router(config: RuntimeConfig) -> APIRouter:
         except (RecordNotFound, PermissionDenied) as error:
             raise _not_found(error) from error
 
+    @router.get("/{entity}/{record_id}/history")
+    def record_history(
+        entity: str,
+        record_id: int,
+        response: Response,
+        limit: Annotated[int, Query(ge=1, le=100)] = 50,
+        offset: Annotated[int, Query(ge=0, le=5000)] = 0,
+        active: RuntimePrincipal = principal,
+    ) -> list[dict[str, Any]]:
+        _entity_or_404(blueprint, entity)
+        scope = _scope(blueprint, active, entity, Action.READ)
+        try:
+            entries, total = store.history(
+                entity, record_id, active, scope, limit=limit, offset=offset
+            )
+        except (RecordNotFound, PermissionDenied) as error:
+            raise _not_found(error) from error
+        response.headers["X-Total-Count"] = str(total)
+        return entries
+
     @router.patch("/{entity}/{record_id}")
     def update_record(
         entity: str,

@@ -1,6 +1,6 @@
 # Etap 9 — Business Modules & Template Library
 
-**Status:** w toku · **Bieżący podetap:** 9.8 — domknięcie modułu CRM. Implementacja 9.7 jest lokalnie ukończona; CI i przegląd PR pozostają zewnętrznym potwierdzeniem.
+**Status:** w toku · **Bieżący podetap:** 9.8 — domknięcie modułu CRM. Historia zmian CRUD jest zaimplementowana lokalnie; tagi i końcowy odbiór CRM pozostają otwarte.
 
 ## Kolejność prac
 
@@ -161,3 +161,14 @@
 - Integracja modułów z Runtime wymaga jawnego modelu ownership zmian, aby aktualizacja standardowego modułu nie nadpisywała konfiguracji klienta.
 - Własne rozszerzenia modułów i migracje danych nie mogą być sprowadzone do bezpiecznego manifestu bez osobnego kontraktu. Nie dodawać w tej iteracji wykonywalnych hooków.
 - Brak wdrożenia testowego i odbioru użytkownika oznacza, że etap nie jest ukończony po 9.1.
+
+## 9.8 — historia zmian Runtime (częściowo ukończone)
+
+- Runtime zapisuje zdarzenia `created`, `updated` i `deleted` do wewnętrznej tabeli `business_studio_record_audit`. Zdarzenie i CRUD są zatwierdzane w tej samej transakcji; awaria zapisu historii cofa również zmianę biznesową.
+- Historia przechowuje nazwę encji i rekord, czas, aktualny `RuntimePrincipal.user_id` i rolę, właściciela rekordu, zmienione pola oraz migawki przed/po. Aktualizacja zapisuje tylko różniące się pola. Zdarzenia CRUD z workflow przechodzą przez ten sam `RecordStore` i są audytowane.
+- `GET /api/runtime/{entity}/{record_id}/history` wymaga uprawnienia `READ` tej encji. Zakres `own` filtruje także historię po zapisanym właścicielu, również po usunięciu rekordu. Wyniki są stronicowane (maks. 100 na stronę; offset do 5000).
+- Migawki większe łącznie niż 64 KiB nie są obcinane: pola zmian zostają, obie migawki mają wartość `null`, a `snapshot_complete=false` sygnalizuje brak pełnych wartości.
+- `actor_user_id` jest identyfikatorem przekazanym przez bieżącą warstwę hosta, nie dowodem tożsamości konkretnej osoby. Wspólny token na rolę i brak pełnego SEC-02 pozostają ograniczeniem; wpisy nie rozwiązują ani nie zamykają SEC-02.
+- Dziennik nie ma jeszcze polityki retencji ani widoku historii w Builderze/CRM. Nie należy deklarować zgodności regulacyjnej ani gotowości produkcyjnej; trzeba określić retencję, backup i ochronę danych w Etapie 12.
+- Pola własne CRM korzystają z istniejącego edytora modelu danych jako zwykłe pola encji; aktualizacja modułu zachowuje dodane pola i kolejność. Nie ma osobnego typu pola własnego CRM.
+- Tagi pozostają otwarte. Blueprint nie ma obecnie typowanej relacji wiele-do-wielu; nie zapisujemy list tagów jako niezwalidowanego tekstu ani JSON w polu CRM.

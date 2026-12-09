@@ -35,6 +35,8 @@ from runtime.permissions import RuntimePrincipal
 from runtime.records import RecordStore
 from runtime.schema import (
     MIGRATION_TABLE,
+    RECORD_AUDIT_TABLE,
+    RECORD_AUDIT_TABLE_NAME,
     SchemaMigrationError,
     apply_schema,
     blueprint_fingerprint,
@@ -144,7 +146,12 @@ def test_metadata_maps_fields_and_relations(blueprint):
 def test_apply_schema_creates_tables_and_records_blueprint_hash(blueprint, engine):
     plan = apply_schema(engine, blueprint)
     assert set(plan.create_tables) == {"customer", "task"}
-    assert set(inspect(engine).get_table_names()) == {"customer", "task", MIGRATION_TABLE}
+    assert set(inspect(engine).get_table_names()) == {
+        "customer",
+        "task",
+        MIGRATION_TABLE,
+        RECORD_AUDIT_TABLE_NAME,
+    }
 
     ledger = Table(MIGRATION_TABLE, MetaData(), autoload_with=engine)
     with engine.connect() as connection:
@@ -1368,6 +1375,126 @@ def test_admin_can_link_any_existing_record_but_not_missing_one(blueprint, engin
     assert linked.status_code == 201
     assert linked.json()["customer_id"] == other["id"]
     assert missing.status_code == 422
+
+
+def test_runtime_history_tracks_crud_and_is_available_after_delete(blueprint, engine):
+    apply_schema(engine, blueprint)
+    owner = RuntimePrincipal(role="owner", user_id="u-1")
+    client = _relation_client(blueprint, engine, owner)
+
+    created = client.post("/api/runtime/task", json={"title": "Pierwotne"})
+    updated = client.patch(
+        f"/api/runtime/task/{created.json()['id']}", json={"title": "Zmienione"}
+    )
+    deleted = client.delete(f"/api/runtime/task/{created.json()['id']}")
+    history = client.get(f"/api/runtime/task/{created.json()['id']}/history")
+
+    assert created.status_code == 201
+    assert updated.status_code == 200
+    assert deleted.status_code == 204
+    assert history.status_code == 200
+    assert history.headers["X-Total-Count"] == "3"
+    entries = history.json()
+    assert [entry["event"] for entry in entries] == ["deleted", "updated", "created"]
+    assert all(entry["actor_user_id"] == "u-1" for entry in entries)
+    assert all("record_owner_id" not in entry for entry in entries)
+    assert entries[1]["changed_fields"] == ["title"]
+    assert entries[1]["before_values"] == {"title": "Pierwotne"}
+    assert entries[1]["after_values"] == {"title": "Zmienione"}
+
+
+def test_runtime_history_own_scope_does_not_expose_another_owner(blueprint, engine):
+    apply_schema(engine, blueprint)
+    admin = RuntimePrincipal(role="admin", user_id="u-admin")
+    store = RecordStore(blueprint, engine)
+    foreign = store.create("task", {"title": "Prywatne"}, admin)
+    client = _relation_client(
+        blueprint, engine, RuntimePrincipal(role="owner", user_id="u-1")
+    )
+
+    response = client.get(f"/api/runtime/task/{foreign['id']}/history")
+
+    assert response.status_code == 200
+    assert response.json() == []
+    assert response.headers["X-Total-Count"] == "0"
+
+    forbidden = _relation_client(
+        blueprint, engine, RuntimePrincipal(role="reader", user_id="u-reader")
+    ).get(f"/api/runtime/task/{foreign['id']}/history")
+    assert forbidden.status_code == 403
+
+
+def test_workflow_record_changes_are_audited(blueprint, engine):
+    from core.blueprint import CreateRecordStep
+
+    blueprint.workflows = [
+        Workflow(
+            id="create_task_for_audit",
+            name="Utwórz zadanie",
+            trigger=WorkflowTrigger(event="manual"),
+            steps=[
+                CreateRecordStep(
+                    type="create_record", entity="task", values={"title": "Z workflow"}
+                )
+            ],
+        )
+    ]
+    apply_schema(engine, blueprint)
+    admin = RuntimePrincipal(role="admin", user_id="u-admin")
+
+    WorkflowExecutor(blueprint, engine).dispatch(
+        "manual", None, None, admin, workflow_id="create_task_for_audit"
+    )
+    history, total = RecordStore(blueprint, engine).history(
+        "task", 1, admin, Scope.ALL
+    )
+
+    assert total == 1
+    assert history[0]["event"] == "created"
+    assert history[0]["actor_user_id"] == "u-admin"
+
+
+def test_record_and_audit_event_roll_back_together(blueprint, engine, monkeypatch):
+    apply_schema(engine, blueprint)
+    store = RecordStore(blueprint, engine)
+
+    def fail_audit(*_args, **_kwargs):
+        raise RuntimeError("synthetic audit storage failure")
+
+    monkeypatch.setattr(store, "_write_audit", fail_audit)
+    with pytest.raises(RuntimeError, match="synthetic audit storage failure"):
+        store.create("customer", {"name": "Nie zapisuj"}, RuntimePrincipal("admin", "u-1"))
+
+    with engine.connect() as connection:
+        records = connection.execute(select(store.metadata.tables["customer"])).all()
+        audit = connection.execute(select(RECORD_AUDIT_TABLE)).all()
+    assert records == []
+    assert audit == []
+
+
+def test_large_record_audit_marks_omitted_snapshot_explicitly(engine):
+    blueprint = Blueprint(
+        meta=BlueprintMeta(name="Duże pole"),
+        entities=[
+            Entity(
+                name="note",
+                label="Notatka",
+                fields=[EntityField(name="body", label="Treść", type=FieldType.LONG_TEXT)],
+            )
+        ],
+        roles=[Role(name="admin", label="Administrator", admin=True)],
+    )
+    apply_schema(engine, blueprint)
+    store = RecordStore(blueprint, engine)
+
+    store.create("note", {"body": "x" * (70 * 1024)}, RuntimePrincipal("admin", "u-1"))
+    history, total = store.history("note", 1, RuntimePrincipal("admin", "u-1"), Scope.ALL)
+
+    assert total == 1
+    assert history[0]["changed_fields"] == ["body"]
+    assert history[0]["before_values"] is None
+    assert history[0]["after_values"] is None
+    assert history[0]["snapshot_complete"] is False
 
 
 def test_workflow_create_cannot_link_unreadable_relation_target(blueprint, engine):

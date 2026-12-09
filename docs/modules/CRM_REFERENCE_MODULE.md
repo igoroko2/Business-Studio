@@ -22,12 +22,12 @@
 
 Wszystkie rekordy tego modułu używają zakresu `all` w granicach przypisanej roli. Nie ma jeszcze pełnego modelu indywidualnych kont, mapowania użytkownik–rola ani przydzielania rekordów do właściciela. Zakres `own` i indywidualna identyfikacja użytkowników pozostają nierozwiązane w SEC-02. Nie wystawiać tego modułu produkcyjnie do czasu wdrożenia i weryfikacji docelowego modelu tożsamości oraz uprawnień.
 
-`crm_activity` przechowuje aktywności wprowadzone przez użytkownika, a nie audyt zmian rekordów. `created_at`, `updated_at` i `created_by` są metadanymi Runtime; nie zapewniają historii poprzednich wartości.
+`crm_activity` przechowuje aktywności wprowadzone przez użytkownika, niezależnie od historii zmian rekordów. Runtime udostępnia teraz bazową historię CRUD per rekord: zdarzenie, pola zmienione, migawki przed/po (jeśli mieszczą się w limicie), czas, rolę i bieżący `RuntimePrincipal.user_id`. Historia respektuje uprawnienie odczytu encji oraz `own`. Nie jest to jeszcze audyt konkretnej osoby ani dziennik odporny na manipulację: ograniczenie SEC-02 pozostaje otwarte. W Builderze nie ma jeszcze widoku historii.
 
 ## Funkcje, których moduł obecnie nie zapewnia
 
-- tagi i konfigurowalne pola użytkownika;
-- dziennik zmian rekord po rekordzie ani automatyczna historia kontaktów;
+- tagi i osobny typ pola własnego CRM (dodatkowe pola można obecnie dodać przez ogólny edytor modelu danych);
+- widok historii zmian w ekranach CRM ani automatyczna historia kontaktów;
 - import/eksport CSV, XLSX i JSON;
 - przypisanie opiekuna do rekordu i zakres danych `own`;
 - powiadomienia i trwałe przypomnienia. Termin aktywności jest zapisany, ale moduł nie wysyła alertu;
