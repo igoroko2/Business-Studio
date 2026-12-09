@@ -1,0 +1,131 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+
+import { TemplateLibraryDialog } from "./TemplateLibraryDialog";
+import type { ProjectTemplateCatalog, ProjectTemplatePlan } from "./templates";
+
+const catalog: ProjectTemplateCatalog = {
+  templates: [{
+    manifest: {
+      template_version: 1,
+      id: "crm-services",
+      version: "1.0.0",
+      name: "CRM dla firmy usługowej",
+      description: "Firmy, kontakty, aktywności i szanse sprzedaży.",
+      category: "crm",
+      icon: "briefcase",
+      project_description: "Punkt startowy",
+      modules: [{ id: "business.crm", version: "1.0.0" }],
+    },
+    installable: true,
+    unavailable_reason: null,
+    module_count: 1,
+    entity_count: 4,
+    page_count: 5,
+    role_count: 3,
+    workflow_count: 0,
+    changes_data: false,
+  }],
+};
+
+const plan: ProjectTemplatePlan = {
+  template_id: "crm-services",
+  template_version: "1.0.0",
+  modules: [{ id: "business.crm", version: "1.0.0" }],
+  entities: ["crm_company", "crm_contact"],
+  pages: [{ id: "crm-dashboard", title: "Pulpit CRM" }],
+  roles: [{ name: "crm_manager", label: "Menedżer CRM" }],
+  workflow_count: 0,
+  changes_data: false,
+  creates_project: true,
+};
+
+describe("TemplateLibraryDialog", () => {
+  it("shows a pinned template scope and makes the new empty project behavior clear", () => {
+    const markup = renderToStaticMarkup(
+      <TemplateLibraryDialog
+        initialCatalog={catalog}
+        initialPlan={plan}
+        onClose={() => undefined}
+        onCreate={async () => undefined}
+      />,
+    );
+
+    expect(markup).toContain('role="dialog"');
+    expect(markup).toContain("Utwórz projekt z szablonu");
+    expect(markup).toContain("CRM dla firmy usługowej");
+    expect(markup).toContain("business.crm@1.0.0");
+    expect(markup).toContain("4 encji · 5 stron");
+    expect(markup).toContain("crm_company");
+    expect(markup).toContain("Pulpit CRM");
+    expect(markup).toContain("Menedżer CRM");
+    expect(markup).toContain("Szablon nie kopiuje rekordów ani sekretów");
+    expect(markup).toContain("nie zmienia wdrożonych aplikacji");
+    expect(markup).toContain('aria-pressed="true"');
+  });
+
+  it("clearly identifies unavailable template dependencies", () => {
+    const unavailableCatalog: ProjectTemplateCatalog = {
+      templates: [{
+        ...catalog.templates[0]!,
+        installable: false,
+        unavailable_reason: "Brak business.crm@1.0.0.",
+      }],
+    };
+    const markup = renderToStaticMarkup(
+      <TemplateLibraryDialog
+        initialCatalog={unavailableCatalog}
+        onClose={() => undefined}
+        onCreate={async () => undefined}
+      />,
+    );
+
+    expect(markup).toContain("Niedostępny");
+    expect(markup).toContain("Szablon jest chwilowo niedostępny");
+    expect(markup).toContain('disabled=""');
+  });
+});
+
+describe("template API client", () => {
+  it("creates projects by an exact template pin and keeps server errors readable", async () => {
+    const savedProject = {
+      project: {
+        id: "project-1",
+        name: "Firma testowa",
+        created_at: "2026-12-09T10:00:00Z",
+        updated_at: "2026-12-09T10:00:00Z",
+        revision: 1,
+        archived_at: null,
+      },
+      blueprint: { meta: { name: "Firma testowa" } },
+      template: { id: "crm-services", version: "1.0.0" },
+    };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ templates: catalog.templates }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(savedProject), { status: 201 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ detail: "Wymagana wersja modułu jest niedostępna." }), { status: 409 }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const { createProjectFromTemplate, fetchProjectTemplates } = await import("./templates");
+      await expect(fetchProjectTemplates()).resolves.toEqual(catalog);
+      await expect(createProjectFromTemplate("crm-services", "1.0.0", "Firma testowa"))
+        .resolves.toMatchObject({
+          project: { id: "project-1", revision: 1 },
+          template: { id: "crm-services", version: "1.0.0" },
+        });
+      await expect(createProjectFromTemplate("crm-services", "1.0.0", "Firma testowa"))
+        .rejects.toThrow("Wymagana wersja modułu jest niedostępna.");
+      expect(fetchMock).toHaveBeenLastCalledWith("/api/projects/from-template", expect.objectContaining({
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          template_id: "crm-services",
+          template_version: "1.0.0",
+          project_name: "Firma testowa",
+        }),
+      }));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

@@ -25,6 +25,8 @@ import { WorkflowPanel } from "./WorkflowPanel";
 import { RolesPanel } from "./RolesPanel";
 import { ThemePanel } from "./ThemePanel";
 import { ModuleCatalogPanel } from "./ModuleCatalogPanel";
+import { TemplateLibraryDialog } from "./TemplateLibraryDialog";
+import { createProjectFromTemplate } from "./templates";
 import { installModule as installModuleToProject, type ModuleInstallConfiguration } from "./modules";
 import { PropertiesPanel } from "./PropertiesPanel";
 import { ProjectHistoryDialog } from "./ProjectHistoryDialog";
@@ -73,6 +75,7 @@ export function Builder({ initial }: { initial?: Blueprint }) {
     initial ? "saved" : "loading",
   );
   const [showCreateProject, setShowCreateProject] = useState(false);
+  const [showTemplateLibrary, setShowTemplateLibrary] = useState(false);
   const [showProjectHistory, setShowProjectHistory] = useState(false);
   const [historyProject, setHistoryProject] = useState<ProjectSummary | null>(null);
   const [projectRevisions, setProjectRevisions] = useState<ProjectRevision[] | null>(null);
@@ -437,6 +440,29 @@ export function Builder({ initial }: { initial?: Blueprint }) {
     }
   }
 
+  async function submitCreateTemplate(templateId: string, version: string, projectName: string) {
+    setWorkspaceError(null);
+    try {
+      const created = await createProjectFromTemplate(templateId, version, projectName);
+      revisionsRef.current.set(created.project.id, created.project.revision);
+      activeProjectRef.current = created.project;
+      setProjects((current) => [
+        created.project,
+        ...current.filter((project) => project.id !== created.project.id),
+      ]);
+      setActiveProject(created.project);
+      setBaselineEntities(created.blueprint.entities);
+      dispatch({ type: "load", blueprint: created.blueprint });
+      setSaveError(null);
+      setSaveStatus("saved");
+      setShowTemplateLibrary(false);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      setWorkspaceError(message);
+      throw new Error(message);
+    }
+  }
+
   async function reloadServerVersion() {
     const currentProject = activeProjectRef.current;
     if (!currentProject) return;
@@ -651,9 +677,14 @@ export function Builder({ initial }: { initial?: Blueprint }) {
               </ul>
             </section>
           )}
-          <button type="button" className="bs-primary" onClick={() => beginCreateProject()}>
-            Utwórz projekt
-          </button>
+          <div className="bs-project-home-actions">
+            <button type="button" className="bs-primary" onClick={() => beginCreateProject()}>
+              Pusty projekt
+            </button>
+            <button type="button" onClick={() => setShowTemplateLibrary(true)}>
+              Utwórz z szablonu
+            </button>
+          </div>
         </main>
         {showCreateProject && (
           <ProjectDialog
@@ -662,6 +693,12 @@ export function Builder({ initial }: { initial?: Blueprint }) {
             onCancel={() => setShowCreateProject(false)}
             onSubmit={() => void submitCreateProject()}
             busy={workspaceLoading}
+          />
+        )}
+        {showTemplateLibrary && (
+          <TemplateLibraryDialog
+            onClose={() => setShowTemplateLibrary(false)}
+            onCreate={submitCreateTemplate}
           />
         )}
       </div>

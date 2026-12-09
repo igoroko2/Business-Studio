@@ -69,6 +69,22 @@
 - Pozostają ostrzeżenia deprecacyjne OpenTelemetry, Starlette/httpx oraz komunikat Vite o CJS API.
 - Nie wykonano CI, testu na Raspberry Pi ani ręcznego odbioru w przeglądarce. Docker/Act nie są dostępne lokalnie; PR/CI wymagają wypchniętej gałęzi i działania GitHub Actions.
 
+## 9.5 — biblioteka szablonów i nowy projekt
+
+- Dodano ścisłe manifesty szablonów JSON. Każdy szablon wskazuje dokładne wersje modułów, motyw i metadane; nie przyjmuje rekordów, sekretów ani własnego wykonywalnego kodu.
+- Dodano katalog, widok szczegółów i plan instalacji. Przed utworzeniem Builder pokazuje dokładne piny modułów, liczbę i listę encji, stron i ról oraz liczbę workflow. Brak lub niezgodność przypiętej zależności oznacza stan niedostępny i blokuje utworzenie.
+- Manifest `crm-services@1.0.0` przypina `business.crm@1.0.0`. Utworzenie z niego przez Builder zapisuje nowy projekt z rewizją 1, prawidłowym motywem i walidowalnym Blueprintem. Aktywacja projektu następuje dopiero po otrzymaniu zapisanego projektu.
+- Katalog jest dostępny z ekranu startowego Buildera przez „Utwórz z szablonu”; użytkownik może też wybrać pusty projekt. Widok katalogu ma stany ładowania, błędu z ponowieniem, pustego katalogu i niedostępnych zależności.
+- Utworzenie projektu nie kopiuje rekordów ani sekretów i nie modyfikuje innych szkiców, wdrożeń ani baz klientów. Źródłem szablonów są wyłącznie dołączone, zaufane manifesty repozytorium; dodanie szablonu w interfejsie i import/eksport są zakresem 9.6.
+- Etap 9.5 nie zmienia udokumentowanych ograniczeń CRM 9.4: model użytkowników/`own`, pola własne, audyt zmian, import danych oraz przypomnienia trwałej kolejki pozostają niezaimplementowane.
+
+### Weryfikacja 9.5 (lokalna, Windows)
+
+- Vitest: **210 passed** w 29 plikach.
+- TypeScript wszystkich czterech projektów, produkcyjne buildy Buildera i Runtime UI, Ruff i `git diff --check` — zaliczone.
+- Pełny backend: **268 passed, 5 skipped**; pominięte testy wymagają `TEST_DATABASE_URL` dla PostgreSQL. API test szablonów: **4 passed**.
+- GitHub PR/CI, ręczny odbiór przeglądarkowy i test fizycznego Raspberry Pi nie wykonane. Użytkownik klika UI samodzielnie; Docker/Act nie są dostępne w tym środowisku.
+
 ### Weryfikacja 9.1
 
 - `pytest backend/tests/test_modules.py backend/tests/test_foundation.py -q`: **32 passed**.
