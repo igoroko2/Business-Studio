@@ -29,12 +29,24 @@ def test_synthetic_crm_project_runs_in_an_isolated_preview(tmp_path):
             "event": "manual",
             "parameters": [{"name": "status", "label": "Status", "type": "text"}],
         },
-        "steps": [{
-            "type": "set_variable",
-            "name": "result",
-            "value": {"ref": "trigger.params.status"},
-        }],
-        "outputs": [{"name": "result", "label": "Status", "value_type": "text"}],
+        "steps": [
+            {"type": "query_records", "entity": "klient", "variable": "clients", "limit": 100},
+            {
+                "type": "set_variable",
+                "name": "result",
+                "value": {"ref": "trigger.params.status"},
+            },
+        ],
+        "outputs": [
+            {"name": "result", "label": "Status", "value_type": "text"},
+            {
+                "name": "clients",
+                "label": "Klienci",
+                "value_type": "records",
+                "entity": "klient",
+                "fields": ["nazwa", "status"],
+            },
+        ],
     }]
 
     preview_root = tmp_path / "previews"
@@ -196,7 +208,17 @@ def test_synthetic_crm_project_runs_in_an_isolated_preview(tmp_path):
             )
             assert status == 200
             assert workflow["status"] == "success"
-            assert workflow["outputs"] == {"result": "aktywny"}
+            assert workflow["outputs"]["result"] == "aktywny"
+            assert workflow["outputs"]["clients"] == {
+                "records": [
+                    {
+                        "id": record_id,
+                        "nazwa": "Syntetyczna Firma Testowa",
+                        "status": "aktywny",
+                    }
+                ],
+                "truncated": False,
+            }
 
             status, _ = request_json(
                 "POST",
