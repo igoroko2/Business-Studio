@@ -263,7 +263,9 @@ Endpoint przyjmuje wyłącznie `POST /api/runtime/webhooks/<webhook_id>` z
 `A-Z a-z 0-9 . _ ~ : -`), znacznikiem czasu w sekundach Unix w
 `X-Business-Studio-Timestamp` i podpisem
 `X-Business-Studio-Signature: sha256=<hex HMAC-SHA256>`. Podpis oblicz dla dokładnych bajtów
-żądania jako HMAC-SHA256(secret, `timestamp + "." + raw_body`). Okno czasu wynosi domyślnie
+żądania jako HMAC-SHA256(secret, `timestamp + "." + idempotency_key + "." + raw_body`).
+Klucz idempotencji jest częścią podpisu, więc nie można zmienić go przy ponowieniu
+przechwyconego żądania. Okno czasu wynosi domyślnie
 300 sekund (konfigurowalne 30–3600), treść jest ograniczona do 1 MiB, a żądanie może
 zawierać tylko zadeklarowane parametry workflow. Ten endpoint jako jedyny pomija token
 Bearer — pozostałe ścieżki Runtime nadal go wymagają. Historia dostarczeń jest dostępna

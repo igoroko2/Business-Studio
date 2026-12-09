@@ -105,7 +105,7 @@ def webhook_blueprint() -> Blueprint:
 
 def signed_headers(body: bytes, *, delivery_key: str = "delivery-1", timestamp: int | None = None):
     timestamp = int(time.time()) if timestamp is None else timestamp
-    signed = str(timestamp).encode("ascii") + b"." + body
+    signed = str(timestamp).encode("ascii") + b"." + delivery_key.encode("ascii") + b"." + body
     signature = hmac.new(SECRET.encode(), signed, hashlib.sha256).hexdigest()
     return {
         "content-type": "application/json",
@@ -244,6 +244,14 @@ def test_webhook_rejects_bad_signature_stale_timestamp_and_unknown_payload(
         bad_signature["x-business-studio-signature"] = "sha256=" + "0" * 64
         assert client.post(
             f"/api/runtime/webhooks/{WEBHOOK_ID}", content=body, headers=bad_signature
+        ).status_code == 401
+
+        changed_delivery_key = signed_headers(body, delivery_key="original-key")
+        changed_delivery_key["idempotency-key"] = "replacement-key"
+        assert client.post(
+            f"/api/runtime/webhooks/{WEBHOOK_ID}",
+            content=body,
+            headers=changed_delivery_key,
         ).status_code == 401
 
         old_timestamp = int(time.time()) - 3601

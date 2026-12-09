@@ -219,7 +219,13 @@ class InboundWebhookReceiver:
             current = current.replace(tzinfo=UTC)
         if abs(current.timestamp() - timestamp) > config.timestamp_tolerance_seconds:
             raise WebhookRequestError(401, "Podpis webhooka wygasł.")
-        signed = timestamp_header.encode("ascii") + b"." + raw_body
+        signed = (
+            timestamp_header.encode("ascii")
+            + b"."
+            + idempotency_key.encode("ascii")
+            + b"."
+            + raw_body
+        )
         expected = hmac.new(
             config.secret.get_secret_value().encode("utf-8"), signed, hashlib.sha256
         ).hexdigest()
