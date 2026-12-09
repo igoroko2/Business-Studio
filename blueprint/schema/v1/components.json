@@ -89,7 +89,8 @@
           "options": ["primary", "secondary", "danger"]
         },
         "action": { "type": "string", "label": "Akcja", "group": "Akcje", "default": "" },
-        "workflow_id": { "type": "workflow", "label": "Workflow ręczny", "group": "Akcje" }
+        "workflow_id": { "type": "workflow", "label": "Workflow ręczny", "group": "Akcje" },
+        "workflow_bindings": { "type": "workflow_bindings", "label": "Parametry z formularza", "group": "Akcje" }
       }
     },
     {
@@ -98,6 +99,9 @@
       "container": false,
       "props": {
         "entity": { "type": "entity", "label": "Encja", "group": "Dane" },
+        "data_source": { "type": "enum", "label": "Źródło danych", "group": "Dane", "default": "entity", "options": ["entity", "workflow_output"] },
+        "workflow_id": { "type": "workflow", "label": "Workflow ręczny", "group": "Dane" },
+        "workflow_output": { "type": "string", "label": "Kolekcja rekordów", "group": "Dane" },
         "columns": { "type": "field_list", "label": "Kolumny", "group": "Dane" },
         "page_size": { "type": "number", "label": "Wierszy na stronie", "group": "Dane", "default": 25 },
         "searchable": { "type": "boolean", "label": "Wyszukiwanie", "group": "Dane", "default": true },
@@ -127,6 +131,9 @@
       "container": false,
       "props": {
         "entity": { "type": "entity", "label": "Encja" },
+        "data_source": { "type": "enum", "label": "Źródło danych", "group": "Dane", "default": "entity", "options": ["entity", "workflow_output"] },
+        "workflow_id": { "type": "workflow", "label": "Workflow ręczny", "group": "Dane" },
+        "workflow_output": { "type": "string", "label": "Kolekcja rekordów", "group": "Dane" },
         "kind": {
           "type": "enum",
           "label": "Rodzaj",

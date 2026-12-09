@@ -6,11 +6,11 @@
  * czy węzły są klikalne (tryb edycji).
  */
 
-import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
-import type { Entity, EntityField, ResponsiveLayout, ViewNode, Workflow, WorkflowOutputValue, WorkflowParameter } from "./blueprint";
+import type { Entity, EntityField, ResponsiveLayout, ViewNode, Workflow, WorkflowOutputValue, WorkflowParameter, WorkflowRecordCollectionValue } from "./blueprint";
 import { aggregate, buildRelationLookupRequests, groupAggregate, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, tableFilterConfig, type Aggregate, type DataPage, type DataRecord, type DataSource, type RecordHistoryPage } from "./data";
-import { initialFormFieldValue, mergeUntouchedFormValues, resolveFormWorkflowDefaults } from "./formBindings";
+import { initialFormFieldValue, mergeUntouchedFormValues, resolveFormWorkflowDefaults, resolveWorkflowFormInputs, type WorkflowInputBindings } from "./formBindings";
 
 const EMPTY_COLUMNS: string[] = [];
 const EMPTY_RECORDS: DataRecord[] = [];
@@ -22,6 +22,9 @@ export interface RenderContext {
   workflows?: Workflow[];
   /** Response-only values from explicit admin-run workflow outputs; never loaded from run history. */
   workflowOutputs?: Record<string, Record<string, WorkflowOutputValue>>;
+  /** Current unsaved values of forms on the rendered page, scoped to this RenderView. */
+  formValues?: Record<string, Record<string, unknown>>;
+  onFormValuesChange?: (formId: string, values: Record<string, unknown>) => void;
   /** Tryb edycji: węzły można zaznaczać (Canvas). W aplikacji klienta wyłączony. */
   editing?: boolean;
   /** Runtime udostępnia interakcje i zapis; Canvas pozostaje podglądem projektu. */
@@ -52,6 +55,18 @@ function boundedNumber(node: ViewNode, name: string, fallback: number, min: numb
     : fallback;
 }
 
+function workflowRecordCollection(value: WorkflowOutputValue | undefined): WorkflowRecordCollectionValue | undefined {
+  if (!value || typeof value !== "object" || !("records" in value) || !Array.isArray(value.records) ||
+      typeof value.truncated !== "boolean" || value.records.length > 100) return undefined;
+  const records = value.records.filter((record) =>
+    Boolean(record) && typeof record === "object" && Number.isSafeInteger(record.id) && record.id > 0 &&
+    Object.values(record).every((cell) => cell === null || typeof cell === "string" || typeof cell === "boolean" ||
+      (typeof cell === "number" && Number.isFinite(cell))),
+  );
+  if (records.length !== value.records.length) return undefined;
+  return value;
+}
+
 export function snapCanvasDimension(value: number, step: number, min: number, max: number, snap: boolean): number {
   const rounded = snap ? Math.round(value / step) * step : Math.round(value);
   return Math.max(min, Math.min(max, rounded));
@@ -77,7 +92,7 @@ function renderLeaf(node: ViewNode, ctx: RenderContext): ReactNode {
         const output = typeof workflowId === "string" && typeof outputName === "string"
           ? ctx.workflowOutputs?.[workflowId]?.[outputName]
           : undefined;
-        content = output === undefined || output === null
+        content = output === undefined || output === null || typeof output === "object"
           ? (ctx.mode === "builder" ? "Wynik pojawi się po uruchomieniu workflow." : "—")
           : String(output);
       }
@@ -108,6 +123,11 @@ function ButtonView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
   const workflowId = node.props?.workflow_id;
   const workflow = ctx.workflows?.find((item) => item.id === workflowId && item.trigger.event === "manual");
   const parameters = workflow?.trigger.parameters ?? [];
+  const bindings = node.props?.workflow_bindings as WorkflowInputBindings | undefined;
+  const unboundParameters = parameters.filter((parameter) => {
+    const binding = bindings?.[parameter.name];
+    return !binding || typeof binding.form_id !== "string" || typeof binding.field !== "string";
+  });
   const hasConfiguredAction = node.props?.action === "run_workflow" &&
     typeof workflowId === "string" && workflowId.trim().length > 0 && Boolean(ctx.onAction);
   const enabled = ctx.mode === "runtime" && hasConfiguredAction;
@@ -119,8 +139,13 @@ function ButtonView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
       setError("Przycisk nie ma prawidłowo skonfigurowanego workflow.");
       return;
     }
-    if (parameters.length > 0 && values === undefined) {
-      setParameterValues(Object.fromEntries(parameters.map((parameter) => [
+    const boundInputs = resolveWorkflowFormInputs(parameters, bindings, ctx.formValues ?? {});
+    if (boundInputs.missingRequired.length > 0) {
+      setError(`Uzupełnij wymagane pola formularza powiązane z parametrami: ${boundInputs.missingRequired.join(", ")}.`);
+      return;
+    }
+    if (unboundParameters.length > 0 && values === undefined) {
+      setParameterValues(Object.fromEntries(unboundParameters.map((parameter) => [
         parameter.name,
         parameter.type === "boolean" ? false : "",
       ])));
@@ -130,7 +155,7 @@ function ButtonView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
     setBusy(true);
     setError(null);
     try {
-      await ctx.onAction(workflowId, values);
+      await ctx.onAction(workflowId, { ...boundInputs.values, ...values });
       setParametersOpen(false);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
@@ -159,7 +184,7 @@ function ButtonView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
           aria-label="Parametry uruchomienia workflow"
           onSubmit={(event) => void submitParameters(event)}
         >
-          {parameters.map((parameter) => (
+          {unboundParameters.map((parameter) => (
             <label key={parameter.name} className="bs-field">
               <span>{parameter.label}</span>
               {parameter.type === "boolean" ? (
@@ -201,6 +226,16 @@ function ButtonView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
 
 function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactNode {
   const entity = prop(node, "entity", "");
+  const workflowOutputSource = prop<string>(node, "data_source", "entity") === "workflow_output";
+  const workflowId = node.props?.workflow_id;
+  const workflowOutputName = node.props?.workflow_output;
+  const workflowValue = typeof workflowId === "string" && typeof workflowOutputName === "string"
+    ? ctx.workflowOutputs?.[workflowId]?.[workflowOutputName]
+    : undefined;
+  const workflowCollection = workflowOutputSource ? workflowRecordCollection(workflowValue) : undefined;
+  const sourceRecords = workflowOutputSource
+    ? (workflowCollection?.records as DataRecord[] | undefined) ?? EMPTY_RECORDS
+    : ctx.data.list(entity);
   const columns = prop<string[]>(node, "columns", EMPTY_COLUMNS);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(0);
@@ -270,7 +305,7 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   const configuredSortOrder = prop<"asc" | "desc">(node, "sort_order", "asc");
   const sortField = sortOverride?.field ?? configuredSortField;
   const sortOrder = sortOverride?.order ?? configuredSortOrder;
-  const queryPage = ctx.mode === "runtime" ? ctx.data.queryPage : undefined;
+  const queryPage = ctx.mode === "runtime" && !workflowOutputSource ? ctx.data.queryPage : undefined;
   const rawPageSize = prop(node, "page_size", 25);
   const pageSize = typeof rawPageSize === "number" && Number.isFinite(rawPageSize)
     ? Math.max(1, Math.min(200, Math.floor(rawPageSize)))
@@ -342,7 +377,7 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
     pageSize,
   ]);
 
-  const filtered = queryPage || requiredFilterMissing ? [] : queryTableRecords(ctx.data.list(entity), {
+  const filtered = queryPage || requiredFilterMissing ? [] : queryTableRecords(sourceRecords, {
     columns,
     filterField,
     ...activeFilter,
@@ -353,7 +388,7 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const activePage = Math.min(page, pageCount - 1);
   const rows = queryPage ? (serverPage?.records ?? EMPTY_RECORDS) : filtered.slice(activePage * pageSize, (activePage + 1) * pageSize);
-  const hasRowActions = ctx.mode === "runtime" && Boolean(ctx.onUpdate || ctx.onDelete || ctx.onHistory);
+  const hasRowActions = !workflowOutputSource && ctx.mode === "runtime" && Boolean(ctx.onUpdate || ctx.onDelete || ctx.onHistory);
   const relationColumns = columns.filter((column) =>
     entityDefinition?.fields.some((field) => field.name === column && field.type === "relation"),
   );
@@ -445,7 +480,9 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
 
   const resultSummary = queryPage && serverLoading && !serverPage
     ? "Ładowanie wyników…"
-    : total === 0
+    : workflowOutputSource && !workflowCollection
+      ? "Oczekiwanie na workflow"
+      : total === 0
       ? "0 rekordów"
       : `${firstResult}–${lastResult} z ${total} rekordów`;
   function sortByColumn(field: string) {
@@ -461,7 +498,13 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
     : queryPage && serverLoading && !serverPage
       ? "Ładowanie rekordów…"
       : total === 0
-        ? "Brak pasujących rekordów."
+        ? workflowOutputSource && !workflowCollection
+          ? "Dane pojawią się po ręcznym uruchomieniu workflow."
+          : workflowOutputSource && workflowCollection?.records.length === 0
+            ? "Workflow nie zwrócił rekordów."
+            : sourceRecords.length > 0
+              ? "Brak pasujących rekordów."
+              : "Brak rekordów."
         : "Brak rekordów.";
   return (
     <div className="bs-table-wrap">
@@ -501,8 +544,8 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
               const sortable = entityDefinition?.fields.find((field) => field.name === col)?.type !== "tags";
               const ariaSort = selected ? (sortOrder === "asc" ? "ascending" : "descending") : "none";
               return (
-                <th key={col} aria-sort={queryPage ? ariaSort : undefined}>
-                  {queryPage && sortable ? (
+                <th key={col} aria-sort={queryPage || workflowOutputSource ? ariaSort : undefined}>
+                  { (queryPage || workflowOutputSource) && sortable ? (
                     <button className="bs-table-sort" type="button" onClick={() => sortByColumn(col)}>
                       {label}<span aria-hidden="true">{selected ? (sortOrder === "asc" ? " ↑" : " ↓") : " ↕"}</span>
                     </button>
@@ -554,6 +597,7 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
       <div className="bs-table-summary" role="status" aria-live="polite" aria-atomic="true">
         {resultSummary}
       </div>
+      {workflowCollection?.truncated && <small role="status">Wyniki ograniczono do 100 rekordów lub limitu odpowiedzi.</small>}
       {pageCount > 1 && (
         <nav className="bs-table-pagination" aria-label="Stronicowanie tabeli">
           <button type="button" disabled={activePage === 0} onClick={() => { setEditingId(null); setPage(activePage - 1); }}>Poprzednia</button>
@@ -840,6 +884,10 @@ function FormView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
   const runtime = ctx.mode === "runtime";
 
   useEffect(() => {
+    ctx.onFormValuesChange?.(node.id, values);
+  }, [ctx.onFormValuesChange, node.id, values]);
+
+  useEffect(() => {
     setValues((current) => mergeUntouchedFormValues(current, fields, touchedFields, definition, workflowDefaults));
   }, [fields, definition, workflowDefaults, touchedFields]);
 
@@ -856,10 +904,12 @@ function FormView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
     setError(null);
     try {
       await ctx.onSubmit(entity, values);
-      setValues(Object.fromEntries(fields.map((name) => {
+      const resetValues = Object.fromEntries(fields.map((name) => {
         const field = definition?.fields.find((item) => item.name === name);
         return [name, workflowDefaults[name] ?? initialFormFieldValue(field)];
-      })));
+      }));
+      setValues(resetValues);
+      ctx.onFormValuesChange?.(node.id, resetValues);
       setTouchedFields(new Set());
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
@@ -903,7 +953,9 @@ function FormView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
                 : undefined}
               onChange={(value) => {
                 setTouchedFields((current) => new Set(current).add(name));
-                setValues((current) => ({ ...current, [name]: value }));
+                const nextValues = { ...values, [name]: value };
+                setValues(nextValues);
+                ctx.onFormValuesChange?.(node.id, nextValues);
               }}
             />
           </label>
@@ -1440,23 +1492,37 @@ function PieChart({ groups }: { groups: ChartGroup[] }): ReactNode {
 
 function ChartView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactNode {
   const entity = prop(node, "entity", "");
+  const workflowOutputSource = prop<string>(node, "data_source", "entity") === "workflow_output";
+  const workflowId = node.props?.workflow_id;
+  const workflowOutputName = node.props?.workflow_output;
+  const workflowValue = typeof workflowId === "string" && typeof workflowOutputName === "string"
+    ? ctx.workflowOutputs?.[workflowId]?.[workflowOutputName]
+    : undefined;
+  const workflowCollection = workflowOutputSource ? workflowRecordCollection(workflowValue) : undefined;
+  const sourceRecords = workflowOutputSource
+    ? (workflowCollection?.records as DataRecord[] | undefined) ?? EMPTY_RECORDS
+    : ctx.data.list(entity);
   const groupBy = prop(node, "group_by", "");
   const valueField = prop<string | undefined>(node, "value_field", undefined);
   const aggregateKind = prop<Aggregate>(node, "aggregate", valueField ? "sum" : "count");
   const configuredKind = prop<string>(node, "kind", "bar");
   const kind: ChartKind = configuredKind === "line" || configuredKind === "pie" ? configuredKind : "bar";
-  const groups = groupBy ? groupAggregate(ctx.data.list(entity), groupBy, aggregateKind, valueField) : [];
+  const groups = groupBy ? groupAggregate(sourceRecords, groupBy, aggregateKind, valueField) : [];
   const label = kind === "line" ? "liniowy" : kind === "pie" ? "kołowy" : "słupkowy";
   const hasNegativePieValue = kind === "pie" && groups.some((group) => group.value < 0);
   const hasPositivePieValue = groups.some((group) => group.value > 0);
   let emptyMessage = "";
-  if (!groupBy || groups.length === 0) emptyMessage = "Brak danych do wyświetlenia.";
+  if (workflowOutputSource && !workflowCollection) emptyMessage = "Dane pojawią się po ręcznym uruchomieniu workflow.";
+  else if (!groupBy || groups.length === 0) emptyMessage = workflowOutputSource && workflowCollection?.records.length === 0
+    ? "Workflow nie zwrócił rekordów."
+    : "Brak danych do wyświetlenia.";
   else if (hasNegativePieValue) emptyMessage = "Wykres kołowy wymaga wartości nieujemnych; wybierz wykres słupkowy lub liniowy dla danych ujemnych.";
   else if (kind === "pie" && !hasPositivePieValue) emptyMessage = "Brak dodatnich wartości do wyświetlenia.";
 
   return (
     <div className={`bs-chart bs-chart-${kind}`} data-chart-kind={kind}>
       {emptyMessage ? <ChartEmptyState>{emptyMessage}</ChartEmptyState> : kind === "line" ? <LineChart groups={groups} /> : kind === "pie" ? <PieChart groups={groups} /> : <BarChart groups={groups} />}
+      {workflowCollection?.truncated && <small role="status">Wyniki ograniczono do 100 rekordów lub limitu odpowiedzi.</small>}
       <ul className="bs-chart-sr-only" aria-label={`Dane wykresu ${label}`}>
         {groups.map((group) => <li key={group.key}>{`${group.key}: ${formatChartValue(group.value)}`}</li>)}
       </ul>
@@ -1701,6 +1767,23 @@ export function RenderNode({ node, ctx }: { node: ViewNode; ctx: RenderContext }
 }
 
 /** Renderuje całą stronę (korzeń drzewa). */
-export function RenderView({ root, ctx }: { root: ViewNode; ctx: RenderContext }): ReactNode {
-  return <RenderNode node={root} ctx={ctx} />;
+export function RenderView({ root, ctx, scopeKey }: { root: ViewNode; ctx: RenderContext; scopeKey?: string }): ReactNode {
+  return <RenderViewPage key={scopeKey ?? root.id} root={root} ctx={ctx} />;
+}
+
+function RenderViewPage({ root, ctx }: { root: ViewNode; ctx: RenderContext }): ReactNode {
+  const [formValues, setFormValues] = useState<Record<string, Record<string, unknown>>>({});
+  const onFormValuesChange = useCallback((formId: string, values: Record<string, unknown>) => {
+    setFormValues((current) => {
+      const previous = current[formId];
+      const same = previous && Object.keys(values).length === Object.keys(previous).length &&
+        Object.entries(values).every(([name, value]) => Object.is(previous[name], value));
+      return same ? current : { ...current, [formId]: values };
+    });
+  }, []);
+  const pageContext = useMemo(
+    () => ({ ...ctx, formValues, onFormValuesChange }),
+    [ctx, formValues, onFormValuesChange],
+  );
+  return <RenderNode node={root} ctx={pageContext} />;
 }

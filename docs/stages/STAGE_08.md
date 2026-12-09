@@ -1,6 +1,6 @@
 # Etap 8 — Professional Builder & UI/UX
 
-**Status:** PR #28–#52 są scalone do `main`; `origin/main` wskazuje `b2321e5`. PR #42 dodaje typowane daty ISO jako wyniki workflow/formularzy, #43 agregacje wykresów, #44 ochronę przed usuwaniem używanych schematów, #45 powiązania wyników workflow z tabelami i wykresami, #46–#48 usprawnienia publikowania, ostrzeżenia zakresu `own` i akcji formularzy, a #49–#52 historię workflow oraz sterowanie krokami. GitHub obecnie nie pokazuje otwartych PR-ów. Etap 8 nie jest ukończony: brakuje ręcznego odbioru UI i scenariuszy użytkowych/wdrożeniowych oraz testu na fizycznym Raspberry Pi. Nie deklarujemy ich jako wykonanych bez potwierdzenia.
+**Status:** PR #28–#52 są scalone do `main`; ostatnio pobrany `origin/main` wskazuje `efe85ba`. PR #42 dodaje typowane daty ISO jako wyniki workflow/formularzy, #43 agregacje wykresów, #44 ochronę przed usuwaniem używanych schematów, #45 powiązania wyników workflow z tabelami i wykresami, #46–#48 usprawnienia publikowania, ostrzeżenia zakresu `own` i akcji formularzy, a #49–#52 historię workflow oraz sterowanie krokami. Etap 8 nie jest ukończony: brakuje ręcznego odbioru UI i scenariuszy użytkowych/wdrożeniowych oraz testu na fizycznym Raspberry Pi. Nie deklarujemy ich jako wykonanych bez potwierdzenia.
 
 ## 1. Cel i granice
 

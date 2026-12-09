@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { SampleDataSource } from "./data";
 import { RenderView, snapCanvasDimension } from "./render";
-import type { ViewNode } from "./blueprint";
+import type { Entity, ViewNode } from "./blueprint";
 
 describe("layout rendered from Blueprint", () => {
   it("renders tag lists as bounded, accessible form controls", () => {
@@ -164,6 +164,151 @@ describe("layout rendered from Blueprint", () => {
     expect(html).toContain('class="bs-chart-point"');
     expect(html).toContain("Sty");
     expect(html).toContain("Lut: 20");
+  });
+
+  it("renders a table from a declared workflow collection rather than querying the entity", () => {
+    const root: ViewNode = {
+      id: "workflow-table",
+      type: "table",
+      props: {
+        entity: "customers",
+        columns: ["name", "amount"],
+        data_source: "workflow_output",
+        workflow_id: "list_customers",
+        workflow_output: "customers",
+        page_size: 10,
+      },
+      children: [],
+    };
+    const entity: Entity = {
+      name: "customers",
+      label: "Klienci",
+      fields: [
+        { name: "name", label: "Nazwa", type: "text" },
+        { name: "amount", label: "Kwota", type: "decimal" },
+      ],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{
+          data: new SampleDataSource([entity]),
+          entities: [entity],
+          workflows: [{
+            id: "list_customers",
+            name: "Lista klientów",
+            trigger: { event: "manual" },
+            steps: [{ type: "query_records", entity: "customers", variable: "customers" }],
+            outputs: [{ name: "customers", label: "Klienci", value_type: "records", entity: "customers", fields: ["name", "amount"] }],
+          }],
+          workflowOutputs: {
+            list_customers: {
+              customers: {
+                records: [
+                  { id: 21, name: "Acme", amount: 125.5 },
+                  { id: 22, name: "Northwind", amount: 300 },
+                ],
+                truncated: true,
+              },
+            },
+          },
+          mode: "runtime",
+        }}
+      />,
+    );
+
+    expect(html).toContain("Acme");
+    expect(html).toContain("Northwind");
+    expect(html).toContain("Wyniki ograniczono do 100 rekordów lub limitu odpowiedzi.");
+    expect(html).not.toContain("Nazwa 1");
+  });
+
+  it("shows a clear empty state until a workflow collection is returned", () => {
+    const root: ViewNode = {
+      id: "workflow-chart",
+      type: "chart",
+      props: {
+        entity: "customers",
+        group_by: "status",
+        value_field: "amount",
+        aggregate: "sum",
+        data_source: "workflow_output",
+        workflow_id: "list_customers",
+        workflow_output: "customers",
+      },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{ data: new SampleDataSource([]), entities: [], mode: "runtime" }}
+      />,
+    );
+    expect(html).toContain("Dane pojawią się po ręcznym uruchomieniu workflow.");
+  });
+
+  it("aggregates a chart from the workflow collection bound in the Builder", () => {
+    const root: ViewNode = {
+      id: "workflow-chart",
+      type: "chart",
+      props: {
+        entity: "customers",
+        group_by: "status",
+        value_field: "amount",
+        aggregate: "sum",
+        data_source: "workflow_output",
+        workflow_id: "list_customers",
+        workflow_output: "customers",
+      },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{
+          data: new SampleDataSource([]),
+          entities: [],
+          workflowOutputs: {
+            list_customers: {
+              customers: {
+                records: [
+                  { id: 1, status: "Aktywny", amount: 25 },
+                  { id: 2, status: "Aktywny", amount: 15 },
+                  { id: 3, status: "Nowy", amount: 10 },
+                ],
+                truncated: false,
+              },
+            },
+          },
+          mode: "runtime",
+        }}
+      />,
+    );
+
+    expect(html).toContain('<span class="bs-chart-key" title="Aktywny">Aktywny</span>');
+    expect(html).toContain('<span class="bs-chart-value">40</span>');
+    expect(html).toContain('<span class="bs-chart-key" title="Nowy">Nowy</span>');
+  });
+
+  it("does not stringify a collection into a text component", () => {
+    const root: ViewNode = {
+      id: "record-output-text",
+      type: "text",
+      props: { content_source: "workflow_output", workflow_id: "list", workflow_output: "records" },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{
+          data: new SampleDataSource([]),
+          entities: [],
+          workflowOutputs: { list: { records: { records: [{ id: 1, title: "A" }], truncated: false } } },
+        }}
+      />,
+    );
+    expect(html).toContain("—");
+    expect(html).not.toContain("[object Object]");
   });
 
   it("renders pie charts with proportional slices and a value legend", () => {
