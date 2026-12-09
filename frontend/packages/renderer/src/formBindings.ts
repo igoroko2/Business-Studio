@@ -1,8 +1,4 @@
-<<<<<<< codex/stage-8-form-workflow-bindings
-import type { Entity, EntityField, ViewNode, Workflow, WorkflowOutputValue, WorkflowParameter } from "./blueprint";
-=======
-import type { Entity, EntityField, Workflow, WorkflowOutputScalar, WorkflowOutputValue } from "./blueprint";
->>>>>>> main
+import type { Entity, EntityField, ViewNode, Workflow, WorkflowOutputScalar, WorkflowOutputValue, WorkflowParameter } from "./blueprint";
 
 export interface WorkflowFieldBinding {
   workflow_id: string;
