@@ -1,6 +1,6 @@
 # Etap 10 — Integrations Hub & Automation
 
-**Stan:** etap w toku. `origin/main` to `e893b19` po PR #64. PR #63 (kolejka) i #64 (rejestr) są w `main`; #65 i #66 scalono kolejno do poprzednich gałęzi stosu. PR #67–#72 pozostają w weryfikacji lub wymagają aktualizacji bazy.
+**Stan:** etap 10 w toku. `origin/main` to `c859345` po PR #72 (XLSX); PR #63, #64 i #70 również są w `main`. PR #68–#69 zostały scalone w gałęziach stosu, a PR #71 w gałęzi schedulera. PR #73 jest draftem promującym monitoring do `main`.
 
 ## 10.1 — trwała kolejka workflow
 
@@ -33,7 +33,7 @@ PR #64 włączył rejestr do `main` (`e893b19`). Nie zawiera on jeszcze dostarcz
 
 ## 10.3–10.6 — konektory
 
-Gałęzie są stosowane kolejno i modyfikują część tych samych plików Runtime/Workflow. PR #65 Connection Manager scalono do gałęzi rejestru, a #66 REST Connector do gałęzi Connection Manager; obie zmiany są w stosie, lecz nie weszły jeszcze do `main`. PR #67 REST Runtime scalono do gałęzi REST Connector. PR #68 Webhooks bazuje na Runtime, a PR #69 email bazuje na Webhooks.
+Gałęzie są stosowane kolejno i modyfikują część tych samych plików Runtime/Workflow. PR #65 Connection Manager scalono do gałęzi rejestru, a #66 REST Connector do gałęzi Connection Manager; PR #67 REST Runtime scalono do gałęzi REST Connector. PR #68 Webhooks scalono do Runtime, a PR #69 email do Webhooks. Są to merge do bazowych gałęzi stosu, nie do `main`.
 
 - **10.3 Connection Manager:** oddzielne połączenia testowe/produkcyjne, bezpieczne przechowywanie i rotacja sekretów, testowanie połączeń oraz audyt.
 - **10.4 REST:** lista dozwolonych hostów, ochrona SSRF, timeouty, limity, paginacja i maskowanie sekretów.
@@ -45,9 +45,9 @@ Gałęzie są stosowane kolejno i modyfikują część tych samych plików Runti
 
 CSV/JSON zostało scalone przez PR #62 (`c84d1e2`). Runtime wymaga uprawnień, filtruje zakres `own`, pokazuje mapowanie i walidację, wiąże podgląd ze skrótem pliku, wykonuje zapis i audyt atomowo oraz ogranicza rozmiar i liczbę rekordów. Eksport jest strumieniowany i pomija wewnętrzne pola. CSV zabezpiecza przed formułami arkusza.
 
-XLSX jest na `codex/stage-10-xlsx-transfer` w PR #72. Import czyta pierwszy arkusz z nagłówkami w pierwszym wierszu, do 2 MiB, 500 rekordów i 100 kolumn. Kontrola archiwum ogranicza liczbę i rozmiary części oraz współczynnik kompresji; odrzuca niebezpieczne ścieżki, szyfrowanie, DTD/encje, formuły, makra, łącza zewnętrzne i osadzone pliki. Wymaga `defusedxml`; eksport jest strumieniowy, ograniczony do 10 000 wierszy i zapisuje wartości jako tekst.
+PR #72 z gałęzi `codex/stage-10-xlsx-transfer` został scalony do `main` (merge commit `c859345`). Import czyta pierwszy arkusz z nagłówkami w pierwszym wierszu, do 2 MiB, 500 rekordów i 100 kolumn. Kontrola archiwum ogranicza liczbę i rozmiary części oraz współczynnik kompresji; odrzuca niebezpieczne ścieżki, szyfrowanie, DTD/encje, formuły, makra, łącza zewnętrzne i osadzone pliki. Wymaga `defusedxml`; eksport jest strumieniowy, ograniczony do 10 000 wierszy i zapisuje wartości jako tekst.
 
-Po przebazowaniu XLSX lokalnie zaliczyły się testy transferu: backend **14 passed**, Runtime UI **5 passed**, Ruff i diff check. PR #72 wymaga aktualizacji po zmianie `main` i ponownego CI; odbiór UI pozostaje niewykonany.
+Testy transferu XLSX: backend **14 passed**, Runtime UI **5 passed**, TypeScript Runtime UI, Ruff i `pip check` zaliczone. Odbiór UI pozostaje niewykonany.
 
 Importy nie mają trwałego rejestru ani gwarancji idempotencji między osobnymi żądaniami; ponowny import może utworzyć kolejny rekord, jeśli model nie ma ograniczenia unikalności.
 
@@ -55,32 +55,25 @@ Importy nie mają trwałego rejestru ani gwarancji idempotencji między osobnymi
 
 PR #70 dodaje codzienną godzinę lokalną z jawną strefą IANA, zachowując istniejące interwały. Terminy są liczone według lokalnej daty, zapisywane jako UTC, a zaległe uruchomienia są scalane do najnowszego należnego terminu. Nieistniejąca godzina przy rozpoczęciu czasu letniego jest pomijana; przy zakończeniu czasu letniego powtórzona godzina uruchamia się raz przy pierwszym wystąpieniu. Migracja dodaje nullable kolumny `daily_time` i `timezone`; `tzdata` zapewnia bazę IANA w systemach bez niej.
 
-PR #70 przebazowano na `e893b19`; po rebase backend `test_blueprint.py` + `test_runtime.py`: **184 passed**, Builder **11 passed**, TypeScript wszystkich czterech projektów i Ruff zaliczone. GitHub CI uruchomi się ponownie po wypchnięciu; pełny backend suite, CI i odbiór przeglądarkowy pozostają do wykonania.
+PR #70 jest scalony do `main` (`43c6470`); CI i PostgreSQL integration przeszły. Po rebase lokalne `test_blueprint.py` + `test_runtime.py`: **184 passed**, Builder **11 passed**, TypeScript wszystkich czterech projektów i Ruff zaliczone.
 
 ## 10.9 — integracje w Workflow Designer
 
-Skumulowana gałąź `codex/stage-10-email-connector` dodaje wybór aktywnego, wersjonowanego manifestu i jego akcji w kroku workflow. Builder pokazuje typowane pola wejściowe manifestu, pozwala wiązać wartości z referencjami workflow i wybiera połączenie testowe bieżącego projektu dla REST/e-mail. Blueprint przypina wersję i SHA-256 manifestu; nie zapisuje sekretów ani dowolnego URL. Zmiana treści przypiętego manifestu wymaga jawnego potwierdzenia aktualizacji.
-
-Test `WorkflowPanel` sprawdza wizualny wybór akcji i wejść, a testy backendu weryfikują przypięcie manifestu i wykonanie przez zarejestrowany provider. Lokalna regresja skumulowanej gałęzi e-maila: backend **418 passed, 6 skipped**, Vitest **268 passed**, TypeScript czterech projektów, buildy Buildera i Runtime UI, Ruff oraz `pip check` zaliczone. Sześć pominiętych testów wymaga PostgreSQL. CI stosu nie zostało uruchomione.
+Skumulowana gałąź e-maila dodaje wybór aktywnego, wersjonowanego manifestu i jego akcji w kroku workflow. Builder pokazuje typowane pola wejściowe, pozwala wiązać wartości z referencjami workflow i wybiera połączenie testowe bieżącego projektu dla REST/e-mail. Blueprint przypina wersję i SHA-256 manifestu; nie zapisuje sekretów ani dowolnego URL. PR #69 został scalony do gałęzi Webhooks, a nie do `main`.
 
 ## 10.10 — monitoring workflow
 
-PR #71 bazuje na gałęzi PR #70 i jest przebazowywany po aktualizacji harmonogramu. Dodaje do panelu Workflow podgląd do 50 ostatnich trwałych zadań Live Preview:
+PR #71 jest scalony do `codex/stage-10-scheduler` (`f1620c7`), nie bezpośrednio do `main`. Monitoring pokazuje historię i status wykonania z maskowaniem danych poufnych oraz kontrolowane ponawianie. Draft PR #73 promuje te zmiany do `main`. Po scaleniu bieżącego `main` lokalnie: pełny backend **371 passed, 6 skipped**, Vitest **263 passed**, TypeScript wszystkich czterech projektów, Ruff i `git diff --check` zaliczone. Zaktualizowana gałąź czeka na push i nowe GitHub Actions. Nie wykonano ręcznego odbioru UI ani testu na fizycznym Raspberry Pi.
 
-- Pokazuje status `pending`/`running`/`completed`/`failed`, identyfikator, workflow, zdarzenie, encję, próbę, termin kolejnej próby, utworzenie i heartbeat.
-- Historia wykonań i zadania kolejki odświeżają się wspólnie. Stare lub nieaktualne Preview nie pozwala uruchomić retry.
-- Ponowić można tylko zadanie `failed`; Runtime ponownie weryfikuje administratora, stan zadania i zgodność odcisku Blueprintu. Builder nie zmienia bezpośrednio danych kolejki.
-- API Runtime maskuje popularne postacie tokenów Bearer/Basic, haseł, kluczy, tokenów w URL oraz poświadczeń w userinfo URL; komunikat błędu jest ograniczony do 1000 znaków, a Builder wyświetla maksymalnie 500. Maskowanie wzorców nie gwarantuje usunięcia każdego możliwego sekretu; integracje muszą unikać umieszczania sekretów i danych klientów w błędach.
-- Podgląd i retry przechodzą przez Studio Preview API z kluczem Studio i kontrolą administratora Preview; Runtime ponownie egzekwuje uprawnienia. Brak oddzielnego audytu operatora retry pozostaje ograniczeniem SEC-02.
-
-Dotychczasowe CI #71 przeszło, ale po rebase uruchomi się ponownie. Nie scalać monitoringu przed PR #70; po scaleniu harmonogramu zmienić bazę #71 na `main` i ponownie sprawdzić CI. Przed rebase: backend **357 passed, 6 skipped**, Vitest **261 passed**, TypeScript czterech projektów, buildy UI i Ruff zaliczone. Te wyniki nie potwierdzają jeszcze przebazowanego kandydata.
+- Builder pokazuje do 50 ostatnich trwałych zadań Live Preview ze statusem, identyfikatorem, workflow, zdarzeniem, encją, numerem próby, terminem kolejnej próby, czasem utworzenia i heartbeat.
+- Historia workflow i kolejka odświeżają się wspólnie. Retry jest dostępne wyłącznie dla zadania `failed`; Runtime ponownie sprawdza administratora, stan zadania i zgodność odcisku Blueprintu. Builder nie zapisuje bezpośrednio do kolejki.
+- Runtime maskuje typowe postacie tokenów Bearer/Basic, haseł, kluczy, tokenów w URL i poświadczeń URL. Komunikaty są limitowane, a Builder wyświetla ich skróconą wersję. Wzorce nie gwarantują usunięcia każdego możliwego sekretu, więc błędy providerów nadal nie powinny zawierać sekretów ani danych klientów.
+- Podgląd i retry przechodzą przez Studio Preview API z kluczem Studio oraz kontrolą administratora Preview; Runtime ponownie egzekwuje uprawnienia. Brak osobnego audytu operatora retry pozostaje ograniczeniem SEC-02.
 
 ## Kolejność dalszej pracy
 
-  1. Zaktualizować PR #68 i #69 o poprawkę fixture z #67, sprawdzić CI i scalać w kolejności stosu.
-  2. Poczekać na CI PR #70 i scalić harmonogram do `main`.
-  3. Po #70 zmienić bazę PR #71 na `main`, ponownie sprawdzić CI i scalić monitoring.
-  4. Przebazować PR #72 XLSX na bieżący `main`, zaliczyć CI i scalić import/eksport XLSX.
-  5. Zweryfikować przepływy w syntetycznym Preview, ręcznie w UI i na PostgreSQL; nie deklarować testu fizycznego Raspberry Pi bez wykonania.
+1. Dokończyć PR #73: wypchnąć rozwiązanie konfliktów, potwierdzić GitHub Actions i przygotować go do przeglądu; nie scalać automatycznie.
+2. Przejrzeć stos konektorów #65–#69 i przygotować jego kontrolowane promowanie do `main` po kolei.
+3. Zweryfikować przepływy w syntetycznym Preview, ręcznie w UI i na PostgreSQL; nie deklarować testu fizycznego Raspberry Pi bez wykonania.
 
 Żadna z tych prac nie modyfikuje CCRM, Smart Home Registry, produkcyjnych środowisk ani danych klientów.
