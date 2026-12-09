@@ -5,13 +5,8 @@
  */
 
 import type { ComponentRegistry, PropDefinition } from "@business-studio/components";
-<<<<<<< codex/stage-8-form-workflow-bindings
-import type { Blueprint, EntityField, ResponsiveLayout, ResponsiveSettings, ViewNode, WorkflowParameter } from "@business-studio/renderer";
+import type { Blueprint, EntityField, ResponsiveLayout, ResponsiveSettings, ViewNode, WorkflowOutput, WorkflowParameter } from "@business-studio/renderer";
 import { formFieldWorkflowOutputs, retainFormWorkflowDefaults, workflowFormInputOptions, type WorkflowFieldBindings, type WorkflowFormInputOption, type WorkflowInputBindings } from "@business-studio/renderer";
-=======
-import type { Blueprint, EntityField, ResponsiveLayout, ResponsiveSettings, ViewNode, WorkflowOutput } from "@business-studio/renderer";
-import { formFieldWorkflowOutputs, retainFormWorkflowDefaults, type WorkflowFieldBindings } from "@business-studio/renderer";
->>>>>>> main
 import { useId, useState } from "react";
 import { clearedEntityBindings, fieldOptionLabel, getEntityBindingDefaults, tableFilterFieldDefaults, tableFilterSupportsContains } from "./bindings";
 import { findAvailableFields, moveSelectedField, searchEntityFields, toggleSelectedField } from "./fieldList";
