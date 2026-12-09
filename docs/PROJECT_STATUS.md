@@ -3,10 +3,11 @@
 ## Aktualny etap
 
 - **Etap:** 8 — Professional Builder & UI/UX.
-- **Podetap:** 8.8 — Data Binding Designer, częściowo wdrożony. PR #28–#43 są scalone; odbiór 8.7 i cały Etap 8 pozostają otwarte.
-- **Baza audytu:** `origin/main` na `568a1f4d6e3aa92ee2121f2140644f65f0e48179`. Drzewo plików jest identyczne z merge PR #43 (`11008dfd8dd523a2a2533f7bfa729fd630f2484c`); późniejszy commit nie wnosi zmian plików.
-- **Bieżąca gałąź:** `codex/stage-8-schema-deletion-guard-pr`, oparta na aktualnym `origin/main`. Dialog blokuje usuwanie encji/pól z referencjami w stronach, rolach, relacjach i workflow; rozpoznawanie pól komponentu korzysta z typów w rejestrze. Testy: Vitest **197 passed** w 26 plikach, TypeScript czterech projektów, buildy Vite obu UI i `git diff --check` — zaliczone. Backend i Ruff nie były uruchamiane, bo zmiana dotyczy Buildera. Gałąź wymaga wypchnięcia i PR/CI.
-- **PR #43:** scalony do `main` merge commitem `11008df`; dodaje agregacje wykresów i renderowanie liniowe/kołowe we wspólnym rendererze.
+- **Podetap:** 8.8 — Data Binding Designer, częściowo wdrożony; równolegle przygotowuję brakujący interfejs wydań w 8.13. Odbiór 8.7 i cały Etap 8 pozostają otwarte.
+- **Baza audytu:** `origin/main` na `13ac34c` (merge PR #44; PR #28–#44 są scalone według aktualnej lokalnej referencji).
+- **Bieżąca gałąź:** `codex/stage-8-release-publishing-ui`, oparta na `origin/main`. Dodaje trwałe powiązanie projektu Buildera z rejestrem Deployment Managera oraz widok tworzenia szkiców i publikowania Blueprintów. Ta zmiana nie wdraża Runtime. Lokalna regresja przeszła; gałąź nie została jeszcze wypchnięta ani zgłoszona jako PR.
+- **PR #44:** scalony do `main`; zabezpiecza usuwanie encji i pól używanych w stronach, rolach, relacjach i workflow.
+- **PR #43:** scalony do `main`; dodaje agregacje wykresów i renderowanie liniowe/kołowe we wspólnym rendererze.
 - **PR #42:** scalony do `main` merge commitem `e4bbff1`; obsługuje daty ISO jako wyniki workflow i wartości początkowe pól formularza.
 - **PR #41:** scalony do `main`; GitHub Actions CI `48168099603` oraz PostgreSQL integration `48168099650` zakończyły się sukcesem.
 - **PR #41:** scalony do `main`; GitHub Actions CI `48168099603` oraz PostgreSQL integration `48168099650` zakończyły się sukcesem.
@@ -182,7 +183,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Wypchnąć `codex/stage-8-schema-deletion-guard-pr` i przygotować draft PR; po sprawdzeniu CI użytkownik wykonuje merge. Następnie kontynuować pozostałe wiązania danych w 8.8 i odbiór 8.7 na syntetycznym mini CRM. Przygotować checklistę publikacji/testowego wdrożenia. Deployment Manager nie jest włączony w Compose urządzenia testowego; nie montować Docker socketu jako obejścia. Ręczny odbiór w przeglądarce i test na fizycznym Raspberry Pi pozostają niewykonane.
+Zakończyć lokalną regresję `codex/stage-8-release-publishing-ui`, poprawić ewentualne błędy i wypchnąć gałąź do ręcznego utworzenia PR przez użytkownika. Nie uruchamiać deploymentu. Następnie kontynuować brakujące wiązania danych 8.8, a osobno przeprowadzić odbiór 8.7 i publikacji na syntetycznym mini CRM. Docker, przeglądarka i fizyczne Raspberry Pi nie są dostępne/uruchamiane w tej sesji.
 
 ## Postęp po scaleniu PR #39 — Inspector i spójność modelu
 
@@ -193,6 +194,13 @@ Wypchnąć `codex/stage-8-schema-deletion-guard-pr` i przygotować draft PR; po 
 - Build Vite uruchomiony początkowo z katalogu repozytorium zakończył się błędem braku `index.html`; po uruchomieniu z katalogów obu aplikacji buildy przeszły. Nie jest to błąd produktu.
 - Nie uruchomiono CI, nie utworzono PR i nie wykonano odbioru w przeglądarce. Następny krok GitHub wykonuje użytkownik.
 - Zmiana jest zgodna z bazowymi TXT: Business Studio pozostaje niezależną platformą, używa wspólnego wersjonowanego Blueprintu, a żadna zmiana nie dotyczy CCRM, Smart Home Registry, produkcyjnych danych ani infrastruktury.
+
+## Postęp 8.13 — interfejs wydań w Builderze (gałąź lokalna)
+
+- Dodano widok Wydania z kluczem podawanym tylko w pamięci, powiązaniem do aktualnego projektu, tworzeniem szkiców z zapisanego Blueprintu, historią wersji i publikacją szkicu.
+- Deployment Manager otrzymał addytywną migrację `source_project_id` oraz autoryzowany endpoint odczytu powiązania projektu. Stare rejestry pozostają dostępne; publikacja nie wykonuje wdrożenia Runtime.
+- Lokalna weryfikacja: backend **234 passed, 5 skipped** (testy PostgreSQL wymagają `TEST_DATABASE_URL`); Ruff — bez uwag; Vitest **201 passed** w 27 plikach; TypeScript wszystkich czterech projektów, buildy Buildera i Runtime UI oraz `git diff --check` — zaliczone. Pozostały dwa ostrzeżenia deprecacyjne bibliotek.
+- CI, wizualny odbiór w przeglądarce, Docker deployment i test na Raspberry Pi nie zostały wykonane. Gałąź nie została jeszcze wypchnięta.
 
 ## Postęp Data Binding Designer — parametry workflow
 

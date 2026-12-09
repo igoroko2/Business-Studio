@@ -1,6 +1,16 @@
 # Etap 8 — Professional Builder & UI/UX
 
-**Status:** PR #28–#43 są scalone do `main`. PR #42 dodaje typowane daty ISO jako wyniki workflow/formularzy, PR #43 agregacje wykresów i osobne renderery słupkowy, liniowy i kołowy. `origin/main` wskazuje `568a1f4`; jego drzewo plików jest identyczne z merge #43 (`11008df`). Bieżąca gałąź `codex/stage-8-schema-deletion-guard-pr` przenosi na tę bazę dialog blokujący usunięcie używanych encji/pól. Po poprawce wykrywania wszystkich pól katalogu: Vitest **197 passed** w 26 plikach, TypeScript czterech projektów, buildy obu UI i `git diff --check` — zaliczone. Zmiana backendowa nie występuje; testy backendu, Ruff, CI i ręczny odbiór UI nie były wykonywane. Gałąź wymaga PR. 8.8 i odbiór 8.7 pozostają otwarte; Etap 8 nie jest ukończony.
+## 8.13 — Interfejs rejestru wydań w Builderze (prace lokalne)
+
+- Builder ma osobne narzędzie **Wydania**. Łączy zapisany projekt z istniejącym Deployment Managerem, tworzy szkice z zapisanego Blueprintu, pokazuje niezmienne wersje i pozwala opublikować szkic.
+- Powiązanie `source_project_id` jest dodawane migracją SQLite w istniejącym rejestrze wydań. Dotychczasowe aplikacje zachowują `NULL` i nadal są obsługiwane; unikalny indeks chroni przed przypisaniem wielu rejestrów do jednego projektu.
+- Odczyt powiązania wymaga klucza Deployment Managera. API zwraca nazwę aplikacji i identyfikator wydania, bez `installation_id`. Klucz w interfejsie pozostaje tylko w pamięci Buildera i nie jest zapisywany w localStorage ani Blueprint.
+- Publikacja utrwala niezmienny Blueprint, ale nie uruchamia endpointu wdrażającego, Dockera, migracji klienta ani aktualizacji Runtime. Wdrożenie pozostaje odrębną operacją Deployment Managera.
+- Wymagania uruchomienia: backend Studio musi mieć skonfigurowany `BUSINESS_STUDIO_DEPLOYMENT_KEY` (co najmniej 32 znaki); klucz wpisany do Buildera musi odpowiadać tej konfiguracji.
+- Test migracji starej tabeli `release_apps` i API powiązania przechodzi w backend suite. Weryfikacja gałęzi: backend **234 passed, 5 skipped** (lokalny PostgreSQL nie był skonfigurowany); Ruff bez uwag; Vitest **201 passed** w 27 plikach; TypeScript czterech projektów; buildy Buildera i Runtime UI; `git diff --check` — zaliczone. Pozostały dwa ostrzeżenia deprecacyjne bibliotek.
+- CI, odbiór wizualny w przeglądarce, Docker deployment oraz test na fizycznym Raspberry Pi pozostają niewykonane. Gałąź jest lokalna; wymaga wypchnięcia i utworzenia PR.
+
+**Status:** PR #28–#44 są scalone do `main`; PR #42 dodaje typowane daty ISO jako wyniki workflow/formularzy, PR #43 agregacje wykresów, a PR #44 ochronę przed usuwaniem używanych encji i pól. Aktualna gałąź oraz jej weryfikacja są opisane powyżej. 8.8 i odbiór 8.7 pozostają otwarte; Etap 8 nie jest ukończony.
 
 ## 1. Cel i granice
 
