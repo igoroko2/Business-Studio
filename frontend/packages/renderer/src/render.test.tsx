@@ -6,6 +6,56 @@ import { RenderView, snapCanvasDimension } from "./render";
 import type { Entity, ViewNode } from "./blueprint";
 
 describe("layout rendered from Blueprint", () => {
+  it("renders tag lists as bounded, accessible form controls", () => {
+    const entity = {
+      name: "customer",
+      label: "Klient",
+      fields: [{ name: "tags", label: "Tagi", type: "tags" as const, default: ["VIP"] }],
+    };
+    const root: ViewNode = {
+      id: "customer-form",
+      type: "form",
+      props: { entity: "customer", fields: ["tags"] },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView root={root} ctx={{ data: new SampleDataSource([entity]), entities: [entity], mode: "runtime" }} />,
+    );
+
+    expect(html).toContain('role="group" aria-label="Tagi: Tagi"');
+    expect(html).toContain('aria-label="Nowy tag: Tagi"');
+    expect(html).toContain('aria-label="Usuń tag VIP"');
+    expect(html).toContain("50 tagów");
+  });
+
+  it("shows record history actions only when Runtime provides the history endpoint", () => {
+    const entity = {
+      name: "customer",
+      label: "Klient",
+      fields: [{ name: "name", label: "Nazwa", type: "text" as const }],
+    };
+    const root: ViewNode = {
+      id: "customer-table",
+      type: "table",
+      props: { entity: "customer", columns: ["name"] },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{
+          data: new SampleDataSource([entity]),
+          entities: [entity],
+          mode: "runtime",
+          onHistory: async () => ({ entries: [], total: 0 }),
+        }}
+      />,
+    );
+
+    expect(html).toContain('aria-label="Historia rekordu 1"');
+    expect(html).toContain(">Historia</button>");
+  });
+
   it("renders a declared workflow output as escaped text", () => {
     const root: ViewNode = {
       id: "result",
@@ -580,6 +630,44 @@ describe("layout rendered from Blueprint", () => {
     expect(html).toContain('<option value="42">Acme</option>');
     expect(html).toContain('<td>Acme</td>');
     expect(runtimeHtml).toContain('aria-label="Szukaj w polu Klient"');
+  });
+
+  it("does not render a broad activity list when a required relation filter has no selection", () => {
+    const root: ViewNode = {
+      id: "contact-activity",
+      type: "table",
+      props: {
+        entity: "activity",
+        columns: ["subject", "contact_id"],
+        filter_field: "contact_id",
+        filter_interactive: true,
+        filter_required: true,
+      },
+      children: [],
+    };
+    const entities = [
+      { name: "contact", label: "Kontakt", display_field: "name", fields: [{ name: "name", label: "Nazwa", type: "text" as const }] },
+      { name: "activity", label: "Aktywność", fields: [
+        { name: "subject", label: "Temat", type: "text" as const },
+        { name: "contact_id", label: "Kontakt", type: "relation" as const, target: "contact" },
+      ] },
+    ];
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{
+          data: {
+            list: (entity) => entity === "activity" ? [{ id: 1, subject: "Nie może być widoczne bez wyboru", contact_id: 42 }] : [],
+          },
+          entities,
+          mode: "runtime",
+        }}
+      />,
+    );
+
+    expect(html).toContain("Wybierz kontakt, aby zobaczyć wyniki.");
+    expect(html).not.toContain("Nie może być widoczne bez wyboru");
+    expect(html).toContain("Wybierz rekord");
   });
 
   it("shows per-record update and delete actions only in the Runtime", () => {

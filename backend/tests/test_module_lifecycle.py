@@ -593,3 +593,40 @@ def test_bundled_crm_upgrade_adds_only_optional_company_website_field(tmp_path):
     )
     website = next(field for field in company["fields"] if field["name"] == "website")
     assert website["required"] is False
+
+
+def test_bundled_crm_upgrade_adds_optional_tags_additively(tmp_path):
+    manifests = Path(__file__).resolve().parents[1] / "studio" / "module_manifests"
+    registry = ModuleRegistry(root=manifests, runtime_version="0.2.0")
+    store = ProjectStore(tmp_path / "projects.sqlite3")
+    with TestClient(create_app(project_store=store, module_registry=registry)) as client:
+        project = _project(client)
+        original = registry.get("business.crm", "1.1.0")
+        assert original is not None
+        installed = _install(client, project, original)
+        preview = client.get(
+            f"/api/projects/{project['project']['id']}/modules/business.crm/upgrade-plan",
+            params={"target_version": "1.2.0"},
+        )
+        updated = _update(
+            client,
+            project["project"]["id"],
+            target="1.2.0",
+            revision=installed["project"]["revision"],
+            module_id="business.crm",
+        )
+
+    assert preview.status_code == 200
+    assert preview.json()["upgrade"]["added"]["entities"] == []
+    assert preview.json()["upgrade"]["updated"]["entities"] == [
+        {"name": name, "added_fields": ["tags"]}
+        for name in ("crm_activity", "crm_company", "crm_contact", "crm_opportunity")
+    ]
+    assert preview.json()["upgrade"]["removed"] == {
+        "entities": [],
+        "pages": [],
+        "roles": [],
+        "workflows": [],
+    }
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["blueprint"]["modules"][0]["version"] == "1.2.0"

@@ -38,6 +38,7 @@ FIELD_TYPES = frozenset(
         "phone",
         "enum",
         "relation",
+        "tags",
     }
 )
 

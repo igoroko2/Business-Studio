@@ -1,6 +1,6 @@
 # Etap 9 — Business Modules & Template Library
 
-**Status:** w toku · **Bieżący podetap:** 9.8 — domknięcie modułu CRM. Implementacja 9.7 jest lokalnie ukończona; CI i przegląd PR pozostają zewnętrznym potwierdzeniem.
+**Status:** w toku · **Bieżący podetap:** 9.7 — aktywacja Runtime modułów. PR #58 scalono do `main` z importem/eksportem szablonów i częścią cyklu życia modułów, ale wyklucza Runtime activation/deactivation. Poprawka Dot i aktywacja są zintegrowane oraz lokalnie zweryfikowane na `codex/stage-9-module-activation-dot-integration`; PR nie istnieje. Osobna gałąź CRM 9.8 jest już stosowana na tej bazie.
 
 ## Kolejność prac
 
@@ -11,7 +11,7 @@
 5. **9.5 Biblioteka szablonów** — szablony z pinned modules i walidacją przed utworzeniem projektu.
 6. **9.6 Import i eksport** — zapis projektu jako szablonu oraz walidowany import/eksport z usuwaniem danych i sekretów.
 7. **9.7 Cykl życia modułów** — konfiguracja, aktywacja/dezaktywacja i aktualizacja/odinstalowanie z zachowaniem zmian klienta oraz kontrolą destrukcyjnych skutków.
-8. **9.8 Domknięcie CRM** — tagi, pola własne i audyt operacji danych po uzgodnieniu zgodnych kontraktów Blueprint/Runtime.
+8. **9.8 Domknięcie CRM** — typowane tagi, pola własne, audyt operacji danych oraz ergonomiczna oś aktywności po uzgodnieniu zgodnych kontraktów Blueprint/Runtime.
 9. Kolejne moduły realizować według wartości biznesowej i zależności.
 
 ## 9.7 — cykl życia modułów (w toku)
@@ -34,16 +34,16 @@
 - Bezpieczne odłączenie usuwa wyłącznie pin katalogu. Zapisany plan sprawdza dokładny manifest, zależności, zgodność i walidację Blueprintu; zmiana wymaga jawnego potwierdzenia i rewizji projektu. Żadne strony, role, workflow, encje ani rekordy nie są usuwane. Moduły zależne blokują odłączenie; moduł wyłączony trzeba najpierw aktywować, by odłączenie nie przywróciło ukrytych funkcji.
 - Starszy pin bez spisu ownership pozostawia cały projekt i dane bez zmian poza usunięciem pinu. Plan nie zgaduje, które elementy były pierwotnie dostarczone przez moduł; Builder pokazuje to ograniczenie.
 - Test wydań potwierdza, że zmiana wersji modułu w kolejnym wydaniu nie zmienia Blueprintu ani pinu wcześniejszego, niezmiennego wydania.
-- **Zakres 9.7 nie jest jeszcze zamknięty operacyjnie.** Lokalna implementacja i regresja są gotowe, ale nie ma CI ani ręcznego odbioru PR. Nie wykonywano destrukcyjnego usuwania schematu ani danych.
+- **Zakres 9.7 nie jest jeszcze zamknięty operacyjnie.** PR #58 dostarczył import/eksport i część cyklu życia modułów, lecz jawnie nie zawiera Runtime activation/deactivation. Poprawka Dot oraz aktywacja są już połączone na osobnej gałęzi, która zachowuje poprawkę przed aktywacją; PR/CI i ręczny odbiór nie istnieją. Nie wykonywano destrukcyjnego usuwania schematu ani danych.
 - Aktualizacja działa wyłącznie w szkicu Buildera. Nie uruchamia kodu ani SQL manifestu i nie zmienia wdrożonych aplikacji, danych Runtime lub opublikowanych wydań.
 
 ### Weryfikacja 9.7 (lokalna, Windows)
 
-- Backend: **305 passed, 5 skipped**; pominięte testy wymagają `TEST_DATABASE_URL` dla PostgreSQL.
-- Vitest: **222 passed** w 30 plikach. TypeScript wszystkich czterech projektów, produkcyjne buildy Buildera i Runtime UI, Ruff oraz `git diff --check` — zaliczone.
+- Backend po integracji Dot/aktywacji: **317 passed, 5 skipped**; pominięte testy wymagają `TEST_DATABASE_URL` dla PostgreSQL.
+- Vitest: **248 passed** w 36 plikach. TypeScript wszystkich czterech projektów i buildy Buildera/Runtime UI — zaliczone.
 - `git diff --check` — zaliczone. Pozostają ostrzeżenia deprecacyjne OpenTelemetry, `starlette.testclient`/httpx i Vite CJS API.
 - Nie wykonano GitHub Actions/CI, ręcznego odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.
-- Zmiany ownership/konfiguracji są bazą gałęzi `codex/stage-9-module-lifecycle`; aktywacja/dezaktywacja, odłączenie i zachowanie dostosowań są na stosie `codex/stage-9-module-activation` (commit `9b65e7a`). Próba utworzenia draft PR przez GitHub connector zwróciła 403 `Resource not accessible by integration`; [ręczne porównanie gałęzi](https://github.com/igoroko2/Business-Studio/compare/codex/stage-9-module-lifecycle...codex/stage-9-module-activation?expand=1). Merge pozostaje ręczny.
+- `codex/stage-9-module-activation-dot-integration` zawiera aktywację i wszystkie trzy commity Dot. [Porównanie stosu aktywacji z gałęzią Dot](https://github.com/igoroko2/Business-Studio/compare/codex/fix-module-panel-state-on-project-switch...codex/stage-9-module-activation-dot-integration?expand=1). Mały PR Dot należy otworzyć najpierw do `main`; aktywację można zgłosić po nim. Żaden z tych PR-ów nie jest otwarty.
 
 ## 9.6 — przenośne pakiety szablonów
 
@@ -60,7 +60,7 @@
 - Frontend Vitest: **214 passed** w 30 plikach. TypeScript wszystkich czterech projektów i produkcyjne buildy Buildera oraz Runtime UI: zaliczone.
 - Ruff backendu i `git diff --check`: zaliczone.
 - Pozostają ostrzeżenia deprecacyjne z OpenTelemetry i `starlette.testclient`/httpx; Vite wypisuje ostrzeżenie o CJS API.
-- Commit `f9087e0` jest wypchnięty na `codex/stage-9-template-import-export`. GitHub connector odmówił utworzenia draft PR (403 `Resource not accessible by integration`); [porównanie 9.6 z 9.5](https://github.com/igoroko2/Business-Studio/compare/codex/stage-9-template-library...codex/stage-9-template-import-export?expand=1) jest gotowe do ręcznego otwarcia.
+- Import/eksport z gałęzi tej pracy znalazł się w scalonym PR #56; integracja zakresu 9.6 i części 9.7 trafiła do `main` przez PR #58.
 - Nie wykonano GitHub Actions/CI ani ręcznego odbioru w przeglądarce; nie uruchamiano `act` ani testów na fizycznym Raspberry Pi.
 
 ## 9.1 — zrealizowane na bieżącej gałęzi
@@ -134,7 +134,7 @@
 - Vitest: **210 passed** w 29 plikach.
 - TypeScript wszystkich czterech projektów, produkcyjne buildy Buildera i Runtime UI, Ruff i `git diff --check` — zaliczone.
 - Pełny backend: **268 passed, 5 skipped**; pominięte testy wymagają `TEST_DATABASE_URL` dla PostgreSQL. API test szablonów: **4 passed**.
-- Commit `330b1f2` jest wypchnięty na `codex/stage-9-template-library`. GitHub connector odmówił utworzenia PR (403 `Resource not accessible by integration`); lokalny `gh` jest niezalogowany z powodu nieważnego tokenu i niedostępnego API. [Porównanie 9.5 z 9.4](https://github.com/igoroko2/Business-Studio/compare/codex/stage-9-crm-reference-module...codex/stage-9-template-library?expand=1) można otworzyć ręcznie.
+- Biblioteka szablonów została scalona do `main` przez PR #55.
 - PR/CI, ręczny odbiór przeglądarkowy i test fizycznego Raspberry Pi nie wykonane. Użytkownik klika UI samodzielnie; Docker/Act nie są dostępne w tym środowisku.
 
 ### Weryfikacja 9.1
@@ -160,4 +160,30 @@
 
 - Integracja modułów z Runtime wymaga jawnego modelu ownership zmian, aby aktualizacja standardowego modułu nie nadpisywała konfiguracji klienta.
 - Własne rozszerzenia modułów i migracje danych nie mogą być sprowadzone do bezpiecznego manifestu bez osobnego kontraktu. Nie dodawać w tej iteracji wykonywalnych hooków.
+
+## 9.8 — status bieżący: tagi, historia i aktywności kontaktu
+
+- CRM `1.2.0` dostarcza typowane tagi; CRM `1.3.0` dodaje tabelę aktywności kontaktu na stronie kontaktów. Wybór kontaktu jest obowiązkowy, filtr działa po stronie Runtime, a kolejność wynika z `due_at` malejąco. Poprawiono też filtrowanie równości w Runtime, aby identyfikatory relacji przekazywane w URL były konwertowane do bezpiecznego typu całkowitego.
+- Tabele obsługują filtr dokładnej przynależności do listy tagów, bez rozróżniania wielkości liter. Builder oferuje tylko operator „Zawiera dokładny tag”; Blueprint i Runtime odrzucają inne operatory dla tagów. SQLite używa `json_each`, a PostgreSQL — `jsonb_array_elements_text`; sortowanie po tagach nadal jest wyłączone.
+- Wspólny komponent tabeli otrzymuje opcję `filter_required`. Blueprint odrzuca tę opcję bez interaktywnego filtra relacji; Runtime nie wysyła zapytania bez wyboru relacji. Chroni to przed przypadkowym pokazaniem listy wszystkich aktywności.
+- Oś pokazuje rekordy `crm_activity`, nie historię CRUD kontaktu. Połączenie obu strumieni, ręczny odbiór UI, CI/PostgreSQL oraz pełne SEC-02 pozostają otwarte. Historia zmian nie zastępuje indywidualnych kont ani audytu produkcyjnego.
+- Pola własne CRM dodaje się do encji przez Data Model Builder i wybiera dla tabel/formularzy. Test syntetycznego Live Preview sprawdza pole `industry_segment` od zapisu i ponownego odczytu szkicu po utworzenie i odczyt rekordu Runtime. Aktualizacja modułu zachowująca pola klienta jest objęta osobnym testem cyklu życia.
+- Po dodaniu filtra tagów pełny backend: **330 passed, 6 skipped**; pominięte testy wymagają PostgreSQL przez `TEST_DATABASE_URL`.
+- Vitest: **255 passed** w 36 plikach. TypeScript wszystkich czterech projektów, buildy produkcyjne Buildera i Runtime UI — zaliczone. Pozostają ostrzeżenia deprecacyjne OpenTelemetry, Starlette/httpx i Vite CJS API.
+- Zmiana jest zweryfikowana lokalnie na gałęzi CRM stosowanej na aktywacji z poprawką Dot; CI i ręczny odbiór przeglądarkowy nie zostały wykonane. Merge pozostaje ręczny.
 - Brak wdrożenia testowego i odbioru użytkownika oznacza, że etap nie jest ukończony po 9.1.
+
+## 9.8 — historia zmian Runtime (częściowo ukończone)
+
+- Runtime zapisuje zdarzenia `created`, `updated` i `deleted` do wewnętrznej tabeli `business_studio_record_audit`. Zdarzenie i CRUD są zatwierdzane w tej samej transakcji; awaria zapisu historii cofa również zmianę biznesową.
+- Historia przechowuje nazwę encji i rekord, czas, aktualny `RuntimePrincipal.user_id` i rolę, właściciela rekordu, zmienione pola oraz migawki przed/po. Aktualizacja zapisuje tylko różniące się pola. Zdarzenia CRUD z workflow przechodzą przez ten sam `RecordStore` i są audytowane.
+- `GET /api/runtime/{entity}/{record_id}/history` wymaga uprawnienia `READ` tej encji. Zakres `own` filtruje także historię po zapisanym właścicielu, również po usunięciu rekordu. Wyniki są stronicowane (maks. 100 na stronę; offset do 5000).
+- Migawki większe łącznie niż 64 KiB nie są obcinane: pola zmian zostają, obie migawki mają wartość `null`, a `snapshot_complete=false` sygnalizuje brak pełnych wartości.
+- `actor_user_id` jest identyfikatorem przekazanym przez bieżącą warstwę hosta, nie dowodem tożsamości konkretnej osoby. Wspólny token na rolę i brak pełnego SEC-02 pozostają ograniczeniem; wpisy nie rozwiązują ani nie zamykają SEC-02.
+- Tabele Runtime mają teraz ogólny panel historii rekordu; Builder nie ma historii rewizji Blueprintu powiązanej z historią danych. Dziennik nie ma polityki retencji. Nie należy deklarować zgodności regulacyjnej ani gotowości produkcyjnej; trzeba określić retencję, backup i ochronę danych w Etapie 12.
+- Pola własne CRM korzystają z istniejącego edytora modelu danych jako zwykłe pola encji; aktualizacja modułu zachowuje dodane pola i kolejność. Nie ma osobnego typu pola własnego CRM.
+- Pierwotny audyt 9.8 pozostawił tagi otwarte z powodu braku relacji wiele-do-wielu. Późniejsze wydanie CRM `1.2.0` dostarcza walidowane pola list tagów bez niejawnej relacji wiele-do-wielu.
+- **Weryfikacja lokalna audytu 9.8:** pełny backend **310 passed, 5 skipped** (testy pominięte wymagają PostgreSQL przez `TEST_DATABASE_URL`); po końcowej zmianie filtrowania historii testy Runtime **54 passed**. Ruff i `git diff --check` zaliczone. Pozostają ostrzeżenia deprecacyjne OpenTelemetry i Starlette/httpx.
+- CRM 9.8 jest przygotowany na `codex/stage-9-crm-audit-after-dot`, stosowanej na gałęzi aktywacji z poprawką Dot. [Porównanie CRM z aktywacją](https://github.com/igoroko2/Business-Studio/compare/codex/stage-9-module-activation-dot-integration...codex/stage-9-crm-audit-after-dot?expand=1). PR/CI PostgreSQL i ręczny odbiór nie zostały wykonane.
+- Renderer Runtime pokazuje przy tabeli akcję „Historia”; panel pobiera historię dla aktywnej roli, jest stronicowany i bezpiecznie renderuje wartości jako tekst. Ekran pokazuje jawne ograniczenie: na razie nie przewija dalej niż do offsetu 5000. Nie wykonano kontroli w przeglądarce zgodnie z wcześniejszą prośbą.
+- Weryfikacja UI 9.8: Vitest **224 passed** w 30 plikach; TypeScript komponentów, renderera, Buildera i Runtime UI; produkcyjne buildy obu aplikacji — zaliczone. Pozostaje ręczne sprawdzenie wyglądu i zachowania w przeglądarce.

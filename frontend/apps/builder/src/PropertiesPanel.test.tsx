@@ -375,6 +375,35 @@ describe("PropertiesPanel field picker", () => {
     expect(markup).toContain("To pole wymaga warunku „Równa się”.");
   });
 
+  it("offers exact tag membership as the only tag filter operator", () => {
+    const blueprint = emptyBlueprint();
+    blueprint.entities = [{
+      name: "klient",
+      label: "Klient",
+      fields: [{ name: "tags", label: "Tagi", type: "tags" }],
+    }];
+    const node: ViewNode = {
+      id: "table-klienci",
+      type: "table",
+      props: { entity: "klient", filter_field: "tags", filter_operator: "contains", filter_value: "VIP" },
+      children: [],
+    };
+    const markup = renderToStaticMarkup(
+      <PropertiesPanel
+        registry={createBuiltinRegistry()}
+        blueprint={blueprint}
+        node={node}
+        responsiveViewport="desktop"
+        onResponsiveChange={() => undefined}
+        onChange={() => undefined}
+        onChangeMany={() => undefined}
+      />,
+    );
+
+    expect(markup).toContain("Zawiera dokładny tag");
+    expect(markup).not.toContain("Równa się");
+  });
+
   it("uses a boolean selector, numeric input, and date input for their filter values", () => {
     const blueprint = emptyBlueprint();
     blueprint.entities = [{

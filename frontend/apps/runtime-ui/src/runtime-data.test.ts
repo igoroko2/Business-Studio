@@ -90,3 +90,45 @@ describe("RuntimeDataSource.resolveRecords", () => {
     expect(requestedSignal).toBe(controller.signal);
   });
 });
+
+describe("RuntimeDataSource.history", () => {
+  it("requests an encoded record history with active credentials and returns its total", async () => {
+    let requestedUrl = "";
+    let requestedHeaders: HeadersInit | undefined;
+    let requestedSignal: AbortSignal | null | undefined;
+    const entries = [{
+      id: 8,
+      event: "updated",
+      actor_user_id: "u-1",
+      actor_role: "sales",
+      occurred_at: "2026-12-09T10:00:00Z",
+      changed_fields: ["name"],
+      before_values: { name: "Stara" },
+      after_values: { name: "Nowa" },
+      snapshot_complete: true,
+    }];
+    const fetcher: typeof fetch = async (input, init) => {
+      requestedUrl = String(input);
+      requestedHeaders = init?.headers;
+      requestedSignal = init?.signal;
+      return new Response(JSON.stringify(entries), {
+        status: 200,
+        headers: { "Content-Type": "application/json", "X-Total-Count": "25" },
+      });
+    };
+    const source = new RuntimeDataSource({}, () => ({ Authorization: "Bearer token" }), fetcher);
+    const controller = new AbortController();
+
+    await expect(source.history("crm_company", 42, 20, 20, controller.signal)).resolves.toEqual({
+      entries,
+      total: 25,
+    });
+
+    const url = new URL(requestedUrl, "http://localhost");
+    expect(url.pathname).toBe("/api/runtime/crm_company/42/history");
+    expect(url.searchParams.get("limit")).toBe("20");
+    expect(url.searchParams.get("offset")).toBe("20");
+    expect(requestedHeaders).toEqual({ Authorization: "Bearer token" });
+    expect(requestedSignal).toBe(controller.signal);
+  });
+});

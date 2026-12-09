@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     CheckConstraint,
     Column,
@@ -42,7 +43,46 @@ from core.blueprint import Blueprint, EntityField, FieldType
 from core.validation import errors, validate
 
 MIGRATION_TABLE = "business_studio_schema_migrations"
+RECORD_AUDIT_TABLE_NAME = "business_studio_record_audit"
 _ON_DELETE = {"restrict": "RESTRICT", "set_null": "SET NULL", "cascade": "CASCADE"}
+
+
+def _record_audit_table(metadata: MetaData) -> Table:
+    """Returns the Runtime-owned audit table, separate from customer Blueprint data."""
+    table = Table(
+        RECORD_AUDIT_TABLE_NAME,
+        metadata,
+        Column("id", Integer, primary_key=True, autoincrement=True),
+        Column("entity_name", String(63), nullable=False),
+        Column("record_id", Integer, nullable=False),
+        Column("event", String(16), nullable=False),
+        Column("actor_user_id", String(255), nullable=True),
+        Column("actor_role", String(128), nullable=False),
+        Column("record_owner_id", String(255), nullable=True),
+        Column("occurred_at", DateTime(timezone=True), nullable=False),
+        Column("changed_fields", JSON, nullable=False),
+        Column("before_values", JSON, nullable=True),
+        Column("after_values", JSON, nullable=True),
+        Column("snapshot_complete", Boolean, nullable=False),
+    )
+    Index(
+        "ix_business_studio_record_audit_record",
+        table.c.entity_name,
+        table.c.record_id,
+        table.c.occurred_at,
+        table.c.id,
+    )
+    Index(
+        "ix_business_studio_record_audit_owner",
+        table.c.entity_name,
+        table.c.record_owner_id,
+        table.c.occurred_at,
+        table.c.id,
+    )
+    return table
+
+
+RECORD_AUDIT_TABLE = _record_audit_table(MetaData())
 
 
 class SchemaMigrationError(RuntimeError):
@@ -85,6 +125,8 @@ def _column_type(field: EntityField) -> Any:
                 create_constraint=True,
                 validate_strings=True,
             )
+        case FieldType.TAGS:
+            return JSON()
 
 
 def _index_name(table_name: str, column_name: str) -> str:
@@ -332,6 +374,7 @@ def apply_schema(engine: Engine, blueprint: Blueprint) -> SchemaPlan:
 
     metadata = build_metadata(blueprint)
     with engine.begin() as connection:
+        RECORD_AUDIT_TABLE.create(connection, checkfirst=True)
         ledger = _migration_table(MetaData())
         ledger.create(connection, checkfirst=True)
         plan = plan_schema(connection, blueprint)

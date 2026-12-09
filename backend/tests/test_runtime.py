@@ -32,9 +32,11 @@ from core.blueprint import (
 from runtime.api import RuntimeConfig, prepare_runtime
 from runtime.modules import active_runtime_blueprint
 from runtime.permissions import RuntimePrincipal
-from runtime.records import RecordStore
+from runtime.records import RecordStore, RecordValidationError
 from runtime.schema import (
     MIGRATION_TABLE,
+    RECORD_AUDIT_TABLE,
+    RECORD_AUDIT_TABLE_NAME,
     SchemaMigrationError,
     apply_schema,
     blueprint_fingerprint,
@@ -144,7 +146,12 @@ def test_metadata_maps_fields_and_relations(blueprint):
 def test_apply_schema_creates_tables_and_records_blueprint_hash(blueprint, engine):
     plan = apply_schema(engine, blueprint)
     assert set(plan.create_tables) == {"customer", "task"}
-    assert set(inspect(engine).get_table_names()) == {"customer", "task", MIGRATION_TABLE}
+    assert set(inspect(engine).get_table_names()) == {
+        "customer",
+        "task",
+        MIGRATION_TABLE,
+        RECORD_AUDIT_TABLE_NAME,
+    }
 
     ledger = Table(MIGRATION_TABLE, MetaData(), autoload_with=engine)
     with engine.connect() as connection:
@@ -263,6 +270,111 @@ def test_record_validation_checks_required_enum_and_email(blueprint):
     task = blueprint.entity("task")
     with pytest.raises(RecordValidationError, match="spoza listy"):
         validate_record(task, {"title": "A", "status": "blocked"})
+
+
+def test_tags_field_normalizes_values_and_rejects_invalid_lists():
+    from runtime.records import RecordValidationError, validate_record
+
+    entity = Entity(
+        name="contact",
+        label="Kontakt",
+        fields=[EntityField(name="tags", label="Tagi", type=FieldType.TAGS)],
+    )
+    assert validate_record(entity, {"tags": [" VIP ", "Nowy"]}) == {
+        "tags": ["VIP", "Nowy"]
+    }
+    assert validate_record(entity, {"tags": []}) == {"tags": []}
+    required_entity = entity.model_copy(deep=True)
+    required_entity.fields[0].required = True
+    with pytest.raises(RecordValidationError, match="co najmniej jednego tagu"):
+        validate_record(required_entity, {"tags": []})
+
+    invalid_values = [
+        "VIP",
+        [1],
+        [""],
+        [" VIP ", "vip"],
+        ["x" * 65],
+        ["a\x00b"],
+        [f"tag-{index}" for index in range(51)],
+    ]
+    for value in invalid_values:
+        with pytest.raises(RecordValidationError):
+            validate_record(entity, {"tags": value})
+
+
+def test_tags_are_additive_json_columns_audited_and_filterable(blueprint, engine):
+    apply_schema(engine, blueprint)
+    admin = RuntimePrincipal(role="admin", user_id="u-admin")
+    initial_store = RecordStore(blueprint, engine)
+    old_record = initial_store.create("customer", {"name": "Przed migracją"}, admin)
+
+    updated = blueprint.model_copy(deep=True)
+    updated.entity("customer").fields.append(
+        EntityField(name="tags", label="Tagi", type=FieldType.TAGS)
+    )
+    migration = apply_schema(engine, updated)
+    assert migration.add_columns == (("customer", "tags"),)
+
+    store = RecordStore(updated, engine)
+    created = store.create("customer", {"name": "Ala", "tags": [" VIP ", "Nowy"]}, admin)
+    assert created["tags"] == ["VIP", "Nowy"]
+    assert store.get("customer", old_record["id"], admin, Scope.ALL)["tags"] is None
+
+    similar = store.create("customer", {"name": "Ala Partner", "tags": ["VIP Partner"]}, admin)
+    no_match = store.create("customer", {"name": "Basia", "tags": ["Nowy"]}, admin)
+    matches, total = store.query(
+        "customer", admin, Scope.ALL, filter_field="tags", filter_value=" vip "
+    )
+    assert [row["id"] for row in matches] == [created["id"]]
+    assert total == 1
+    assert similar["id"] not in [row["id"] for row in matches]
+    assert no_match["id"] not in [row["id"] for row in matches]
+    partial, partial_total = store.query(
+        "customer", admin, Scope.ALL, filter_field="tags", filter_value="VIP Part"
+    )
+    assert partial == []
+    assert partial_total == 0
+
+    changed = store.update("customer", created["id"], {"tags": ["Aktywny"]}, admin, Scope.ALL)
+    assert changed["tags"] == ["Aktywny"]
+    history, total = store.history("customer", created["id"], admin, Scope.ALL)
+    assert total == 2
+    assert history[0]["after_values"] == {"tags": ["Aktywny"]}
+    assert history[0]["before_values"] == {"tags": ["VIP", "Nowy"]}
+
+    with pytest.raises(RecordValidationError, match="wymaga warunku"):
+        store.query(
+            "customer",
+            admin,
+            Scope.ALL,
+            filter_field="tags",
+            filter_operator="equals",
+            filter_value="VIP",
+        )
+    with pytest.raises(RecordValidationError, match="niedozwolone pole"):
+        store.query("customer", admin, Scope.ALL, sort_field="tags")
+
+
+def test_tag_membership_filter_compiles_for_sqlite_and_postgres():
+    from sqlalchemy import Column, MetaData, String, Table, select
+    from sqlalchemy.dialects import postgresql, sqlite
+
+    from runtime.records import _tag_membership_condition
+
+    table = Table("customer", MetaData(), Column("tags", String))
+    for dialect, expected_function in (
+        (sqlite.dialect(), "json_each"),
+        (postgresql.dialect(), "jsonb_array_elements_text"),
+    ):
+        statement = select(table.c.tags).where(
+            _tag_membership_condition(table.c.tags, "VIP", dialect.name)
+        )
+        compiled = statement.compile(dialect=dialect)
+
+        assert expected_function in str(compiled)
+        assert "lower" in str(compiled).lower()
+        assert "vip" in compiled.params.values()
 
 
 def test_record_validation_matches_database_column_limits():
@@ -481,8 +593,11 @@ def test_runtime_query_filters_searches_and_sorts_before_pagination(blueprint, e
     apply_schema(engine, blueprint)
     admin = RuntimePrincipal(role="admin", user_id="u-admin")
     store = RecordStore(blueprint, engine)
+    customers = {}
     for name in ["Alpha", "Bravo", "Charlie", "Delta", "Echo"]:
-        store.create("customer", {"name": name}, admin)
+        customers[name] = store.create("customer", {"name": name}, admin)
+    store.create("task", {"title": "Zadanie Alpha", "customer_id": customers["Alpha"]["id"]}, admin)
+    store.create("task", {"title": "Zadanie Bravo", "customer_id": customers["Bravo"]["id"]}, admin)
     client = TestClient(
         create_app(
             RuntimeConfig(
@@ -512,6 +627,18 @@ def test_runtime_query_filters_searches_and_sorts_before_pagination(blueprint, e
     assert response.status_code == 200
     assert response.headers["X-Total-Count"] == "4"
     assert [row["name"] for row in response.json()] == ["Charlie", "Bravo"]
+
+    relation_response = client.get(
+        "/api/runtime/task",
+        params=[
+            ("filter_field", "customer_id"),
+            ("filter_operator", "equals"),
+            ("filter_value", str(customers["Alpha"]["id"])),
+        ],
+    )
+
+    assert relation_response.status_code == 200
+    assert [row["title"] for row in relation_response.json()] == ["Zadanie Alpha"]
 
 
 def test_runtime_query_rejects_fields_outside_entity_definition(blueprint, engine):
@@ -1448,6 +1575,126 @@ def test_admin_can_link_any_existing_record_but_not_missing_one(blueprint, engin
     assert linked.status_code == 201
     assert linked.json()["customer_id"] == other["id"]
     assert missing.status_code == 422
+
+
+def test_runtime_history_tracks_crud_and_is_available_after_delete(blueprint, engine):
+    apply_schema(engine, blueprint)
+    owner = RuntimePrincipal(role="owner", user_id="u-1")
+    client = _relation_client(blueprint, engine, owner)
+
+    created = client.post("/api/runtime/task", json={"title": "Pierwotne"})
+    updated = client.patch(
+        f"/api/runtime/task/{created.json()['id']}", json={"title": "Zmienione"}
+    )
+    deleted = client.delete(f"/api/runtime/task/{created.json()['id']}")
+    history = client.get(f"/api/runtime/task/{created.json()['id']}/history")
+
+    assert created.status_code == 201
+    assert updated.status_code == 200
+    assert deleted.status_code == 204
+    assert history.status_code == 200
+    assert history.headers["X-Total-Count"] == "3"
+    entries = history.json()
+    assert [entry["event"] for entry in entries] == ["deleted", "updated", "created"]
+    assert all(entry["actor_user_id"] == "u-1" for entry in entries)
+    assert all("record_owner_id" not in entry for entry in entries)
+    assert entries[1]["changed_fields"] == ["title"]
+    assert entries[1]["before_values"] == {"title": "Pierwotne"}
+    assert entries[1]["after_values"] == {"title": "Zmienione"}
+
+
+def test_runtime_history_own_scope_does_not_expose_another_owner(blueprint, engine):
+    apply_schema(engine, blueprint)
+    admin = RuntimePrincipal(role="admin", user_id="u-admin")
+    store = RecordStore(blueprint, engine)
+    foreign = store.create("task", {"title": "Prywatne"}, admin)
+    client = _relation_client(
+        blueprint, engine, RuntimePrincipal(role="owner", user_id="u-1")
+    )
+
+    response = client.get(f"/api/runtime/task/{foreign['id']}/history")
+
+    assert response.status_code == 200
+    assert response.json() == []
+    assert response.headers["X-Total-Count"] == "0"
+
+    forbidden = _relation_client(
+        blueprint, engine, RuntimePrincipal(role="reader", user_id="u-reader")
+    ).get(f"/api/runtime/task/{foreign['id']}/history")
+    assert forbidden.status_code == 403
+
+
+def test_workflow_record_changes_are_audited(blueprint, engine):
+    from core.blueprint import CreateRecordStep
+
+    blueprint.workflows = [
+        Workflow(
+            id="create_task_for_audit",
+            name="Utwórz zadanie",
+            trigger=WorkflowTrigger(event="manual"),
+            steps=[
+                CreateRecordStep(
+                    type="create_record", entity="task", values={"title": "Z workflow"}
+                )
+            ],
+        )
+    ]
+    apply_schema(engine, blueprint)
+    admin = RuntimePrincipal(role="admin", user_id="u-admin")
+
+    WorkflowExecutor(blueprint, engine).dispatch(
+        "manual", None, None, admin, workflow_id="create_task_for_audit"
+    )
+    history, total = RecordStore(blueprint, engine).history(
+        "task", 1, admin, Scope.ALL
+    )
+
+    assert total == 1
+    assert history[0]["event"] == "created"
+    assert history[0]["actor_user_id"] == "u-admin"
+
+
+def test_record_and_audit_event_roll_back_together(blueprint, engine, monkeypatch):
+    apply_schema(engine, blueprint)
+    store = RecordStore(blueprint, engine)
+
+    def fail_audit(*_args, **_kwargs):
+        raise RuntimeError("synthetic audit storage failure")
+
+    monkeypatch.setattr(store, "_write_audit", fail_audit)
+    with pytest.raises(RuntimeError, match="synthetic audit storage failure"):
+        store.create("customer", {"name": "Nie zapisuj"}, RuntimePrincipal("admin", "u-1"))
+
+    with engine.connect() as connection:
+        records = connection.execute(select(store.metadata.tables["customer"])).all()
+        audit = connection.execute(select(RECORD_AUDIT_TABLE)).all()
+    assert records == []
+    assert audit == []
+
+
+def test_large_record_audit_marks_omitted_snapshot_explicitly(engine):
+    blueprint = Blueprint(
+        meta=BlueprintMeta(name="Duże pole"),
+        entities=[
+            Entity(
+                name="note",
+                label="Notatka",
+                fields=[EntityField(name="body", label="Treść", type=FieldType.LONG_TEXT)],
+            )
+        ],
+        roles=[Role(name="admin", label="Administrator", admin=True)],
+    )
+    apply_schema(engine, blueprint)
+    store = RecordStore(blueprint, engine)
+
+    store.create("note", {"body": "x" * (70 * 1024)}, RuntimePrincipal("admin", "u-1"))
+    history, total = store.history("note", 1, RuntimePrincipal("admin", "u-1"), Scope.ALL)
+
+    assert total == 1
+    assert history[0]["changed_fields"] == ["body"]
+    assert history[0]["before_values"] is None
+    assert history[0]["after_values"] is None
+    assert history[0]["snapshot_complete"] is False
 
 
 def test_workflow_create_cannot_link_unreadable_relation_target(blueprint, engine):
