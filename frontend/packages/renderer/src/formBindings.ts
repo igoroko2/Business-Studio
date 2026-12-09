@@ -1,4 +1,4 @@
-import type { Entity, EntityField, Workflow, WorkflowOutputValue } from "./blueprint";
+import type { Entity, EntityField, Workflow, WorkflowOutputScalar, WorkflowOutputValue } from "./blueprint";
 
 export interface WorkflowFieldBinding {
   workflow_id: string;
@@ -31,7 +31,7 @@ export function formFieldWorkflowOutputs(
 export function formWorkflowValueIsCompatible(
   field: EntityField,
   value: WorkflowOutputValue | undefined,
-): value is Exclude<WorkflowOutputValue, null> {
+): value is Exclude<WorkflowOutputScalar, null> {
   if (value === undefined || value === null) return false;
   switch (outputTypeForFormField(field)) {
     case "text":
@@ -71,9 +71,9 @@ export function resolveFormWorkflowDefaults(
   entity: Entity | undefined,
   bindings: unknown,
   workflowOutputs: Record<string, Record<string, WorkflowOutputValue>> | undefined,
-): Record<string, Exclude<WorkflowOutputValue, null>> {
+): Record<string, Exclude<WorkflowOutputScalar, null>> {
   if (!entity || typeof bindings !== "object" || bindings === null || Array.isArray(bindings)) return {};
-  const result: Record<string, Exclude<WorkflowOutputValue, null>> = {};
+  const result: Record<string, Exclude<WorkflowOutputScalar, null>> = {};
   const bindingMap = bindings as Record<string, unknown>;
   for (const fieldName of fieldNames) {
     const field = entity.fields.find((item) => item.name === fieldName);
@@ -93,7 +93,7 @@ export function mergeUntouchedFormValues(
   fieldNames: string[],
   touchedFields: Set<string>,
   entity: Entity | undefined,
-  workflowDefaults: Record<string, Exclude<WorkflowOutputValue, null>>,
+  workflowDefaults: Record<string, Exclude<WorkflowOutputScalar, null>>,
 ): Record<string, unknown> {
   let changed = false;
   const next = { ...currentValues };

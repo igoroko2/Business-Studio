@@ -233,9 +233,10 @@ function RuntimeApp() {
     if (!response.ok) throw await responseError(response);
     const body = await response.json() as { outputs?: unknown };
     if (activeRoleRef.current !== requestedRole) return;
+    const workflow = runtime?.blueprint.workflows?.find((item) => item.id === workflowId);
     setWorkflowOutputs((current) => ({
       ...current,
-      [workflowId]: parseWorkflowOutputs(body.outputs),
+      [workflowId]: workflow ? parseWorkflowOutputs(body.outputs, workflow) : {},
     }));
     if (await load(requestedRole)) setNotice("Workflow został uruchomiony.");
   }

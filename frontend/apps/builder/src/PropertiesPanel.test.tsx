@@ -368,4 +368,47 @@ describe("PropertiesPanel field picker", () => {
     expect(markup).toContain("Wartość wybiera użytkownik w aplikacji.");
     expect(markup).not.toContain('id="prop-filter_value"');
   });
+
+  it("shows record workflow bindings in the table data inspector", () => {
+    const blueprint = emptyBlueprint();
+    blueprint.entities = [entity];
+    blueprint.workflows = [{
+      id: "list_customers",
+      name: "Lista klientów",
+      trigger: { event: "manual" },
+      steps: [{ type: "query_records", entity: "klient", variable: "customers" }],
+      outputs: [{ name: "customers", label: "Klienci", value_type: "records", entity: "klient", fields: ["nazwa", "wartosc"] }],
+    }];
+    const markup = renderToStaticMarkup(
+      <PropertiesPanel
+        registry={createBuiltinRegistry()}
+        blueprint={blueprint}
+        node={{
+          id: "workflow-table",
+          type: "table",
+          props: {
+            data_source: "workflow_output",
+            workflow_id: "list_customers",
+            workflow_output: "customers",
+            entity: "klient",
+            columns: ["nazwa", "wartosc"],
+          },
+          children: [],
+        }}
+        responsiveViewport="desktop"
+        onResponsiveChange={() => undefined}
+        onChange={() => undefined}
+        onChangeMany={() => undefined}
+      />,
+    );
+
+    expect(markup).toContain('id="prop-data_source"');
+    expect(markup).toContain('<option value="workflow_output" selected="">Wynik workflow</option>');
+    expect(markup).toContain('id="prop-workflow_id"');
+    expect(markup).toContain("Lista klientów");
+    expect(markup).toContain('id="prop-workflow_output"');
+    expect(markup).toContain("Klienci · customers");
+    expect(markup).not.toContain('id="prop-entity"');
+    expect(markup).not.toContain("Encja źródłowa");
+  });
 });

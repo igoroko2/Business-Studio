@@ -5,7 +5,7 @@
 - **Etap:** 8 — Professional Builder & UI/UX.
 - **Podetap:** 8.8 — Data Binding Designer, częściowo wdrożony. PR #28–#44 są scalone; odbiór 8.7 i cały Etap 8 pozostają otwarte.
 - **Baza audytu:** `origin/main` na merge commicie PR #44 (`13ac34c2e7fe42e7ddeb7e2925f3d7ca1852a998`).
-- **Bieżąca gałąź:** `codex/stage-8-binding-completion`, wypchnięta na GitHuba. Dodaje wiązanie tekstowych wyników workflow z polami enum, test akceptacyjny syntetycznego CRM w izolowanym Runtime Preview oraz wspólny zestaw ikon SVG dla menu Buildera i Runtime. Backend **236 passed, 5 skipped**; frontend **198 passed**, cztery projekty TypeScript, oba buildy Vite i Ruff — zaliczone. Pięć testów wymaga PostgreSQL przez `TEST_DATABASE_URL`. Draft PR nie został utworzony, bo integracja GitHub zwraca 403, a lokalne `gh` nie jest zalogowane. Link do ręcznego utworzenia: https://github.com/igoroko2/Business-Studio/pull/new/codex/stage-8-binding-completion.
+- **Bieżąca gałąź:** `codex/stage-8-binding-completion`, na bazie PR #44. Bieżące, jeszcze nieopublikowane zmiany dodają ograniczone kolekcje `query_records` jako wyniki workflow ręcznego, wizualny wybór pól wyniku i wiązanie z tabelą/wykresem przez wspólny Renderer. Backend **240 passed, 5 skipped**; Vitest **206 passed**; TypeScript czterech projektów, buildy Vite Buildera i Runtime UI, Ruff i `git diff --check` — zaliczone. Pięć pominiętych testów wymaga PostgreSQL przez `TEST_DATABASE_URL`; pozostały dwa ostrzeżenia deprecacyjne. Nie wykonano testu na fizycznym Raspberry Pi ani odbioru w przeglądarce. Po publikacji zmiany trzeba utworzyć draft PR i uruchomić GitHub CI; nie wykonywać automatycznego merge.
 - **PR #43:** scalony do `main` merge commitem `11008df`; dodaje agregacje wykresów i renderowanie liniowe/kołowe we wspólnym rendererze.
 - **PR #42:** scalony do `main` merge commitem `e4bbff1`; obsługuje daty ISO jako wyniki workflow i wartości początkowe pól formularza.
 - **PR #41:** scalony do `main`; GitHub Actions CI `48168099603` oraz PostgreSQL integration `48168099650` zakończyły się sukcesem.
@@ -15,6 +15,7 @@
 - **PR #39:** scalony 2026-12-08 do `c6dbc59`. CI run `48112753427` oraz PostgreSQL integration run `48112753418` przeszły; 5/5 kontroli zakończonych sukcesem.
 - **PR #40:** scalony do `origin/main` commitem `99b3d61`. CI run `48163369265` (backend, frontend, runtime-image, security-scan) oraz PostgreSQL 16 run `48163369258` zakończyły się powodzeniem.
 - **PR #44:** scalony do `main` merge commitem `13ac34c`; 5 kontroli GitHub zakończyło się powodzeniem. Dodaje ochronę przed usuwaniem encji i pól używanych przez Blueprint.
+- **PR — bieżąca zmiana:** wiązanie kolekcji wyników workflow z tabelą i wykresem jest przygotowane lokalnie; PR jeszcze nie istnieje.
 - **PR #36:** zamknięty przez użytkownika 2026-12-08; SEC-08 jest już w scalonym PR #35. PR #36 zawierał wyłącznie nieaktualne dokumenty i miał konflikt w `docs/PROJECT_STATUS.md`; nie scalać.
 - **Roadmap źródłowy:** [MASTER_ROADMAP.md](MASTER_ROADMAP.md) — śledzona w repozytorium kopia zatwierdzonego planu etapów 8–15.
 - **Zakres zatwierdzony przez użytkownika:** realizacja etapów 8–15 etapami.

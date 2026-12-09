@@ -1,6 +1,6 @@
 # Etap 8 — Professional Builder & UI/UX
 
-**Status:** PR #28–#44 są scalone do `main`. PR #44 zabezpiecza usuwanie encji i pól używanych przez Blueprint. Gałąź `codex/stage-8-binding-completion` jest wypchnięta; draft PR i CI są do uruchomienia z linku https://github.com/igoroko2/Business-Studio/pull/new/codex/stage-8-binding-completion (integracja GitHub odmówiła utworzenia PR: 403). Gałąź obsługuje workflow defaults dla pól enum i zawiera syntetyczny przebieg Builder → Runtime Preview. Weryfikacja lokalna: backend **236 passed, 5 skipped**, Vitest **197 passed**, Ruff, TypeScript czterech projektów, buildy Vite obu UI oraz `git diff --check` — zaliczone. Pięć testów wymaga PostgreSQL przez `TEST_DATABASE_URL`; dwa ostrzeżenia deprecacyjne pozostają. Brak ręcznego odbioru UI i testu na fizycznym Raspberry Pi. 8.8, odbiór 8.7 i cały Etap 8 pozostają otwarte.
+**Status:** PR #28–#44 są scalone do `main`. PR #44 zabezpiecza usuwanie encji i pól używanych przez Blueprint. Gałąź `codex/stage-8-binding-completion` zawiera lokalnie przygotowane wiązanie ograniczonych kolekcji wyników workflow z tabelą i wykresem; zmiany nie są jeszcze wypchnięte. Backend **240 passed, 5 skipped**, Vitest **206 passed**, Ruff, TypeScript czterech projektów, buildy Vite obu UI oraz `git diff --check` — zaliczone. Pięć testów wymaga PostgreSQL przez `TEST_DATABASE_URL`; dwa ostrzeżenia deprecacyjne pozostają. Po push należy utworzyć draft PR i sprawdzić GitHub CI. Brak ręcznego odbioru UI i testu na fizycznym Raspberry Pi. 8.8, odbiór 8.7 i cały Etap 8 pozostają otwarte.
 
 ## 1. Cel i granice
 
@@ -343,10 +343,20 @@ Po całym etapie integrator może bez edycji JSON:
 - Po rozszerzeniu kontroli dostępu: `backend/tests/test_acceptance.py` — **1 passed** (wymaga loopback, uruchomiono lokalnie poza sandboxem). Dwa ostrzeżenia deprecacyjne bibliotek pozostają.
 - Pozostają: utworzenie draft PR i GitHub CI; ręczny odbiór UI; test publikacji i rzeczywistego testowego wdrożenia z health check oraz rollbackiem. W Compose Preview nie ma Deployment Managera; nie montować Docker socketu jako obejścia.
 
-- 8.8 jest częściowo ukończony: Builder wybiera encje, pola, filtry, sortowanie i agregacje oraz wiąże skalarne wyniki workflow z tekstem, wskaźnikami i formularzami. Pozostają bogatsze filtry/wiele źródeł oraz kolekcje wyników workflow dla tabel i wykresów. 8.7 i końcowy odbiór Etapu 8 pozostają otwarte.
+- 8.8 jest częściowo ukończony: Builder wybiera encje, pola, filtry, sortowanie i agregacje oraz wiąże skalarne wyniki workflow z tekstem, wskaźnikami i formularzami. Kolekcje wyników workflow dla tabel i wykresów są zaimplementowane w bieżącej, jeszcze nieopublikowanej zmianie opisanej poniżej. Pozostają bogatsze filtry/wiele źródeł, brakujące scenariusze kryteriów 8.15 oraz odbiór 8.7.
 
 ### Spójne ikony nawigacji Buildera i Runtime
 
 - Symbole znakowe zastąpiono jednym komponentem SVG współdzielonym przez Builder i Runtime. Identyfikatory menu w Blueprint v1 nie zmieniły się, więc istniejące projekty zachowują kompatybilność.
 - Ikony mają wspólny rozmiar, obrys i bieżący kolor tekstu; są dekoracyjne dla czytników ekranu, a etykiety narzędzi i stron pozostają tekstowe.
 - Weryfikacja: Vitest **198 passed**, cztery projekty TypeScript oraz produkcyjne buildy Buildera i Runtime UI — zaliczone. Nie wykonano kontroli wizualnej w przeglądarce zgodnie z prośbą użytkownika.
+
+### Kontynuacja 8.8 — kolekcje wyników workflow dla tabel i wykresów
+
+- Workflow ręczny może zadeklarować kolekcję rekordów z encją i jawnie wybranymi polami. Walidator wymaga, aby wynik wskazywał zmienną `query_records` o zgodnej encji, a tabela/wykres wiązały się z tą samą encją i wyłącznie polami udostępnionymi w wyniku.
+- Runtime ogranicza wynik do 100 rekordów, 20 wybranych pól oraz 1 MB odpowiedzi; tekst komórki jest ograniczony do 1000 znaków. Wyniki pozostają w bieżącej sesji Preview i nie trafiają do trwałej historii workflow.
+- Builder pozwala zadeklarować kolekcję i wybrać pola bez edycji JSON, a Inspector tabeli i wykresu pozwala wybrać aktywny workflow ręczny, kolekcję oraz dostępne pola.
+- Wspólny Renderer wyświetla tabelę lub agregowany wykres z kolekcji wyniku; lokalne wyszukiwanie, sortowanie i stronicowanie tabeli nie wykonują dodatkowych zapytań do backendu. Brak wyniku pokazuje wskazówkę uruchomienia workflow. Tabela nie udostępnia edycji rekordów dla tymczasowej kolekcji.
+- Weryfikacja lokalna: backend **240 passed, 5 skipped**; Vitest **206 passed** w 27 plikach; cztery projekty TypeScript, buildy Vite obu UI, Ruff i `git diff --check` — zaliczone. Pięć testów PostgreSQL pominięto bez `TEST_DATABASE_URL`; testów fizycznego Raspberry Pi i przeglądarkowego odbioru nie wykonano.
+- Ograniczenia: kolekcja jest wynikiem ręcznego workflow w sesji Preview, bez trwałego przechowywania; konfiguracja danych tabeli/wykresu nadal wymaga wyboru encji i pól w Inspectorze. Nie ma jeszcze wizualnego łączenia wielu źródeł ani wielokrotnego odświeżania wyniku w ramach długiej sesji.
+- Zmiana jest lokalna na `codex/stage-8-binding-completion`; należy ją wypchnąć, utworzyć draft PR i sprawdzić GitHub Actions. Nie scalać automatycznie.

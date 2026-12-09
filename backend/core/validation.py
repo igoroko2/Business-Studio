@@ -141,6 +141,33 @@ def _workflow_non_scalar_variables(
     return non_scalar
 
 
+def _workflow_query_record_entities(steps: list[WorkflowStep]) -> dict[str, set[str]]:
+    """Map variables assigned directly from query_records to their possible entities."""
+    sources: dict[str, set[str]] = {}
+    for step in steps:
+        if isinstance(step, QueryRecordsStep):
+            sources.setdefault(step.variable, set()).add(step.entity)
+        elif isinstance(step, IntegrationCallStep) and step.result_variable:
+            sources.setdefault(step.result_variable, set()).add("")
+        elif isinstance(step, SetVariableStep):
+            # A reassignment could replace a collection with an arbitrary scalar or object.
+            sources.setdefault(step.name, set()).add("")
+        elif isinstance(step, ForEachStep):
+            sources.setdefault(step.item_variable, set()).add("")
+            nested = _workflow_query_record_entities(step.steps)
+            for name, entities in nested.items():
+                sources.setdefault(name, set()).update(entities)
+        elif isinstance(step, BranchStep):
+            for branch in (step.then_steps, step.else_steps):
+                for name, entities in _workflow_query_record_entities(branch).items():
+                    sources.setdefault(name, set()).update(entities)
+        elif isinstance(step, TryCatchStep):
+            for branch in (step.try_steps, step.catch_steps):
+                for name, entities in _workflow_query_record_entities(branch).items():
+                    sources.setdefault(name, set()).update(entities)
+    return sources
+
+
 Severity = Literal["error", "warning"]
 
 # Agregaty, które wymagają pola liczbowego ("count" działa bez pola).
@@ -603,11 +630,83 @@ class Validator:
                         "Wskaźnik wymaga wyniku workflow zadeklarowanego jako liczba.",
                     )
 
+        uses_record_output = (
+            node.type in {"table", "chart"}
+            and node.props.get("data_source", "entity") == "workflow_output"
+        )
+        if uses_record_output:
+            workflow_id = node.props.get("workflow_id")
+            output_name = node.props.get("workflow_output")
+            workflow = next(
+                (item for item in self.bp.workflows if item.id == workflow_id), None
+            ) if isinstance(workflow_id, str) else None
+            if workflow is None or not workflow.enabled or workflow.trigger.event != "manual":
+                self._error(
+                    f"{where}.workflow_id",
+                    "Wskaż aktywny workflow ręczny z wynikiem rekordów.",
+                )
+            else:
+                output = next(
+                    (item for item in workflow.outputs if item.name == output_name), None
+                ) if isinstance(output_name, str) else None
+                if output is None or output.value_type != "records":
+                    self._error(
+                        f"{where}.workflow_output",
+                        "Wybierz kolekcję rekordów zadeklarowaną w wybranym workflow.",
+                    )
+                else:
+                    if output.entity != node.props.get("entity"):
+                        self._error(
+                            f"{where}.entity",
+                            "Encja komponentu musi odpowiadać encji wybranej kolekcji.",
+                        )
+                    available_fields = set(output.fields)
+                    if node.type == "table":
+                        for field_name in node.props.get("columns", []):
+                            if field_name not in available_fields:
+                                self._error(
+                                    f"{where}.columns",
+                                    f"Pole {field_name!r} nie jest udostępnione "
+                                    "przez wynik workflow.",
+                                )
+                        for prop_name in ("filter_field", "sort_field"):
+                            field_name = node.props.get(prop_name)
+                            if field_name is not None and field_name not in available_fields:
+                                self._error(
+                                    f"{where}.{prop_name}",
+                                    f"Pole {field_name!r} nie jest udostępnione "
+                                    "przez wynik workflow.",
+                                )
+                        if node.props.get("filter_interactive") is True:
+                            self._error(
+                                f"{where}.filter_interactive",
+                                "Interaktywny filtr relacji nie działa dla wyników workflow.",
+                            )
+                    elif node.props.get("group_by") not in available_fields:
+                        self._error(
+                            f"{where}.group_by",
+                            "Pole grupowania musi być udostępnione przez wynik workflow.",
+                        )
+                    if (
+                        node.type == "chart"
+                        and node.props.get("aggregate", "sum") in NUMERIC_AGGREGATES
+                    ):
+                        value_field = node.props.get("value_field")
+                        if value_field not in available_fields:
+                            self._error(
+                                f"{where}.value_field",
+                                "Pole wartości musi być udostępnione przez wynik workflow.",
+                            )
+
         if node.type == "button" and node.props.get("action") == "run_workflow":
             if not node.props.get("workflow_id"):
                 self._error(where, "Akcja przycisku wymaga wskazania workflow_id.")
 
-        if node.type == "table" and node.props.get("filter_interactive") is True:
+        if (
+            node.type == "table"
+            and node.props.get("filter_interactive") is True
+            and not uses_record_output
+        ):
             filter_field_name = node.props.get("filter_field")
             filter_field = next(
                 (field for field in entity.fields if field.name == filter_field_name),
@@ -729,6 +828,7 @@ class Validator:
                     self._error(where, "Wyniki są dostępne tylko dla workflow manual.")
                 guaranteed = _guaranteed_workflow_variables(workflow.steps)
                 non_scalar = _workflow_non_scalar_variables(workflow.steps)
+                query_record_entities = _workflow_query_record_entities(workflow.steps)
                 output_names: set[str] = set()
                 for output_index, output in enumerate(workflow.outputs):
                     output_where = f"{where}.outputs[{output_index}]"
@@ -743,6 +843,49 @@ class Validator:
                             f"{output_where}.name",
                             f"Zmienna {output.name!r} nie jest ustawiana na każdej ścieżce "
                             "workflow.",
+                        )
+                    if output.value_type == "records":
+                        if output.entity is None:
+                            self._error(
+                                f"{output_where}.entity",
+                                "Wynik rekordów wymaga wskazania encji zapytania.",
+                            )
+                        elif self.bp.entity(output.entity) is None:
+                            self._error(
+                                f"{output_where}.entity",
+                                f"Encja wyniku {output.entity!r} nie istnieje.",
+                            )
+                        else:
+                            output_entity = self.bp.entity(output.entity)
+                            assert output_entity is not None
+                            entity_fields = {field.name for field in output_entity.fields}
+                            if not output.fields:
+                                self._error(
+                                    f"{output_where}.fields",
+                                    "Wynik rekordów wymaga co najmniej jednego wybranego pola.",
+                                )
+                            if len(set(output.fields)) != len(output.fields):
+                                self._error(
+                                    f"{output_where}.fields",
+                                    "Pola wyniku rekordów muszą być unikalne.",
+                                )
+                            for field_name in output.fields:
+                                if field_name not in entity_fields:
+                                    self._error(
+                                        f"{output_where}.fields",
+                                        f"Encja {output.entity!r} nie ma pola {field_name!r}.",
+                                    )
+                        if query_record_entities.get(output.name) != {output.entity}:
+                            self._error(
+                                f"{output_where}.name",
+                                "Wynik rekordów musi wskazywać zmienną query_records dla tej samej "
+                                "encji, "
+                                "ustawianą bezpośrednio poza pętlą.",
+                            )
+                    elif output.entity is not None or output.fields:
+                        self._error(
+                            output_where,
+                            "Encja i pola są dozwolone tylko dla wyniku typu records.",
                         )
                     elif output.name in non_scalar:
                         self._error(
