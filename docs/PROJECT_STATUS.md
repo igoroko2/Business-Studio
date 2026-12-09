@@ -3,18 +3,21 @@
 ## Aktualny etap
 
 - **Stan na:** 2026-12-09.
-- **Etap:** 10 — Integrations Hub & Automation.
-- **Podetap:** 10.6 — testowy sink e-mail. PR #78 jest otwarty jako draft na bazie PR #77; trwa integracja zmian z bazą i lokalna weryfikacja.
-- **`origin/main`:** `155c0e9` po PR #73 (monitoring Preview). PR #63 (kolejka), #64 (rejestr), #70 (scheduler), #72 (XLSX) i #73 (monitoring) są w `main`.
-- **PR #68–#69:** scalone kolejno do gałęzi bazowych stosu, nie bezpośrednio do `main`.
-- **PR #71:** scalony do `codex/stage-10-scheduler` (`f1620c7`); monitoring trafił do `main` przez PR #73.
+- **Etap:** 11 — Business Intelligence & Reporting (w toku; bez deklarowania ukończenia Etapu 10).
+- **Podetap:** 11.1 — bezpieczne agregacje Runtime i poprawne, pełne KPI/wykresy. PR #83 bazuje teraz na najnowszym `main` po scaleniu PR #79–#82.
+- **`origin/main`:** `ff6a77f` po PR #82 (promocja Email). PR #63–#74 oraz promocje #79–#82 są w `main`.
+- **PR #75–#78:** scalone kolejno do gałęzi bazowych stosu; później promowane do `main` przez PR #79–#82.
+- **PR #79–#82:** scalone kolejno do `main` (REST Connector, REST Runtime, Webhooks, Email), każdy z GitHub Actions **5/5**.
+- **PR #83:** draft pierwszego podetapu Etapu 11; agregacje server-side, autoryzacja `own`, poprawne KPI/wykresy i ograniczenie pobieranych danych.
+- **Weryfikacja 11.1 (lokalna, po aktualizacji do `main` przez PR #82):** backend **427 passed, 6 skipped**, Vitest **271 passed**, TypeScript wszystkich czterech projektów, buildy Buildera i Runtime UI, Ruff, `pip check` i `git diff --check` zaliczone. Sześć pominiętych testów wymaga PostgreSQL; PostgreSQL CI dla PR #83 pozostaje wymagane. Ostrzeżenia: OpenTelemetry i Starlette/httpx.
+- **PR #71:** został scalony do gałęzi harmonogramu; monitoring trafił do `main` przez PR #73.
 - **PR #72:** scalony do `main` merge commitem `c859345`; lokalnie backend XLSX **14 passed**, Runtime UI **5 passed**, TypeScript Runtime UI, Ruff i `pip check` zaliczone.
 - **PR #73:** monitoring #71 scalony do `main` (merge commit `155c0e9`); pełny backend **371 passed, 6 skipped**, Vitest **263 passed**, TypeScript czterech projektów, Ruff i GitHub Actions **5/5** zaliczone.
-- **PR #74:** Connection Manager gotowy do przeglądu. Pełny backend **382 passed, 6 skipped**, Vitest **267 passed**, TypeScript czterech projektów, Ruff oraz GitHub Actions **5/5** zaliczone.
-- **PR #75:** REST Connector na bazie PR #74. Testy connection/REST/integration **41 passed**, Builder **14 passed**, TypeScript czterech projektów, Ruff, `git diff --check` i GitHub Actions **5/5** zaliczone.
-- **PR #76:** REST Runtime na bazie PR #75. Testy connection/REST/runtime **118 passed**, Vitest **267 passed**, TypeScript czterech projektów, Ruff, `git diff --check` i GitHub Actions **5/5** zaliczone; PR oznaczono jako gotowy do przeglądu.
-- **PR #77:** Webhooks na bazie PR #76. Pełny backend **415 passed, 6 skipped**, Vitest **268 passed**, TypeScript czterech projektów, buildy Buildera i Runtime UI, Ruff, `pip check`, `git diff --check` i GitHub Actions **5/5** zaliczone. PR jest gotowy do przeglądu.
-- **PR #78:** Email na bazie PR #77. Pełny backend **425 passed, 6 skipped**, Vitest **269 passed**, TypeScript czterech projektów, buildy Buildera i Runtime UI, Ruff, `pip check`, kontrola diffu oraz GitHub Actions **5/5** zaliczone na zintegrowanym kodzie. Sześć lokalnie pominiętych testów PostgreSQL przeszło w CI. Po wynikach doszedł wyłącznie commit synchronizujący dokumentację.
+- **PR #74:** scalony do `main`; późniejsze zmiany konektorów trafiły przez promocje #79–#82.
+- **PR #75:** REST Connector na bazie #74; testy connection/REST/integration **41 passed**, Builder **14 passed**, GitHub Actions **5/5**.
+- **PR #76:** REST Runtime na bazie #75; testy connection/REST/runtime **118 passed**, GitHub Actions **5/5**.
+- **PR #77:** Webhooks na bazie #76; pełny backend **415 passed, 6 skipped**, Vitest **268 passed**, oba buildy UI i GitHub Actions **5/5**.
+- **PR #78:** Email na bazie #77; pełny backend **425 passed, 6 skipped**, Vitest **269 passed**, oba buildy UI i GitHub Actions **5/5**; pominięte PostgreSQL testy przeszły w CI.
 - **Weryfikacja lokalna stosu 10:** rejestr **12 backend + 10 Builder**, Connection Manager **11 backend + 12 Builder**, REST Connector **36 backend + 12 Builder**, REST Runtime **47 backend**, webhooki **19 backend + 15 Builder**, e-mail **10 backend + 12 Builder**, scheduler **4 testy harmonogramu + 9 Builder**; Ruff zaliczony na każdej gałęzi.
 - **Etap 10.7:** PR #72 jest w `main`; testy transferu XLSX: backend **14 passed**, Runtime UI **5 passed**, TypeScript Runtime UI, Ruff i `pip check` zaliczone.
 - **Etap 9:** kod do PR #61 jest w `main`. Pozostają ręczny odbiór Buildera/Runtime Preview i sprawdzenie urządzeń docelowych. SEC-02 nadal wymaga indywidualnych kont, `user_id`, cyklu życia sesji/tokenów i audytu per użytkownik przed produkcją.
@@ -216,7 +219,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Użytkownik scala PR-y #74–#78 w kolejności stosu. Następnie sprawdzić pozostałe kryteria Etapu 10 i przed rozpoczęciem Etapu 11 poczekać na zgodę użytkownika. Pełny odbiór UI, test na fizycznym Raspberry Pi i SEC-02 pozostają otwarte. Nie modyfikować CCRM ani Smart Home Registry.
+Monitorować GitHub Actions i PostgreSQL CI dla PR #83, naprawić ewentualne błędy, a następnie kontynuować Etap 11 małymi PR-ami (Data Source Designer, metryki, dashboardy i raporty). Pełny odbiór etapów 8–10, SEC-02, test na fizycznym Raspberry Pi oraz wdrożenie pilota pozostają otwarte.
 
 ## Postęp 9.1 — deklaratywny Module Registry (2026-12-09)
 

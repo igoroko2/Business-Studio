@@ -147,6 +147,8 @@ export interface DataSource {
   list(entity: string): DataRecord[];
   /** Runtime may fetch a permission-scoped server page; Builder keeps local sample data. */
   queryPage?(entity: string, query: TableQuery, signal?: AbortSignal): Promise<DataPage>;
+  /** Runtime computes metrics on the server over the full permission-scoped dataset. */
+  queryAggregate?(entity: string, query: AggregateQuery, signal?: AbortSignal): Promise<AggregateResult>;
   /** Resolve a bounded set of related records through the same permission-scoped Runtime API. */
   resolveRecords?(entity: string, ids: Array<number | string>, signal?: AbortSignal): Promise<DataRecord[]>;
 }
@@ -236,6 +238,24 @@ export class SampleDataSource implements DataSource {
 }
 
 export type Aggregate = "count" | "sum" | "avg" | "min" | "max";
+
+export interface AggregateQuery {
+  aggregate: Aggregate;
+  valueField?: string;
+  groupBy?: string;
+  limit?: number;
+}
+
+export interface AggregateGroup {
+  key: string;
+  value: number | string;
+}
+
+export interface AggregateResult {
+  value: number | string | null;
+  groups: AggregateGroup[];
+  truncated: boolean;
+}
 
 /** Liczy agregat z listy rekordów. Wartości nieliczbowe są pomijane. */
 export function aggregate(records: DataRecord[], kind: Aggregate, field?: string): number {

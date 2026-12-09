@@ -1,4 +1,4 @@
-import type { DataPage, DataRecord, DataSource, RecordHistoryPage, TableQuery } from "@business-studio/renderer";
+import type { AggregateQuery, AggregateResult, DataPage, DataRecord, DataSource, RecordHistoryPage, TableQuery } from "@business-studio/renderer";
 
 export type RuntimeHeaders = () => Record<string, string>;
 
@@ -55,6 +55,36 @@ export class RuntimeDataSource implements DataSource {
     const parsedTotal = totalHeader === null ? Number.NaN : Number(totalHeader);
     const total = Number.isSafeInteger(parsedTotal) && parsedTotal >= 0 ? parsedTotal : records.length;
     return { records, total };
+  };
+
+  queryAggregate = async (
+    entity: string,
+    query: AggregateQuery,
+    signal?: AbortSignal,
+  ): Promise<AggregateResult> => {
+    const parameters = new URLSearchParams({ aggregate: query.aggregate });
+    if (query.valueField) parameters.set("value_field", query.valueField);
+    if (query.groupBy) parameters.set("group_by", query.groupBy);
+    if (query.limit !== undefined) parameters.set("limit", String(query.limit));
+    const response = await this.fetcher(
+      `/api/runtime/analytics/${encodeURIComponent(entity)}?${parameters.toString()}`,
+      { credentials: "same-origin", headers: this.getHeaders(), signal },
+    );
+    if (!response.ok) throw await responseError(response);
+    const result = await response.json() as Partial<AggregateResult>;
+    const validValue = (value: unknown) =>
+      (typeof value === "number" && Number.isFinite(value)) ||
+      (typeof value === "string" && value.trim() !== "" && Number.isFinite(Number(value)));
+    if (!Array.isArray(result.groups) || result.groups.length > 100 ||
+        !result.groups.every((group) => group && typeof group.key === "string" && validValue(group.value)) ||
+        !(result.value === null || validValue(result.value)) || typeof result.truncated !== "boolean") {
+      throw new Error("Runtime zwrócił nieprawidłowy wynik agregacji.");
+    }
+    return {
+      value: result.value ?? null,
+      groups: result.groups,
+      truncated: result.truncated,
+    } as AggregateResult;
   };
 
   resolveRecords = async (entity: string, ids: Array<number | string>, signal?: AbortSignal): Promise<DataRecord[]> => {

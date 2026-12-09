@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
@@ -58,6 +59,20 @@ DECIMAL_MAX_ABS = Decimal(10) ** 14  # Numeric(18, 4): 14 cyfr przed przecinkiem
 
 PATTERN_MATCH_MAX_LENGTH = 1000
 MAX_AUDIT_SNAPSHOT_BYTES = 64 * 1024
+MAX_ANALYTICS_GROUPS = 100
+
+_ANALYTICS_GROUP_TYPES = frozenset(
+    {
+        FieldType.TEXT,
+        FieldType.EMAIL,
+        FieldType.PHONE,
+        FieldType.ENUM,
+        FieldType.BOOLEAN,
+        FieldType.DATE,
+        FieldType.INTEGER,
+    }
+)
+_ANALYTICS_NUMERIC_TYPES = frozenset({FieldType.INTEGER, FieldType.DECIMAL})
 
 
 def _json_default(value: Any) -> str:
@@ -493,6 +508,121 @@ class RecordStore:
             total = connection.execute(count_statement).scalar_one()
             rows = connection.execute(statement).mappings().all()
         return [dict(row) for row in rows], total
+
+    def aggregate(
+        self,
+        entity_name: str,
+        principal: RuntimePrincipal,
+        scope: Scope,
+        *,
+        aggregate: str = "count",
+        value_field: str | None = None,
+        group_by: str | None = None,
+        limit: int = 50,
+    ) -> dict[str, Any]:
+        """Return a bounded aggregate without loading source records into the app.
+
+        Entity/field identifiers are selected exclusively from the Blueprint.
+        The caller supplies only an enum-like aggregate name and a capped group
+        count; no SQL expression or arbitrary filter is accepted here.
+        """
+        if aggregate not in {"count", "sum", "avg", "min", "max"}:
+            raise RecordValidationError("Wybrano niedozwoloną agregację.")
+        if type(limit) is not int or not 1 <= limit <= MAX_ANALYTICS_GROUPS:
+            raise RecordValidationError("Limit grup analitycznych jest nieprawidłowy.")
+
+        entity = self._entity(entity_name)
+        fields = {field.name: field for field in entity.fields}
+        table = self.metadata.tables[entity_name]
+        conditions = []
+        if scope is Scope.OWN:
+            assert_record_owner(principal, scope, principal.user_id)
+            conditions.append(table.c.created_by == principal.user_id)
+
+        if aggregate == "count":
+            value_expression = func.count(table.c.id)
+        else:
+            value_definition = fields.get(value_field or "")
+            if value_definition is None or value_definition.type not in _ANALYTICS_NUMERIC_TYPES:
+                raise RecordValidationError(
+                    "Agregacja liczbowa wymaga liczbowego pola encji."
+                )
+            value_column = table.c[value_definition.name]
+            value_expression = {
+                "sum": func.sum,
+                "avg": func.avg,
+                "min": func.min,
+                "max": func.max,
+            }[aggregate](value_column)
+
+        group_column = None
+        if group_by is not None:
+            group_definition = fields.get(group_by)
+            if group_definition is None or group_definition.type not in _ANALYTICS_GROUP_TYPES:
+                raise RecordValidationError("Grupowanie zawiera niedozwolone pole encji.")
+            group_column = table.c[group_definition.name]
+
+        statement = select(value_expression.label("value")).select_from(table)
+        if conditions:
+            statement = statement.where(*conditions)
+        if group_column is not None:
+            statement = (
+                select(group_column.label("group_key"), value_expression.label("value"))
+                .select_from(table)
+                .group_by(group_column)
+                .order_by(group_column.asc())
+                .limit(limit + 1)
+            )
+            if conditions:
+                statement = statement.where(*conditions)
+
+        def execute(connection: Connection) -> list[Any]:
+            return connection.execute(statement).all()
+
+        with self.engine.connect() as connection:
+            if self.engine.dialect.name == "postgresql":
+                with connection.begin():
+                    connection.exec_driver_sql("SET LOCAL statement_timeout = '5000ms'")
+                    rows = execute(connection)
+            else:
+                rows = execute(connection)
+
+        def safe_value(value: Any) -> int | str:
+            if value is None:
+                return 0
+            if isinstance(value, Decimal):
+                return format(value, "f")
+            if isinstance(value, bool):
+                return int(value)
+            if isinstance(value, int):
+                return value
+            if isinstance(value, float):
+                if not math.isfinite(value):
+                    raise RecordValidationError("Wynik agregacji nie jest skończoną liczbą.")
+                return format(Decimal(str(value)), "f")
+            raise RecordValidationError("Baza zwróciła nieobsługiwany typ agregacji.")
+
+        if group_column is None:
+            return {
+                "value": safe_value(rows[0][0] if rows else None),
+                "groups": [],
+                "truncated": False,
+            }
+
+        truncated = len(rows) > limit
+        groups = []
+        for row in rows[:limit]:
+            key = row[0]
+            if key is None:
+                label = "—"
+            elif isinstance(key, bool):
+                label = "true" if key else "false"
+            elif isinstance(key, date | datetime):
+                label = key.isoformat()
+            else:
+                label = str(key)
+            groups.append({"key": label, "value": safe_value(row[1])})
+        return {"value": None, "groups": groups, "truncated": truncated}
 
     def get(
         self,

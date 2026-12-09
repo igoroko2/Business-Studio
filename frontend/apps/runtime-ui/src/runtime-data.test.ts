@@ -91,6 +91,60 @@ describe("RuntimeDataSource.resolveRecords", () => {
   });
 });
 
+describe("RuntimeDataSource.queryAggregate", () => {
+  it("requests bounded server aggregation with the active role and abort signal", async () => {
+    let requestedUrl = "";
+    let requestedHeaders: HeadersInit | undefined;
+    let requestedSignal: AbortSignal | null | undefined;
+    const fetcher: typeof fetch = async (input, init) => {
+      requestedUrl = String(input);
+      requestedHeaders = init?.headers;
+      requestedSignal = init?.signal;
+      return new Response(JSON.stringify({
+        entity: "task",
+        aggregate: "sum",
+        value_field: "amount",
+        group_by: "status",
+        value: null,
+        groups: [{ key: "open", value: "30.5000" }],
+        truncated: false,
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    };
+    const source = new RuntimeDataSource({}, () => ({ "X-Preview-Role": "owner" }), fetcher);
+    const controller = new AbortController();
+
+    await expect(source.queryAggregate("task", {
+      aggregate: "sum",
+      valueField: "amount",
+      groupBy: "status",
+      limit: 50,
+    }, controller.signal)).resolves.toEqual({
+      value: null,
+      groups: [{ key: "open", value: "30.5000" }],
+      truncated: false,
+    });
+
+    const url = new URL(requestedUrl, "http://localhost");
+    expect(url.pathname).toBe("/api/runtime/analytics/task");
+    expect(url.searchParams.get("aggregate")).toBe("sum");
+    expect(url.searchParams.get("value_field")).toBe("amount");
+    expect(url.searchParams.get("group_by")).toBe("status");
+    expect(url.searchParams.get("limit")).toBe("50");
+    expect(requestedHeaders).toEqual({ "X-Preview-Role": "owner" });
+    expect(requestedSignal).toBe(controller.signal);
+  });
+
+  it("rejects malformed or non-finite aggregate results", async () => {
+    const fetcher: typeof fetch = async () => new Response(JSON.stringify({
+      value: "Infinity", groups: [{ key: "open", value: 1 }], truncated: false,
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+    const source = new RuntimeDataSource({}, () => ({}), fetcher);
+
+    await expect(source.queryAggregate("task", { aggregate: "count" }))
+      .rejects.toThrow("nieprawidłowy wynik agregacji");
+  });
+});
+
 describe("RuntimeDataSource.history", () => {
   it("requests an encoded record history with active credentials and returns its total", async () => {
     let requestedUrl = "";

@@ -9,7 +9,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 import type { Entity, EntityField, ResponsiveLayout, ViewNode, Workflow, WorkflowOutputValue, WorkflowParameter, WorkflowRecordCollectionValue } from "./blueprint";
-import { aggregate, buildRelationLookupRequests, groupAggregate, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, tableFilterConfig, type Aggregate, type DataPage, type DataRecord, type DataSource, type RecordHistoryPage } from "./data";
+import { aggregate, buildRelationLookupRequests, groupAggregate, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, tableFilterConfig, type Aggregate, type AggregateQuery, type AggregateResult, type DataPage, type DataRecord, type DataSource, type RecordHistoryPage } from "./data";
 import { initialFormFieldValue, mergeUntouchedFormValues, resolveFormWorkflowDefaults, resolveWorkflowFormInputs, type WorkflowInputBindings } from "./formBindings";
 
 const EMPTY_COLUMNS: string[] = [];
@@ -1313,9 +1313,65 @@ function RelationFieldInput({
   );
 }
 
+type AggregateLoadState =
+  | { key: string; status: "loading" }
+  | { key: string; status: "loaded"; result: AggregateResult }
+  | { key: string; status: "error"; message: string };
+
+function useRuntimeAggregate(
+  ctx: RenderContext,
+  entity: string,
+  query: AggregateQuery,
+  enabled = true,
+): AggregateLoadState | undefined {
+  const queryKey = enabled && ctx.mode === "runtime" && ctx.data.queryAggregate && entity
+    ? JSON.stringify({ entity, ...query })
+    : "";
+  const [state, setState] = useState<AggregateLoadState>();
+
+  useEffect(() => {
+    const request = ctx.data.queryAggregate;
+    if (!queryKey || !request) {
+      setState(undefined);
+      return;
+    }
+    const controller = new AbortController();
+    setState({ key: queryKey, status: "loading" });
+    void request(entity, query, controller.signal).then((result) => {
+      if (!controller.signal.aborted) setState({ key: queryKey, status: "loaded", result });
+    }).catch((reason: unknown) => {
+      if (!controller.signal.aborted) {
+        setState({
+          key: queryKey,
+          status: "error",
+          message: reason instanceof Error ? reason.message : "Nie udało się pobrać agregacji.",
+        });
+      }
+    });
+    return () => controller.abort();
+  }, [ctx.data, ctx.mode, enabled, entity, query.aggregate, query.groupBy, query.limit, query.valueField, queryKey]);
+
+  return state?.key === queryKey ? state : undefined;
+}
+
+function formatAggregateValue(value: number | string | null): string {
+  const numeric = value === null ? 0 : Number(value);
+  if (!Number.isFinite(numeric)) return "—";
+  return Number.isInteger(numeric) ? String(numeric) : numeric.toFixed(2);
+}
+
 function StatView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactNode {
   const entity = prop(node, "entity", "");
-  if (prop<string>(node, "value_source", "aggregate") === "workflow_output") {
+  const valueSource = prop<string>(node, "value_source", "aggregate");
+  const kind = prop<Aggregate>(node, "aggregate", "count");
+  const valueField = prop<string | undefined>(node, "value_field", undefined);
+  const remote = useRuntimeAggregate(
+    ctx,
+    entity,
+    { aggregate: kind, valueField },
+    valueSource !== "workflow_output",
+  );
+  if (valueSource === "workflow_output") {
     const workflowId = node.props?.workflow_id;
     const outputName = node.props?.workflow_output;
     const output = typeof workflowId === "string" && typeof outputName === "string"
@@ -1331,8 +1387,21 @@ function StatView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
       </div>
     );
   }
-  const kind = prop<Aggregate>(node, "aggregate", "count");
-  const valueField = prop<string | undefined>(node, "value_field", undefined);
+  if (ctx.mode === "runtime" && ctx.data.queryAggregate) {
+    const value = remote?.status === "loaded" ? formatAggregateValue(remote.result.value) : "—";
+    const status = remote?.status === "error"
+      ? remote.message
+      : remote?.status === "loaded"
+        ? undefined
+        : "Ładowanie metryki…";
+    return (
+      <div className="bs-stat">
+        <div className="bs-stat-value">{value}</div>
+        <div className="bs-stat-label">{prop(node, "label", entityLabel(ctx, entity))}</div>
+        {status && <small role={remote?.status === "error" ? "alert" : "status"}>{status}</small>}
+      </div>
+    );
+  }
   const value = aggregate(ctx.data.list(entity), kind, valueField);
   return (
     <div className="bs-stat">
@@ -1505,14 +1574,29 @@ function ChartView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   const groupBy = prop(node, "group_by", "");
   const valueField = prop<string | undefined>(node, "value_field", undefined);
   const aggregateKind = prop<Aggregate>(node, "aggregate", valueField ? "sum" : "count");
+  const remote = useRuntimeAggregate(
+    ctx,
+    entity,
+    { aggregate: aggregateKind, valueField, groupBy, limit: 50 },
+    !workflowOutputSource && Boolean(groupBy),
+  );
+  const serverBacked = ctx.mode === "runtime" && !workflowOutputSource &&
+    Boolean(entity && groupBy && ctx.data.queryAggregate);
   const configuredKind = prop<string>(node, "kind", "bar");
   const kind: ChartKind = configuredKind === "line" || configuredKind === "pie" ? configuredKind : "bar";
-  const groups = groupBy ? groupAggregate(sourceRecords, groupBy, aggregateKind, valueField) : [];
+  const groups = serverBacked
+    ? remote?.status === "loaded"
+      ? remote.result.groups.map((group) => ({ key: group.key, value: Number(group.value) }))
+          .filter((group) => Number.isFinite(group.value))
+      : []
+    : groupBy ? groupAggregate(sourceRecords, groupBy, aggregateKind, valueField) : [];
   const label = kind === "line" ? "liniowy" : kind === "pie" ? "kołowy" : "słupkowy";
   const hasNegativePieValue = kind === "pie" && groups.some((group) => group.value < 0);
   const hasPositivePieValue = groups.some((group) => group.value > 0);
   let emptyMessage = "";
-  if (workflowOutputSource && !workflowCollection) emptyMessage = "Dane pojawią się po ręcznym uruchomieniu workflow.";
+  if (serverBacked && remote?.status === "error") emptyMessage = remote.message;
+  else if (serverBacked && remote?.status !== "loaded") emptyMessage = "Ładowanie wykresu…";
+  else if (workflowOutputSource && !workflowCollection) emptyMessage = "Dane pojawią się po ręcznym uruchomieniu workflow.";
   else if (!groupBy || groups.length === 0) emptyMessage = workflowOutputSource && workflowCollection?.records.length === 0
     ? "Workflow nie zwrócił rekordów."
     : "Brak danych do wyświetlenia.";
@@ -1522,7 +1606,9 @@ function ChartView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   return (
     <div className={`bs-chart bs-chart-${kind}`} data-chart-kind={kind}>
       {emptyMessage ? <ChartEmptyState>{emptyMessage}</ChartEmptyState> : kind === "line" ? <LineChart groups={groups} /> : kind === "pie" ? <PieChart groups={groups} /> : <BarChart groups={groups} />}
-      {workflowCollection?.truncated && <small role="status">Wyniki ograniczono do 100 rekordów lub limitu odpowiedzi.</small>}
+      {(workflowCollection?.truncated || (serverBacked && remote?.status === "loaded" && remote.result.truncated)) && (
+        <small role="status">Wyniki ograniczono do limitu grup wykresu.</small>
+      )}
       <ul className="bs-chart-sr-only" aria-label={`Dane wykresu ${label}`}>
         {groups.map((group) => <li key={group.key}>{`${group.key}: ${formatChartValue(group.value)}`}</li>)}
       </ul>

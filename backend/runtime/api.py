@@ -37,7 +37,7 @@ from runtime.permissions import (
     authorize,
     can_access_page,
 )
-from runtime.records import RecordNotFound, RecordStore, RecordValidationError
+from runtime.records import MAX_ANALYTICS_GROUPS, RecordNotFound, RecordStore, RecordValidationError
 from runtime.schema import apply_schema
 from runtime.webhooks import (
     MAX_WEBHOOK_BODY_BYTES,
@@ -395,6 +395,43 @@ def create_runtime_router(
                 status_code=409, detail="Można ponowić wyłącznie zadanie ze statusem failed."
             )
         return {"job_id": job_id, "status": outcome}
+
+    @router.get("/analytics/{entity}")
+    def aggregate_records(
+        entity: str,
+        response: Response,
+        active: RuntimePrincipal = principal,
+        aggregate_name: Literal["count", "sum", "avg", "min", "max"] = Query(
+            default="count", alias="aggregate"
+        ),
+        value_field: str | None = Query(default=None, max_length=63),
+        group_by: str | None = Query(default=None, max_length=63),
+        limit: int = Query(default=50, ge=1, le=MAX_ANALYTICS_GROUPS),
+    ) -> dict[str, Any]:
+        _entity_or_404(blueprint, entity)
+        scope = _scope(blueprint, active, entity, Action.READ)
+        try:
+            result = store.aggregate(
+                entity,
+                active,
+                scope,
+                aggregate=aggregate_name,
+                value_field=value_field,
+                group_by=group_by,
+                limit=limit,
+            )
+            response.headers["Cache-Control"] = "no-store"
+            return {
+                "entity": entity,
+                "aggregate": aggregate_name,
+                "value_field": value_field,
+                "group_by": group_by,
+                **result,
+            }
+        except RecordValidationError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        except PermissionDenied as error:
+            raise HTTPException(status_code=403, detail=str(error)) from error
 
     @router.get("/{entity}")
     def list_records(
