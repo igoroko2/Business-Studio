@@ -1,0 +1,72 @@
+# Etap 9 — Business Modules & Template Library
+
+**Status:** w toku · **Bieżący podetap:** 9.3 — instalacja modułów do szkicu.
+
+## Kolejność prac
+
+1. **9.1 Rejestr manifestów** — ścisły kontrakt, katalog zaufanych manifestów, kompatybilność Runtime, dokładne zależności, walidacja wkładu Blueprintu i API podglądu. Bez wykonywania kodu modułu.
+2. **9.2 Katalog w Builderze** — wyszukiwanie, kategorie, wersje, kompatybilność, zależności, zakres zmian i wyraźne stany pusty/błąd.
+3. **9.3 Instalacja do projektu** — transakcyjne dodanie wkładu do szkicu, zapis dokładnych pinów i konfiguracji bez sekretów; aktualizacje i usuwanie wymagają osobnych, chronionych operacji.
+4. **9.4 CRM referencyjny** — kompletny moduł biznesowy oparty wyłącznie na funkcjach wspieranych przez Blueprint i Runtime, z testami od modelu do Live Preview.
+5. **9.5 Biblioteka szablonów** — szablony z pinned modules i walidacją przed utworzeniem projektu.
+6. **9.6 Import i eksport** — zapis projektu jako szablonu oraz walidowany import/eksport z usuwaniem danych i sekretów.
+7. Kolejne moduły realizować według wartości biznesowej i zależności.
+
+## 9.1 — zrealizowane na bieżącej gałęzi
+
+- Dodano ścisły manifest JSON `manifest_version: 1`: ID, SemVer, opis, kategoria, ikona, zakres Runtime, dokładne zależności, niesekretna konfiguracja, deklaratywne zasoby CRUD, możliwości Runtime oraz wkłady encji, stron, ról i workflow.
+- Wkład modułu i wszystkich jego zależności jest walidowany istniejącym walidatorem Blueprintu. Rejestr wykrywa brakujące manifesty, cykle, konflikt dwóch wersji tej samej zależności, niezgodność Runtime i brak możliwości.
+- Katalog czyta wyłącznie dołączone manifesty JSON. Nie uruchamia kodu, poleceń SQL ani zewnętrznych paczek. Dla pustego katalogu zwraca pustą listę, bez modułów demonstracyjnych.
+- Dodano API tylko do odczytu: lista katalogu, dokładny manifest i kolejność planu instalacyjnego. `changes_data: false` informuje, że plan nie wykonuje operacji.
+- Dodano widok katalogu do narzędzi Buildera: karty, wyszukiwanie bez polskich znaków, kategorie, wersja, zakres Blueprintu, zgodność Runtime, zależności i podgląd kolejności instalacji.
+- Pusty katalog wyjaśnia, że nie ma jeszcze ukończonych modułów; ekran nie pokazuje danych demonstracyjnych.
+- Dodano ADR-0006 i testy kontraktu, konfiguracji, SemVer, zależności, walidacji wkładu, API, filtrowania i stanów widoku.
+
+### Ograniczenia 9.1
+
+- W repozytorium nie ma jeszcze ukończonego modułu biznesowego; katalog produkcyjny jest pusty.
+- Ręcznego odbioru widoku w przeglądarce nie wykonano zgodnie z prośbą użytkownika, który zastrzegł samodzielne klikanie.
+- Endpoint planu pozostaje tylko do odczytu. Oddzielny endpoint instalacji zapisuje wyłącznie rewizję szkicu Buildera.
+- Brak migracji wykonywanych przez moduły. Zmiany schematu pozostają pod kontrolą istniejącego modelu Blueprint/Runtime.
+- Aktualizacja, konfiguracja po instalacji, aktywacja/dezaktywacja, usunięcie oraz przypięcie modułów do opublikowanego wydania nie są jeszcze zaimplementowane.
+
+## 9.3 — transakcyjna instalacja do szkicu
+
+- Blueprint przechowuje listę unikalnych przypięć modułu: ID, dokładną wersję SemVer, SHA-256 kanonicznego manifestu i ograniczoną konfigurację bez kluczy sekretów.
+- `POST /api/projects/{project_id}/modules/{module_id}/install` wymaga rewizji projektu. Rozwiązuje i sprawdza cały graf zależności, zgodność Runtime, konfigurację i kolizje identyfikatorów; nie nadpisuje istniejących encji, stron, ról ani workflow.
+- Eksporty modułu i piny trafiają razem do nowej, niezmiennej rewizji przez transakcyjny `ProjectStore.save`. Niepoprawny Blueprint, nieaktualna rewizja, projekt zarchiwizowany lub konflikt wersji nie zmieniają szkicu. Ponowienie instalacji już obecnego pinu jest idempotentne.
+- Katalog Buildera pokazuje zakres zmian, formularze konfiguracji, stan przypiętej wersji oraz dodaje moduł dopiero po zapisie bieżących edycji. Instalacja nie uruchamia SQL ani kodu modułu i nie zmienia wdrożonych aplikacji ani danych klientów.
+- Pozostają poza zakresem tego podetapu: zmiana konfiguracji już zainstalowanego modułu, aktualizacja, aktywacja/dezaktywacja, odinstalowanie oraz instalacja do wydania. Nie deklarujemy ukończenia całego cyklu życia modułu.
+
+### Weryfikacja 9.3 (lokalna)
+
+- Backend: **263 passed, 5 skipped**; pominięte testy wymagają `TEST_DATABASE_URL` dla PostgreSQL.
+- Vitest: **207 passed** w 28 plikach.
+- TypeScript wszystkich czterech projektów, produkcyjny build Buildera, pełny Ruff backendu i `git diff --check`: zaliczone.
+- Dwa ostrzeżenia deprecacyjne z OpenTelemetry i `starlette.testclient`/httpx pozostają.
+- Commit `3f8665f` jest wypchnięty. GitHub PR connector zwrócił 403 `Resource not accessible by integration`, dlatego PR i CI jeszcze nie istnieją. Weryfikacja UI w przeglądarce pozostaje niewykonana zgodnie z prośbą użytkownika, a test fizycznego Raspberry Pi nie był możliwy.
+
+### Weryfikacja 9.1
+
+- `pytest backend/tests/test_modules.py backend/tests/test_foundation.py -q`: **32 passed**.
+- Pełny backend `pytest -q`: **255 passed, 5 skipped**; 5 pominiętych testów wymagają `TEST_DATABASE_URL` dla PostgreSQL.
+- Frontend Vitest: **204 passed** w 28 plikach.
+- TypeScript wszystkich czterech projektów (Builder, Runtime UI, renderer, komponenty) i produkcyjny build Buildera: zaliczone.
+- Ruff dla całego backendu i `git diff --check`: zaliczone.
+- CI, ARM64, wizualny odbiór i fizyczne wdrożenie: **jeszcze niewykonane**.
+- Pytest zgłasza dwa istniejące ostrzeżenia deprecacyjne z OpenTelemetry i `starlette.testclient`/httpx.
+- Testy zgłaszają istniejące ostrzeżenia deprecacyjne OpenTelemetry i `starlette.testclient`/httpx.
+
+## Kryteria końcowe Etapu 9
+
+- Builder pozwala znaleźć moduły, sprawdzić wersje i zakres zmian oraz bezpiecznie instalować je do projektu.
+- Moduły są przypięte do wersji wydania, kompatybilne z Runtime i aktualizowane bez niejawnej zmiany aplikacji klienta.
+- CRM jest rzeczywistym, przetestowanym modułem referencyjnym.
+- Szablony i import/eksport nie zawierają danych klientów, sekretów, licencji produkcyjnych ani prywatnych adresów.
+- Działający projekt można uruchomić w Live Preview i wdrożyć przez istniejący proces bez kodowania aplikacji od zera.
+
+## Otwarte ryzyka
+
+- Integracja modułów z Runtime wymaga jawnego modelu ownership zmian, aby aktualizacja standardowego modułu nie nadpisywała konfiguracji klienta.
+- Własne rozszerzenia modułów i migracje danych nie mogą być sprowadzone do bezpiecznego manifestu bez osobnego kontraktu. Nie dodawać w tej iteracji wykonywalnych hooków.
+- Brak wdrożenia testowego i odbioru użytkownika oznacza, że etap nie jest ukończony po 9.1.

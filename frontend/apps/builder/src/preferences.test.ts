@@ -57,6 +57,12 @@ describe("Builder preferences", () => {
     expect(loadBuilderPreferences(storage).mode).toBe("theme");
   });
 
+  it("restores the module catalog tool", () => {
+    const storage = memoryStorage();
+    saveBuilderPreferences({ ...DEFAULT_BUILDER_PREFERENCES, mode: "modules" }, storage);
+    expect(loadBuilderPreferences(storage).mode).toBe("modules");
+  });
+
   it("restores the release manager", () => {
     const storage = memoryStorage();
     saveBuilderPreferences({ ...DEFAULT_BUILDER_PREFERENCES, mode: "releases" }, storage);

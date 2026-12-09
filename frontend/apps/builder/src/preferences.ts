@@ -1,4 +1,4 @@
-export type BuilderMode = "pages" | "data" | "workflows" | "permissions" | "theme" | "releases";
+export type BuilderMode = "pages" | "data" | "workflows" | "permissions" | "theme" | "releases" | "modules";
 export type BuilderViewport = "desktop" | "tablet" | "mobile";
 export type BuilderTheme = "light" | "dark";
 
@@ -40,7 +40,7 @@ export function loadBuilderPreferences(storage?: StorageLike): BuilderPreference
     if (!raw) return { ...DEFAULT_BUILDER_PREFERENCES };
     const value = JSON.parse(raw) as Partial<BuilderPreferences>;
     return {
-      mode: value.mode === "data" || value.mode === "workflows" || value.mode === "permissions" || value.mode === "theme" || value.mode === "releases" ? value.mode : "pages",
+      mode: value.mode === "data" || value.mode === "workflows" || value.mode === "permissions" || value.mode === "theme" || value.mode === "releases" || value.mode === "modules" ? value.mode : "pages",
       viewport: value.viewport === "tablet" || value.viewport === "mobile" ? value.viewport : "desktop",
       theme: value.theme === "dark" ? "dark" : "light",
       canvasZoom: boundedWidth(value.canvasZoom, 100, 50, 150),

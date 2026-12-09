@@ -1,0 +1,77 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+
+import { ModuleCatalogPanel } from "./ModuleCatalogPanel";
+import type { ModuleCatalogEntry } from "./modules";
+
+const manifest: ModuleCatalogEntry = {
+  manifest: {
+    manifest_version: 1,
+    id: "business.crm",
+    version: "1.0.0",
+    name: "CRM dla firmy usługowej",
+    description: "Klienci, kontakty i zadania.",
+    category: "sales",
+    icon: "users",
+    compatibility: { min_version: "0.2.0", max_version: null },
+    dependencies: [],
+    configuration: {},
+    api_resources: [],
+    required_capabilities: [],
+    exports: { entities: [{ name: "client" }], pages: [], roles: [], workflows: [] },
+  },
+  installable: true,
+  unavailable_reason: null,
+};
+
+describe("ModuleCatalogPanel", () => {
+  it("explains why an empty trusted catalog has no ready-made modules", () => {
+    const markup = renderToStaticMarkup(
+      <ModuleCatalogPanel initialCatalog={{ runtime_version: "0.2.0", modules: [] }} />,
+    );
+
+    expect(markup).toContain("Brak gotowych modułów");
+    expect(markup).toContain("Pierwszym modułem referencyjnym będzie CRM");
+    expect(markup).toContain("Katalog nie pokazuje przykładowych atrap");
+  });
+
+  it("shows verified manifest details and requires a saved project before installation", () => {
+    const markup = renderToStaticMarkup(
+      <ModuleCatalogPanel initialCatalog={{ runtime_version: "0.2.0", modules: [manifest] }} />,
+    );
+
+    expect(markup).toContain("CRM dla firmy usługowej");
+    expect(markup).toContain("business.crm");
+    expect(markup).toContain("Sprawdź plan");
+    expect(markup).toContain("Otwórz lub utwórz zapisany projekt");
+    expect(markup).not.toContain("Dodaj moduł do projektu");
+  });
+
+  it("shows installation scope without promising client-data or production changes", () => {
+    const markup = renderToStaticMarkup(
+      <ModuleCatalogPanel
+        initialCatalog={{ runtime_version: "0.2.0", modules: [manifest] }}
+        activeProject={{ id: "project-1", name: "CRM klienta", revision: 3 }}
+        canInstall
+        onInstall={async () => true}
+      />,
+    );
+
+    expect(markup).toContain("rewizja 3");
+    expect(markup).toContain("Instalacja tworzy nową rewizję szkicu.");
+  });
+
+  it("clearly explains when Runtime compatibility blocks a module", () => {
+    const unavailable = {
+      ...manifest,
+      installable: false,
+      unavailable_reason: "Wymaga nowszego Runtime.",
+    };
+    const markup = renderToStaticMarkup(
+      <ModuleCatalogPanel initialCatalog={{ runtime_version: "0.2.0", modules: [unavailable] }} />,
+    );
+
+    expect(markup).toContain("Wymaga nowszego Runtime.");
+    expect(markup).toContain('disabled=""');
+  });
+});

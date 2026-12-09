@@ -196,6 +196,14 @@ export interface Blueprint {
   theme?: ApplicationTheme;
   roles: Role[];
   workflows?: Workflow[];
+  modules?: BlueprintModule[];
+}
+
+export interface BlueprintModule {
+  id: string;
+  version: string;
+  manifest_sha256: string;
+  configuration: Record<string, string | number | boolean | null>;
 }
 
 export function emptyBlueprint(name = "Nowa aplikacja"): Blueprint {

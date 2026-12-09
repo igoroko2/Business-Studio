@@ -12,10 +12,11 @@ formatu i migracji w `core.format_migrations`.
 
 from __future__ import annotations
 
+import math
 from enum import StrEnum
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 FORMAT_VERSION = 1
 
@@ -31,6 +32,23 @@ RESERVED_ENTITY_PREFIX = "business_studio_"
 
 # Kolumny dodawane automatycznie przez Runtime do każdej tabeli.
 RESERVED_FIELD_NAMES = frozenset({"id", "created_at", "updated_at", "created_by"})
+MODULE_ID = r"^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$"
+_MODULE_NUMERIC_IDENTIFIER = r"(?:0|[1-9][0-9]*)"
+_MODULE_PRERELEASE_IDENTIFIER = r"(?:0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)"
+MODULE_VERSION = (
+    rf"^{_MODULE_NUMERIC_IDENTIFIER}\.{_MODULE_NUMERIC_IDENTIFIER}\.{_MODULE_NUMERIC_IDENTIFIER}"
+    rf"(?:-({_MODULE_PRERELEASE_IDENTIFIER}(?:\.{_MODULE_PRERELEASE_IDENTIFIER})*))?"
+    r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$"
+)
+MODULE_CONFIG_SECRET_PARTS = (
+    "secret",
+    "password",
+    "passwd",
+    "token",
+    "credential",
+    "apikey",
+    "privatekey",
+)
 
 
 class StrictModel(BaseModel):
@@ -134,6 +152,30 @@ class ApplicationTheme(StrictModel):
     font_family: Literal["system", "serif", "monospace"] = "system"
     border_radius: Literal["compact", "comfortable", "rounded"] = "comfortable"
     logo_text: str = Field(default="", max_length=80)
+
+
+class BlueprintModule(StrictModel):
+    """Immutable module pin stored in the Blueprint; Runtime does not load module code."""
+
+    id: str = Field(pattern=MODULE_ID, max_length=128)
+    version: str = Field(pattern=MODULE_VERSION, max_length=128)
+    manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    configuration: dict[str, str | int | float | bool | None] = Field(
+        default_factory=dict, max_length=100
+    )
+
+    @model_validator(mode="after")
+    def reject_secret_configuration(self) -> BlueprintModule:
+        for key in self.configuration:
+            value = self.configuration[key]
+            if len(key) > 128 or (isinstance(value, str) and len(value) > 10_000):
+                raise ValueError("Konfiguracja modułu przekracza dozwolony rozmiar.")
+            if type(value) is float and not math.isfinite(value):
+                raise ValueError("Konfiguracja modułu musi zawierać skończone liczby.")
+            normalized = "".join(character for character in key.lower() if character.isalnum())
+            if any(part in normalized for part in MODULE_CONFIG_SECRET_PARTS):
+                raise ValueError("Blueprint modułu nie może przechowywać sekretów ani tokenów.")
+        return self
 
 
 class ResponsiveLayout(StrictModel):
@@ -340,6 +382,14 @@ class Blueprint(StrictModel):
     theme: ApplicationTheme = Field(default_factory=ApplicationTheme)
     roles: list[Role] = Field(default_factory=list)
     workflows: list[Workflow] = Field(default_factory=list, max_length=100)
+    modules: list[BlueprintModule] = Field(default_factory=list, max_length=100)
+
+    @model_validator(mode="after")
+    def modules_are_unique(self) -> Blueprint:
+        module_ids = [module.id for module in self.modules]
+        if len(module_ids) != len(set(module_ids)):
+            raise ValueError("Blueprint nie może zawierać dwóch wersji tego samego modułu.")
+        return self
 
     def is_supported(self) -> bool:
         """Czy ta wersja formatu jest obsługiwana przez bieżący silnik."""

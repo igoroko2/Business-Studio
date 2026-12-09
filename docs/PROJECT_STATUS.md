@@ -2,6 +2,7 @@
 
 ## Aktualny etap
 
+- **Etap 9.3:** rejestr i katalog modułów oraz instalacja do szkicu; gałąź uzgodniona z `main` po PR #52. Odbiór użytkowy 8.7 pozostaje osobny.
 - **Etap:** 8 — Professional Builder & UI/UX.
 - **Podetap:** 8.8 — Data Binding Designer, częściowo wdrożony. PR #28–#45 są scalone; odbiór 8.7 i cały Etap 8 pozostają otwarte.
 - **Baza audytu:** `main` po scaleniu PR #45 (`68bfc52`).
@@ -190,6 +191,23 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 ## Następne zadanie
 
 Odbiór 8.7 nadal wymaga ręcznego sprawdzenia interfejsu oraz publikacji i testowego wdrożenia z health check i rollback. Test syntetycznego CRM przez API nie zastępuje tych kontroli. Compose Preview nie uruchamia Deployment Managera; nie montować Docker socketu jako obejścia.
+
+## Postęp 9.1 — deklaratywny Module Registry (2026-12-09)
+
+- Dodano manifest `manifest_version: 1` z namespaced ID, SemVer, zgodnością Runtime, dokładnymi zależnościami, polami konfiguracji bez sekretów, zasobami API opartymi na encjach oraz wkładami do Blueprintu.
+- Rejestr sprawdza duplikaty, brakujące zależności, cykle, konflikty wersji, capabilities oraz zgodność Runtime. Plan instalacji waliduje wszystkie złączone wkłady istniejącym walidatorem Blueprintu.
+- Studio udostępnia `GET /api/modules`, dokładny podgląd manifestu i odczytowy plan kolejności instalacji. Brak manifestów oznacza pusty katalog; nie dodano atrapy CRM.
+- Builder ma ekran katalogu z kategoriami, wyszukiwaniem, kompatybilnością, zależnościami i planem instalacji.
+- Instalacja jest opisana w następnym wpisie 9.3. Brak aktywacji, aktualizacji, odinstalowania, szablonów i rzeczywistego modułu CRM.
+- Decyzja architektoniczna: [ADR-0006](adr/0006-deklaratywny-rejestr-modulow.md).
+
+## Postęp 9.3 — instalacja do szkicu
+
+- Blueprint przechowuje unikalne piny modułów (ID, dokładny SemVer, SHA-256 manifestu i konfigurację bez sekretów); Runtime nadal konsumuje zwykłe encje, strony, role i workflow. Nie ładuje kodu modułu.
+- Endpoint instalacji wymaga bieżącej rewizji, sprawdza graf zależności, wersje, kompatybilność, konfigurację i kolizje; istniejących elementów nie nadpisuje. Wkład i piny zapisuje jako jedną niezmienną rewizję szkicu. Ponowienie dla już przypiętych wersji jest idempotentne.
+- Builder najpierw opróżnia kolejkę zapisu bieżących zmian, potem instaluje i wczytuje zwrócony Blueprint. Użytkownik widzi zakres instalacji oraz formularze pól manifestu. Instalacja nie uruchamia SQL, nie dotyka wdrożeń ani danych klientów.
+- Odbiór UI, Raspberry Pi i CI PR pozostają odrębnymi kontrolami.
+- Otwarte: konfiguracja już zainstalowanego modułu, aktualizacja, aktywacja/dezaktywacja, usunięcie, przypięcie modułu do wydania, moduły CRM i szablony. Nie oznaczać Etapu 9 jako ukończonego.
 
 ## Postęp po scaleniu PR #39 — Inspector i spójność modelu
 

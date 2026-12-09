@@ -44,6 +44,8 @@ Test E2E: nietechniczny użytkownik tworzy projekt, menu, encję klientów, tabe
 
 # ETAP 9 – BUSINESS MODULES & TEMPLATE LIBRARY
 
+> **Postęp:** prace rozpoczęto od 9.1 — kontrakt manifestu i rejestr JSON-only. Aktualny stan, ograniczenia i następne podetapy są prowadzone w [STAGE_09.md](stages/STAGE_09.md). Moduły, instalacja oraz szablony nie są jeszcze gotowe.
+
 ## Rejestr i cykl życia
 Module Registry z manifestem: ID, nazwa, opis, kategoria, wersja, kompatybilność Runtime, zależności, modele, migracje, API, UI, uprawnienia, workflow, zdarzenia, konfiguracja i wymagania środowiskowe. Moduły są kompletnymi pakietami logiki, nie tylko UI. Rejestracja, instalacja, konfiguracja, aktywacja, dezaktywacja, aktualizacja, usuwanie i migracje. Sprawdzaj zależności i kompatybilność. Dezaktywacja nie usuwa danych. Bez niezweryfikowanego kodu.
 

@@ -55,6 +55,18 @@ deklaratywne wartości Blueprintu — nie wykonuje kodu dostarczonego przez uży
 
 Dodanie nowego komponentu nie wymaga zmian w Builderze.
 
+## 4.1. Rejestr modułów
+
+Moduły biznesowe są deklaratywnymi, wersjonowanymi manifestami JSON. Manifest może
+dostarczyć encje, strony, role i workflow opisane istniejącym App Blueprintem oraz
+deklarować dokładne zależności, zgodność Runtime, bezpieczną konfigurację i zasoby API.
+Rejestr nie importuje kodu modułu, nie uruchamia skryptów ani SQL i nie pobiera paczek.
+
+Przed pokazaniem planu instalacji wkłady modułu i jego zależności są łączone i
+sprawdzane istniejącym walidatorem Blueprintu. Sam plan jest tylko do odczytu. Instalacja,
+pinowanie wersji w projekcie, aktualizacja oraz kontrola zmian klienta wymagają osobnego,
+trwałego cyklu życia i nie wynikają automatycznie z obecności manifestu.
+
 ## 5. Model danych
 
 Dane klientów trafiają do **prawdziwych tabel PostgreSQL** generowanych z modelu danych w Blueprincie. Nie do uniwersalnych tabel z JSONB.

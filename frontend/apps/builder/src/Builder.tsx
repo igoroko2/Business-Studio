@@ -25,6 +25,8 @@ import { DataModelPanel } from "./DataModelPanel";
 import { WorkflowPanel } from "./WorkflowPanel";
 import { RolesPanel } from "./RolesPanel";
 import { ThemePanel } from "./ThemePanel";
+import { ModuleCatalogPanel } from "./ModuleCatalogPanel";
+import { installModule as installModuleToProject, type ModuleInstallConfiguration } from "./modules";
 import { ReleasePanel } from "./ReleasePanel";
 import { PropertiesPanel } from "./PropertiesPanel";
 import { ProjectHistoryDialog } from "./ProjectHistoryDialog";
@@ -103,6 +105,8 @@ export function Builder({ initial }: { initial?: Blueprint }) {
   const canvasMenuRef = useRef<HTMLDivElement | null>(null);
   const revisionsRef = useRef(new Map<string, number>());
   const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const saveTimerRef = useRef<number | null>(null);
+  const moduleInstallConflictRef = useRef(false);
 
   activeProjectRef.current = activeProject;
   stateRef.current = state;
@@ -219,14 +223,19 @@ export function Builder({ initial }: { initial?: Blueprint }) {
   }
 
   useEffect(() => {
-    if (!activeProject || !state.dirty) return;
+    if (!activeProject || !state.dirty || moduleInstallConflictRef.current) return;
     const projectId = activeProject.id;
     const snapshot = state.blueprint;
     setSaveStatus("dirty");
     const timer = window.setTimeout(() => {
+      saveTimerRef.current = null;
       void queueSave(projectId, snapshot).catch(() => undefined);
     }, 700);
-    return () => window.clearTimeout(timer);
+    saveTimerRef.current = timer;
+    return () => {
+      window.clearTimeout(timer);
+      if (saveTimerRef.current === timer) saveTimerRef.current = null;
+    };
   }, [activeProject?.id, state.blueprint, state.dirty]);
 
   useEffect(() => {
@@ -383,6 +392,10 @@ export function Builder({ initial }: { initial?: Blueprint }) {
 
   async function openProject(projectId: string) {
     if (!projectId || projectId === activeProjectRef.current?.id) return;
+    if (moduleInstallConflictRef.current) {
+      setWorkspaceError("Najpierw wczytaj wersję serwera i rozwiąż lokalne zmiany po instalacji modułu.");
+      return;
+    }
     setWorkspaceError(null);
     try {
       const currentProject = activeProjectRef.current;
@@ -449,6 +462,7 @@ export function Builder({ initial }: { initial?: Blueprint }) {
     if (!confirmed) return;
     try {
       const latest = await getProject(currentProject.id);
+      moduleInstallConflictRef.current = false;
       revisionsRef.current.set(latest.project.id, latest.project.revision);
       activeProjectRef.current = latest.project;
       setActiveProject(latest.project);
@@ -465,11 +479,72 @@ export function Builder({ initial }: { initial?: Blueprint }) {
   async function retryCurrentSave() {
     const project = activeProjectRef.current;
     if (!project) return;
+    if (moduleInstallConflictRef.current) return;
     try {
       await queueSave(project.id, stateRef.current.blueprint);
     } catch {
       // The toolbar keeps the actionable error visible.
     }
+  }
+
+  async function installProjectModule(
+    moduleId: string,
+    version: string,
+    configuration: ModuleInstallConfiguration,
+  ): Promise<boolean> {
+    const project = activeProjectRef.current;
+    if (!project) throw new Error("Najpierw utwórz lub otwórz zapisany projekt.");
+    if (saveStatus === "conflict") {
+      throw new Error("Najpierw rozwiąż konflikt wersji projektu.");
+    }
+
+    // Flush the current editor snapshot first, so module installation cannot drop unsaved edits.
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const snapshot = stateRef.current.blueprint;
+    await queueSave(project.id, snapshot);
+    if (activeProjectRef.current?.id !== project.id) {
+      throw new Error("Zmieniono aktywny projekt. Otwórz ponownie właściwy projekt i powtórz instalację.");
+    }
+    if (stateRef.current.blueprint !== snapshot) {
+      throw new Error("Projekt zmienił się podczas zapisu. Ponów instalację po zapisaniu nowych zmian.");
+    }
+    const expectedRevision = revisionsRef.current.get(project.id);
+    if (expectedRevision === undefined) throw new Error("Nie znam aktualnej wersji projektu.");
+    const saved = await installModuleToProject(
+      project.id,
+      moduleId,
+      version,
+      expectedRevision,
+      configuration,
+    );
+    revisionsRef.current.set(saved.project.id, saved.project.revision);
+    setProjects((current) =>
+      current.map((item) => (item.id === saved.project.id ? saved.project : item)),
+    );
+    if (activeProjectRef.current?.id === project.id) {
+      activeProjectRef.current = saved.project;
+      setActiveProject(saved.project);
+      if (stateRef.current.blueprint === snapshot) {
+        setBaselineEntities(saved.blueprint.entities);
+        dispatch({ type: "load", blueprint: saved.blueprint });
+        setSaveError(null);
+        setSaveStatus("saved");
+      } else {
+        moduleInstallConflictRef.current = true;
+        if (saveTimerRef.current !== null) {
+          window.clearTimeout(saveTimerRef.current);
+          saveTimerRef.current = null;
+        }
+        setSaveError(
+          "Moduł zapisano na serwerze, ale edytor zmienił się podczas instalacji. Zapis zmian został wstrzymany; wczytaj wersję serwera i ponownie zastosuj lokalne edycje.",
+        );
+        setSaveStatus("conflict");
+      }
+    }
+    return saved.installed;
   }
 
   async function openProjectHistory() {
@@ -706,7 +781,7 @@ export function Builder({ initial }: { initial?: Blueprint }) {
         <ToolRail mode={mode} onModeChange={(nextMode) => updatePreferences({ mode: nextMode })} />
         <aside className={`bs-sidebar${preferences.leftPanelCollapsed ? " is-collapsed" : ""}`} aria-label="Panel narzędzia">
           <div className="bs-panel-heading">
-            <strong>{mode === "pages" ? "Strony" : mode === "data" ? "Model danych" : mode === "workflows" ? "Workflow" : mode === "permissions" ? "Uprawnienia" : mode === "releases" ? "Wydania" : "Motyw"}</strong>
+            <strong>{mode === "pages" ? "Strony" : mode === "data" ? "Model danych" : mode === "workflows" ? "Workflow" : mode === "permissions" ? "Uprawnienia" : mode === "modules" ? "Katalog modułów" : mode === "releases" ? "Wydania" : "Motyw"}</strong>
             <button
               type="button"
               aria-label={preferences.leftPanelCollapsed ? "Rozwiń panel narzędzia" : "Zwiń panel narzędzia"}
@@ -763,6 +838,13 @@ export function Builder({ initial }: { initial?: Blueprint }) {
               <p>{state.blueprint.roles.filter((role) => role.admin).length} administratorów</p>
               <p>{state.blueprint.entities.length} encji z kontrolą dostępu</p>
             </div>
+          ) : mode === "modules" ? (
+            <div className="bs-model-summary">
+              <h4>Moduły</h4>
+              <p>Wersjonowane pakiety deklaratywne</p>
+              <p>Podgląd zgodności i zależności</p>
+              <p>Bez uruchamiania kodu modułu</p>
+            </div>
           ) : mode === "releases" ? (
             <div className="bs-model-summary">
               <h4>Publikowanie</h4>
@@ -789,7 +871,16 @@ export function Builder({ initial }: { initial?: Blueprint }) {
           onResize={(leftPanelWidth) => updatePreferences({ leftPanelWidth })}
         />
 
-        {mode === "data" ? (
+        {mode === "modules" ? (
+          <main id="bs-main-content" className="bs-modules-canvas" tabIndex={-1}>
+            <ModuleCatalogPanel
+              activeProject={activeProject}
+              installedModules={state.blueprint.modules ?? []}
+              canInstall={Boolean(activeProject && saveStatus !== "conflict" && !workspaceLoading)}
+              onInstall={installProjectModule}
+            />
+          </main>
+        ) : mode === "data" ? (
           <main id="bs-main-content" className="bs-model-canvas" tabIndex={-1}>
             <DataModelPanel
               blueprint={state.blueprint}
@@ -1005,6 +1096,7 @@ export function Builder({ initial }: { initial?: Blueprint }) {
             mode === "data" ? <p className="bs-empty">Pola i relacje edytujesz w modelu danych.</p> :
               mode === "permissions" ? <p className="bs-empty">Uprawnienia konfiguruje się w narzędziu „Uprawnienia”.</p> :
                 mode === "theme" ? <p className="bs-empty">Motyw aplikacji klienta jest częścią Blueprintu. Motyw Buildera zmienia się osobno w górnym pasku.</p> :
+                  mode === "modules" ? <p className="bs-empty">Katalog pokazuje zweryfikowane manifesty. Instalacja dodaje moduł do szkicu bez uruchamiania jego kodu.</p> :
                   mode === "releases" && <p className="bs-empty">Wersja opublikowana jest niezmienną kopią Blueprintu. Wdrożenie to oddzielna operacja.</p>
           )}
           {mode === "pages" && state.selectedIds.length <= 1 && (
@@ -1277,6 +1369,7 @@ function ToolRail({
     { id: "pages" as const, label: "Builder", icon: "builder" as const },
     { id: "data" as const, label: "Dane", icon: "data" as const },
     { id: "workflows" as const, label: "Workflow", icon: "workflow" as const },
+    { id: "modules" as const, label: "Moduły", icon: "inventory" as const },
     { id: "permissions" as const, label: "Uprawnienia", icon: "permissions" as const },
     { id: "theme" as const, label: "Motyw", icon: "theme" as const },
     { id: "releases" as const, label: "Wydania", icon: "file" as const },
