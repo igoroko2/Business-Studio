@@ -1,10 +1,10 @@
 # Etap 10 — Integrations Hub & Automation
 
-**Stan:** etap w toku. `origin/main` to `c84d1e2` po PR #62 (CSV/JSON). Gałąź 10.1 kolejki jest zweryfikowana na tej bazie, ale czeka na PR użytkownika. Gałąź 10.2 z walidacją dokładnych pinów jest wypchnięta jako baza 10.3; Connection Manager jest przebazowany i wypchnięty. REST 10.4 jest przebazowany i wypchnięty na 10.3. Wdrożeniowe rozszerzenie REST jest przebazowywane na aktualny konektor; użytkownik tworzy i scala PR-y.
+**Stan:** etap w toku. `origin/main` to `c84d1e2` po PR #62 (CSV/JSON). Gałąź 10.1 kolejki jest zweryfikowana na tej bazie, ale czeka na PR użytkownika. Gałąź 10.2 z walidacją dokładnych pinów jest wypchnięta jako baza 10.3; Connection Manager jest przebazowany i wypchnięty. REST 10.4 jest przebazowany i wypchnięty na 10.3. Wdrożeniowe rozszerzenie REST jest wypchnięte na `codex/stage-10-rest-runtime` (commit `98c991a`); webhooki 10.5 są przebazowane lokalnie na tej gałęzi. Użytkownik tworzy i scala PR-y.
 
 PR 10.4 należy utworzyć ręcznie z bazą `codex/stage-10-connection-manager`: [porównaj 10.3 → 10.4](https://github.com/igoroko2/Business-Studio/compare/codex/stage-10-connection-manager...codex/stage-10-rest-connector?expand=1).
 
-Rozszerzenie wdrożeniowego Runtime jest przebazowane i wypchnięte na `codex/stage-10-rest-runtime` (commit `231228b`); [porównaj 10.4 → wdrożeniowy Runtime](https://github.com/igoroko2/Business-Studio/compare/codex/stage-10-rest-connector...codex/stage-10-rest-runtime?expand=1). Użytkownik tworzy PR ręcznie po scaleniu bazowego konektora REST.
+Rozszerzenie wdrożeniowego Runtime jest przebazowane i wypchnięte na `codex/stage-10-rest-runtime` (commit `98c991a`); [porównaj 10.4 → wdrożeniowy Runtime](https://github.com/igoroko2/Business-Studio/compare/codex/stage-10-rest-connector...codex/stage-10-rest-runtime?expand=1). Użytkownik tworzy PR ręcznie po scaleniu bazowego konektora REST.
 
 ## Kolejność
 
@@ -67,6 +67,16 @@ Istnieją osobne gałęzie `codex/stage-10-connection-manager`, `codex/stage-10-
 - Po rebase lokalna regresja: backend **400 passed, 6 skipped**, Vitest **266 passed**, TypeScript czterech projektów, oba buildy UI, Ruff, `pip check` i diff check zaliczone. Pominięte testy wymagają PostgreSQL. GitHub CI, prawdziwy build i start Docker Runtime, odbiór UI oraz fizyczne Raspberry Pi pozostają do sprawdzenia.
 - `required_permissions` nie są egzekwowane przez RBAC. Dopóki nie zostanie ukończone SEC-02 i nie ma rzeczywistych providerów, produkcyjne użycie konektora przez klientów pozostaje zablokowane.
 
+### Webhooki 10.5 — przychodzące
+
+- Blueprint i Builder definiują trigger webhooka z unikalnym `webhook_id`, typowanymi parametrami i rolą `run_as_role`. Sekrety pozostają poza Blueprintem i są ładowane z hostowego pliku konfiguracyjnego.
+- Runtime przyjmuje `POST /api/runtime/webhooks/{webhook_id}` jako jedyny publiczny endpoint Runtime. Podpis HMAC-SHA256 obejmuje timestamp, `Idempotency-Key` i surowe bajty JSON; dopuszczalne odchylenie czasu jest konfigurowalne w zakresie 30–3600 s.
+- Treść jest ograniczona do 1 MiB. Runtime odrzuca zduplikowane klucze JSON, niepoprawne parametry i nieprawidłowe podpisy. Klucz dostarczenia jest haszowany; ten sam klucz z tym samym body zwraca poprzedni job, a użycie klucza z innym body zwraca konflikt.
+- Receipt dostarczenia i job kolejki powstają atomowo. Limity per webhook i historia dostarczeń administratora są przechowywane w Runtime DB; historia nie ujawnia body, sekretu ani surowego klucza. Ograniczanie ruchu według IP nadal należy skonfigurować na reverse proxy.
+- Wdrożony Runtime ładuje sekrety tylko z regularnego pliku `0640` o prywatnej grupie; loader odrzuca symlink, plik poza `/config` oraz konfigurację większą niż 64 KiB. Docker montuje plik read-only i przekazuje wyłącznie wymagane GID-y.
+- Workflow jest odrzucany, gdy licencja jest read-only albo workflow są wyłączone. Wywołanie działa jako skonfigurowana rola systemowa, bez `user_id`; pełna identyfikacja i audyt osoby wywołującej czekają na SEC-02. Nie ma jeszcze interfejsu do rotacji sekretów ani webhooków wychodzących.
+- Lokalna regresja po integracji stosu: backend **408 passed, 6 skipped**, Vitest **267 passed**, TypeScript czterech projektów, buildy Buildera i Runtime UI, Ruff, `pip check` i `git diff --check` zaliczone. Sześć testów PostgreSQL pominięto bez `TEST_DATABASE_URL`; GitHub CI, fizyczne Raspberry Pi i ręczny odbiór wdrożonego Runtime pozostają niewykonane.
+
 ## 10.7 — Import/Export Center
 
 CSV/JSON zostało scalone przez PR #62 (`c84d1e2`). Runtime wymaga uprawnień, filtruje zakres `own`, pokazuje mapowanie i walidację, wiąże podgląd ze skrótem pliku, wykonuje zapis i audyt atomowo oraz ogranicza rozmiar i liczbę rekordów. Eksport jest strumieniowany i pomija wewnętrzne pola. CSV zabezpiecza przed formułami arkusza.
@@ -83,10 +93,11 @@ Kolejka 10.1 stanowi podstawę do schedulerów. Pozostaje obsłużyć strefy cza
 
 ## Kolejność dalszej pracy
 
-1. Użytkownik tworzy i scala PR kolejki 10.1; gałęzie 10.2/10.3 pozostają na niej ułożone.
-2. Po scaleniu 10.1 zgłosić 10.2 i 10.3 jako osobne draft PR-y do `main`.
-3. Przechodzić kolejno przez REST, webhooki i e-mail, uruchamiając testy i CI dla każdego PR.
-4. Dodać scheduler/monitoring oraz testy odporności i PostgreSQL.
-5. Zweryfikować przepływy w syntetycznym Preview i ręcznie w interfejsie.
+1. Użytkownik tworzy i scala kolejkę 10.1 do `main`.
+2. Utworzyć PR 10.2 z bazą 10.1, następnie 10.3 z bazą 10.2.
+3. Utworzyć PR REST 10.4 z bazą 10.3, a następnie jego rozszerzenie wdrożeniowe z bazą REST 10.4.
+4. Po scaleniu wdrożeniowego Runtime utworzyć PR webhooków 10.5 z bazą `codex/stage-10-rest-runtime`: [porównaj 10.4 → 10.5](https://github.com/igoroko2/Business-Studio/compare/codex/stage-10-rest-runtime...codex/stage-10-webhooks?expand=1).
+5. Dla każdej gałęzi poczekać na CI i sprawdzać scalony stos w PostgreSQL oraz w Runtime. Potem rozwijać e-mail 10.6, XLSX 10.7, scheduler i monitoring.
+6. Zweryfikować przepływy w syntetycznym Preview i ręcznie w interfejsie.
 
 Żadna z tych prac nie modyfikuje CCRM, Smart Home Registry, produkcyjnych środowisk ani danych klientów.

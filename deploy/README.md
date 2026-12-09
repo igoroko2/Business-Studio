@@ -221,3 +221,68 @@ smoke test obrazu arm64 przez QEMU. Obrazy nie są publikowane w rejestrze.
 Raspberry Pi 5. Sprawdza tylko, że obraz się buduje i że podstawowe zależności się
 importują. Wydajność, pamięć, obsługa dysku NVMe i zachowanie PostgreSQL pod obciążeniem
 wymagają testu na prawdziwym urządzeniu.
+
+## Webhooki przychodzące — konfiguracja tymczasowa
+
+Wersja 10.5 obsługuje tylko przychodzące webhooki uruchamiające workflow. Każdy workflow
+musi mieć trigger `webhook`, unikalny `webhook_id`, zadeklarowane parametry i jawny
+`run_as_role`. Blueprint zawiera identyfikator i schemat parametrów, ale nigdy sekret.
+
+Sekret konfiguruje administrator instalacji na serwerze w pliku:
+`$BUSINESS_STUDIO_DATA_ROOT/apps/<app_id>/webhook-secrets.json` (domyślny katalog danych:
+`~/.business-studio`). Deployment Manager tworzy plik przy pierwszym wdrożeniu i montuje go
+tylko do odczytu do Runtime. Na systemie Linux plik musi mieć uprawnienia `0640`, prywatną
+grupę o GID różnym od `0`, a katalog aplikacji pozostaje `0700`. Compose dodaje GID pliku
+do kontenera Runtime (UID `10001`), aby mógł odczytać sekret. Nie udostępniaj tej grupy ani
+katalogu danych innym kontom.
+Runtime odrzuca dowiązania symboliczne i wymaga, aby wskazany plik sekretów znajdował się
+w tym samym katalogu `/config`, co pliki wdrożeniowe.
+Mechanizm praw POSIX został zaprojektowany pod docelowe wdrożenia Linux/ARM64 i Linux/AMD64;
+wdrożenie przez Docker Desktop na Windows nie zostało jeszcze zweryfikowane.
+
+Przykład zawartości (wygeneruj własny sekret, nie używaj przykładowego):
+
+```json
+{
+  "customer_created": {
+    "secret": "<co najmniej 32 znaki losowego sekretu>",
+    "timestamp_tolerance_seconds": 300,
+    "rate_limit_per_minute": 120
+  }
+}
+```
+
+Po zmianie pliku uruchom ponownie Runtime, aby wczytał konfigurację. Zachowaj jego
+uprawnienia i grupę; po zmianie GID trzeba ponownie wdrożyć aplikację, aby odświeżyć
+`group_add`. Rotację wykonaj przez wygenerowanie nowego sekretu, zmianę konfiguracji po
+obu stronach integracji w uzgodnionym krótkim oknie i restart Runtime. W razie wycieku
+natychmiast wymień sekret, zatrzymaj lub ogranicz endpoint i sprawdź audyt zewnętrznej
+usługi. Nie zapisuj sekretu w Git, Blueprint, zgłoszeniu ani logach. Aktualny mechanizm nie
+ma UI do zarządzania sekretami ani rotacji bez restartu.
+
+Endpoint przyjmuje wyłącznie `POST /api/runtime/webhooks/<webhook_id>` z
+`Content-Type: application/json`, nagłówkiem `Idempotency-Key` (1–128 znaków z zakresu
+`A-Z a-z 0-9 . _ ~ : -`), znacznikiem czasu w sekundach Unix w
+`X-Business-Studio-Timestamp` i podpisem
+`X-Business-Studio-Signature: sha256=<hex HMAC-SHA256>`. Podpis oblicz dla dokładnych bajtów
+żądania jako HMAC-SHA256(secret, `timestamp + "." + idempotency_key + "." + raw_body`).
+Klucz idempotencji jest częścią podpisu, więc nie można zmienić go przy ponowieniu
+przechwyconego żądania. Okno czasu wynosi domyślnie
+300 sekund (konfigurowalne 30–3600), treść jest ograniczona do 1 MiB, a żądanie może
+zawierać tylko zadeklarowane parametry workflow. Ten endpoint jako jedyny pomija token
+Bearer — pozostałe ścieżki Runtime nadal go wymagają. Historia dostarczeń jest dostępna
+wyłącznie administratorowi przez `GET /api/runtime/webhooks/<webhook_id>/deliveries`.
+
+Ten sam klucz idempotencji i te same bajty treści zwracają wcześniej utworzone zadanie;
+ponowne użycie klucza z inną treścią zwraca `409`. Limity 1–600 żądań/minutę są liczone
+per webhook po poprawnej weryfikacji podpisu. Są przechowywane skróty klucza i treści oraz
+metadane zadania, nigdy surowy klucz idempotencji, surowe body ani sekret. Zadeklarowane
+parametry pozostają w trwałej kolejce do zakończenia zadania, a dane terminalnych zadań
+podlegają jej retencji; nie wysyłaj zbędnych danych osobowych. `run_as_role` nie identyfikuje
+zewnętrznego użytkownika i nie daje indywidualnego audytu (SEC-02 pozostaje otwarte).
+
+Przed wystawieniem endpointu poza zaufaną sieć skonfiguruj HTTPS/TLS i limitowanie
+połączeń według źródłowego IP na reverse proxy. Runtime ma limit per webhook i rozmiaru
+treści, ale nie realizuje limitu IP; ochrona przed zalewem nieprawidłowo podpisanych
+żądań zależy od proxy. Wychodzące webhooki, UI konfiguracji połączeń, dostarczanie sekretów
+bez restartu i produkcyjne odbiory pozostają poza tym podetapem.

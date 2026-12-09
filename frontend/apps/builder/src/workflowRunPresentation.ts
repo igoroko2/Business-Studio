@@ -8,6 +8,7 @@ const RUN_STATUS_LABELS: Record<string, string> = {
 const RUN_EVENT_LABELS: Record<string, string> = {
   manual: "Uruchomienie ręczne",
   scheduled: "Harmonogram",
+  webhook: "Webhook przychodzący",
   "record.created": "Utworzenie rekordu",
   "record.updated": "Zmiana rekordu",
   "record.deleted": "Usunięcie rekordu",

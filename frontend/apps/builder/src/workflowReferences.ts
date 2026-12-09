@@ -156,7 +156,7 @@ export function collectWorkflowRecordOutputCandidates(steps: WorkflowStep[]): Wo
 
 export function workflowTriggerReferences(trigger: WorkflowTrigger, entities: Entity[]): string[] {
   const references = ["trigger.event"];
-  if (trigger.event === "manual") {
+  if (trigger.event === "manual" || trigger.event === "webhook") {
     references.push(...(trigger.parameters ?? []).map((parameter) => `trigger.params.${parameter.name}`));
   }
   if (trigger.event.startsWith("record.") && trigger.entity) {
