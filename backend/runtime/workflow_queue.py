@@ -629,3 +629,15 @@ class WorkflowJobQueue:
                 }
                 for row in rows
             ]
+
+    def job_statuses(self, job_ids: list[int]) -> dict[int, str]:
+        """Return only queue state for a bounded set of known job IDs."""
+        if len(job_ids) > 100 or any(type(job_id) is not int or job_id < 1 for job_id in job_ids):
+            raise ValueError("Nieprawidłowa lista identyfikatorów zadań.")
+        if not job_ids:
+            return {}
+        with self.engine.connect() as connection:
+            rows = connection.execute(
+                select(_jobs.c.id, _jobs.c.status).where(_jobs.c.id.in_(set(job_ids)))
+            ).all()
+        return {int(row.id): str(row.status) for row in rows}

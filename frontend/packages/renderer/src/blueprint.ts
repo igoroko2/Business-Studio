@@ -136,8 +136,9 @@ export interface WorkflowCondition {
 }
 
 export interface WorkflowTrigger {
-  event: "manual" | "scheduled" | "record.created" | "record.updated" | "record.deleted";
+  event: "manual" | "scheduled" | "webhook" | "record.created" | "record.updated" | "record.deleted";
   entity?: string | null;
+  webhook_id?: string | null;
   interval_seconds?: number | null;
   daily_time?: string | null;
   timezone?: string | null;
@@ -181,6 +182,7 @@ export type WorkflowStep =
       action?: string | null;
       integration_version?: string | null;
       integration_sha256?: string | null;
+      connection_name?: string | null;
       payload?: Record<string, WorkflowValue>;
       result_variable?: string | null;
     }

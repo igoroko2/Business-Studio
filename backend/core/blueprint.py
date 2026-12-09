@@ -277,8 +277,16 @@ class WorkflowOutput(StrictModel):
 
 
 class WorkflowTrigger(StrictModel):
-    event: Literal["manual", "scheduled", "record.created", "record.updated", "record.deleted"]
+    event: Literal[
+        "manual",
+        "scheduled",
+        "webhook",
+        "record.created",
+        "record.updated",
+        "record.deleted",
+    ]
     entity: str | None = Field(default=None, pattern=IDENTIFIER)
+    webhook_id: str | None = Field(default=None, pattern=IDENTIFIER)
     interval_seconds: int | None = Field(default=None, ge=60, le=86_400)
     daily_time: str | None = Field(default=None, pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$")
     timezone: str | None = Field(default=None, min_length=1, max_length=64)
@@ -358,6 +366,8 @@ class IntegrationCallStep(StrictModel):
     action: str | None = Field(default=None, pattern=IDENTIFIER)
     integration_version: str | None = Field(default=None, pattern=MODULE_VERSION, max_length=128)
     integration_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    # Logical, portable alias. Runtime installations bind this alias to local secrets.
+    connection_name: str | None = Field(default=None, min_length=1, max_length=120)
     payload: dict[str, WorkflowValue] = Field(default_factory=dict)
     result_variable: str | None = Field(default=None, pattern=IDENTIFIER)
 
@@ -368,6 +378,8 @@ class IntegrationCallStep(StrictModel):
         any_pinned = any(value is not None for value in pin_fields)
         if any_missing and any_pinned:
             raise ValueError("Akcja integracji wymaga dokładnej wersji i SHA-256 manifestu.")
+        if self.connection_name is not None and not self.connection_name.strip():
+            raise ValueError("Nazwa połączenia integracji nie może być pusta.")
         return self
 
 

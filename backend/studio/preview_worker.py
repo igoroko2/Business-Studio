@@ -17,6 +17,7 @@ from core.loader import load_document
 from runtime.api import RuntimeConfig
 from runtime.modules import active_runtime_blueprint
 from runtime.permissions import RuntimePrincipal
+from runtime.rest_config import load_rest_integration_actions
 from studio.app import create_app
 from studio.runtime_ui import RuntimeUIFiles
 
@@ -34,11 +35,22 @@ def create_preview_app():
         token = config["token"]
         database_path = Path(config["database_path"]).resolve()
         activity_path = Path(config["activity_path"]).resolve()
+        secrets_value = config.get("integration_secrets_path")
+        secrets_path = Path(secrets_value).resolve() if secrets_value else None
+        manifest_documents = config.get("integration_manifests", [])
+        origin_documents = config.get("integration_origins", {})
+        email_test_connections = config.get("integration_email_test_connections", [])
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise RuntimeError("Nie można odczytać konfiguracji procesu Live Preview.") from error
     if database_path.parent != workdir or activity_path.parent != workdir:
         raise RuntimeError(
             "Pliki Live Preview muszą znajdować się w katalogu izolowanej instancji."
+        )
+    if secrets_path is not None and (
+        secrets_path.parent != workdir or secrets_path.is_symlink() or not secrets_path.is_file()
+    ):
+        raise RuntimeError(
+            "Plik sekretów Live Preview musi pozostać w katalogu izolowanej instancji."
         )
     if not isinstance(token, str) or len(token) < 32 or not isinstance(document, dict):
         raise RuntimeError("Konfiguracja Live Preview jest nieprawidłowa.")
@@ -48,6 +60,19 @@ def create_preview_app():
         raise RuntimeError("Blueprint Preview nie przeszedł walidacji.")
     blueprint = loaded.blueprint
     preview_blueprint = active_runtime_blueprint(blueprint)
+    try:
+        integration_actions = load_rest_integration_actions(
+            manifest_documents,
+            origin_documents,
+            secrets_path,
+            config_root=workdir,
+            email_test_connections=email_test_connections,
+            environment="test",
+        )
+    except (ValueError, OSError, TypeError) as error:
+        raise RuntimeError(
+            "Nie można odczytać bezpiecznej konfiguracji integracji podglądu."
+        ) from error
     engine = create_engine(
         f"sqlite+pysqlite:///{database_path.as_posix()}",
         future=True,
@@ -78,6 +103,7 @@ def create_preview_app():
             integration_registry=IntegrationRegistry(
                 root=Path(__file__).resolve().parent / "integration_manifests"
             ),
+            integration_actions=integration_actions,
         ),
         serve_builder_ui=False,
     )

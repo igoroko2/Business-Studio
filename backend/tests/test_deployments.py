@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
 import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -13,6 +14,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
 
+from core.integrations import IntegrationManifest, IntegrationRegistry
 from runtime.licensing import (
     FORMAT_VERSION,
     PRODUCT_ID,
@@ -26,6 +28,54 @@ from studio.deployments import BackupManager, DeploymentError, DeploymentManager
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "blueprint" / "examples" / "mini-crm.json"
 LICENSE_KEY_ID = "bs-test-a"
+
+
+def rest_integration_manifest():
+    return IntegrationManifest.model_validate(
+        {
+            "id": "example.api",
+            "version": "1.0.0",
+            "name": "Test API",
+            "category": "testing",
+            "type": "rest",
+            "compatibility": {"min_version": "0.2.0"},
+            "auth_methods": ["api_key"],
+            "credential_fields": [{"id": "token", "label": "Token"}],
+            "rest_auth": {"method": "bearer", "api_key_field": "token"},
+            "actions": [
+                {
+                    "id": "get_item",
+                    "name": "Pobierz element",
+                    "rest": {"method": "GET", "path": "/items"},
+                }
+            ],
+        }
+    )
+
+
+def blueprint_with_rest_call(manager, document):
+    result = json.loads(json.dumps(document))
+    manifest = manager.integration_registry.get("example.api", "1.0.0")
+    assert manifest is not None
+    result["workflows"] = [
+        {
+            "id": "call_api",
+            "name": "Call API",
+            "trigger": {"event": "manual"},
+            "steps": [
+                {
+                    "type": "integration_call",
+                    "integration": manifest.id,
+                    "integration_version": manifest.version,
+                    "integration_sha256": manager.integration_registry.fingerprint(manifest),
+                    "action": "get_item",
+                    "connection_name": "crm-api",
+                    "payload": {},
+                }
+            ],
+        }
+    ]
+    return result
 
 
 @pytest.fixture
@@ -43,6 +93,7 @@ def deployment_manager(tmp_path):
         TrustStore([TrustedKey(LICENSE_KEY_ID, public_key, "active")]),
         command_runner=command_runner,
         health_check=lambda _url, timeout=90: True,
+        integration_registry=IntegrationRegistry(manifests=[rest_integration_manifest()]),
     )
     document = json.loads(EXAMPLE.read_text(encoding="utf-8"))
     now = datetime.now(UTC)
@@ -160,6 +211,107 @@ def test_release_rejects_unsupported_component_version(deployment_manager):
         manager.create_app(unsupported)
 
 
+def test_deployment_mounts_production_integration_secrets_outside_immutable_release(
+    deployment_manager,
+):
+    manager, document, private_key, payload, _commands = deployment_manager
+    with_integration = blueprint_with_rest_call(manager, document)
+    with_integration["workflows"].append(
+        {
+            "id": "receive_hook",
+            "name": "Przyjmij webhook",
+            "enabled": True,
+            "trigger": {
+                "event": "webhook",
+                "webhook_id": "incoming",
+                "parameters": [{"name": "nazwa", "label": "Nazwa", "type": "text"}],
+            },
+            "run_as_role": "admin",
+            "steps": [
+                {
+                    "type": "create_record",
+                    "entity": "klient",
+                    "values": {"nazwa": {"ref": "trigger.params.nazwa"}},
+                }
+            ],
+        }
+    )
+    app_id, created = make_app(manager, with_integration)
+    payload["installation_id"] = created["installation_id"]
+    payload["app_id"] = app_id
+    secret = "production-credential-must-not-leak"
+
+    deployment = manager.deploy(
+        app_id,
+        1,
+        signed_license(private_key, payload),
+        {
+            "credentials_by_connection": {"example.api@1.0.0:crm-api": {"token": secret}},
+            "manifests": [
+                manager.integration_registry.get("example.api", "1.0.0").model_dump(
+                    mode="json"
+                )
+            ],
+            "origins": {"example.api@1.0.0": "https://api.example.test"},
+        },
+    )
+
+    secrets_file = (
+        manager.root
+        / "apps"
+        / app_id
+        / "runtime-secrets"
+        / f"integrations-{deployment['deployment_id']}.json"
+    )
+    assert json.loads(secrets_file.read_text(encoding="utf-8")) == {
+        "example.api@1.0.0:crm-api": {"token": secret}
+    }
+    if os.name != "nt":
+        assert secrets_file.stat().st_mode & 0o777 == 0o640
+    compose = Path(deployment["compose_path"]).read_text(encoding="utf-8")
+    runtime_configs = list(Path(deployment["compose_path"]).parent.glob("runtime-*.json"))
+    assert len(runtime_configs) == 1
+    runtime_config = json.loads(runtime_configs[0].read_text(encoding="utf-8"))
+    assert runtime_config["integration_manifests"] == [
+        manager.integration_registry.get("example.api", "1.0.0").model_dump(mode="json")
+    ]
+    assert runtime_config["integration_origins"] == {
+        "example.api@1.0.0": "https://api.example.test"
+    }
+    assert "BUSINESS_STUDIO_INTEGRATION_SECRETS_FILE: /config/integration-secrets.json" in compose
+    assert "/config/integration-secrets.json:ro" in compose
+    assert "/config/webhook-secrets.json:ro" in compose
+    assert secret not in compose
+    assert secret not in runtime_configs[0].read_text(encoding="utf-8")
+    assert secret not in json.dumps(deployment)
+    if os.name != "nt":
+        webhook_secrets = manager.root / "apps" / app_id / "webhook-secrets.json"
+        assert webhook_secrets.stat().st_mode & 0o777 == 0o640
+        assert f"      - {secrets_file.stat().st_gid}" in compose
+        assert f"      - {webhook_secrets.stat().st_gid}" in compose
+
+
+def test_deployment_refuses_integration_blueprint_without_runtime_connections(
+    deployment_manager,
+):
+    manager, document, private_key, payload, _commands = deployment_manager
+    with_integration = blueprint_with_rest_call(manager, document)
+    app_id, created = make_app(manager, with_integration)
+    payload["installation_id"] = created["installation_id"]
+    payload["app_id"] = app_id
+
+    with pytest.raises(DeploymentError, match="wymaga przygotowania połączeń"):
+        manager.deploy(app_id, 1, signed_license(private_key, payload))
+
+    with pytest.raises(DeploymentError, match="kompletnej konfiguracji Runtime"):
+        manager.deploy(
+            app_id,
+            1,
+            signed_license(private_key, payload),
+            {"credentials_by_connection": {}, "manifests": [], "origins": {}},
+        )
+
+
 def test_deployment_stages_candidate_and_leaves_old_runtime_active_on_failed_health(
     deployment_manager,
 ):
@@ -185,12 +337,20 @@ def test_deployment_stages_candidate_and_leaves_old_runtime_active_on_failed_hea
     compose = Path(first["compose_path"]).read_text(encoding="utf-8")
     assert "image: postgres:16" in compose
     assert "deploy/Dockerfile.runtime" in compose
+    assert "BUSINESS_STUDIO_WEBHOOK_SECRETS_FILE: /config/webhook-secrets.json" in compose
+    assert ":/config/webhook-secrets.json:ro" in compose
+    if os.name != "nt":
+        webhook_secrets = Path(first["compose_path"]).parents[2] / "webhook-secrets.json"
+        assert webhook_secrets.stat().st_mode & 0o777 == 0o640
+        assert "group_add:" in compose
+        assert f"      - {webhook_secrets.stat().st_gid}" in compose
     assert f"business-studio-{first['project_name']}-postgres" in compose
     runtime_configs = list(Path(first["compose_path"]).parent.glob("runtime-*.json"))
     assert len(runtime_configs) == 1
-    assert json.loads(runtime_configs[0].read_text(encoding="utf-8"))[
-        "workflow_activation_file"
-    ] == first["activation_marker"]
+    assert (
+        json.loads(runtime_configs[0].read_text(encoding="utf-8"))["workflow_activation_file"]
+        == first["activation_marker"]
+    )
 
     updated = dict(document)
     updated["meta"] = {**document["meta"], "description": "Candidate version"}
@@ -204,8 +364,7 @@ def test_deployment_stages_candidate_and_leaves_old_runtime_active_on_failed_hea
             previous_commands = [
                 args
                 for args, _cwd, _timeout in commands
-                if "-p" in args
-                and args[args.index("-p") + 1] == previous["project_name"]
+                if "-p" in args and args[args.index("-p") + 1] == previous["project_name"]
             ]
             assert previous_commands[-2][previous_commands[-2].index("exec") :] == [
                 "exec",
@@ -244,9 +403,7 @@ def test_deployment_stages_candidate_and_leaves_old_runtime_active_on_failed_hea
         if "-p" in args and args[args.index("-p") + 1] == active["project_name"]
     ]
     assert restored_commands[-2][-3:] == ["up", "-d", active["service_name"]]
-    assert restored_commands[-1][-5:-2] == [
-        "exec", "-T", active["service_name"]
-    ]
+    assert restored_commands[-1][-5:-2] == ["exec", "-T", active["service_name"]]
     assert restored_commands[-1][-2] == "touch"
 
 

@@ -26,13 +26,15 @@ from core.template_registry import TemplateRegistry
 from core.validation import is_publishable
 from runtime.api import RuntimeConfig, create_runtime_router, prepare_runtime
 from runtime.licensing import LicenseManager, load_trust_store_from_env
+from runtime.rest_integrations import RestOriginAllowlist
 from runtime.workflows import WorkflowExecutor
 from studio.connections import ConnectionManager, create_connections_router
-from studio.deployments import DeploymentManager, create_deployment_router
+from studio.deployments import DeploymentError, DeploymentManager, create_deployment_router
 from studio.integrations import create_integrations_router
 from studio.modules import create_module_install_router, create_modules_router
 from studio.previews import PreviewManager, create_preview_router
 from studio.projects import ProjectStore, create_projects_router
+from studio.runtime_integrations import RuntimeIntegrationConfigError, prepare_runtime_integrations
 from studio.template_packages import create_template_packages_router
 from studio.templates import create_templates_router
 
@@ -153,20 +155,58 @@ def create_app(
     app.include_router(create_integrations_router(integration_registry))
     app.include_router(create_connections_router(connection_manager))
     app.include_router(create_template_packages_router(project_store, module_registry))
-    app.include_router(create_preview_router(preview_manager))
+    rest_origins = RestOriginAllowlist.from_environment(
+        os.environ.get("BUSINESS_STUDIO_REST_ORIGIN_ALLOWLIST")
+    )
+    app.include_router(
+        create_preview_router(
+            preview_manager,
+            projects=project_store,
+            connections=connection_manager,
+            integration_registry=integration_registry,
+            rest_origins=rest_origins,
+        )
+    )
     if deployment_manager is not None:
-        app.include_router(create_deployment_router(deployment_manager))
+        def deployment_runtime_integrations(
+            project_id: str | None, document: dict[str, Any]
+        ) -> dict[str, Any]:
+            loaded = load_document(document)
+            if not loaded.ok or loaded.blueprint is None:
+                raise DeploymentError("Blueprint wdrożenia nie przeszedł walidacji integracji.")
+            try:
+                return prepare_runtime_integrations(
+                    loaded.blueprint,
+                    project_id,
+                    connection_manager,
+                    integration_registry,
+                    rest_origins,
+                    environment="production",
+                )
+            except RuntimeIntegrationConfigError as error:
+                raise DeploymentError(str(error)) from error
+
+        app.include_router(
+            create_deployment_router(
+                deployment_manager,
+                integration_runtime_provider=deployment_runtime_integrations,
+            )
+        )
 
     if runtime is not None and runtime.license_manager is not None:
 
         @app.middleware("http")
         async def enforce_license_read_only(request: Request, call_next):
-            if request.url.path.startswith("/api/runtime") and request.method.upper() not in {
-                "GET",
-                "HEAD",
-                "OPTIONS",
-            } and request.url.path != "/api/runtime/license" and not request.url.path.endswith(
-                "/import/preview"
+            if (
+                request.url.path.startswith("/api/runtime")
+                and request.method.upper()
+                not in {
+                    "GET",
+                    "HEAD",
+                    "OPTIONS",
+                }
+                and request.url.path != "/api/runtime/license"
+                and not request.url.path.endswith("/import/preview")
             ):
                 license_status = runtime.license_manager.current_status()
                 if license_status.read_only:
@@ -219,9 +259,8 @@ def create_app(
             for p in result.problems
         ] + integration_problems
         return {
-            "valid": result.blueprint is not None and not any(
-                item["severity"] == "error" for item in integration_problems
-            ),
+            "valid": result.blueprint is not None
+            and not any(item["severity"] == "error" for item in integration_problems),
             "publishable": result.blueprint is not None
             and is_publishable(result.problems)
             and not integration_problems,
@@ -234,11 +273,7 @@ def create_app(
             builder_ui_dir = (
                 Path(configured_builder_dir)
                 if configured_builder_dir
-                else Path(__file__).resolve().parents[2]
-                / "frontend"
-                / "apps"
-                / "builder"
-                / "dist"
+                else Path(__file__).resolve().parents[2] / "frontend" / "apps" / "builder" / "dist"
             )
         if (builder_ui_dir / "index.html").is_file():
             app.mount("/", StaticFiles(directory=builder_ui_dir, html=True), name="builder-ui")

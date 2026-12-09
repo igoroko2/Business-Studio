@@ -45,13 +45,139 @@ def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]
 
 
 class IntegrationField(StrictModel):
-    """A scalar input or output in an action/trigger contract."""
+    """A typed input or output in an action/trigger contract."""
 
     id: str = Field(pattern=INTEGRATION_ACTION_ID)
     label: str = Field(min_length=1, max_length=120)
-    type: Literal["text", "number", "boolean", "date"] = "text"
+    type: Literal["text", "number", "boolean", "date", "array"] = "text"
     required: bool = False
     description: str = Field(default="", max_length=500)
+
+
+class RestAuthentication(StrictModel):
+    """Maps encrypted connection fields to a fixed HTTP authentication scheme."""
+
+    method: Literal["none", "api_key_header", "bearer", "basic"]
+    api_key_field: str | None = Field(default=None, pattern=INTEGRATION_ACTION_ID)
+    username_field: str | None = Field(default=None, pattern=INTEGRATION_ACTION_ID)
+    password_field: str | None = Field(default=None, pattern=INTEGRATION_ACTION_ID)
+    header_name: str | None = Field(default=None, min_length=1, max_length=64)
+
+    @model_validator(mode="after")
+    def check_authentication(self) -> RestAuthentication:
+        expected = {
+            "none": set(),
+            "api_key_header": {"api_key_field", "header_name"},
+            "bearer": {"api_key_field"},
+            "basic": {"username_field", "password_field"},
+        }[self.method]
+        values = {
+            "api_key_field": self.api_key_field,
+            "username_field": self.username_field,
+            "password_field": self.password_field,
+            "header_name": self.header_name,
+        }
+        if {key for key, value in values.items() if value is not None} != expected:
+            raise ValueError("Pola uwierzytelniania REST nie odpowiadają wybranej metodzie.")
+        if self.header_name is not None:
+            reserved = {
+                "authorization",
+                "connection",
+                "content-length",
+                "cookie",
+                "expect",
+                "host",
+                "keep-alive",
+                "proxy-authorization",
+                "te",
+                "trailer",
+                "transfer-encoding",
+                "upgrade",
+            }
+            if (
+                not re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", self.header_name)
+                or self.header_name.casefold() in reserved
+            ):
+                raise ValueError("Nagłówek klucza API jest niepoprawny lub zarezerwowany.")
+        return self
+
+
+class RestPagination(StrictModel):
+    """Bounded cursor pagination for JSON list endpoints."""
+
+    cursor_parameter: str = Field(pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,63}$")
+    next_cursor_pointer: str = Field(min_length=1, max_length=500)
+    items_pointer: str = Field(min_length=1, max_length=500)
+    max_pages: int = Field(default=20, ge=1, le=100)
+    initial_cursor: str | None = Field(default=None, max_length=500)
+
+    @model_validator(mode="after")
+    def check_pointers(self) -> RestPagination:
+        pointers = (self.next_cursor_pointer, self.items_pointer)
+        if any(
+            not pointer.startswith("/") or re.search(r"~(?![01])", pointer) for pointer in pointers
+        ):
+            raise ValueError("Mapowanie paginacji musi używać JSON Pointer.")
+        return self
+
+
+class RestActionDefinition(StrictModel):
+    """Static REST contract. URLs, code, and credentials are deliberately absent."""
+
+    method: Literal["GET", "POST", "PUT", "PATCH", "DELETE"]
+    path: str = Field(min_length=1, max_length=500)
+    query_fields: dict[str, str] = Field(default_factory=dict, max_length=50)
+    body_fields: dict[str, str] = Field(default_factory=dict, max_length=50)
+    response_fields: dict[str, str] = Field(default_factory=dict, max_length=50)
+    pagination: RestPagination | None = None
+
+    @model_validator(mode="after")
+    def check_mapping(self) -> RestActionDefinition:
+        if (
+            not self.path.startswith("/")
+            or self.path.startswith("//")
+            or "\\" in self.path
+            or any(char in self.path for char in "?#%:\r\n\t ")
+            or not re.fullmatch(r"/[A-Za-z0-9._~{}\-/]*", self.path)
+        ):
+            raise ValueError("Ścieżka REST musi być bezwzględną ścieżką bez hosta ani query.")
+        path_values = re.sub(r"\{[a-z][a-z0-9_]{0,62}\}", "x", self.path)
+        if "{" in path_values or "}" in path_values:
+            raise ValueError("Parametry ścieżki REST muszą używać nazw pól akcji.")
+        if any(segment in {".", ".."} for segment in path_values.split("/")):
+            raise ValueError("Ścieżka REST nie może zawierać segmentu kropki.")
+        for mapping in (self.query_fields, self.body_fields):
+            if any(
+                not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,63}", target)
+                or not re.fullmatch(INTEGRATION_ACTION_ID, source)
+                for target, source in mapping.items()
+            ):
+                raise ValueError("Mapowanie REST zawiera niepoprawne pole wejściowe.")
+        if any(
+            not re.fullmatch(INTEGRATION_ACTION_ID, target)
+            or not pointer.startswith("/")
+            or len(pointer) > 500
+            or re.search(r"~(?![01])", pointer)
+            for target, pointer in self.response_fields.items()
+        ):
+            raise ValueError("Mapowanie odpowiedzi REST musi używać pól i JSON Pointer.")
+        if self.method in {"GET", "DELETE"} and self.body_fields:
+            raise ValueError("Akcja GET ani DELETE nie może definiować mapowania body.")
+        if self.pagination is not None:
+            if self.method != "GET" or self.pagination.cursor_parameter in self.query_fields:
+                raise ValueError("Paginacja cursor REST wymaga GET i osobnego parametru cursor.")
+        return self
+
+
+class EmailActionDefinition(StrictModel):
+    """Typed mapping for a testable email action; transport is host-owned."""
+
+    recipient_field: str = Field(pattern=INTEGRATION_ACTION_ID)
+    subject_field: str = Field(pattern=INTEGRATION_ACTION_ID)
+    text_body_field: str = Field(pattern=INTEGRATION_ACTION_ID)
+    accepted_output: str = Field(pattern=INTEGRATION_ACTION_ID)
+    message_id_output: str = Field(pattern=INTEGRATION_ACTION_ID)
+    delivery_mode_output: str = Field(pattern=INTEGRATION_ACTION_ID)
 
 
 class IntegrationAction(StrictModel):
@@ -61,6 +187,9 @@ class IntegrationAction(StrictModel):
     inputs: list[IntegrationField] = Field(default_factory=list, max_length=50)
     outputs: list[IntegrationField] = Field(default_factory=list, max_length=50)
     required_permissions: list[str] = Field(default_factory=list, max_length=50)
+    rest: RestActionDefinition | None = None
+    email: EmailActionDefinition | None = None
+    preview_only: bool = False
 
     @model_validator(mode="after")
     def check_fields(self) -> IntegrationAction:
@@ -72,6 +201,61 @@ class IntegrationAction(StrictModel):
             raise ValueError("Wymagane uprawnienia akcji nie mogą się powtarzać.")
         if any(not re.fullmatch(INTEGRATION_ACTION_ID, item) for item in self.required_permissions):
             raise ValueError("Niepoprawny identyfikator wymaganego uprawnienia integracji.")
+        if self.rest is not None and self.email is not None:
+            raise ValueError("Akcja integracji nie może łączyć kontraktu REST i email.")
+        if self.rest is not None:
+            if any(field.type == "array" for field in self.inputs):
+                raise ValueError("Wejścia REST muszą być pojedynczymi wartościami, nie tablicami.")
+            input_ids = {field.id for field in self.inputs}
+            output_ids = {field.id for field in self.outputs}
+            required_output_ids = {field.id for field in self.outputs if field.required}
+            path_ids = set(re.findall(r"\{([a-z][a-z0-9_]{0,62})\}", self.rest.path))
+            mapped_inputs = set(self.rest.query_fields.values()) | set(
+                self.rest.body_fields.values()
+            )
+            if not (path_ids | mapped_inputs) <= input_ids:
+                raise ValueError("Mapowanie REST odwołuje się do niezadeklarowanego wejścia.")
+            if not set(self.rest.response_fields) <= output_ids:
+                raise ValueError("Mapowanie REST odwołuje się do niezadeklarowanego wyjścia.")
+            if not required_output_ids <= set(self.rest.response_fields):
+                raise ValueError("Brakuje mapowania wymaganego pola odpowiedzi REST.")
+            if self.rest.pagination is not None:
+                mapped_items = [
+                    field
+                    for field in self.outputs
+                    if self.rest.response_fields.get(field.id) == self.rest.pagination.items_pointer
+                ]
+                if len(mapped_items) != 1 or mapped_items[0].type != "array":
+                    raise ValueError("Wynik paginacji REST musi mapować jedną tablicę wyjściową.")
+        if self.email is not None:
+            input_ids = {field.id: field for field in self.inputs}
+            output_ids = {field.id: field for field in self.outputs}
+            email_inputs = {
+                self.email.recipient_field,
+                self.email.subject_field,
+                self.email.text_body_field,
+            }
+            email_outputs = {
+                self.email.accepted_output,
+                self.email.message_id_output,
+                self.email.delivery_mode_output,
+            }
+            if not email_inputs <= input_ids.keys() or not email_outputs <= output_ids.keys():
+                raise ValueError("Mapowanie email odwołuje się do niezadeklarowanego pola.")
+            if any(input_ids[item].type != "text" for item in email_inputs):
+                raise ValueError("Odbiorca, temat i treść email muszą być polami tekstowymi.")
+            if (
+                input_ids[self.email.recipient_field].required is False
+                or input_ids[self.email.subject_field].required is False
+                or input_ids[self.email.text_body_field].required is False
+            ):
+                raise ValueError("Odbiorca, temat i treść email muszą być wymagane.")
+            if (
+                output_ids[self.email.accepted_output].type != "boolean"
+                or output_ids[self.email.message_id_output].type != "text"
+                or output_ids[self.email.delivery_mode_output].type != "text"
+            ):
+                raise ValueError("Wyjścia email muszą zawierać boolean i dwa pola tekstowe.")
         return self
 
 
@@ -122,6 +306,7 @@ class IntegrationManifest(StrictModel):
         default_factory=list, max_length=8
     )
     credential_fields: list[IntegrationCredentialField] = Field(default_factory=list, max_length=50)
+    rest_auth: RestAuthentication | None = None
     actions: list[IntegrationAction] = Field(default_factory=list, max_length=100)
     triggers: list[IntegrationTrigger] = Field(default_factory=list, max_length=100)
     required_permissions: list[str] = Field(default_factory=list, max_length=50)
@@ -143,6 +328,35 @@ class IntegrationManifest(StrictModel):
             raise ValueError("Wymagane uprawnienia integracji nie mogą się powtarzać.")
         if any(not re.fullmatch(INTEGRATION_ACTION_ID, item) for item in self.required_permissions):
             raise ValueError("Niepoprawny identyfikator wymaganego uprawnienia integracji.")
+        rest_actions = [item for item in self.actions if item.rest is not None]
+        email_actions = [item for item in self.actions if item.email is not None]
+        if rest_actions and self.type != "rest":
+            raise ValueError("Tylko manifest typu REST może definiować akcje HTTP.")
+        if email_actions and self.type != "email":
+            raise ValueError("Tylko manifest typu email może definiować akcje email.")
+        if self.type == "rest" and rest_actions and self.rest_auth is None:
+            raise ValueError("Manifest REST z akcjami musi jawnie określić uwierzytelnianie.")
+        if self.rest_auth is not None:
+            credential_ids = set(credential_ids)
+            referenced = {
+                value
+                for value in (
+                    self.rest_auth.api_key_field,
+                    self.rest_auth.username_field,
+                    self.rest_auth.password_field,
+                )
+                if value is not None
+            }
+            if not referenced <= credential_ids:
+                raise ValueError("Uwierzytelnianie REST wskazuje niezadeklarowane pole sekretu.")
+            declared_method = {
+                "none": "none",
+                "api_key_header": "api_key",
+                "bearer": "api_key",
+                "basic": "basic",
+            }[self.rest_auth.method]
+            if declared_method not in self.auth_methods:
+                raise ValueError("Metoda uwierzytelniania REST nie znajduje się w auth_methods.")
         return self
 
 
@@ -219,8 +433,16 @@ class IntegrationRegistry:
     @staticmethod
     def fingerprint(manifest: IntegrationManifest) -> str:
         """Hash the normalized exact contract to prevent silent SemVer republishing."""
+        document = manifest.model_dump(mode="json")
+        # These fields were added after integration pins had shipped. Keep old manifests'
+        # fingerprints stable when the new email capability is absent.
+        for action in document["actions"]:
+            if action.get("email") is None:
+                action.pop("email", None)
+            if action.get("preview_only") is False:
+                action.pop("preview_only", None)
         serialized = json.dumps(
-            manifest.model_dump(mode="json"),
+            document,
             ensure_ascii=False,
             sort_keys=True,
             separators=(",", ":"),
@@ -244,59 +466,90 @@ class IntegrationRegistry:
                         continue
                     manifest = self.get(step.integration, step.integration_version)
                     if manifest is None:
-                        problems.append({
-                            "severity": "error",
-                            "where": location,
-                            "message": (
-                                f"Nie znaleziono przypiętej integracji "
-                                f"{step.integration}@{step.integration_version}."
-                            ),
-                        })
+                        problems.append(
+                            {
+                                "severity": "error",
+                                "where": location,
+                                "message": (
+                                    f"Nie znaleziono przypiętej integracji "
+                                    f"{step.integration}@{step.integration_version}."
+                                ),
+                            }
+                        )
                         continue
                     if self.fingerprint(manifest) != step.integration_sha256:
-                        problems.append({
-                            "severity": "error",
-                            "where": location,
-                            "message": (
-                                "Treść przypiętego manifestu integracji zmieniła się "
-                                "bez zmiany jego wersji."
-                            ),
-                        })
+                        problems.append(
+                            {
+                                "severity": "error",
+                                "where": location,
+                                "message": (
+                                    "Treść przypiętego manifestu integracji zmieniła się "
+                                    "bez zmiany jego wersji."
+                                ),
+                            }
+                        )
                         continue
                     action = next(
                         (item for item in manifest.actions if item.id == step.action), None
                     )
                     if action is None:
-                        problems.append({
-                            "severity": "error",
-                            "where": location,
-                            "message": (
-                                f"Integracja {manifest.name} nie zawiera akcji "
-                                f"{step.action!r}."
-                            ),
-                        })
+                        problems.append(
+                            {
+                                "severity": "error",
+                                "where": location,
+                                "message": (
+                                    f"Integracja {manifest.name} nie zawiera akcji {step.action!r}."
+                                ),
+                            }
+                        )
                         continue
+                    needs_connection = action.rest is not None or action.email is not None
+                    if needs_connection and not step.connection_name:
+                        problems.append(
+                            {
+                                "severity": "error",
+                                "where": f"{location}.connection_name",
+                                "message": "Wybierz logiczną nazwę połączenia integracji.",
+                            }
+                        )
+                    if action.preview_only:
+                        problems.append(
+                            {
+                                "severity": "warning",
+                                "where": location,
+                                "message": (
+                                    "Ta akcja działa wyłącznie w Live Preview i nie może "
+                                    "zostać wdrożona."
+                                ),
+                            }
+                        )
                     declared = {item.id: item for item in action.inputs}
                     unknown = set(step.payload) - declared.keys()
                     missing = {
-                        item.id for item in action.inputs
-                        if item.required and (
-                            item.id not in step.payload or step.payload[item.id] == ""
-                        )
+                        item.id
+                        for item in action.inputs
+                        if item.required
+                        and (item.id not in step.payload or step.payload[item.id] == "")
                     }
                     if unknown:
                         for field_id in sorted(unknown):
-                            problems.append({
-                                "severity": "error",
-                                "where": f"{location}.payload.{field_id}",
-                                "message": "Pole nie jest zadeklarowane przez akcję integracji.",
-                            })
+                            problems.append(
+                                {
+                                    "severity": "error",
+                                    "where": f"{location}.payload.{field_id}",
+                                    "message": (
+                                        "Pole nie jest zadeklarowane przez akcję integracji."
+                                    ),
+                                }
+                            )
                     if missing:
-                        problems.append({
-                            "severity": "error",
-                            "where": location,
-                            "message": "Brakuje wymaganych pól wejściowych akcji integracji.",
-                        })
+                        problems.append(
+                            {
+                                "severity": "error",
+                                "where": location,
+                                "message": "Brakuje wymaganych pól wejściowych akcji integracji.",
+                            }
+                        )
                     for field_id, value in step.payload.items():
                         field = declared.get(field_id)
                         if field is None or isinstance(value, WorkflowValueReference):
@@ -314,11 +567,15 @@ class IntegrationRegistry:
                             except ValueError:
                                 valid = False
                         if not valid:
-                            problems.append({
-                                "severity": "error",
-                                "where": f"{location}.payload.{field_id}",
-                                "message": "Wartość nie odpowiada typowi z manifestu integracji.",
-                            })
+                            problems.append(
+                                {
+                                    "severity": "error",
+                                    "where": f"{location}.payload.{field_id}",
+                                    "message": (
+                                        "Wartość nie odpowiada typowi z manifestu integracji."
+                                    ),
+                                }
+                            )
                 elif isinstance(step, BranchStep):
                     walk(step.then_steps, f"{location}.then_steps")
                     walk(step.else_steps, f"{location}.else_steps")

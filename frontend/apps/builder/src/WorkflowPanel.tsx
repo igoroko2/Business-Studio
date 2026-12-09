@@ -11,6 +11,7 @@ import type {
 } from "@business-studio/renderer";
 import { useEffect, useState, type FormEvent } from "react";
 import { loadIntegrations, type IntegrationAction, type IntegrationManifest } from "./integrations";
+import { listConnections, type IntegrationConnection } from "./integrationConnections";
 import {
   formatWorkflowRunDate,
   workflowRunDuration,
@@ -27,7 +28,7 @@ import {
   workflowTriggerReferences,
 } from "./workflowReferences";
 
-type Role = { name: string; label: string };
+type Role = { name: string; label: string; admin?: boolean };
 
 function WorkflowOutputsEditor({
   workflow,
@@ -222,6 +223,8 @@ export function WorkflowPanel({
   previewId,
   previewKey,
   previewCurrent,
+  projectId,
+  connectionAccessKey,
   integrationCatalog: providedIntegrationCatalog,
   onChange,
 }: {
@@ -231,6 +234,8 @@ export function WorkflowPanel({
   previewId: string | null;
   previewKey: string;
   previewCurrent: boolean;
+  projectId?: string | null;
+  connectionAccessKey?: string;
   integrationCatalog?: IntegrationManifest[];
   onChange: (workflows: Workflow[]) => void;
 }) {
@@ -240,6 +245,8 @@ export function WorkflowPanel({
   const [runError, setRunError] = useState<string | null>(null);
   const [loadedIntegrationCatalog, setLoadedIntegrationCatalog] = useState<IntegrationManifest[]>([]);
   const [integrationCatalogError, setIntegrationCatalogError] = useState<string | null>(null);
+  const [testConnections, setTestConnections] = useState<IntegrationConnection[]>([]);
+  const [connectionLoadError, setConnectionLoadError] = useState<string | null>(null);
   const integrationCatalog = providedIntegrationCatalog ?? loadedIntegrationCatalog;
 
   useEffect(() => {
@@ -254,6 +261,21 @@ export function WorkflowPanel({
       });
     return () => controller.abort();
   }, [providedIntegrationCatalog]);
+
+  useEffect(() => {
+    let active = true;
+    setTestConnections([]);
+    setConnectionLoadError(null);
+    if (!projectId || !connectionAccessKey) return () => { active = false; };
+    listConnections(projectId, connectionAccessKey, "test")
+      .then((items) => {
+        if (active) setTestConnections(items);
+      })
+      .catch((error: unknown) => {
+        if (active) setConnectionLoadError(error instanceof Error ? error.message : "Nie udało się pobrać połączeń testowych.");
+      });
+    return () => { active = false; };
+  }, [projectId, connectionAccessKey]);
 
   useEffect(() => {
     setRuns([]);
@@ -409,16 +431,26 @@ export function WorkflowPanel({
                     ...(event.target.value === "scheduled"
                       ? { interval_seconds: workflow.trigger.interval_seconds ?? 3600 }
                       : {}),
+                    ...(event.target.value === "webhook"
+                      ? { webhook_id: workflow.trigger.webhook_id ?? workflow.id }
+                      : {}),
+                    ...(event.target.value === "manual" || event.target.value === "webhook"
+                      ? { parameters: workflow.trigger.parameters ?? [] }
+                      : {}),
                   };
                   update(index, {
                     trigger,
-                    run_as_role:
-                      event.target.value === "scheduled" ? workflow.run_as_role ?? "admin" : null,
+                    run_as_role: event.target.value === "scheduled"
+                      ? workflow.run_as_role ?? "admin"
+                      : event.target.value === "webhook"
+                        ? workflow.run_as_role ?? roles.find((role) => !role.admin)?.name ?? ""
+                        : null,
                   });
                 }}
               >
                 <option value="manual">Ręczne uruchomienie (administrator)</option>
                 <option value="scheduled">Harmonogram cykliczny</option>
+                <option value="webhook">Webhook przychodzący</option>
                 <option value="record.created">Po utworzeniu rekordu</option>
                 <option value="record.updated">Po zmianie rekordu</option>
                 <option value="record.deleted">Po usunięciu rekordu</option>
@@ -427,10 +459,44 @@ export function WorkflowPanel({
             {workflow.trigger.event === "manual" && (
               <ManualParameterEditor
                 parameters={workflow.trigger.parameters ?? []}
+                mode="manual"
                 onChange={(parameters) => update(index, {
                   trigger: { ...workflow.trigger, parameters },
                 })}
               />
+            )}
+            {workflow.trigger.event === "webhook" && (
+              <>
+                <label>
+                  ID webhooka
+                  <input
+                    value={workflow.trigger.webhook_id ?? ""}
+                    pattern="[a-z][a-z0-9_]{0,62}"
+                    maxLength={63}
+                    onChange={(event) => update(index, {
+                      trigger: { ...workflow.trigger, webhook_id: event.target.value },
+                    })}
+                  />
+                </label>
+                <ManualParameterEditor
+                  parameters={workflow.trigger.parameters ?? []}
+                  mode="webhook"
+                  onChange={(parameters) => update(index, {
+                    trigger: { ...workflow.trigger, parameters },
+                  })}
+                />
+                <label>
+                  Uruchom jako rola
+                  <select
+                    value={workflow.run_as_role ?? ""}
+                    onChange={(event) => update(index, { run_as_role: event.target.value })}
+                  >
+                    <option value="" disabled>Wybierz rolę</option>
+                    {roles.map((role) => <option key={role.name} value={role.name}>{role.label}</option>)}
+                  </select>
+                </label>
+                <p>Klucz HMAC konfiguruje administrator serwera. Nie zapisuj sekretu w Blueprincie.</p>
+              </>
             )}
             {workflow.trigger.event.startsWith("record.") && (
               <label>
@@ -544,6 +610,10 @@ export function WorkflowPanel({
             steps={workflow.steps}
             entities={entities}
             integrationCatalog={integrationCatalog}
+            projectId={projectId ?? null}
+            connectionAccessKey={connectionAccessKey ?? ""}
+            testConnections={testConnections}
+            connectionLoadError={connectionLoadError}
             triggerEntity={workflow.trigger.entity ?? ""}
             triggerEvent={workflow.trigger.event}
             triggerParameters={workflow.trigger.parameters ?? []}
@@ -834,9 +904,11 @@ function workflowReferenceLabel(reference: string): string {
 
 function ManualParameterEditor({
   parameters,
+  mode,
   onChange,
 }: {
   parameters: WorkflowParameter[];
+  mode: "manual" | "webhook";
   onChange: (parameters: WorkflowParameter[]) => void;
 }) {
   function updateParameter(index: number, patch: Partial<WorkflowParameter>) {
@@ -857,8 +929,10 @@ function ManualParameterEditor({
 
   return (
     <fieldset className="bs-workflow-parameters">
-      <legend>Parametry uruchomienia</legend>
-      <p>Runtime poprosi o te wartości. W krokach workflow będą dostępne na liście referencji.</p>
+      <legend>{mode === "webhook" ? "Pola wejściowe webhooka" : "Parametry uruchomienia"}</legend>
+      <p>{mode === "webhook"
+        ? "Dozwolone pola JSON będą dostępne w krokach jako parametry workflow."
+        : "Runtime poprosi o te wartości. W krokach workflow będą dostępne na liście referencji."}</p>
       {parameters.map((parameter, index) => (
         <div className="bs-workflow-parameter" key={`${parameter.name}-${index}`}>
           <label>Nazwa techniczna
@@ -1094,6 +1168,10 @@ function WorkflowStepList({
   steps,
   entities,
   integrationCatalog,
+  projectId,
+  connectionAccessKey,
+  testConnections,
+  connectionLoadError,
   triggerEntity,
   triggerEvent,
   triggerParameters = [],
@@ -1107,6 +1185,10 @@ function WorkflowStepList({
   steps: WorkflowStep[];
   entities: Entity[];
   integrationCatalog: IntegrationManifest[];
+  projectId?: string | null;
+  connectionAccessKey?: string;
+  testConnections: IntegrationConnection[];
+  connectionLoadError: string | null;
   triggerEntity: string;
   triggerEvent: WorkflowTrigger["event"];
   triggerParameters?: WorkflowParameter[];
@@ -1186,6 +1268,10 @@ function WorkflowStepList({
             stepCount={steps.length}
             entities={entities}
             integrationCatalog={integrationCatalog}
+            projectId={projectId}
+            connectionAccessKey={connectionAccessKey}
+            testConnections={testConnections}
+            connectionLoadError={connectionLoadError}
             triggerEntity={triggerEntity}
             triggerEvent={triggerEvent}
             triggerParameters={triggerParameters}
@@ -1223,6 +1309,10 @@ function WorkflowStepEditor({
   stepCount,
   entities,
   integrationCatalog,
+  projectId,
+  connectionAccessKey,
+  testConnections,
+  connectionLoadError,
   triggerEntity,
   triggerEvent,
   triggerParameters,
@@ -1240,6 +1330,10 @@ function WorkflowStepEditor({
   stepCount: number;
   entities: Entity[];
   integrationCatalog: IntegrationManifest[];
+  projectId?: string | null;
+  connectionAccessKey?: string;
+  testConnections: IntegrationConnection[];
+  connectionLoadError: string | null;
   triggerEntity: string;
   triggerEvent: WorkflowTrigger["event"];
   triggerParameters: WorkflowParameter[];
@@ -1307,8 +1401,8 @@ function WorkflowStepEditor({
         return <>
           <ConditionEditor label="Warunek" value={step.condition} entityName={triggerEntity} triggerEvent={triggerEvent} entities={entities} references={references} required onChange={(condition) => condition && onChange({ ...step, condition })} />
           <div className="bs-workflow-branch">
-            <section><h4>Jeśli warunek jest spełniony</h4><WorkflowStepList steps={step.then_steps} entities={entities} integrationCatalog={integrationCatalog} triggerEntity={triggerEntity} triggerEvent={triggerEvent} triggerParameters={triggerParameters} inheritedVariables={variableNamesFromReferences(references)} depth={depth + 1} expandedOverride={expandedByDefault} onChange={(then_steps) => onChange({ ...step, then_steps })} /></section>
-            <section><h4>W przeciwnym razie</h4><WorkflowStepList steps={step.else_steps} entities={entities} integrationCatalog={integrationCatalog} triggerEntity={triggerEntity} triggerEvent={triggerEvent} triggerParameters={triggerParameters} inheritedVariables={variableNamesFromReferences(references)} depth={depth + 1} expandedOverride={expandedByDefault} onChange={(else_steps) => onChange({ ...step, else_steps })} /></section>
+            <section><h4>Jeśli warunek jest spełniony</h4><WorkflowStepList steps={step.then_steps} entities={entities} integrationCatalog={integrationCatalog} projectId={projectId} connectionAccessKey={connectionAccessKey} testConnections={testConnections} connectionLoadError={connectionLoadError} triggerEntity={triggerEntity} triggerEvent={triggerEvent} triggerParameters={triggerParameters} inheritedVariables={variableNamesFromReferences(references)} depth={depth + 1} expandedOverride={expandedByDefault} onChange={(then_steps) => onChange({ ...step, then_steps })} /></section>
+            <section><h4>W przeciwnym razie</h4><WorkflowStepList steps={step.else_steps} entities={entities} integrationCatalog={integrationCatalog} projectId={projectId} connectionAccessKey={connectionAccessKey} testConnections={testConnections} connectionLoadError={connectionLoadError} triggerEntity={triggerEntity} triggerEvent={triggerEvent} triggerParameters={triggerParameters} inheritedVariables={variableNamesFromReferences(references)} depth={depth + 1} expandedOverride={expandedByDefault} onChange={(else_steps) => onChange({ ...step, else_steps })} /></section>
           </div>
         </>;
       case "for_each":
@@ -1321,6 +1415,10 @@ function WorkflowStepEditor({
             steps={step.steps}
             entities={entities}
             integrationCatalog={integrationCatalog}
+            projectId={projectId}
+            connectionAccessKey={connectionAccessKey}
+            testConnections={testConnections}
+            connectionLoadError={connectionLoadError}
             triggerEntity={triggerEntity}
             triggerEvent={triggerEvent}
             triggerParameters={triggerParameters}
@@ -1337,8 +1435,8 @@ function WorkflowStepEditor({
             <label>Zapisz błąd w zmiennej<input value={step.error_variable} onChange={(event) => onChange({ ...step, error_variable: event.target.value })} /></label>
           </div>
           <div className="bs-workflow-branch">
-            <section><h4>Spróbuj wykonać</h4><WorkflowStepList steps={step.try_steps} entities={entities} integrationCatalog={integrationCatalog} triggerEntity={triggerEntity} triggerEvent={triggerEvent} triggerParameters={triggerParameters} inheritedVariables={variableNamesFromReferences(references)} depth={depth + 1} minSteps={1} expandedOverride={expandedByDefault} onChange={(try_steps) => onChange({ ...step, try_steps })} /></section>
-            <section><h4>Jeśli wystąpi błąd</h4><WorkflowStepList steps={step.catch_steps} entities={entities} integrationCatalog={integrationCatalog} triggerEntity={triggerEntity} triggerEvent={triggerEvent} triggerParameters={triggerParameters} inheritedVariables={[...variableNamesFromReferences(references), step.error_variable ?? ""]} depth={depth + 1} expandedOverride={expandedByDefault} onChange={(catch_steps) => onChange({ ...step, catch_steps })} /></section>
+            <section><h4>Spróbuj wykonać</h4><WorkflowStepList steps={step.try_steps} entities={entities} integrationCatalog={integrationCatalog} projectId={projectId} connectionAccessKey={connectionAccessKey} testConnections={testConnections} connectionLoadError={connectionLoadError} triggerEntity={triggerEntity} triggerEvent={triggerEvent} triggerParameters={triggerParameters} inheritedVariables={variableNamesFromReferences(references)} depth={depth + 1} minSteps={1} expandedOverride={expandedByDefault} onChange={(try_steps) => onChange({ ...step, try_steps })} /></section>
+            <section><h4>Jeśli wystąpi błąd</h4><WorkflowStepList steps={step.catch_steps} entities={entities} integrationCatalog={integrationCatalog} projectId={projectId} connectionAccessKey={connectionAccessKey} testConnections={testConnections} connectionLoadError={connectionLoadError} triggerEntity={triggerEntity} triggerEvent={triggerEvent} triggerParameters={triggerParameters} inheritedVariables={[...variableNamesFromReferences(references), step.error_variable ?? ""]} depth={depth + 1} expandedOverride={expandedByDefault} onChange={(catch_steps) => onChange({ ...step, catch_steps })} /></section>
           </div>
         </>;
       case "integration_call": {
@@ -1352,6 +1450,7 @@ function WorkflowStepEditor({
         );
         const selectedManifest = manifestChanged ? undefined : catalogManifest;
         const selectedAction = selectedManifest?.actions.find((item) => item.id === integrationStep.action);
+        const requiresTestConnection = Boolean(selectedAction?.rest || selectedAction?.email);
         const selectedVersion = integrationStep.integration && integrationStep.integration_version
           ? `${integrationStep.integration}@${integrationStep.integration_version}`
           : "";
@@ -1368,6 +1467,7 @@ function WorkflowStepEditor({
               action: null,
               integration_version: null,
               integration_sha256: null,
+              connection_name: null,
               payload: {},
             });
             return;
@@ -1381,6 +1481,7 @@ function WorkflowStepEditor({
             integration_version: manifest.version,
             integration_sha256: manifest.manifest_sha256,
             action: action.id,
+            connection_name: null,
             payload,
           });
         }
@@ -1430,6 +1531,36 @@ function WorkflowStepEditor({
             </p>
           )}
           {selectedManifest && selectedAction && <>
+            {selectedAction.rest && <p className="bs-feature-note" role="status">
+              HTTPS {selectedAction.rest.method} {selectedAction.rest.path}
+              {selectedAction.rest.pagination ? ` · paginacja kursorem, maks. ${selectedAction.rest.pagination.max_pages} stron` : ""}
+              {" · Origin kontroluje administrator serwera; Blueprint nie zawiera adresu ani sekretu."}
+            </p>}
+            {selectedAction.preview_only && <p className="bs-feature-note" role="status">
+              Ta akcja działa tylko w Live Preview. Test nie wysyła wiadomości, a Blueprint z tą akcją nie może zostać wdrożony.
+            </p>}
+            {requiresTestConnection && <label>
+              Połączenie testowe
+              <select
+                aria-label="Połączenie testowe integracji"
+                value={integrationStep.connection_name ?? ""}
+                disabled={!projectId || !connectionAccessKey}
+                onChange={(event) => onChange({ ...integrationStep, connection_name: event.target.value || null })}
+              >
+                <option value="">Wybierz połączenie testowe</option>
+                {testConnections
+                  .filter((item) => item.integration_id === selectedManifest.id
+                    && item.integration_version === selectedManifest.version
+                    && item.environment === "test"
+                    && item.enabled
+                    && item.manifest_status === "current")
+                  .map((item) => <option key={item.id} value={item.name}>{item.name}</option>)}
+              </select>
+            </label>}
+            {requiresTestConnection && !projectId && <p className="bs-feature-note" role="status">Najpierw zapisz projekt, aby powiązać jego połączenie testowe.</p>}
+            {requiresTestConnection && projectId && !connectionAccessKey && <p className="bs-feature-note" role="status">Wprowadź klucz menedżera w panelu Połączenia, aby wybrać połączenie testowe.</p>}
+            {requiresTestConnection && connectionLoadError && <p className="bs-error" role="alert">{connectionLoadError}</p>}
+            {requiresTestConnection && projectId && connectionAccessKey && !connectionLoadError && testConnections.filter((item) => item.integration_id === selectedManifest.id && item.integration_version === selectedManifest.version && item.environment === "test" && item.enabled && item.manifest_status === "current").length === 0 && <p className="bs-feature-note" role="status">Brak aktywnego połączenia testowego tej wersji. Dodaj je w panelu Połączenia.</p>}
             <label>
               Akcja
               <select aria-label="Akcja integracji" value={selectedAction.id} onChange={(event) => {
@@ -1443,14 +1574,14 @@ function WorkflowStepEditor({
               <p className="bs-feature-note" role="status">Ta przypięta wersja integracji ma status: {selectedManifest.status}.</p>
             )}
             {selectedAction.description && <p className="bs-feature-note">{selectedAction.description}</p>}
-            {selectedAction.inputs.map((input) => (
+          {selectedAction.inputs.map((input) => (
               <WorkflowValueEditor
                 key={`${selectedManifest.id}:${selectedManifest.version}:${selectedAction.id}:${input.id}`}
                 label={`${input.label}${input.required ? " *" : ""}`}
                 field={{
                   name: input.id,
                   label: input.label,
-                  type: input.type === "number" ? "decimal" : input.type,
+                  type: input.type === "number" ? "decimal" : input.type === "array" ? "long_text" : input.type,
                   required: input.required,
                 }}
                 value={integrationStep.payload?.[input.id]}
@@ -1518,6 +1649,7 @@ function workflowTriggerLabel(trigger: WorkflowTrigger, entities: Entity[]): str
       ? `Harmonogram · codziennie ${trigger.daily_time} (${trigger.timezone ?? "brak strefy"})`
       : `Harmonogram · co ${trigger.interval_seconds ?? 3600} s`;
   }
+  if (trigger.event === "webhook") return `Webhook · ${trigger.webhook_id ?? "bez ID"}`;
   const eventLabel = trigger.event === "record.created" ? "Utworzenie rekordu"
     : trigger.event === "record.updated" ? "Zmiana rekordu" : "Usunięcie rekordu";
   const entity = entities.find((item) => item.name === trigger.entity);

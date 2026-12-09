@@ -24,8 +24,13 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Body, HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from core.integrations import IntegrationRegistry
 from core.loader import load_document
 from runtime.modules import active_runtime_blueprint
+from runtime.rest_integrations import RestOriginAllowlist
+from studio.connections import ConnectionManager
+from studio.projects import ProjectNotFound, ProjectStore
+from studio.runtime_integrations import RuntimeIntegrationConfigError, prepare_runtime_integrations
 
 MAX_BLUEPRINT_BYTES = 1_000_000
 MAX_PREVIEWS = 5
@@ -51,6 +56,7 @@ class PreviewSession:
     activity_file: Path
     log_path: Path
     blueprint: dict[str, Any]
+    project_id: str | None
 
 
 class PreviewManager:
@@ -130,7 +136,13 @@ class PreviewManager:
     def authorize(self, supplied_key: str | None) -> bool:
         return bool(supplied_key) and hmac.compare_digest(self._access_key, supplied_key)
 
-    def create(self, document: dict[str, Any]) -> dict[str, Any]:
+    def create(
+        self,
+        document: dict[str, Any],
+        *,
+        project_id: str | None = None,
+        integration_runtime: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         encoded = json.dumps(document, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         if len(encoded) > MAX_BLUEPRINT_BYTES:
             raise PreviewError("Blueprint przekracza limit 1 MB dla Live Preview.")
@@ -144,18 +156,32 @@ class PreviewManager:
                 self._remove_finished_locked()
                 if len(self._sessions) >= self.max_previews:
                     raise PreviewError(f"Osiągnięto limit {self.max_previews} aktywnych podglądów.")
-            return self._start(blueprint)
+            return self._start(blueprint, project_id, integration_runtime or {})
 
-    def refresh(self, preview_id: str, document: dict[str, Any]) -> dict[str, Any]:
+    def refresh(
+        self,
+        preview_id: str,
+        document: dict[str, Any],
+        *,
+        project_id: str | None = None,
+        integration_runtime: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         with self._lock:
-            if preview_id not in self._sessions:
+            session = self._sessions.get(preview_id)
+            if session is None:
                 raise PreviewNotFound("Nie znaleziono aktywnego podglądu.")
+            if session.project_id != project_id:
+                raise PreviewError("Nie można przenieść Live Preview do innego projektu.")
         encoded = json.dumps(document, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         loaded = load_document(document)
         if len(encoded) > MAX_BLUEPRINT_BYTES or not loaded.ok or loaded.blueprint is None:
             raise PreviewError("Nowy Blueprint jest niepoprawny lub przekracza limit 1 MB.")
         self.stop(preview_id)
-        return self.create(document)
+        return self.create(
+            document,
+            project_id=project_id,
+            integration_runtime=integration_runtime,
+        )
 
     def get(self, preview_id: str) -> dict[str, Any]:
         with self._lock:
@@ -349,13 +375,14 @@ class PreviewManager:
             except PreviewError:
                 pass
 
-    def _start(self, blueprint: dict[str, Any]) -> dict[str, Any]:
+    def _start(
+        self,
+        blueprint: dict[str, Any],
+        project_id: str | None,
+        integration_runtime: dict[str, Any],
+    ) -> dict[str, Any]:
         source_runtime_ui = (
-            Path(__file__).resolve().parents[2]
-            / "frontend"
-            / "apps"
-            / "runtime-ui"
-            / "dist"
+            Path(__file__).resolve().parents[2] / "frontend" / "apps" / "runtime-ui" / "dist"
         )
         runtime_ui = (self.runtime_ui_dir or source_runtime_ui).resolve()
         if not (runtime_ui / "index.html").is_file():
@@ -366,6 +393,7 @@ class PreviewManager:
         preview_id = uuid.uuid4().hex
         workdir = Path(tempfile.mkdtemp(prefix=f"preview-{preview_id}-", dir=self.root)).resolve()
         config_path = workdir / "worker.json"
+        secrets_path = workdir / "integration-secrets.json"
         activity_file = workdir / "activity"
         log_path = workdir / "worker.log"
         token = secrets.token_urlsafe(32)
@@ -375,10 +403,30 @@ class PreviewManager:
             "token": token,
             "activity_path": str(activity_file),
         }
-        config_path.write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")
-        if os.name != "nt":
-            config_path.chmod(0o600)
-        activity_file.touch()
+        credentials = integration_runtime.get("credentials_by_connection", {})
+        try:
+            if credentials:
+                secrets_path.write_text(
+                    json.dumps(credentials, ensure_ascii=False, separators=(",", ":")),
+                    encoding="utf-8",
+                )
+                if os.name != "nt":
+                    secrets_path.chmod(0o600)
+                config["integration_secrets_path"] = str(secrets_path)
+            config["integration_manifests"] = integration_runtime.get("manifests", [])
+            config["integration_origins"] = integration_runtime.get("origins", {})
+            config["integration_email_test_connections"] = integration_runtime.get(
+                "email_test_connections", []
+            )
+            config_path.write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")
+            if os.name != "nt":
+                config_path.chmod(0o600)
+            activity_file.touch()
+        except (OSError, TypeError, ValueError) as error:
+            self._remove_workdir(workdir)
+            raise PreviewError(
+                "Nie udało się przygotować prywatnej konfiguracji Live Preview."
+            ) from error
         backend_dir = Path(__file__).resolve().parents[1]
         safe_env = self._worker_environment(config_path, runtime_ui, backend_dir)
         launch_error: str | None = None
@@ -426,6 +474,7 @@ class PreviewManager:
                     activity_file=activity_file,
                     log_path=log_path,
                     blueprint=blueprint,
+                    project_id=project_id,
                 )
                 with self._lock:
                     self._sessions[preview_id] = session
@@ -585,7 +634,40 @@ def loaded_blueprint_roles(document: dict[str, Any]):
     return active_runtime_blueprint(result.blueprint).roles
 
 
-def create_preview_router(manager: PreviewManager | None):
+def _preview_rest_runtime(
+    blueprint,
+    project_id: str | None,
+    projects: ProjectStore | None,
+    connections: ConnectionManager | None,
+    registry: IntegrationRegistry | None,
+    origins: RestOriginAllowlist,
+) -> dict[str, Any]:
+    if project_id and projects is not None:
+        try:
+            projects.get(project_id)
+        except ProjectNotFound as error:
+            raise PreviewError("Nie znaleziono aktywnego projektu Live Preview.") from error
+    try:
+        return prepare_runtime_integrations(
+            blueprint,
+            project_id,
+            connections,
+            registry,
+            origins,
+            environment="test",
+        )
+    except RuntimeIntegrationConfigError as error:
+        raise PreviewError(str(error)) from error
+
+
+def create_preview_router(
+    manager: PreviewManager | None,
+    *,
+    projects: ProjectStore | None = None,
+    connections: ConnectionManager | None = None,
+    integration_registry: IntegrationRegistry | None = None,
+    rest_origins: RestOriginAllowlist | None = None,
+):
     """Expose preview lifecycle operations behind a separate configured key."""
     router = APIRouter(prefix="/api/previews", tags=["Live Preview"])
 
@@ -609,11 +691,28 @@ def create_preview_router(manager: PreviewManager | None):
 
     @router.post("")
     def start_preview(
-        request: Request, document: Annotated[dict[str, Any], Body()]
+        request: Request,
+        document: Annotated[dict[str, Any], Body()],
+        project_id: str | None = None,
     ) -> dict[str, Any]:
         active = authorize(request)
         try:
-            return active.create(document)
+            loaded = load_document(document)
+            if not loaded.ok or loaded.blueprint is None:
+                raise PreviewError("Blueprint Preview nie przeszedł walidacji.")
+            integration_runtime = _preview_rest_runtime(
+                loaded.blueprint,
+                project_id,
+                projects,
+                connections,
+                integration_registry,
+                rest_origins or RestOriginAllowlist(),
+            )
+            return active.create(
+                document,
+                project_id=project_id,
+                integration_runtime=integration_runtime,
+            )
         except PreviewError as error:
             raise translate(error) from error
 
@@ -695,10 +794,27 @@ def create_preview_router(manager: PreviewManager | None):
         preview_id: str,
         request: Request,
         document: Annotated[dict[str, Any], Body()],
+        project_id: str | None = None,
     ) -> dict[str, Any]:
         active = authorize(request)
         try:
-            return active.refresh(preview_id, document)
+            loaded = load_document(document)
+            if not loaded.ok or loaded.blueprint is None:
+                raise PreviewError("Nowy Blueprint jest niepoprawny lub przekracza limit 1 MB.")
+            integration_runtime = _preview_rest_runtime(
+                loaded.blueprint,
+                project_id,
+                projects,
+                connections,
+                integration_registry,
+                rest_origins or RestOriginAllowlist(),
+            )
+            return active.refresh(
+                preview_id,
+                document,
+                project_id=project_id,
+                integration_runtime=integration_runtime,
+            )
         except PreviewError as error:
             raise translate(error) from error
 

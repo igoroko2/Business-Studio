@@ -16,6 +16,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Res
 from fastapi.responses import StreamingResponse
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
+from starlette.concurrency import run_in_threadpool
 
 from core.blueprint import Action, Blueprint, Scope, Workflow
 from core.integrations import IntegrationRegistry
@@ -38,6 +39,12 @@ from runtime.permissions import (
 )
 from runtime.records import MAX_ANALYTICS_GROUPS, RecordNotFound, RecordStore, RecordValidationError
 from runtime.schema import apply_schema
+from runtime.webhooks import (
+    MAX_WEBHOOK_BODY_BYTES,
+    InboundWebhookConfig,
+    InboundWebhookReceiver,
+    WebhookRequestError,
+)
 from runtime.workflows import WorkflowExecutor, ensure_workflow_log_table
 
 PrincipalDependency = Callable[..., RuntimePrincipal]
@@ -71,6 +78,7 @@ class RuntimeConfig:
         str, Callable[[dict[str, Any], RuntimePrincipal], Any]
     ] | None = None
     integration_registry: IntegrationRegistry | None = None
+    inbound_webhooks: Mapping[str, InboundWebhookConfig] | None = None
 
     @property
     def effective_blueprint(self) -> Blueprint:
@@ -204,6 +212,11 @@ def create_runtime_router(
         config.integration_registry or integration_registry,
     )
     store = RecordStore(blueprint, config.engine, workflow_enqueuer=workflows)
+    webhook_receiver = (
+        InboundWebhookReceiver(blueprint, config.engine, workflows.queue, config.inbound_webhooks)
+        if config.inbound_webhooks
+        else None
+    )
     principal = Depends(config.principal_dependency)
 
     @router.get("/license")
@@ -211,6 +224,73 @@ def create_runtime_router(
         if config.license_manager is None:
             return {"status": "not_configured", "read_only": False}
         return config.license_manager.current_status().to_dict()
+
+    @router.post("/webhooks/{webhook_id}", status_code=status.HTTP_202_ACCEPTED)
+    async def receive_webhook(webhook_id: str, request: Request) -> dict[str, Any]:
+        if webhook_receiver is None:
+            raise HTTPException(status_code=404, detail="Nie znaleziono aktywnego webhooka.")
+        if (
+            config.workflow_activation_file is not None
+            and not config.workflow_activation_file.is_file()
+        ):
+            raise HTTPException(status_code=423, detail="Workflow są wyłączone.")
+        if (
+            config.license_manager is not None
+            and config.license_manager.current_status().read_only
+        ):
+            raise HTTPException(
+                status_code=423,
+                detail="Licencja działa w trybie tylko do odczytu.",
+            )
+        content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+        if content_type != "application/json":
+            raise HTTPException(status_code=415, detail="Webhook musi mieć treść application/json.")
+        content_length = request.headers.get("content-length")
+        if content_length and content_length.isascii() and content_length.isdigit():
+            if int(content_length) > MAX_WEBHOOK_BODY_BYTES:
+                raise HTTPException(
+                    status_code=413,
+                    detail="Treść webhooka przekracza limit 1 MiB.",
+                )
+        body = bytearray()
+        async for chunk in request.stream():
+            if len(body) + len(chunk) > MAX_WEBHOOK_BODY_BYTES:
+                raise HTTPException(
+                    status_code=413,
+                    detail="Treść webhooka przekracza limit 1 MiB.",
+                )
+            body.extend(chunk)
+        try:
+            accepted = await run_in_threadpool(
+                webhook_receiver.receive,
+                webhook_id,
+                raw_body=bytes(body),
+                timestamp_header=request.headers.get("x-business-studio-timestamp", ""),
+                signature_header=request.headers.get("x-business-studio-signature", ""),
+                idempotency_key=request.headers.get("idempotency-key", ""),
+            )
+        except WebhookRequestError as error:
+            raise HTTPException(status_code=error.status_code, detail=error.detail) from error
+        return {"accepted": True, **accepted}
+
+    @router.get("/webhooks/{webhook_id}/deliveries")
+    def webhook_deliveries(
+        webhook_id: str,
+        limit: Annotated[int, Query(ge=1, le=100)] = 50,
+        active: RuntimePrincipal = principal,
+    ) -> list[dict[str, Any]]:
+        role = next((item for item in blueprint.roles if item.name == active.role), None)
+        if role is None or not role.admin:
+            raise HTTPException(
+                status_code=403,
+                detail="Historia webhooków jest dostępna dla administratora.",
+            )
+        if webhook_receiver is None:
+            raise HTTPException(status_code=404, detail="Nie znaleziono aktywnego webhooka.")
+        try:
+            return webhook_receiver.list_deliveries(webhook_id, limit=limit)
+        except WebhookRequestError as error:
+            raise HTTPException(status_code=error.status_code, detail=error.detail) from error
 
     @router.get("/license/history")
     def license_history(active: RuntimePrincipal = principal) -> list[dict[str, str]]:

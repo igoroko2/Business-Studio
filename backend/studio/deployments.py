@@ -17,7 +17,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -40,6 +40,16 @@ RUNTIME_VERSION = "0.2.0"
 
 class DeploymentError(RuntimeError):
     """A release or deployment cannot safely proceed."""
+
+
+def _contains_integration_call(value: Any) -> bool:
+    if isinstance(value, dict):
+        return value.get("type") == "integration_call" or any(
+            _contains_integration_call(item) for item in value.values()
+        )
+    if isinstance(value, list):
+        return any(_contains_integration_call(item) for item in value)
+    return False
 
 
 def _now() -> str:
@@ -629,9 +639,18 @@ class DeploymentManager:
     def _runtime_exec(self, deployment: dict[str, Any], *command: str) -> None:
         self._command_runner(
             [
-                "docker", "compose", "--env-file", deployment["env_path"], "-p",
-                deployment["project_name"], "-f", deployment["compose_path"],
-                "exec", "-T", deployment["service_name"], *command,
+                "docker",
+                "compose",
+                "--env-file",
+                deployment["env_path"],
+                "-p",
+                deployment["project_name"],
+                "-f",
+                deployment["compose_path"],
+                "exec",
+                "-T",
+                deployment["service_name"],
+                *command,
             ],
             cwd=self.repository_root,
             timeout=60,
@@ -644,8 +663,15 @@ class DeploymentManager:
         self._runtime_exec(deployment, "rm", "-f", deployment["activation_marker"])
         self._command_runner(
             [
-                "docker", "compose", "--env-file", deployment["env_path"], "-p",
-                deployment["project_name"], "-f", deployment["compose_path"], "stop",
+                "docker",
+                "compose",
+                "--env-file",
+                deployment["env_path"],
+                "-p",
+                deployment["project_name"],
+                "-f",
+                deployment["compose_path"],
+                "stop",
                 deployment["service_name"],
             ],
             cwd=self.repository_root,
@@ -742,6 +768,7 @@ class DeploymentManager:
         app_id: str,
         version: int,
         license_document: dict[str, Any] | None = None,
+        integration_runtime: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         with self._lock:
             app = self.store.get_app(app_id)
@@ -750,6 +777,38 @@ class DeploymentManager:
                 raise DeploymentError("Nie znaleziono aplikacji lub wersji Blueprintu.")
             if release["status"] != "published":
                 raise DeploymentError("Do wdrożenia Blueprint musi być opublikowany.")
+            if _contains_integration_call(release["blueprint"]) and integration_runtime is None:
+                raise DeploymentError(
+                    "Wdrożenie integracji wymaga przygotowania połączeń projektu."
+                )
+            integration_runtime = integration_runtime or {}
+            if set(integration_runtime) - {"credentials_by_connection", "manifests", "origins"}:
+                raise DeploymentError("Konfiguracja integracji Runtime zawiera nieznane pola.")
+            integration_credentials = integration_runtime.get("credentials_by_connection", {})
+            integration_manifests = integration_runtime.get("manifests", [])
+            integration_origins = integration_runtime.get("origins", {})
+            if (
+                not isinstance(integration_credentials, dict)
+                or not isinstance(integration_manifests, list)
+                or len(integration_manifests) > 256
+                or not isinstance(integration_origins, dict)
+                or len(integration_origins) > 256
+                or bool(integration_manifests) != bool(integration_credentials)
+            ):
+                raise DeploymentError("Konfiguracja integracji Runtime jest niepoprawna.")
+            blueprint_has_integrations = _contains_integration_call(release["blueprint"])
+            if blueprint_has_integrations and not (
+                integration_credentials and integration_manifests and integration_origins
+            ):
+                raise DeploymentError(
+                    "Wdrożenie integracji nie zawiera kompletnej konfiguracji Runtime."
+                )
+            if not blueprint_has_integrations and (
+                integration_credentials or integration_manifests or integration_origins
+            ):
+                raise DeploymentError(
+                    "Konfiguracja integracji nie jest używana przez Blueprint wdrożenia."
+                )
             if self.license_trust_store is None:
                 raise DeploymentError(
                     "Studio nie ma skonfigurowanego magazynu zaufanych kluczy licencji."
@@ -758,6 +817,21 @@ class DeploymentManager:
             app_root.mkdir(parents=True, exist_ok=True)
             if os.name != "nt":
                 app_root.chmod(0o700)
+            webhook_secrets = app_root / "webhook-secrets.json"
+            if webhook_secrets.is_symlink():
+                raise DeploymentError("Prywatny plik sekretów webhooków jest nieprawidłowy.")
+            if not webhook_secrets.exists():
+                self._write_group_private(webhook_secrets, "{}\n")
+            if webhook_secrets.is_symlink() or not webhook_secrets.is_file():
+                raise DeploymentError("Prywatny plik sekretów webhooków jest nieprawidłowy.")
+            webhook_secret_gid = None
+            if os.name != "nt":
+                webhook_secrets.chmod(0o640)
+                webhook_secret_gid = webhook_secrets.stat().st_gid
+                if webhook_secret_gid == 0:
+                    raise DeploymentError(
+                        "Plik sekretów webhooków musi należeć do prywatnej grupy innej niż root."
+                    )
             env_path = app_root / ".env"
             self._ensure_environment(env_path)
             supplied_license = license_document is not None
@@ -803,6 +877,12 @@ class DeploymentManager:
             initial_license = version_root / "initial-license.json"
             self._write_readonly(initial_license, json.dumps(license_document, indent=2))
             deployment_id = str(uuid.uuid4())
+            integration_secrets_path = None
+            integration_secrets_gid = os.getegid() if os.name != "nt" else None
+            if integration_credentials:
+                integration_secrets_path = (
+                    app_root / "runtime-secrets" / f"integrations-{deployment_id}.json"
+                )
             activation_marker = f"/state/active-{deployment_id}"
             runtime_config = version_root / f"runtime-{deployment_id[:8]}.json"
             self._write_readonly(
@@ -812,6 +892,8 @@ class DeploymentManager:
                         "installation_id": app["installation_id"],
                         "app_id": app_id,
                         "workflow_activation_file": activation_marker,
+                        "integration_manifests": integration_manifests,
+                        "integration_origins": integration_origins,
                     },
                     indent=2,
                 ),
@@ -829,6 +911,9 @@ class DeploymentManager:
                 version_root,
                 app_root,
                 port,
+                integration_secrets_path,
+                integration_secrets_gid,
+                webhook_secret_gid,
             )
             deployment = {
                 "deployment_id": deployment_id,
@@ -852,6 +937,15 @@ class DeploymentManager:
             self.store.save_deployment(deployment)
             previous_paused = False
             try:
+                if integration_secrets_path is not None:
+                    self._write_group_private(
+                        integration_secrets_path,
+                        json.dumps(
+                            integration_credentials,
+                            ensure_ascii=False,
+                            separators=(",", ":"),
+                        ),
+                    )
                 self._command_runner(
                     ["docker", "volume", "create", f"business-studio-{app_id}-license"],
                     cwd=self.repository_root,
@@ -859,8 +953,16 @@ class DeploymentManager:
                 )
                 self._command_runner(
                     [
-                        "docker", "compose", "--env-file", str(env_path), "-p",
-                        project_name, "-f", str(compose_path), "build", service,
+                        "docker",
+                        "compose",
+                        "--env-file",
+                        str(env_path),
+                        "-p",
+                        project_name,
+                        "-f",
+                        str(compose_path),
+                        "build",
+                        service,
                     ],
                     cwd=self.repository_root,
                     timeout=900,
@@ -869,9 +971,7 @@ class DeploymentManager:
                     previous_paused = True
                     self._deactivate_runtime(previous)
                     backup_manifest = self.backups.create(previous, app_root)
-                    deployment["backup_path"] = str(
-                        app_root / "backups" / backup_manifest["file"]
-                    )
+                    deployment["backup_path"] = str(app_root / "backups" / backup_manifest["file"])
                     self.store.save_deployment(deployment)
                 if previous is not None and backup_manifest is not None:
                     self._command_runner(
@@ -940,23 +1040,35 @@ class DeploymentManager:
                     )
                 except Exception:
                     pass
+                secret_cleanup_error = None
+                if integration_secrets_path is not None:
+                    try:
+                        integration_secrets_path.unlink(missing_ok=True)
+                    except OSError as cleanup_error:
+                        secret_cleanup_error = cleanup_error
                 recovery_error = None
                 if previous is not None and previous_paused:
                     try:
                         self._command_runner(
                             [
-                                "docker", "compose", "--env-file", previous["env_path"], "-p",
-                                previous["project_name"], "-f", previous["compose_path"],
-                                "up", "-d", previous["service_name"],
+                                "docker",
+                                "compose",
+                                "--env-file",
+                                previous["env_path"],
+                                "-p",
+                                previous["project_name"],
+                                "-f",
+                                previous["compose_path"],
+                                "up",
+                                "-d",
+                                previous["service_name"],
                             ],
                             cwd=self.repository_root,
                             timeout=300,
                         )
                         self._activate_runtime(previous)
                         if not self._health_check(previous["url"]):
-                            raise DeploymentError(
-                                "Poprzedni Runtime nie wrócił do zdrowego stanu."
-                            )
+                            raise DeploymentError("Poprzedni Runtime nie wrócił do zdrowego stanu.")
                     except Exception as restore_error:
                         recovery_error = restore_error
                 deployment.update(status="failed", health="failed", last_update=_now())
@@ -966,6 +1078,11 @@ class DeploymentManager:
                         f"Wdrożenie nie powiodło się ({error}); nie udało się też "
                         f"przywrócić poprzedniego Runtime ({recovery_error})."
                     ) from error
+                if secret_cleanup_error is not None:
+                    raise DeploymentError(
+                        "Wdrożenie nie powiodło się, a prywatnego pliku połączeń "
+                        "nie udało się usunąć z dysku."
+                    ) from secret_cleanup_error
                 if isinstance(error, DeploymentError):
                     raise
                 raise DeploymentError(f"Wdrożenie nie powiodło się: {error}") from error
@@ -1140,9 +1257,17 @@ class DeploymentManager:
                     try:
                         self._command_runner(
                             [
-                                "docker", "compose", "--env-file", active["env_path"], "-p",
-                                active["project_name"], "-f", active["compose_path"],
-                                "up", "-d", active["service_name"],
+                                "docker",
+                                "compose",
+                                "--env-file",
+                                active["env_path"],
+                                "-p",
+                                active["project_name"],
+                                "-f",
+                                active["compose_path"],
+                                "up",
+                                "-d",
+                                active["service_name"],
                             ],
                             cwd=self.repository_root,
                             timeout=300,
@@ -1223,6 +1348,9 @@ class DeploymentManager:
         version_root: Path,
         app_root: Path,
         port: int,
+        integration_secrets_path: Path | None = None,
+        integration_secrets_gid: int | None = None,
+        webhook_secret_gid: int | None = None,
     ) -> None:
         def quote(value: Any) -> str:
             return json.dumps(str(value).replace("\\", "/"))
@@ -1230,6 +1358,13 @@ class DeploymentManager:
         trust_store_digest = hashlib.sha256(
             (version_root / "license-trust-store.json").read_bytes()
         ).hexdigest()
+        secret_group_ids = list(
+            dict.fromkeys(
+                gid
+                for gid in (integration_secrets_gid, webhook_secret_gid)
+                if gid is not None
+            )
+        )
 
         path.write_text(
             "\n".join(
@@ -1257,11 +1392,20 @@ class DeploymentManager:
                     "    environment:",
                     "      BUSINESS_STUDIO_RUNTIME_CONFIG: /config/runtime.json",
                     "      BUSINESS_STUDIO_DB_URL: postgresql+psycopg://studio:${DB_PASSWORD}@db:5432/business_studio",
+                    "      BUSINESS_STUDIO_WEBHOOK_SECRETS_FILE: /config/webhook-secrets.json",
                     "      BUSINESS_STUDIO_LICENSE_TRUST_STORE: /config/license-trust-store.json",
                     f"      BUSINESS_STUDIO_LICENSE_TRUST_STORE_SHA256: {trust_store_digest}",
                     "      BUSINESS_STUDIO_LICENSE_STATE: /state/license-store.json",
                     "      BUSINESS_STUDIO_INITIAL_LICENSE: /config/initial-license.json",
                     "      BUSINESS_STUDIO_RUNTIME_UI_DIR: /app/runtime-ui",
+                    *(
+                        [
+                            "      BUSINESS_STUDIO_INTEGRATION_SECRETS_FILE: "
+                            "/config/integration-secrets.json"
+                        ]
+                        if integration_secrets_path is not None
+                        else []
+                    ),
                     "    volumes:",
                     f"      - {quote(runtime_config)}:/config/runtime.json:ro",
                     f"      - {quote(version_root / 'blueprint.json')}:/config/blueprint.json:ro",
@@ -1270,7 +1414,22 @@ class DeploymentManager:
                     f"      - {quote(version_root / 'license-trust-store.json')}"
                     ":/config/license-trust-store.json:ro",
                     f"      - {quote(version_root / 'auth.json')}:/config/auth.json:ro",
+                    *(
+                        [
+                            f"      - {quote(integration_secrets_path)}:"
+                            "/config/integration-secrets.json:ro"
+                        ]
+                        if integration_secrets_path is not None
+                        else []
+                    ),
+                    f"      - {quote(app_root / 'webhook-secrets.json')}"
+                    ":/config/webhook-secrets.json:ro",
                     "      - license-state:/state",
+                    *(
+                        ["    group_add:", *[f"      - {gid}" for gid in secret_group_ids]]
+                        if secret_group_ids
+                        else []
+                    ),
                     "    ports:",
                     f'      - "{self.bind_host}:{port}:8000"',
                     "    depends_on:",
@@ -1305,6 +1464,22 @@ class DeploymentManager:
         if os.name != "nt":
             temporary.chmod(0o600)
         os.replace(temporary, path)
+
+    @staticmethod
+    def _write_group_private(path: Path, text: str) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if os.name != "nt":
+            path.parent.chmod(0o700)
+        temporary = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
+        try:
+            with temporary.open("x", encoding="utf-8") as handle:
+                handle.write(text)
+            if os.name != "nt":
+                temporary.chmod(0o640)
+            os.replace(temporary, path)
+        except OSError:
+            temporary.unlink(missing_ok=True)
+            raise
 
     def _stage_trust_store(self, app_root: Path, version_root: Path) -> None:
         """Copy the trusted public keys into the release, allowing only controlled rotation.
@@ -1378,7 +1553,12 @@ class LicenseRequest(BaseModel):
     license: dict[str, Any]
 
 
-def create_deployment_router(manager: DeploymentManager) -> APIRouter:
+def create_deployment_router(
+    manager: DeploymentManager,
+    *,
+    integration_runtime_provider: Callable[[str | None, dict[str, Any]], dict[str, Any]]
+    | None = None,
+) -> APIRouter:
     router = APIRouter(prefix="/api/deployment", tags=["Deployment Manager"])
 
     def authenticate(x_deployment_key: str | None = Header(default=None)) -> None:
@@ -1456,7 +1636,25 @@ def create_deployment_router(manager: DeploymentManager) -> APIRouter:
 
     @router.post("/apps/{app_id}/deployments", dependencies=auth, status_code=201)
     def deploy(app_id: str, version: int, request: DeployRequest) -> dict[str, Any]:
-        return call(manager.deploy, app_id, version, request.license)
+        app = manager.store.get_app(app_id)
+        release = manager.store.get_version(app_id, version)
+        if app is None or release is None:
+            return call(manager.deploy, app_id, version, request.license)
+        integration_runtime = None
+        if integration_runtime_provider is not None:
+            try:
+                integration_runtime = integration_runtime_provider(
+                    app.get("source_project_id"), release["blueprint"]
+                )
+            except DeploymentError as error:
+                raise HTTPException(status_code=422, detail=str(error)) from error
+        return call(
+            manager.deploy,
+            app_id,
+            version,
+            request.license,
+            integration_runtime,
+        )
 
     @router.post("/apps/{app_id}/backups", dependencies=auth, status_code=201)
     def backup(app_id: str) -> dict[str, Any]:
