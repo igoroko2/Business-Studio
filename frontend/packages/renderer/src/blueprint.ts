@@ -140,6 +140,8 @@ export interface WorkflowTrigger {
   entity?: string | null;
   webhook_id?: string | null;
   interval_seconds?: number | null;
+  daily_time?: string | null;
+  timezone?: string | null;
   parameters?: WorkflowParameter[];
 }
 

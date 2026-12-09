@@ -5,9 +5,11 @@ from __future__ import annotations
 import csv
 import io
 import json
+import zipfile
 
 import pytest
 from fastapi.testclient import TestClient
+from openpyxl import Workbook, load_workbook
 from sqlalchemy import create_engine, event, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.pool import StaticPool
@@ -28,6 +30,7 @@ from runtime.data_transfer import (
     DataTransferError,
     export_csv,
     export_json,
+    export_xlsx,
     prepare_import,
     source_columns,
     spreadsheet_safe,
@@ -107,6 +110,52 @@ def test_source_columns_rejects_duplicate_json_keys_and_non_record_documents():
         source_columns(b'[{"name":"A","name":"B"}]', "json")
     with pytest.raises(DataTransferError, match="listę rekordów"):
         source_columns(b'{"name":"A"}', "json")
+
+
+def _xlsx_bytes(rows: list[list[object]], *, sheet_title: str = "Dane") -> bytes:
+    workbook = Workbook()
+    worksheet = workbook.active
+    worksheet.title = sheet_title
+    for row in rows:
+        worksheet.append(row)
+    output = io.BytesIO()
+    workbook.save(output)
+    workbook.close()
+    return output.getvalue()
+
+
+def _replace_xlsx_part(content: bytes, filename: str, replacement: bytes) -> bytes:
+    source = io.BytesIO(content)
+    output = io.BytesIO()
+    with zipfile.ZipFile(source) as original, zipfile.ZipFile(
+        output, "w", compression=zipfile.ZIP_DEFLATED
+    ) as modified:
+        for item in original.infolist():
+            data = replacement if item.filename == filename else original.read(item.filename)
+            modified.writestr(item.filename, data)
+    return output.getvalue()
+
+
+def test_xlsx_reads_first_sheet_and_rejects_formulas_and_zip_bombs():
+    content = _xlsx_bytes([["name", "email"], ["Alice", "alice@example.com"]])
+    columns, rows = source_columns(content, "xlsx")
+    assert columns == ["name", "email"]
+    assert rows == [{"name": "Alice", "email": "alice@example.com"}]
+
+    formula = _xlsx_bytes([["name"], ["=1+1"]])
+    with pytest.raises(DataTransferError, match="formułami"):
+        source_columns(formula, "xlsx")
+
+    hostile_xml = b'<!DOCTYPE workbook [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><workbook/>'
+    hostile = _replace_xlsx_part(content, "xl/workbook.xml", hostile_xml)
+    with pytest.raises(DataTransferError, match="niebezpieczny"):
+        source_columns(hostile, "xlsx")
+
+    bomb = io.BytesIO()
+    with zipfile.ZipFile(bomb, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("large.xml", b"A" * 1024 * 1024)
+    with pytest.raises(DataTransferError, match="współczynnik kompresji"):
+        source_columns(bomb.getvalue(), "xlsx")
 
 
 def test_prepare_import_detects_existing_and_in_file_unique_conflicts(blueprint, engine):
@@ -190,6 +239,21 @@ def test_json_export_is_valid_and_excludes_internal_metadata(blueprint):
         )
     )
     assert json.loads(output) == [{"id": 1, "name": "Client", "email": None}]
+
+
+def test_xlsx_export_keeps_formula_like_text_as_data(blueprint):
+    content = b"".join(
+        export_xlsx(
+            iter([{"id": 1, "name": "=1+1", "email": "=HYPERLINK(1)"}]),
+            blueprint.entity("customer"),
+        )
+    )
+    workbook = load_workbook(io.BytesIO(content), data_only=False, read_only=False)
+    worksheet = workbook["Dane"]
+    assert worksheet["B2"].value == "=1+1"
+    assert worksheet["B2"].data_type == "s"
+    assert worksheet["C2"].data_type == "s"
+    workbook.close()
 
 
 def _client(blueprint, engine, principal):
@@ -302,3 +366,37 @@ def test_import_commit_assigns_new_record_to_own_scope_user(blueprint, engine):
     )
     assert commit.status_code == 200, commit.text
     assert [row["name"] for row in client.get("/api/runtime/customer").json()] == ["Own record"]
+
+
+def test_xlsx_columns_import_and_export_endpoints(blueprint, engine):
+    admin = RuntimePrincipal(role="admin", user_id="admin-1")
+    client = _client(blueprint, engine, admin)
+    content = _xlsx_bytes([["name", "email"], ["Excel Client", "excel@example.com"]])
+    headers = {"Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
+    inspected = client.post(
+        "/api/runtime/customer/import/columns?format=xlsx", content=content, headers=headers
+    )
+    assert inspected.status_code == 200, inspected.text
+    assert inspected.json()["columns"] == ["name", "email"]
+
+    params = {
+        "format": "xlsx",
+        "mapping": json.dumps({"name": "name", "email": "email"}),
+    }
+    preview = client.post(
+        "/api/runtime/customer/import/preview", params=params, content=content, headers=headers
+    )
+    assert preview.status_code == 200, preview.text
+    commit = client.post(
+        "/api/runtime/customer/import/commit",
+        params={**params, "expected_digest": preview.json()["digest"]},
+        content=content,
+        headers=headers,
+    )
+    assert commit.status_code == 200, commit.text
+
+    exported = client.get("/api/runtime/customer/export?format=xlsx")
+    assert exported.status_code == 200
+    workbook = load_workbook(io.BytesIO(exported.content), read_only=True, data_only=True)
+    assert list(workbook["Dane"].values)[1][:3] == (1, "Excel Client", "excel@example.com")
+    workbook.close()
