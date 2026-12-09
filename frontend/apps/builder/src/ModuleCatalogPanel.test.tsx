@@ -136,4 +136,25 @@ describe("ModuleCatalogPanel", () => {
 
     expect(markup).toContain("Konfiguruj moduł");
   });
+
+  it("shows Runtime activation controls for an installed pinned module", () => {
+    const markup = renderToStaticMarkup(
+      <ModuleCatalogPanel
+        initialCatalog={{ runtime_version: "0.2.0", modules: [manifest] }}
+        activeProject={{ id: "project-1", name: "CRM klienta", revision: 3 }}
+        installedModules={[{
+          id: "business.crm",
+          version: "1.0.0",
+          manifest_sha256: "a".repeat(64),
+          configuration: {},
+          contributions: { entities: ["client"], pages: [], roles: [], workflows: [] },
+        }]}
+        canInstall
+        onActivation={async () => undefined}
+      />,
+    );
+
+    expect(markup).toContain("Runtime: moduł aktywny");
+    expect(markup).toContain("Wyłącz moduł");
+  });
 });

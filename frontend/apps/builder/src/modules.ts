@@ -88,6 +88,27 @@ export interface ModuleConfigurationResult {
   configured: boolean;
 }
 
+export interface ModuleActivationSummary {
+  module_id: string;
+  enabled: boolean;
+  changed: boolean;
+  contributions: { entities: string[]; pages: string[]; roles: string[]; workflows: string[] } | null;
+  retained_entities: string[];
+  data_preserved: true;
+  requires_confirmation: boolean;
+}
+
+export interface ModuleActivationPlan {
+  project_revision: number;
+  activation: ModuleActivationSummary;
+}
+
+export interface ModuleActivationResult {
+  project: ProjectSummary;
+  blueprint: Blueprint;
+  activation: ModuleActivationSummary;
+}
+
 export type ModuleInstallConfiguration = Record<
   string,
   Record<string, string | number | boolean | null>
@@ -205,6 +226,50 @@ export async function configureModule(
     throw new Error(`Nie udało się zapisać konfiguracji modułu: ${detail}`);
   }
   return (await response.json()) as ModuleConfigurationResult;
+}
+
+export async function fetchModuleActivationPlan(
+  projectId: string,
+  moduleId: string,
+  enabled: boolean,
+  signal?: AbortSignal,
+): Promise<ModuleActivationPlan> {
+  const path = `/api/projects/${encodeURIComponent(projectId)}/modules/${encodeURIComponent(moduleId)}/activation-plan`;
+  const response = await fetch(`${path}?enabled=${enabled}`, { signal });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null) as { detail?: unknown } | null;
+    const detail = typeof body?.detail === "string" ? body.detail : `Błąd ${response.status}.`;
+    throw new Error(`Nie można przygotować zmiany modułu: ${detail}`);
+  }
+  return (await response.json()) as ModuleActivationPlan;
+}
+
+export async function setModuleActivation(
+  projectId: string,
+  moduleId: string,
+  enabled: boolean,
+  expectedRevision: number,
+): Promise<ModuleActivationResult> {
+  const path = `/api/projects/${encodeURIComponent(projectId)}/modules/${encodeURIComponent(moduleId)}/activation`;
+  const response = await fetch(path, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      enabled,
+      expected_revision: expectedRevision,
+      confirm_changes: true,
+    }),
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null) as { detail?: unknown } | null;
+    const detail = typeof body?.detail === "string"
+      ? body.detail
+      : typeof body?.detail === "object" && body.detail !== null && "message" in body.detail
+        ? String((body.detail as { message: unknown }).message)
+        : `Błąd ${response.status}.`;
+    throw new Error(`Nie udało się zmienić stanu modułu: ${detail}`);
+  }
+  return (await response.json()) as ModuleActivationResult;
 }
 
 export function filterModuleCatalog(

@@ -196,6 +196,7 @@ export interface BlueprintModule {
   version: string;
   manifest_sha256: string;
   configuration: Record<string, string | number | boolean | null>;
+  enabled?: boolean;
   contributions?: {
     entities: string[];
     pages: string[];

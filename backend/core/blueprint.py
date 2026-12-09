@@ -180,6 +180,8 @@ class BlueprintModule(StrictModel):
     configuration: dict[str, str | int | float | bool | None] = Field(
         default_factory=dict, max_length=100
     )
+    # Disabled contributions are hidden by Runtime, while entity tables/data remain intact.
+    enabled: bool = True
     # None denotes a legacy pin whose ownership is unknown. Do not infer it from names.
     contributions: BlueprintModuleContributions | None = None
 

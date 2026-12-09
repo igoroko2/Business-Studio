@@ -7,10 +7,132 @@ from typing import Any
 from core.blueprint import Blueprint, BlueprintModule
 from core.module_registry import ModuleManifest, ModuleRegistry, ModuleRegistryError
 from core.validation import errors, is_publishable, validate
+from runtime.modules import active_runtime_blueprint
 
 
 class ModuleUpgradeError(ValueError):
     """An upgrade would overwrite edits, break dependencies, or remove schema."""
+
+
+class ModuleActivationError(ValueError):
+    """A module cannot be enabled or disabled without breaking the application."""
+
+
+def prepare_module_activation(
+    blueprint: Blueprint,
+    registry: ModuleRegistry,
+    module_id: str,
+    enabled: bool,
+) -> tuple[Blueprint, dict[str, Any]]:
+    """Prepare a reversible Runtime visibility change while retaining saved schema/data."""
+    pin_index = next(
+        (index for index, pin in enumerate(blueprint.modules) if pin.id == module_id),
+        None,
+    )
+    if pin_index is None:
+        raise ModuleActivationError(f"Moduł {module_id} nie jest przypięty do projektu.")
+    pin = blueprint.modules[pin_index]
+    if pin.enabled == enabled:
+        return blueprint, {
+            "module_id": module_id,
+            "enabled": enabled,
+            "changed": False,
+            "contributions": pin.contributions.model_dump(mode="json")
+            if pin.contributions is not None
+            else None,
+            "retained_entities": [],
+            "data_preserved": True,
+            "requires_confirmation": False,
+        }
+    if pin.contributions is None:
+        raise ModuleActivationError(
+            "Nie można zmienić stanu starszego modułu bez zaufanego spisu jego wkładów. "
+            "Nie wywnioskujemy ownership z nazw."
+        )
+
+    manifest = registry.get(pin.id, pin.version)
+    if manifest is None or registry.fingerprint(manifest) != pin.manifest_sha256:
+        raise ModuleActivationError(
+            "Brakuje dokładnego zaufanego manifestu modułu; zmiana stanu jest zablokowana."
+        )
+
+    if enabled:
+        try:
+            dependency_plan = registry.dependency_plan(module_id, pin.version)
+        except ModuleRegistryError as error:
+            raise ModuleActivationError(str(error)) from error
+        installed = {item.id: item for item in blueprint.modules}
+        for dependency in dependency_plan:
+            if dependency.id == module_id:
+                continue
+            dependency_pin = installed.get(dependency.id)
+            if (
+                dependency_pin is None
+                or not dependency_pin.enabled
+                or dependency_pin.version != dependency.version
+                or dependency_pin.manifest_sha256 != registry.fingerprint(dependency)
+            ):
+                raise ModuleActivationError(
+                    f"Zależność {dependency.id}@{dependency.version} musi być aktywna "
+                    "w dokładnie tej wersji przed włączeniem modułu."
+                )
+    else:
+        # Fail closed if any active pin cannot be inspected: its manifest may depend on
+        # the module being disabled, so the relationship cannot safely be ruled out.
+        for other_pin in blueprint.modules:
+            if other_pin.id == module_id or not other_pin.enabled:
+                continue
+            other_manifest = registry.get(other_pin.id, other_pin.version)
+            if (
+                other_manifest is None
+                or registry.fingerprint(other_manifest) != other_pin.manifest_sha256
+            ):
+                raise ModuleActivationError(
+                    f"Nie można zweryfikować zależności aktywnego modułu {other_pin.id}; "
+                    "dezaktywacja została zablokowana."
+                )
+            try:
+                other_plan = registry.dependency_plan(other_pin.id, other_pin.version)
+            except ModuleRegistryError as error:
+                raise ModuleActivationError(str(error)) from error
+            if any(item.id == module_id and item.version == pin.version for item in other_plan):
+                raise ModuleActivationError(
+                    f"Aktywny moduł {other_pin.id} zależy od {module_id}; "
+                    "najpierw przygotuj bezpieczną zmianę zależności."
+                )
+
+    document = blueprint.model_dump(mode="json")
+    document["modules"][pin_index]["enabled"] = enabled
+    try:
+        candidate = Blueprint.model_validate(document)
+        runtime_candidate = active_runtime_blueprint(candidate)
+    except (ValueError, TypeError) as error:
+        raise ModuleActivationError(str(error)) from error
+
+    problems = errors(validate(runtime_candidate))
+    if problems:
+        references = [
+            {"where": issue.where, "message": issue.message} for issue in problems[:25]
+        ]
+        raise ModuleActivationError(
+            "Zmiana pozostawiłaby nieprawidłowe odwołania w aktywnym Runtime: "
+            + "; ".join(f"{item['where']}: {item['message']}" for item in references[:5])
+        )
+    if not enabled and not any(role.admin for role in runtime_candidate.roles):
+        raise ModuleActivationError(
+            "Dezaktywacja pozostawiłaby Runtime bez aktywnej roli administratora."
+        )
+
+    contributions = pin.contributions.model_dump(mode="json")
+    return candidate, {
+        "module_id": module_id,
+        "enabled": enabled,
+        "changed": True,
+        "contributions": contributions,
+        "retained_entities": contributions["entities"] if not enabled else [],
+        "data_preserved": True,
+        "requires_confirmation": True,
+    }
 
 
 def prepare_module_upgrade(

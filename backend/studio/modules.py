@@ -14,7 +14,12 @@ from core.module_registry import (
     ModuleRegistry,
     ModuleRegistryError,
 )
-from studio.module_lifecycle import ModuleUpgradeError, prepare_module_upgrade
+from studio.module_lifecycle import (
+    ModuleActivationError,
+    ModuleUpgradeError,
+    prepare_module_activation,
+    prepare_module_upgrade,
+)
 from studio.projects import (
     InvalidProjectBlueprint,
     ProjectArchived,
@@ -59,6 +64,14 @@ class ModuleConfigurationRequest(BaseModel):
         if len(json.dumps(self.configuration, ensure_ascii=False).encode("utf-8")) > 65_536:
             raise ValueError("Konfiguracja modułu przekracza limit 64 KiB.")
         return self
+
+
+class ModuleActivationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    enabled: bool
+    expected_revision: int = Field(ge=1)
+    confirm_changes: bool = False
 
 
 def create_modules_router(registry: ModuleRegistry) -> APIRouter:
@@ -259,6 +272,7 @@ def create_module_install_router(registry: ModuleRegistry, projects: ProjectStor
                 document,
                 request.expected_revision,
                 f"Instalacja modułu {module_id}@{request.version}",
+                allow_module_changes=True,
             )
         except ProjectNotFound as error:
             raise HTTPException(status_code=404, detail=str(error)) from error
@@ -347,6 +361,7 @@ def create_module_install_router(registry: ModuleRegistry, projects: ProjectStor
                 candidate.model_dump(mode="json"),
                 request.expected_revision,
                 f"Aktualizacja modułu {module_id}@{request.target_version}",
+                allow_module_changes=True,
             )
         except ProjectNotFound as error:
             raise HTTPException(status_code=404, detail=str(error)) from error
@@ -425,6 +440,7 @@ def create_module_install_router(registry: ModuleRegistry, projects: ProjectStor
                 candidate.model_dump(mode="json"),
                 request.expected_revision,
                 f"Konfiguracja modułu {module_id}",
+                allow_module_changes=True,
             )
         except ProjectNotFound as error:
             raise HTTPException(status_code=404, detail=str(error)) from error
@@ -438,5 +454,83 @@ def create_module_install_router(registry: ModuleRegistry, projects: ProjectStor
         except InvalidProjectBlueprint as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
         return {**saved, "configured": True}
+
+    @router.get("/{project_id}/modules/{module_id}/activation-plan")
+    def module_activation_plan(
+        project_id: str,
+        module_id: str,
+        enabled: bool,
+    ) -> dict[str, Any]:
+        try:
+            current = projects.get(project_id, include_archived=True)
+        except ProjectNotFound as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        if current["project"]["archived_at"] is not None:
+            raise HTTPException(status_code=409, detail="Projekt jest zarchiwizowany.")
+        try:
+            _, activation = prepare_module_activation(
+                Blueprint.model_validate(current["blueprint"]), registry, module_id, enabled
+            )
+        except ModuleActivationError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        return {"project_revision": current["project"]["revision"], "activation": activation}
+
+    @router.put("/{project_id}/modules/{module_id}/activation")
+    def set_module_activation(
+        project_id: str,
+        module_id: str,
+        request: ModuleActivationRequest,
+    ) -> dict[str, Any]:
+        try:
+            current = projects.get(project_id, include_archived=True)
+        except ProjectNotFound as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        project_summary = current["project"]
+        if project_summary["archived_at"] is not None:
+            raise HTTPException(status_code=409, detail="Projekt jest zarchiwizowany.")
+        if project_summary["revision"] != request.expected_revision:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "message": "Projekt zmienił się od przygotowania planu aktywacji.",
+                    "current_revision": project_summary["revision"],
+                },
+            )
+        try:
+            candidate, activation = prepare_module_activation(
+                Blueprint.model_validate(current["blueprint"]),
+                registry,
+                module_id,
+                request.enabled,
+            )
+        except ModuleActivationError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        if not activation["changed"]:
+            return {**current, "activation": activation}
+        if not request.confirm_changes:
+            raise HTTPException(
+                status_code=422,
+                detail="Przed zmianą stanu modułu potwierdź wyświetlony zakres.",
+            )
+        try:
+            saved = projects.save(
+                project_id,
+                candidate.model_dump(mode="json"),
+                request.expected_revision,
+                f"{'Aktywacja' if request.enabled else 'Dezaktywacja'} modułu {module_id}",
+                allow_module_changes=True,
+            )
+        except ProjectNotFound as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        except ProjectArchived as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        except ProjectConflict as error:
+            raise HTTPException(
+                status_code=409,
+                detail={"message": str(error), "current_revision": error.current_revision},
+            ) from error
+        except InvalidProjectBlueprint as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        return {**saved, "activation": activation}
 
     return router

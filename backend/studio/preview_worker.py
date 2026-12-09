@@ -14,6 +14,7 @@ from sqlalchemy import create_engine, event
 
 from core.loader import load_document
 from runtime.api import RuntimeConfig
+from runtime.modules import active_runtime_blueprint
 from runtime.permissions import RuntimePrincipal
 from studio.app import create_app
 from studio.runtime_ui import RuntimeUIFiles
@@ -45,6 +46,7 @@ def create_preview_app():
     if not loaded.ok or loaded.blueprint is None:
         raise RuntimeError("Blueprint Preview nie przeszedł walidacji.")
     blueprint = loaded.blueprint
+    preview_blueprint = active_runtime_blueprint(blueprint)
     engine = create_engine(
         f"sqlite+pysqlite:///{database_path.as_posix()}",
         future=True,
@@ -59,9 +61,9 @@ def create_preview_app():
 
     def preview_principal(request: Request) -> RuntimePrincipal:
         role_name = request.headers.get("X-Preview-Role") or (
-            blueprint.roles[0].name if blueprint.roles else ""
+            preview_blueprint.roles[0].name if preview_blueprint.roles else ""
         )
-        role = next((item for item in blueprint.roles if item.name == role_name), None)
+        role = next((item for item in preview_blueprint.roles if item.name == role_name), None)
         if role is None:
             raise HTTPException(status_code=403, detail="Wybierz rolę zdefiniowaną w Blueprincie.")
         return RuntimePrincipal(role=role.name, user_id="preview-user")

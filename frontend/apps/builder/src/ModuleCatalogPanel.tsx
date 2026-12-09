@@ -2,12 +2,14 @@ import { useEffect, useMemo, useState } from "react";
 
 import {
   fetchModuleCatalog,
+  fetchModuleActivationPlan,
   fetchModuleInstallPlan,
   fetchModuleUpgradePlan,
   filterModuleCatalog,
   type ModuleCatalogEntry,
   type ModuleInstallConfiguration,
   type ModuleInstallPlan,
+  type ModuleActivationPlan,
   type ModuleManifest,
   type ModuleUpgradePlan,
 } from "./modules";
@@ -21,6 +23,7 @@ export function ModuleCatalogPanel({
   onInstall,
   onUpgrade,
   onConfigure,
+  onActivation,
 }: {
   initialCatalog?: { runtime_version: string; modules: ModuleCatalogEntry[] };
   activeProject?: { id: string; name: string; revision: number } | null;
@@ -35,6 +38,11 @@ export function ModuleCatalogPanel({
   onConfigure?: (
     moduleId: string,
     configuration: Record<string, string | number | boolean | null>,
+    expectedRevision: number,
+  ) => Promise<void>;
+  onActivation?: (
+    moduleId: string,
+    enabled: boolean,
     expectedRevision: number,
   ) => Promise<void>;
 }) {
@@ -62,6 +70,12 @@ export function ModuleCatalogPanel({
   const [configurationBusy, setConfigurationBusy] = useState<string | null>(null);
   const [configurationError, setConfigurationError] = useState<{ key: string; message: string } | null>(null);
   const [configurationMessage, setConfigurationMessage] = useState<{ key: string; message: string } | null>(null);
+  const [activationPlan, setActivationPlan] = useState<ModuleActivationPlan | null>(null);
+  const [activationFor, setActivationFor] = useState<string | null>(null);
+  const [activationBusy, setActivationBusy] = useState<string | null>(null);
+  const [activationError, setActivationError] = useState<{ key: string; message: string } | null>(null);
+  const [activationMessage, setActivationMessage] = useState<{ key: string; message: string } | null>(null);
+  const [confirmActivation, setConfirmActivation] = useState(false);
 
   useEffect(() => {
     if (initialCatalog) return;
@@ -152,6 +166,61 @@ export function ModuleCatalogPanel({
       });
     } finally {
       setUpgradeBusy(null);
+    }
+  }
+
+  async function showActivationPlan(entry: ModuleCatalogEntry, enabled: boolean) {
+    if (!activeProject) return;
+    const key = `${entry.manifest.id}@${entry.manifest.version}`;
+    setActivationBusy(key);
+    setActivationError(null);
+    setActivationMessage(null);
+    setActivationPlan(null);
+    setActivationFor(key);
+    setConfirmActivation(false);
+    try {
+      setActivationPlan(await fetchModuleActivationPlan(
+        activeProject.id,
+        entry.manifest.id,
+        enabled,
+      ));
+    } catch (reason) {
+      setActivationError({
+        key,
+        message: reason instanceof Error ? reason.message : "Nie udało się przygotować zmiany modułu.",
+      });
+    } finally {
+      setActivationBusy(null);
+    }
+  }
+
+  async function applyActivation(entry: ModuleCatalogEntry, selectedPlan: ModuleActivationPlan) {
+    if (!activeProject || !onActivation || !confirmActivation) return;
+    const key = `${entry.manifest.id}@${entry.manifest.version}`;
+    setActivationBusy(key);
+    setActivationError(null);
+    setActivationMessage(null);
+    try {
+      await onActivation(
+        entry.manifest.id,
+        selectedPlan.activation.enabled,
+        selectedPlan.project_revision,
+      );
+      setActivationMessage({
+        key,
+        message: selectedPlan.activation.enabled
+          ? "Moduł włączono w zapisanym szkicu."
+          : "Moduł wyłączono w szkicu; definicje i dane encji pozostały zachowane.",
+      });
+      setActivationFor(null);
+      setActivationPlan(null);
+    } catch (reason) {
+      setActivationError({
+        key,
+        message: reason instanceof Error ? reason.message : "Nie udało się zmienić stanu modułu.",
+      });
+    } finally {
+      setActivationBusy(null);
     }
   }
 
@@ -517,8 +586,63 @@ export function ModuleCatalogPanel({
                         )}
                       </>
                     )}
+                    {pinned?.version === manifest.version && (
+                      <>
+                        <p className="bs-module-availability is-ready" role="status">
+                          Runtime: {pinned.enabled === false ? "moduł wyłączony" : "moduł aktywny"}
+                        </p>
+                        <button
+                          type="button"
+                          className="bs-module-plan-button"
+                          disabled={!canInstall || !activeProject || !onActivation || activationBusy === key}
+                          onClick={() => void showActivationPlan(entry, pinned.enabled === false)}
+                        >
+                          {activationBusy === key
+                            ? activationPlan ? "Zmieniam…" : "Sprawdzam wpływ…"
+                            : activationFor === key
+                              ? "Odśwież plan stanu"
+                              : pinned.enabled === false ? "Włącz moduł" : "Wyłącz moduł"}
+                        </button>
+                        {activationFor === key && activationPlan && (
+                          <div className="bs-module-plan" aria-label="Plan zmiany stanu modułu">
+                            <strong>{activationPlan.activation.enabled ? "Plan włączenia" : "Plan wyłączenia"}</strong>
+                            <ul>
+                              {Object.entries(activationPlan.activation.contributions ?? {}).map(([kind, identifiers]) => (
+                                <li key={kind}>{kind}: {identifiers.length ? identifiers.join(", ") : "brak"}</li>
+                              ))}
+                            </ul>
+                            <small>
+                              Zmiana zapisze nową rewizję szkicu. Runtime ukryje wkłady modułu; wyłączenie zachowa definicje encji, tabele i istniejące rekordy. Nie zmienia wdrożonych wydań.
+                            </small>
+                            {activationPlan.activation.retained_entities.length > 0 && (
+                              <p>Dane zachowane dla encji: {activationPlan.activation.retained_entities.join(", ")}.</p>
+                            )}
+                            {activationPlan.activation.requires_confirmation && (
+                              <label className="bs-module-upgrade-confirm">
+                                <input
+                                  type="checkbox"
+                                  checked={confirmActivation}
+                                  onChange={(event) => setConfirmActivation(event.target.checked)}
+                                />
+                                <span>Przejrzałem zakres i zatwierdzam zmianę stanu modułu.</span>
+                              </label>
+                            )}
+                            <button
+                              type="button"
+                              className="bs-module-plan-button"
+                              disabled={!canInstall || activationBusy === key || (activationPlan.activation.requires_confirmation && !confirmActivation)}
+                              onClick={() => void applyActivation(entry, activationPlan)}
+                            >
+                              {activationBusy === key ? "Zapisuję…" : "Zastosuj zmianę w szkicu"}
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    )}
                     {configurationError?.key === key && <p className="bs-module-plan-error" role="alert">{configurationError.message}</p>}
                     {configurationMessage?.key === key && <p className="bs-module-installed" role="status">{configurationMessage.message}</p>}
+                    {activationError?.key === key && <p className="bs-module-plan-error" role="alert">{activationError.message}</p>}
+                    {activationMessage?.key === key && <p className="bs-module-installed" role="status">{activationMessage.message}</p>}
                     {upgradeError?.key === key && <p className="bs-module-plan-error" role="alert">{upgradeError.message}</p>}
                     {upgradeMessage?.key === key && <p className="bs-module-installed" role="status">{upgradeMessage.message}</p>}
                     {activePlan && planError?.key === key && (

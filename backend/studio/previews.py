@@ -25,6 +25,7 @@ from fastapi import APIRouter, Body, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from core.loader import load_document
+from runtime.modules import active_runtime_blueprint
 
 MAX_BLUEPRINT_BYTES = 1_000_000
 MAX_PREVIEWS = 5
@@ -546,7 +547,7 @@ def loaded_blueprint_roles(document: dict[str, Any]):
     result = load_document(document)
     if result.blueprint is None:
         return []
-    return result.blueprint.roles
+    return active_runtime_blueprint(result.blueprint).roles
 
 
 def create_preview_router(manager: PreviewManager | None):

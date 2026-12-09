@@ -1,6 +1,6 @@
 # Etap 9 — Business Modules & Template Library
 
-**Status:** w toku · **Bieżący podetap:** 9.7 — kontrolowana aktualizacja modułów.
+**Status:** w toku · **Bieżący podetap:** 9.7 — bezpieczna aktywacja i dezaktywacja modułów.
 
 ## Kolejność prac
 
@@ -14,7 +14,7 @@
 8. **9.8 Domknięcie CRM** — tagi, pola własne i audyt operacji danych po uzgodnieniu zgodnych kontraktów Blueprint/Runtime.
 9. Kolejne moduły realizować według wartości biznesowej i zależności.
 
-## 9.7 — bezpieczna aktualizacja addytywna (w toku)
+## 9.7 — cykl życia modułów (w toku)
 
 - Dodano podgląd aktualizacji przypiętego modułu oraz endpoint zastosowania planu. Podgląd nie zapisuje zmian; zastosowanie wymaga jawnego potwierdzenia, oczekiwanej rewizji projektu i zapisuje jedną rewizję szkicu.
 - Aktualizacja wymaga dostępnych i zgodnych manifestów, poprawnego SHA przypiętej wersji, kompatybilnego Runtime, niezmienionego grafu dokładnych zależności oraz zgodnej konfiguracji. Zmiany lokalne w wkładach modułu blokują aktualizację zamiast być nadpisane.
@@ -23,16 +23,20 @@
 - Builder pokazuje dokładny zakres dodanych, zmienionych i usuwanych wkładów, wymaga zaznaczenia potwierdzenia i ostrzega, że publikacja może wymagać osobnej migracji.
 - Dodano edycję niesekretnej konfiguracji przypiętego modułu: `PUT /api/projects/{project_id}/modules/{module_id}/configuration` wymaga rewizji, dokładnego przypiętego manifestu i pełnej walidacji typów oraz ograniczeń. Zmiana zapisuje nową rewizję szkicu; identyczne ustawienia są idempotentne. Builder udostępnia pola formularza zgodne ze schematem.
 - Konfiguracja jest przechowywana w Blueprint, ale Runtime nie wykonuje ogólnej konfiguracji modułów; panel jawnie komunikuje to ograniczenie. Moduł potrzebuje dedykowanego, przetestowanego konsumenta, zanim te wartości zmienią zachowanie aplikacji.
-- **To nie kończy 9.7.** Dodano podstawę ownership: nowe instalacje i projekty z szablonu zapisują ID wkładów z manifestu, a addytywna aktualizacja odświeża ten spis. Starsze piny zachowują brak własności zamiast wywnioskowania jej po nazwie. Runtime nadal nie interpretuje stanu aktywności modułu; brak inwentarza w starszych projektach i brak sprawdzania zależności/odwołań nadal blokują bezpieczną dezaktywację. Odinstalowanie i migracje pozostają niezaimplementowane.
+- Nowe instalacje i projekty z szablonu zapisują własność wkładów z manifestu; aktualizacja addytywna odświeża spis. Starsze piny bez inwentarza nie mogą być aktywowane/dezaktywowane, bo ownership nie jest odgadywany po nazwach.
+- Aktywacja/dezaktywacja to jawna, wersjonowana zmiana szkicu. Podgląd sprawdza dokładny manifest, zależności i odwołania w Blueprint; blokuje zmianę, gdy aktywny moduł zależy od wyłączanego albo pozostałe strony, role lub workflow utraciłyby referencje. Wyłączenie ostatniej roli administratora jest blokowane.
+- Runtime filtruje wkłady wyłączonych modułów ze skutecznego Blueprintu i sprawdza referencje przed obsługą. Schemat zapisany w Blueprint i tabele SQLite/PostgreSQL pozostają zachowane; dezaktywacja nie usuwa tabel ani danych. Ponowne włączenie jest możliwe po spełnieniu zależności.
+- Zwykły zapis szkicu i przywracanie historii nie mogą zmienić przypięcia ani stanu modułu z pominięciem API katalogu. Zmiana nadal wymaga oczekiwanej rewizji i jawnego potwierdzenia planu.
+- **To nie kończy 9.7.** Bezpieczne odinstalowanie/odłączenie, polityka dla zmian klienta we wkładach i przypięcie modułów do niezmiennych wydań pozostają otwarte. Destrukcyjne usuwanie schematu lub danych nie jest wykonywane.
 - Aktualizacja działa wyłącznie w szkicu Buildera. Nie uruchamia kodu ani SQL manifestu i nie zmienia wdrożonych aplikacji, danych Runtime lub opublikowanych wydań.
 
 ### Weryfikacja 9.7 (lokalna, Windows)
 
-- Backend: **290 passed, 5 skipped**; pominięte testy wymagają `TEST_DATABASE_URL` dla PostgreSQL.
-- Vitest: **219 passed** w 30 plikach. TypeScript wszystkich czterech projektów, produkcyjne buildy Buildera i Runtime UI oraz Ruff — zaliczone.
+- Backend: **295 passed, 5 skipped**; pominięte testy wymagają `TEST_DATABASE_URL` dla PostgreSQL.
+- Vitest: **220 passed** w 30 plikach. TypeScript wszystkich czterech projektów, produkcyjne buildy Buildera i Runtime UI, Ruff oraz `git diff --check` — zaliczone.
 - `git diff --check` — zaliczone. Pozostają ostrzeżenia deprecacyjne OpenTelemetry, `starlette.testclient`/httpx i Vite CJS API.
 - Nie wykonano GitHub Actions/CI, ręcznego odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.
-- Zmiany ownership i edycji konfiguracji są na gałęzi `codex/stage-9-module-lifecycle`. Connector GitHub odmówił draft PR (403 `Resource not accessible by integration`); [porównanie z gałęzią 9.6](https://github.com/igoroko2/Business-Studio/compare/codex/stage-9-template-import-export...codex/stage-9-module-lifecycle?expand=1) można otworzyć ręcznie.
+- Zmiany ownership/konfiguracji są bazą gałęzi `codex/stage-9-module-lifecycle`; aktywacja/dezaktywacja jest na stosie `codex/stage-9-module-activation`. GitHub connector wcześniej odmówił draft PR (403 `Resource not accessible by integration`); po pushu stosu można utworzyć go ręcznie z porównania obu gałęzi.
 
 ## 9.6 — przenośne pakiety szablonów
 
