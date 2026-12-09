@@ -85,9 +85,7 @@ def webhook_blueprint() -> Blueprint:
                     event="webhook",
                     webhook_id=WEBHOOK_ID,
                     parameters=[
-                        WorkflowParameter(
-                            name="customer_name", label="Nazwa klienta", type="text"
-                        )
+                        WorkflowParameter(name="customer_name", label="Nazwa klienta", type="text")
                     ],
                 ),
                 run_as_role="admin",
@@ -132,9 +130,7 @@ def webhook_app(
                 migrate_on_startup=False,
                 license_manager=license_manager,
                 workflow_activation_file=workflow_activation_file,
-                principal_dependency=lambda: RuntimePrincipal(
-                    role="admin", user_id="test-admin"
-                ),
+                principal_dependency=lambda: RuntimePrincipal(role="admin", user_id="test-admin"),
                 inbound_webhooks={WEBHOOK_ID: config or InboundWebhookConfig(secret=SECRET)},
             )
         )
@@ -242,31 +238,43 @@ def test_webhook_rejects_bad_signature_stale_timestamp_and_unknown_payload(
     with TestClient(app) as client:
         bad_signature = signed_headers(body)
         bad_signature["x-business-studio-signature"] = "sha256=" + "0" * 64
-        assert client.post(
-            f"/api/runtime/webhooks/{WEBHOOK_ID}", content=body, headers=bad_signature
-        ).status_code == 401
+        assert (
+            client.post(
+                f"/api/runtime/webhooks/{WEBHOOK_ID}", content=body, headers=bad_signature
+            ).status_code
+            == 401
+        )
 
         changed_delivery_key = signed_headers(body, delivery_key="original-key")
         changed_delivery_key["idempotency-key"] = "replacement-key"
-        assert client.post(
-            f"/api/runtime/webhooks/{WEBHOOK_ID}",
-            content=body,
-            headers=changed_delivery_key,
-        ).status_code == 401
+        assert (
+            client.post(
+                f"/api/runtime/webhooks/{WEBHOOK_ID}",
+                content=body,
+                headers=changed_delivery_key,
+            ).status_code
+            == 401
+        )
 
         old_timestamp = int(time.time()) - 3601
-        assert client.post(
-            f"/api/runtime/webhooks/{WEBHOOK_ID}",
-            content=body,
-            headers=signed_headers(body, delivery_key="stale", timestamp=old_timestamp),
-        ).status_code == 401
+        assert (
+            client.post(
+                f"/api/runtime/webhooks/{WEBHOOK_ID}",
+                content=body,
+                headers=signed_headers(body, delivery_key="stale", timestamp=old_timestamp),
+            ).status_code
+            == 401
+        )
 
         unknown = b'{"customer_name":"Test","unexpected":"no"}'
-        assert client.post(
-            f"/api/runtime/webhooks/{WEBHOOK_ID}",
-            content=unknown,
-            headers=signed_headers(unknown, delivery_key="unknown"),
-        ).status_code == 422
+        assert (
+            client.post(
+                f"/api/runtime/webhooks/{WEBHOOK_ID}",
+                content=unknown,
+                headers=signed_headers(unknown, delivery_key="unknown"),
+            ).status_code
+            == 422
+        )
 
     with engine.connect() as connection:
         job_count = connection.exec_driver_sql(
@@ -338,7 +346,7 @@ def test_webhook_secret_file_requires_private_supported_configuration(tmp_path):
     path.write_text(json.dumps({WEBHOOK_ID: {"secret": SECRET}}), encoding="utf-8")
     path.chmod(0o640)
 
-    config = load_inbound_webhook_configs(path)
+    config = load_inbound_webhook_configs(path, config_root=tmp_path)
 
     assert set(config) == {WEBHOOK_ID}
     assert config[WEBHOOK_ID].secret.get_secret_value() == SECRET
@@ -346,10 +354,27 @@ def test_webhook_secret_file_requires_private_supported_configuration(tmp_path):
     if os.name != "nt":
         path.chmod(0o644)
         with pytest.raises(RuntimeError, match="bezpiecznie odczytać"):
-            load_inbound_webhook_configs(path)
+            load_inbound_webhook_configs(path, config_root=tmp_path)
 
     path.write_text(json.dumps({WEBHOOK_ID: {"secret": "too-short"}}), encoding="utf-8")
     if os.name != "nt":
         path.chmod(0o640)
     with pytest.raises(RuntimeError, match="bezpiecznie odczytać"):
-        load_inbound_webhook_configs(path)
+        load_inbound_webhook_configs(path, config_root=tmp_path)
+
+
+def test_webhook_secret_file_must_remain_inside_runtime_config_directory(tmp_path):
+    config_root = tmp_path / "config"
+    config_root.mkdir()
+    outside = tmp_path / "webhooks.json"
+    outside.write_text(json.dumps({WEBHOOK_ID: {"secret": SECRET}}), encoding="utf-8")
+    outside.chmod(0o640)
+
+    with pytest.raises(RuntimeError, match="bezpiecznie odczytać"):
+        load_inbound_webhook_configs(outside, config_root=config_root)
+
+    if os.name != "nt":
+        link = config_root / "webhooks.json"
+        link.symlink_to(outside)
+        with pytest.raises(RuntimeError, match="bezpiecznie odczytać"):
+            load_inbound_webhook_configs(link, config_root=config_root)

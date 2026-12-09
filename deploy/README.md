@@ -235,6 +235,8 @@ tylko do odczytu do Runtime. Na systemie Linux plik musi mieć uprawnienia `0640
 grupę o GID różnym od `0`, a katalog aplikacji pozostaje `0700`. Compose dodaje GID pliku
 do kontenera Runtime (UID `10001`), aby mógł odczytać sekret. Nie udostępniaj tej grupy ani
 katalogu danych innym kontom.
+Runtime odrzuca dowiązania symboliczne i wymaga, aby wskazany plik sekretów znajdował się
+w tym samym katalogu `/config`, co pliki wdrożeniowe.
 Mechanizm praw POSIX został zaprojektowany pod docelowe wdrożenia Linux/ARM64 i Linux/AMD64;
 wdrożenie przez Docker Desktop na Windows nie zostało jeszcze zweryfikowane.
 

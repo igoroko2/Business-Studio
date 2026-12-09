@@ -117,21 +117,24 @@ def _dialect_insert(connection: Connection, table: Table):
     raise RuntimeError("Webhooki wymagają bazy PostgreSQL lub SQLite Runtime.")
 
 
-def load_inbound_webhook_configs(path: Path | None) -> dict[str, InboundWebhookConfig]:
+def load_inbound_webhook_configs(
+    path: Path | None, *, config_root: Path | None = None
+) -> dict[str, InboundWebhookConfig]:
     """Read an optional private JSON file; never log its contents or validation errors."""
     if path is None:
         return {}
     try:
-        info = path.stat()
-        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_WEBHOOK_CONFIG_BYTES:
-            raise ValueError("Niepoprawny typ lub rozmiar pliku.")
         if path.is_symlink():
             raise ValueError("Plik nie może być dowiązaniem symbolicznym.")
-        if os.name != "nt" and (
-            stat.S_IMODE(info.st_mode) != 0o640 or info.st_gid == 0
-        ):
+        resolved = path.resolve()
+        if config_root is not None and resolved.parent != config_root.resolve():
+            raise ValueError("Plik musi znajdować się w katalogu config Runtime.")
+        info = resolved.stat()
+        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_WEBHOOK_CONFIG_BYTES:
+            raise ValueError("Niepoprawny typ lub rozmiar pliku.")
+        if os.name != "nt" and (stat.S_IMODE(info.st_mode) != 0o640 or info.st_gid == 0):
             raise ValueError("Plik musi mieć uprawnienia 0640 i prywatną grupę.")
-        raw = path.read_bytes()
+        raw = resolved.read_bytes()
         parsed = json.loads(
             raw,
             object_pairs_hook=_unique_object,
@@ -274,25 +277,33 @@ class InboundWebhookReceiver:
                 )
             )
             if not rate_limited:
-                receipt_insert = _dialect_insert(connection, _receipts).values(
-                    webhook_id=webhook_id,
-                    delivery_hash=delivery_hash,
-                    body_hash=body_hash,
-                    job_id=None,
-                    created_at=current,
-                ).on_conflict_do_nothing(
-                    index_elements=[_receipts.c.webhook_id, _receipts.c.delivery_hash]
+                receipt_insert = (
+                    _dialect_insert(connection, _receipts)
+                    .values(
+                        webhook_id=webhook_id,
+                        delivery_hash=delivery_hash,
+                        body_hash=body_hash,
+                        job_id=None,
+                        created_at=current,
+                    )
+                    .on_conflict_do_nothing(
+                        index_elements=[_receipts.c.webhook_id, _receipts.c.delivery_hash]
+                    )
                 )
                 inserted = connection.execute(receipt_insert)
                 if inserted.rowcount != 1:
-                    previous = connection.execute(
-                        select(_receipts)
-                        .where(
-                            _receipts.c.webhook_id == webhook_id,
-                            _receipts.c.delivery_hash == delivery_hash,
+                    previous = (
+                        connection.execute(
+                            select(_receipts)
+                            .where(
+                                _receipts.c.webhook_id == webhook_id,
+                                _receipts.c.delivery_hash == delivery_hash,
+                            )
+                            .with_for_update()
                         )
-                        .with_for_update()
-                    ).mappings().one_or_none()
+                        .mappings()
+                        .one_or_none()
+                    )
                     if previous is None or previous["job_id"] is None:
                         request_error = WebhookRequestError(
                             503, "Nie można potwierdzić dostarczenia webhooka."
@@ -379,27 +390,28 @@ class InboundWebhookReceiver:
             else:
                 try:
                     valid = (
-                        isinstance(value, str)
-                        and date.fromisoformat(value).isoformat() == value
+                        isinstance(value, str) and date.fromisoformat(value).isoformat() == value
                     )
                 except ValueError:
                     valid = False
             if not valid:
-                raise WebhookRequestError(
-                    422, f"Parametr {name!r} ma niezgodny typ lub format."
-                )
+                raise WebhookRequestError(422, f"Parametr {name!r} ma niezgodny typ lub format.")
         return payload
 
     def list_deliveries(self, webhook_id: str, *, limit: int = 50) -> list[dict[str, Any]]:
         if webhook_id not in self.configs:
             raise WebhookRequestError(404, "Nie znaleziono aktywnego webhooka.")
         with self.engine.connect() as connection:
-            rows = connection.execute(
-                select(_receipts.c.job_id, _receipts.c.created_at)
-                .where(_receipts.c.webhook_id == webhook_id)
-                .order_by(_receipts.c.created_at.desc())
-                .limit(limit)
-            ).mappings().all()
+            rows = (
+                connection.execute(
+                    select(_receipts.c.job_id, _receipts.c.created_at)
+                    .where(_receipts.c.webhook_id == webhook_id)
+                    .order_by(_receipts.c.created_at.desc())
+                    .limit(limit)
+                )
+                .mappings()
+                .all()
+            )
         job_ids = [int(row["job_id"]) for row in rows if row["job_id"] is not None]
         statuses = self.queue.job_statuses(job_ids)
         return [

@@ -110,7 +110,8 @@ def create_deployed_runtime():
             ),
             integration_actions=integration_actions,
             inbound_webhooks=load_inbound_webhook_configs(
-                Path(webhook_secrets_file) if webhook_secrets_file else None
+                Path(webhook_secrets_file) if webhook_secrets_file else None,
+                config_root=config_root,
             ),
         )
     )
