@@ -392,16 +392,24 @@ def prepare_module_upgrade(
             "niczego nie zmieniono."
         ) from error
 
-    _require_exact_contributions(
-        blueprint, current_manifest, target_manifest, current_pin.configuration
-    )
-    candidate = _apply_additive_upgrade(
+    old_exports = current_manifest.configured_exports(current_pin.configuration)
+    target_exports = target_manifest.configured_exports(current_pin.configuration)
+    preserved_customizations = _require_safe_contributions(
         blueprint,
         current_pin,
         current_manifest,
         target_manifest,
+        old_exports,
+        target_exports,
+    )
+    candidate = _apply_additive_upgrade(
+        blueprint,
+        current_pin,
+        target_manifest,
+        old_exports,
+        target_exports,
         registry,
-        current_pin.configuration,
+        preserved_customizations,
     )
     problems = errors(validate(candidate))
     if not is_publishable(problems):
@@ -409,50 +417,66 @@ def prepare_module_upgrade(
         raise ModuleUpgradeError(
             f"Blueprint po aktualizacji nie przechodzi walidacji ({issue.where}): {issue.message}"
         )
-    return candidate, _change_summary(current_manifest, target_manifest)
+    return candidate, _change_summary(
+        old_exports,
+        target_exports,
+        current_manifest,
+        target_manifest,
+        preserved_customizations,
+    )
 
 
-def _require_exact_contributions(
+def _require_safe_contributions(
     blueprint: Blueprint,
+    pin: BlueprintModule,
     old: ModuleManifest,
     target: ModuleManifest,
-    configuration: dict[str, object],
-) -> None:
-    old_exports = old.configured_exports(configuration)
-    target_exports = target.configured_exports(configuration)
-    categories = (
-        (
-            "entities",
-            blueprint.entities,
-            old_exports.entities,
-            target_exports.entities,
-            lambda item: item.name,
-        ),
-        ("pages", blueprint.pages, old_exports.pages, target_exports.pages, lambda item: item.id),
-        ("roles", blueprint.roles, old_exports.roles, target_exports.roles, lambda item: item.name),
-        (
-            "workflows",
-            blueprint.workflows,
-            old_exports.workflows,
-            target_exports.workflows,
-            lambda item: item.id,
-        ),
-    )
-    for label, current_values, old_values, target_values, identify in categories:
+    old_exports: Any,
+    target_exports: Any,
+) -> dict[str, Any]:
+    """Reject ambiguous/destructive upgrades and report customizations that will survive."""
+    if pin.contributions is None or pin.contributions != old.blueprint_contributions():
+        raise ModuleUpgradeError(
+            "Nie można zweryfikować własności wkładów przypiętej wersji. "
+            "Najpierw odtwórz zaufany spis wkładów; aktualizacja jest zablokowana."
+        )
+
+    preserved: dict[str, Any] = {"entities": [], "pages": []}
+    current_by_kind = {
+        "entities": blueprint.entities,
+        "pages": blueprint.pages,
+        "roles": blueprint.roles,
+        "workflows": blueprint.workflows,
+    }
+    exports_by_kind = {
+        "entities": (old_exports.entities, target_exports.entities, lambda item: item.name),
+        "pages": (old_exports.pages, target_exports.pages, lambda item: item.id),
+        "roles": (old_exports.roles, target_exports.roles, lambda item: item.name),
+        "workflows": (old_exports.workflows, target_exports.workflows, lambda item: item.id),
+    }
+    for label, current_values in current_by_kind.items():
+        old_values, target_values, identify = exports_by_kind[label]
         current_by_id = {identify(item): item for item in current_values}
         old_by_id = {identify(item): item for item in old_values}
         target_by_id = {identify(item): item for item in target_values}
         for item_id, old_item in old_by_id.items():
             current_item = current_by_id.get(item_id)
-            if current_item != old_item:
+            if current_item is None:
                 raise ModuleUpgradeError(
-                    f"Wkład modułu {label} „{item_id}” został zmieniony albo usunięty w Builderze. "
-                    "Zapisz lub ręcznie rozwiąż te zmiany przed aktualizacją."
+                    f"Wkład modułu {label} „{item_id}” został usunięty w Builderze. "
+                    "Odtwórz go przed aktualizacją."
                 )
             if item_id not in target_by_id:
                 raise ModuleUpgradeError(
                     f"Wersja docelowa usuwa {label} „{item_id}”. "
                     "Usuwanie wkładu modułu jest zablokowane."
+                )
+            if label == "pages" and current_item != old_item:
+                preserved["pages"].append(item_id)
+            elif label in {"roles", "workflows"} and current_item != old_item:
+                raise ModuleUpgradeError(
+                    f"Wkład modułu {label} „{item_id}” został zmieniony w Builderze. "
+                    "Zmiany ról i workflow wymagają osobnego przeglądu przed aktualizacją."
                 )
 
         for item_id in target_by_id.keys() - old_by_id.keys():
@@ -461,73 +485,158 @@ def _require_exact_contributions(
                     f"Nowy wkład modułu {label} „{item_id}” koliduje z elementem projektu."
                 )
 
-    old_entities = {item.name: item for item in old.exports.entities}
-    target_entities = {item.name: item for item in target.exports.entities}
+    old_entities = {item.name: item for item in old_exports.entities}
+    target_entities = {item.name: item for item in target_exports.entities}
+    current_entities = {item.name: item for item in blueprint.entities}
     for entity_name, old_entity in old_entities.items():
-        new_entity = target_entities[entity_name]
+        target_entity = target_entities[entity_name]
+        current_entity = current_entities[entity_name]
         old_fields = {field.name: field for field in old_entity.fields}
-        new_fields = {field.name: field for field in new_entity.fields}
+        target_fields = {field.name: field for field in target_entity.fields}
+        current_fields = {field.name: field for field in current_entity.fields}
+
         for field_name, old_field in old_fields.items():
-            new_field = new_fields.get(field_name)
-            if new_field is None:
+            target_field = target_fields.get(field_name)
+            if target_field is None:
                 raise ModuleUpgradeError(
                     f"Aktualizacja usuwa pole {entity_name}.{field_name}; "
                     "operacja schematu jest zablokowana."
                 )
             old_shape = old_field.model_dump(mode="json")
-            new_shape = new_field.model_dump(mode="json")
+            target_shape = target_field.model_dump(mode="json")
             old_shape.pop("label", None)
-            new_shape.pop("label", None)
-            if old_shape != new_shape:
+            target_shape.pop("label", None)
+            if old_shape != target_shape:
                 raise ModuleUpgradeError(
                     f"Aktualizacja zmienia ograniczenia pola {entity_name}.{field_name}; "
                     "wymaga to oddzielnej migracji schematu."
                 )
-        for field_name, new_field in new_fields.items():
-            if field_name not in old_fields and new_field.required:
+
+            current_field = current_fields.get(field_name)
+            if current_field is None:
+                raise ModuleUpgradeError(
+                    f"Wkład modułu pola {entity_name}.{field_name} został usunięty w Builderze. "
+                    "Odtwórz go przed aktualizacją."
+                )
+            current_shape = current_field.model_dump(mode="json")
+            old_shape = old_field.model_dump(mode="json")
+            current_shape.pop("label", None)
+            old_shape.pop("label", None)
+            if current_shape != old_shape:
+                raise ModuleUpgradeError(
+                    f"Ograniczenia pola {entity_name}.{field_name} zostały zmienione w Builderze; "
+                    "wymagają osobnej migracji schematu."
+                )
+
+        for field_name, target_field in target_fields.items():
+            if field_name not in old_fields and target_field.required:
                 raise ModuleUpgradeError(
                     f"Nowe pole {entity_name}.{field_name} musi być opcjonalne "
                     "w bezpiecznej aktualizacji."
                 )
+            if field_name not in old_fields and field_name in current_fields:
+                raise ModuleUpgradeError(
+                    f"Nowe pole modułu {entity_name}.{field_name} koliduje z polem projektu."
+                )
+
+        custom_fields = sorted(current_fields.keys() - old_fields.keys())
+        customized_field_labels = sorted(
+            field_name
+            for field_name, old_field in old_fields.items()
+            if current_fields[field_name].label != old_field.label
+        )
+        customized_properties = [
+            property_name
+            for property_name in ("label", "label_plural", "display_field")
+            if getattr(current_entity, property_name) != getattr(old_entity, property_name)
+        ]
+        old_order = [field.name for field in old_entity.fields]
+        current_module_order = [name for name in current_fields if name in old_fields]
+        field_order_preserved = current_module_order != old_order
+        if (
+            custom_fields
+            or customized_field_labels
+            or customized_properties
+            or field_order_preserved
+        ):
+            preserved["entities"].append(
+                {
+                    "name": entity_name,
+                    "custom_fields": custom_fields,
+                    "customized_field_labels": customized_field_labels,
+                    "customized_properties": customized_properties,
+                    "field_order_preserved": field_order_preserved,
+                }
+            )
 
     # Keep role permissions and workflows fixed until dedicated review tools exist.
-    old_roles = {item.name: item for item in old.exports.roles}
-    target_roles = {item.name: item for item in target.exports.roles}
+    old_roles = {item.name: item for item in old_exports.roles}
+    target_roles = {item.name: item for item in target_exports.roles}
     for role_name, old_role in old_roles.items():
         if target_roles[role_name] != old_role:
             raise ModuleUpgradeError(
                 f"Aktualizacja zmienia uprawnienia roli „{role_name}”; "
                 "wymaga to osobnego przeglądu RBAC."
             )
-    old_workflows = {item.id: item for item in old.exports.workflows}
-    target_workflows = {item.id: item for item in target.exports.workflows}
+    old_workflows = {item.id: item for item in old_exports.workflows}
+    target_workflows = {item.id: item for item in target_exports.workflows}
     for workflow_id, old_workflow in old_workflows.items():
         if target_workflows[workflow_id] != old_workflow:
             raise ModuleUpgradeError(
                 f"Aktualizacja zmienia workflow „{workflow_id}”; "
                 "wymaga to osobnego przeglądu automatyzacji."
             )
+    return preserved
 
 
 def _apply_additive_upgrade(
     blueprint: Blueprint,
     current_pin: BlueprintModule,
-    old: ModuleManifest,
     target: ModuleManifest,
+    old_exports: Any,
+    target_exports: Any,
     registry: ModuleRegistry,
-    configuration: dict[str, object],
+    preserved_customizations: dict[str, Any],
 ) -> Blueprint:
     document = blueprint.model_dump(mode="json")
-    old_exports = old.configured_exports(configuration)
-    target_exports = target.configured_exports(configuration)
+    preserved_pages = set(preserved_customizations["pages"])
+    old_entities = {item.name: item for item in old_exports.entities}
+    target_entities = {item.name: item for item in target_exports.entities}
+    current_entities = {item.name: item for item in blueprint.entities}
+    entity_indexes = {item.name: index for index, item in enumerate(blueprint.entities)}
+    for entity_name, target_entity in target_entities.items():
+        old_entity = old_entities.get(entity_name)
+        current_entity = current_entities.get(entity_name)
+        if old_entity is None or current_entity is None:
+            document["entities"].append(target_entity.model_dump(mode="json"))
+            continue
+
+        merged_entity = target_entity.model_dump(mode="json")
+        for property_name in ("label", "label_plural", "display_field"):
+            if getattr(current_entity, property_name) != getattr(old_entity, property_name):
+                merged_entity[property_name] = getattr(current_entity, property_name)
+
+        old_fields = {field.name: field for field in old_entity.fields}
+        target_fields = {field.name: field for field in target_entity.fields}
+        current_fields = {field.name: field for field in current_entity.fields}
+        merged_fields: list[dict[str, Any]] = []
+        for current_field in current_entity.fields:
+            target_field = target_fields.get(current_field.name)
+            if target_field is None:
+                merged_fields.append(current_field.model_dump(mode="json"))
+                continue
+            field_document = target_field.model_dump(mode="json")
+            old_field = old_fields.get(current_field.name)
+            if old_field is not None and current_field.label != old_field.label:
+                field_document["label"] = current_field.label
+            merged_fields.append(field_document)
+        for target_field in target_entity.fields:
+            if target_field.name not in current_fields:
+                merged_fields.append(target_field.model_dump(mode="json"))
+        merged_entity["fields"] = merged_fields
+        document["entities"][entity_indexes[entity_name]] = merged_entity
+
     categories = (
-        (
-            "entities",
-            blueprint.entities,
-            old_exports.entities,
-            target_exports.entities,
-            lambda item: item.name,
-        ),
         ("pages", blueprint.pages, old_exports.pages, target_exports.pages, lambda item: item.id),
         ("roles", blueprint.roles, old_exports.roles, target_exports.roles, lambda item: item.name),
         (
@@ -543,6 +652,8 @@ def _apply_additive_upgrade(
         current_ids = {identify(item) for item in current_values}
         for item in old_values:
             item_id = identify(item)
+            if key == "pages" and item_id in preserved_pages:
+                continue
             index = next(
                 i for i, current in enumerate(current_values) if identify(current) == item_id
             )
@@ -562,9 +673,15 @@ def _apply_additive_upgrade(
     return Blueprint.model_validate(document)
 
 
-def _change_summary(old: ModuleManifest, target: ModuleManifest) -> dict[str, Any]:
-    old_entities = {item.name: item for item in old.exports.entities}
-    new_entities = {item.name: item for item in target.exports.entities}
+def _change_summary(
+    old_exports: Any,
+    target_exports: Any,
+    old: ModuleManifest,
+    target: ModuleManifest,
+    preserved_customizations: dict[str, Any],
+) -> dict[str, Any]:
+    old_entities = {item.name: item for item in old_exports.entities}
+    new_entities = {item.name: item for item in target_exports.entities}
     entity_updates = []
     for name in old_entities.keys() & new_entities.keys():
         old_entity = old_entities[name]
@@ -574,8 +691,8 @@ def _change_summary(old: ModuleManifest, target: ModuleManifest) -> dict[str, An
         added_fields = sorted(new_fields.keys() - old_fields.keys())
         if old_entity != new_entity:
             entity_updates.append({"name": name, "added_fields": added_fields})
-    old_pages = {item.id: item for item in old.exports.pages}
-    new_pages = {item.id: item for item in target.exports.pages}
+    old_pages = {item.id: item for item in old_exports.pages}
+    new_pages = {item.id: item for item in target_exports.pages}
     updated_pages = sorted(
         page_id
         for page_id in old_pages.keys() & new_pages.keys()
@@ -603,6 +720,7 @@ def _change_summary(old: ModuleManifest, target: ModuleManifest) -> dict[str, An
             "entities": sorted(entity_updates, key=lambda item: item["name"]),
             "pages": updated_pages,
         },
+        "preserved_customizations": preserved_customizations,
         "removed": {"entities": [], "pages": [], "roles": [], "workflows": []},
         "destructive_schema_changes": False,
         "requires_confirmation": True,

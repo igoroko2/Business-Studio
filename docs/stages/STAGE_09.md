@@ -1,6 +1,6 @@
 # Etap 9 — Business Modules & Template Library
 
-**Status:** w toku · **Bieżący podetap:** 9.7 — bezpieczna aktywacja i dezaktywacja modułów.
+**Status:** w toku · **Bieżący podetap:** 9.8 — domknięcie modułu CRM. Implementacja 9.7 jest lokalnie ukończona; CI i przegląd PR pozostają zewnętrznym potwierdzeniem.
 
 ## Kolejność prac
 
@@ -17,7 +17,9 @@
 ## 9.7 — cykl życia modułów (w toku)
 
 - Dodano podgląd aktualizacji przypiętego modułu oraz endpoint zastosowania planu. Podgląd nie zapisuje zmian; zastosowanie wymaga jawnego potwierdzenia, oczekiwanej rewizji projektu i zapisuje jedną rewizję szkicu.
-- Aktualizacja wymaga dostępnych i zgodnych manifestów, poprawnego SHA przypiętej wersji, kompatybilnego Runtime, niezmienionego grafu dokładnych zależności oraz zgodnej konfiguracji. Zmiany lokalne w wkładach modułu blokują aktualizację zamiast być nadpisane.
+- Aktualizacja wymaga dostępnych i zgodnych manifestów, poprawnego SHA przypiętej wersji, zaufanego spisu ownership, kompatybilnego Runtime, niezmienionego grafu dokładnych zależności oraz zgodnej konfiguracji. Nieznane ownership blokuje aktualizację.
+- Aktualizacja zachowuje zmienione strony w całości oraz własne pola, etykiety, właściwości encji i kolejność pól. Podgląd wymienia zachowane elementy i wyjaśnia, że zmiany manifestu na zachowanej stronie nie zostaną zastosowane. Nowe, opcjonalne pola modułu są dodawane po istniejących polach.
+- Zmiana kształtu lub usunięcie istniejącego pola, kolizja nowego pola, usunięcie wkładu oraz zmiana wkładu ról/workflow w szkicu blokują aktualizację. Zachowane pola i strony nadal przechodzą walidację kompletnego Blueprintu przed zapisem.
 - W tej iteracji dozwolone są wyłącznie addytywne wkłady. Usunięcie encji/strony/roli/workflow, zmiana istniejących ograniczeń pól, nowe wymagane pole w istniejącej encji, zmiana istniejących uprawnień ról i logiki workflow są blokowane. Nowe opcjonalne pola nie uruchamiają migracji ani nie zmieniają aktywnych wydań i baz.
 - Dodano `business.crm@1.1.0`: opcjonalne pole `website` firmy oraz jego kolumnę i pole formularza. Zmiana została sprawdzona przez ten sam plan i API aktualizacji co moduły projektów.
 - Builder pokazuje dokładny zakres dodanych, zmienionych i usuwanych wkładów, wymaga zaznaczenia potwierdzenia i ostrzega, że publikacja może wymagać osobnej migracji.
@@ -32,13 +34,13 @@
 - Bezpieczne odłączenie usuwa wyłącznie pin katalogu. Zapisany plan sprawdza dokładny manifest, zależności, zgodność i walidację Blueprintu; zmiana wymaga jawnego potwierdzenia i rewizji projektu. Żadne strony, role, workflow, encje ani rekordy nie są usuwane. Moduły zależne blokują odłączenie; moduł wyłączony trzeba najpierw aktywować, by odłączenie nie przywróciło ukrytych funkcji.
 - Starszy pin bez spisu ownership pozostawia cały projekt i dane bez zmian poza usunięciem pinu. Plan nie zgaduje, które elementy były pierwotnie dostarczone przez moduł; Builder pokazuje to ograniczenie.
 - Test wydań potwierdza, że zmiana wersji modułu w kolejnym wydaniu nie zmienia Blueprintu ani pinu wcześniejszego, niezmiennego wydania.
-- **To nie kończy 9.7.** Polityka aktualizacji wkładów modułu ręcznie zmienionych w Builderze jest zachowawcza: blokuje aktualizację zamiast próbować automatycznego scalania. Destrukcyjne usuwanie schematu lub danych nie jest wykonywane.
+- **Zakres 9.7 nie jest jeszcze zamknięty operacyjnie.** Lokalna implementacja i regresja są gotowe, ale nie ma CI ani ręcznego odbioru PR. Nie wykonywano destrukcyjnego usuwania schematu ani danych.
 - Aktualizacja działa wyłącznie w szkicu Buildera. Nie uruchamia kodu ani SQL manifestu i nie zmienia wdrożonych aplikacji, danych Runtime lub opublikowanych wydań.
 
 ### Weryfikacja 9.7 (lokalna, Windows)
 
-- Backend: **302 passed, 5 skipped**; pominięte testy wymagają `TEST_DATABASE_URL` dla PostgreSQL.
-- Vitest: **221 passed** w 30 plikach. TypeScript wszystkich czterech projektów, produkcyjne buildy Buildera i Runtime UI, Ruff oraz `git diff --check` — zaliczone.
+- Backend: **305 passed, 5 skipped**; pominięte testy wymagają `TEST_DATABASE_URL` dla PostgreSQL.
+- Vitest: **222 passed** w 30 plikach. TypeScript wszystkich czterech projektów, produkcyjne buildy Buildera i Runtime UI, Ruff oraz `git diff --check` — zaliczone.
 - `git diff --check` — zaliczone. Pozostają ostrzeżenia deprecacyjne OpenTelemetry, `starlette.testclient`/httpx i Vite CJS API.
 - Nie wykonano GitHub Actions/CI, ręcznego odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.
 - Zmiany ownership/konfiguracji są bazą gałęzi `codex/stage-9-module-lifecycle`; aktywacja/dezaktywacja i odłączenie są na stosie `codex/stage-9-module-activation`. Próba utworzenia draft PR przez GitHub connector zwróciła 403 `Resource not accessible by integration`; [ręczne porównanie gałęzi](https://github.com/igoroko2/Business-Studio/compare/codex/stage-9-module-lifecycle...codex/stage-9-module-activation?expand=1). Merge pozostaje ręczny.

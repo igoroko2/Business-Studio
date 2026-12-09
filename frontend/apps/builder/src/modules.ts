@@ -66,6 +66,16 @@ export interface ModuleUpgradeChanges {
     pages: string[];
   };
   removed: { entities: string[]; pages: string[]; roles: string[]; workflows: string[] };
+  preserved_customizations: {
+    entities: Array<{
+      name: string;
+      custom_fields: string[];
+      customized_field_labels: string[];
+      customized_properties: string[];
+      field_order_preserved: boolean;
+    }>;
+    pages: string[];
+  };
   destructive_schema_changes: false;
   requires_confirmation: true;
 }

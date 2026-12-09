@@ -589,6 +589,7 @@ export function ModuleCatalogPanel({
                         <UpgradeChangeList title="Dodane" changes={upgradePlan.upgrade.added} />
                         <UpgradeChangeList title="Zmienione" changes={upgradePlan.upgrade.updated} />
                         <UpgradeChangeList title="Usuwane" changes={upgradePlan.upgrade.removed} />
+                        <PreservedCustomizationList changes={upgradePlan.upgrade.preserved_customizations} />
                         <label className="bs-module-upgrade-confirm">
                           <input
                             type="checkbox"
@@ -871,6 +872,41 @@ function UpgradeChangeList({
       {rows.length === 0
         ? <p>Brak</p>
         : <ul>{rows.map((row) => <li key={`${row.kind}:${row.value}`}>{row.kind}: {row.value}</li>)}</ul>}
+    </div>
+  );
+}
+
+export function PreservedCustomizationList({
+  changes,
+}: {
+  changes: ModuleUpgradePlan["upgrade"]["preserved_customizations"];
+}) {
+  const rows = [
+    ...changes.pages.map((id) =>
+      `Strona ${id}: zachowam układ i treść ze szkicu; zmiany manifestu na tej stronie nie zostaną zastosowane.`,
+    ),
+    ...changes.entities.map((entity) => {
+      const details: string[] = [];
+      if (entity.custom_fields.length) details.push(`pola własne: ${entity.custom_fields.join(", ")}`);
+      if (entity.customized_field_labels.length) {
+        details.push(`etykiety pól: ${entity.customized_field_labels.join(", ")}`);
+      }
+      if (entity.customized_properties.length) {
+        const labels: Record<string, string> = {
+          label: "nazwa encji",
+          label_plural: "nazwa mnoga",
+          display_field: "pole wyświetlane",
+        };
+        details.push(`właściwości: ${entity.customized_properties.map((item) => labels[item] ?? item).join(", ")}`);
+      }
+      if (entity.field_order_preserved) details.push("kolejność pól");
+      return `Encja ${entity.name}: zachowam ${details.join("; ")}.`;
+    }),
+  ];
+  return (
+    <div className="bs-module-upgrade-changes" aria-label="Zachowane dostosowania klienta">
+      <strong>Zachowane dostosowania klienta</strong>
+      {rows.length === 0 ? <p>Brak</p> : <ul>{rows.map((row) => <li key={row}>{row}</li>)}</ul>}
     </div>
   );
 }
