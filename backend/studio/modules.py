@@ -16,8 +16,10 @@ from core.module_registry import (
 )
 from studio.module_lifecycle import (
     ModuleActivationError,
+    ModuleDetachError,
     ModuleUpgradeError,
     prepare_module_activation,
+    prepare_module_detach,
     prepare_module_upgrade,
 )
 from studio.projects import (
@@ -70,6 +72,13 @@ class ModuleActivationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     enabled: bool
+    expected_revision: int = Field(ge=1)
+    confirm_changes: bool = False
+
+
+class ModuleDetachRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
     expected_revision: int = Field(ge=1)
     confirm_changes: bool = False
 
@@ -532,5 +541,74 @@ def create_module_install_router(registry: ModuleRegistry, projects: ProjectStor
         except InvalidProjectBlueprint as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
         return {**saved, "activation": activation}
+
+    @router.get("/{project_id}/modules/{module_id}/detach-plan")
+    def module_detach_plan(project_id: str, module_id: str) -> dict[str, Any]:
+        try:
+            current = projects.get(project_id, include_archived=True)
+        except ProjectNotFound as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        if current["project"]["archived_at"] is not None:
+            raise HTTPException(status_code=409, detail="Projekt jest zarchiwizowany.")
+        try:
+            _, detachment = prepare_module_detach(
+                Blueprint.model_validate(current["blueprint"]), registry, module_id
+            )
+        except ModuleDetachError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        return {"project_revision": current["project"]["revision"], "detachment": detachment}
+
+    @router.put("/{project_id}/modules/{module_id}/detach")
+    def detach_module(
+        project_id: str,
+        module_id: str,
+        request: ModuleDetachRequest,
+    ) -> dict[str, Any]:
+        try:
+            current = projects.get(project_id, include_archived=True)
+        except ProjectNotFound as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        project_summary = current["project"]
+        if project_summary["archived_at"] is not None:
+            raise HTTPException(status_code=409, detail="Projekt jest zarchiwizowany.")
+        if project_summary["revision"] != request.expected_revision:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "message": "Projekt zmienił się od przygotowania planu odłączenia.",
+                    "current_revision": project_summary["revision"],
+                },
+            )
+        try:
+            candidate, detachment = prepare_module_detach(
+                Blueprint.model_validate(current["blueprint"]), registry, module_id
+            )
+        except ModuleDetachError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        if not request.confirm_changes:
+            raise HTTPException(
+                status_code=422,
+                detail="Przed odłączeniem potwierdź wyświetlony zakres.",
+            )
+        try:
+            saved = projects.save(
+                project_id,
+                candidate.model_dump(mode="json"),
+                request.expected_revision,
+                f"Odłączenie modułu {module_id}; wkłady Blueprintu i dane zachowane",
+                allow_module_changes=True,
+            )
+        except ProjectNotFound as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        except ProjectArchived as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        except ProjectConflict as error:
+            raise HTTPException(
+                status_code=409,
+                detail={"message": str(error), "current_revision": error.current_revision},
+            ) from error
+        except InvalidProjectBlueprint as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        return {**saved, "detachment": detachment}
 
     return router

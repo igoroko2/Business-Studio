@@ -27,13 +27,16 @@
 - Aktywacja/dezaktywacja to jawna, wersjonowana zmiana szkicu. Podgląd sprawdza dokładny manifest, zależności i odwołania w Blueprint; blokuje zmianę, gdy aktywny moduł zależy od wyłączanego albo pozostałe strony, role lub workflow utraciłyby referencje. Wyłączenie ostatniej roli administratora jest blokowane.
 - Runtime filtruje wkłady wyłączonych modułów ze skutecznego Blueprintu i sprawdza referencje przed obsługą. Schemat zapisany w Blueprint i tabele SQLite/PostgreSQL pozostają zachowane; dezaktywacja nie usuwa tabel ani danych. Ponowne włączenie jest możliwe po spełnieniu zależności.
 - Zwykły zapis szkicu i przywracanie historii nie mogą zmienić przypięcia ani stanu modułu z pominięciem API katalogu. Zmiana nadal wymaga oczekiwanej rewizji i jawnego potwierdzenia planu.
-- **To nie kończy 9.7.** Bezpieczne odinstalowanie/odłączenie, polityka dla zmian klienta we wkładach i przypięcie modułów do niezmiennych wydań pozostają otwarte. Destrukcyjne usuwanie schematu lub danych nie jest wykonywane.
+- Bezpieczne odłączenie usuwa wyłącznie pin katalogu. Zapisany plan sprawdza dokładny manifest, zależności, zgodność i walidację Blueprintu; zmiana wymaga jawnego potwierdzenia i rewizji projektu. Żadne strony, role, workflow, encje ani rekordy nie są usuwane. Moduły zależne blokują odłączenie; moduł wyłączony trzeba najpierw aktywować, by odłączenie nie przywróciło ukrytych funkcji.
+- Starszy pin bez spisu ownership pozostawia cały projekt i dane bez zmian poza usunięciem pinu. Plan nie zgaduje, które elementy były pierwotnie dostarczone przez moduł; Builder pokazuje to ograniczenie.
+- Test wydań potwierdza, że zmiana wersji modułu w kolejnym wydaniu nie zmienia Blueprintu ani pinu wcześniejszego, niezmiennego wydania.
+- **To nie kończy 9.7.** Runtime nie konsumuje jeszcze ogólnej konfiguracji modułu, a polityka dla ręcznie zmienionych wkładów klienta wymaga dalszego dopracowania. Destrukcyjne usuwanie schematu lub danych nie jest wykonywane.
 - Aktualizacja działa wyłącznie w szkicu Buildera. Nie uruchamia kodu ani SQL manifestu i nie zmienia wdrożonych aplikacji, danych Runtime lub opublikowanych wydań.
 
 ### Weryfikacja 9.7 (lokalna, Windows)
 
-- Backend: **295 passed, 5 skipped**; pominięte testy wymagają `TEST_DATABASE_URL` dla PostgreSQL.
-- Vitest: **220 passed** w 30 plikach. TypeScript wszystkich czterech projektów, produkcyjne buildy Buildera i Runtime UI, Ruff oraz `git diff --check` — zaliczone.
+- Backend: **298 passed, 5 skipped**; pominięte testy wymagają `TEST_DATABASE_URL` dla PostgreSQL.
+- Vitest: **221 passed** w 30 plikach. TypeScript wszystkich czterech projektów, produkcyjne buildy Buildera i Runtime UI, Ruff oraz `git diff --check` — zaliczone.
 - `git diff --check` — zaliczone. Pozostają ostrzeżenia deprecacyjne OpenTelemetry, `starlette.testclient`/httpx i Vite CJS API.
 - Nie wykonano GitHub Actions/CI, ręcznego odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.
 - Zmiany ownership/konfiguracji są bazą gałęzi `codex/stage-9-module-lifecycle`; aktywacja/dezaktywacja jest na stosie `codex/stage-9-module-activation`. GitHub connector wcześniej odmówił draft PR (403 `Resource not accessible by integration`); po pushu stosu można utworzyć go ręcznie z porównania obu gałęzi.

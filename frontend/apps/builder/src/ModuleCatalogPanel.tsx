@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   fetchModuleCatalog,
   fetchModuleActivationPlan,
+  fetchModuleDetachPlan,
   fetchModuleInstallPlan,
   fetchModuleUpgradePlan,
   filterModuleCatalog,
@@ -10,6 +11,7 @@ import {
   type ModuleInstallConfiguration,
   type ModuleInstallPlan,
   type ModuleActivationPlan,
+  type ModuleDetachPlan,
   type ModuleManifest,
   type ModuleUpgradePlan,
 } from "./modules";
@@ -24,6 +26,7 @@ export function ModuleCatalogPanel({
   onUpgrade,
   onConfigure,
   onActivation,
+  onDetach,
 }: {
   initialCatalog?: { runtime_version: string; modules: ModuleCatalogEntry[] };
   activeProject?: { id: string; name: string; revision: number } | null;
@@ -45,6 +48,7 @@ export function ModuleCatalogPanel({
     enabled: boolean,
     expectedRevision: number,
   ) => Promise<void>;
+  onDetach?: (moduleId: string, expectedRevision: number) => Promise<void>;
 }) {
   const [catalog, setCatalog] = useState(initialCatalog ?? null);
   const [loading, setLoading] = useState(!initialCatalog);
@@ -76,6 +80,12 @@ export function ModuleCatalogPanel({
   const [activationError, setActivationError] = useState<{ key: string; message: string } | null>(null);
   const [activationMessage, setActivationMessage] = useState<{ key: string; message: string } | null>(null);
   const [confirmActivation, setConfirmActivation] = useState(false);
+  const [detachPlan, setDetachPlan] = useState<ModuleDetachPlan | null>(null);
+  const [detachFor, setDetachFor] = useState<string | null>(null);
+  const [detachBusy, setDetachBusy] = useState<string | null>(null);
+  const [detachError, setDetachError] = useState<{ key: string; message: string } | null>(null);
+  const [detachMessage, setDetachMessage] = useState<{ key: string; message: string } | null>(null);
+  const [confirmDetach, setConfirmDetach] = useState(false);
 
   useEffect(() => {
     if (initialCatalog) return;
@@ -221,6 +231,53 @@ export function ModuleCatalogPanel({
       });
     } finally {
       setActivationBusy(null);
+    }
+  }
+
+  async function showDetachPlan(entry: ModuleCatalogEntry) {
+    if (!activeProject) return;
+    const key = `${entry.manifest.id}@${entry.manifest.version}`;
+    setDetachBusy(key);
+    setDetachError(null);
+    setDetachMessage(null);
+    setActivationFor(null);
+    setActivationPlan(null);
+    setDetachFor(key);
+    setDetachPlan(null);
+    setConfirmDetach(false);
+    try {
+      setDetachPlan(await fetchModuleDetachPlan(activeProject.id, entry.manifest.id));
+    } catch (reason) {
+      setDetachError({
+        key,
+        message: reason instanceof Error ? reason.message : "Nie udało się przygotować odłączenia modułu.",
+      });
+    } finally {
+      setDetachBusy(null);
+    }
+  }
+
+  async function applyDetach(entry: ModuleCatalogEntry, selectedPlan: ModuleDetachPlan) {
+    if (!activeProject || !onDetach || !confirmDetach) return;
+    const key = `${entry.manifest.id}@${entry.manifest.version}`;
+    setDetachBusy(key);
+    setDetachError(null);
+    setDetachMessage(null);
+    try {
+      await onDetach(entry.manifest.id, selectedPlan.project_revision);
+      setDetachMessage({
+        key,
+        message: "Moduł odłączono. Jego elementy i dane pozostają w projekcie, ale nie będą już aktualizowane z katalogu.",
+      });
+      setDetachFor(null);
+      setDetachPlan(null);
+    } catch (reason) {
+      setDetachError({
+        key,
+        message: reason instanceof Error ? reason.message : "Nie udało się odłączyć modułu.",
+      });
+    } finally {
+      setDetachBusy(null);
     }
   }
 
@@ -639,10 +696,63 @@ export function ModuleCatalogPanel({
                         )}
                       </>
                     )}
+                    {pinned?.version === manifest.version && pinned.enabled !== false && (
+                      <>
+                        <button
+                          type="button"
+                          className="bs-module-plan-button"
+                          disabled={!activeProject || !onDetach || detachBusy === key}
+                          onClick={() => void showDetachPlan(entry)}
+                        >
+                          {detachBusy === key
+                            ? detachPlan ? "Odłączam…" : "Sprawdzam wpływ…"
+                            : detachFor === key ? "Odśwież plan odłączenia" : "Odłącz moduł"}
+                        </button>
+                        {detachFor === key && detachPlan && (
+                          <div className="bs-module-plan" aria-label="Plan odłączenia modułu">
+                            <strong>Plan odłączenia {manifest.name}</strong>
+                            {detachPlan.detachment.retained_contributions && (
+                              <ul>
+                                {Object.entries(detachPlan.detachment.retained_contributions).map(([kind, identifiers]) => (
+                                  <li key={kind}>{kind}: {identifiers.length ? identifiers.join(", ") : "brak"}</li>
+                                ))}
+                              </ul>
+                            )}
+                            <small>
+                              Usunięty zostanie wyłącznie pin katalogu. Strony, role, workflow, encje, tabele i istniejące rekordy pozostaną w projekcie jako jego zwykłe elementy. Moduł przestanie otrzymywać aktualizacje; ponowne dodanie pakietu może wymagać ręcznego rozwiązania kolizji.
+                            </small>
+                            {!detachPlan.detachment.ownership_known && (
+                              <p>Ten starszy moduł nie ma zapisanego inwentarza własności. Cały projekt pozostanie bez zmian poza usunięciem pinu, ale nie można wiarygodnie wskazać, które elementy pierwotnie dostarczył moduł.</p>
+                            )}
+                            {detachPlan.detachment.retained_entities.length > 0 && (
+                              <p>Dane zachowane dla encji: {detachPlan.detachment.retained_entities.join(", ")}.</p>
+                            )}
+                            <label className="bs-module-upgrade-confirm">
+                              <input
+                                type="checkbox"
+                                checked={confirmDetach}
+                                onChange={(event) => setConfirmDetach(event.target.checked)}
+                              />
+                              <span>Rozumiem, że odłączam aktualizacje modułu, zachowując jego elementy i dane.</span>
+                            </label>
+                            <button
+                              type="button"
+                              className="bs-module-plan-button"
+                              disabled={detachBusy === key || !confirmDetach}
+                              onClick={() => void applyDetach(entry, detachPlan)}
+                            >
+                              {detachBusy === key ? "Zapisuję…" : "Odłącz i zachowaj elementy"}
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    )}
                     {configurationError?.key === key && <p className="bs-module-plan-error" role="alert">{configurationError.message}</p>}
                     {configurationMessage?.key === key && <p className="bs-module-installed" role="status">{configurationMessage.message}</p>}
                     {activationError?.key === key && <p className="bs-module-plan-error" role="alert">{activationError.message}</p>}
                     {activationMessage?.key === key && <p className="bs-module-installed" role="status">{activationMessage.message}</p>}
+                    {detachError?.key === key && <p className="bs-module-plan-error" role="alert">{detachError.message}</p>}
+                    {detachMessage?.key === key && <p className="bs-module-installed" role="status">{detachMessage.message}</p>}
                     {upgradeError?.key === key && <p className="bs-module-plan-error" role="alert">{upgradeError.message}</p>}
                     {upgradeMessage?.key === key && <p className="bs-module-installed" role="status">{upgradeMessage.message}</p>}
                     {activePlan && planError?.key === key && (

@@ -79,13 +79,25 @@ def test_release_versions_are_immutable_and_rollback_creates_new_draft(
     deployment_manager,
 ):
     manager, document, _private_key, _payload, _commands = deployment_manager
-    app_id, created = make_app(manager, document)
+    pinned_document = json.loads(json.dumps(document))
+    pinned_document["modules"] = [
+        {
+            "id": "business.crm",
+            "version": "1.0.0",
+            "manifest_sha256": "a" * 64,
+            "configuration": {},
+            "enabled": True,
+            "contributions": {"entities": [], "pages": [], "roles": [], "workflows": []},
+        }
+    ]
+    app_id, created = make_app(manager, pinned_document)
 
     first = manager.store.get_version(app_id, 1)
     assert first["status"] == "published"
     assert first["published_at"]
     assert first["blueprint"]["blueprint_version"] == 1
     assert first["blueprint"]["app_version"] == "0.1.0"
+    assert first["blueprint"]["modules"][0]["version"] == "1.0.0"
     assert (
         first["sha256"]
         == hashlib.sha256(
@@ -100,10 +112,14 @@ def test_release_versions_are_immutable_and_rollback_creates_new_draft(
     with pytest.raises(DeploymentError, match="niezmienna"):
         manager.publish(app_id, 1)
 
-    updated = dict(document)
-    updated["meta"] = {**document["meta"], "description": "Nowy opis"}
+    updated = json.loads(json.dumps(pinned_document))
+    updated["meta"] = {**pinned_document["meta"], "description": "Nowy opis"}
+    updated["modules"][0]["version"] = "1.1.0"
+    updated["modules"][0]["manifest_sha256"] = "b" * 64
     second = manager.create_version(app_id, updated, "Updated description")
     manager.publish(app_id, second["version"])
+    assert second["blueprint"]["modules"][0]["version"] == "1.1.0"
+    assert manager.store.get_version(app_id, 1)["blueprint"]["modules"][0]["version"] == "1.0.0"
     rolled_back = manager.rollback_version(app_id, 1, "Restore published v1")
 
     assert rolled_back["status"] == "draft"

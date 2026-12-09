@@ -704,6 +704,106 @@ def test_module_activation_refuses_legacy_pins_without_contribution_inventory(tm
         assert "spisu" in plan.json()["detail"]
 
 
+def test_module_detach_removes_only_pin_and_retains_all_project_content(tmp_path):
+    module = _installable_module()
+    store = ProjectStore(tmp_path / "projects.sqlite3")
+    registry = ModuleRegistry(manifests=[module], runtime_version="0.2.0")
+    with TestClient(create_app(project_store=store, module_registry=registry)) as client:
+        project = client.post("/api/projects", json={"blueprint": _draft_blueprint()}).json()
+        installed = _install_module(client, project, module).json()
+        project_id = project["project"]["id"]
+        original_content = {
+            key: installed["blueprint"][key]
+            for key in ("entities", "pages", "roles", "workflows")
+        }
+
+        plan = client.get(f"/api/projects/{project_id}/modules/{module.id}/detach-plan")
+        assert plan.status_code == 200
+        assert plan.json()["detachment"]["retained_contributions"]["entities"] == ["contact"]
+        assert plan.json()["detachment"]["data_preserved"] is True
+        assert plan.json()["detachment"]["ownership_known"] is True
+
+        unconfirmed = client.put(
+            f"/api/projects/{project_id}/modules/{module.id}/detach",
+            json={"expected_revision": installed["project"]["revision"]},
+        )
+        assert unconfirmed.status_code == 422
+
+        detached = client.put(
+            f"/api/projects/{project_id}/modules/{module.id}/detach",
+            json={
+                "expected_revision": installed["project"]["revision"],
+                "confirm_changes": True,
+            },
+        )
+        assert detached.status_code == 200
+        result = detached.json()
+        assert result["project"]["revision"] == installed["project"]["revision"] + 1
+        assert result["blueprint"]["modules"] == []
+        assert {key: result["blueprint"][key] for key in original_content} == original_content
+        assert result["detachment"]["data_preserved"] is True
+
+
+def test_module_detach_does_not_infer_legacy_contribution_ownership(tmp_path):
+    module = _installable_module()
+    store = ProjectStore(tmp_path / "projects.sqlite3")
+    registry = ModuleRegistry(manifests=[module], runtime_version="0.2.0")
+    with TestClient(create_app(project_store=store, module_registry=registry)) as client:
+        project = client.post("/api/projects", json={"blueprint": _draft_blueprint()}).json()
+        installed = _install_module(client, project, module).json()
+        project_id = project["project"]["id"]
+        legacy_blueprint = copy.deepcopy(installed["blueprint"])
+        legacy_blueprint["modules"][0]["contributions"] = None
+        store.save(
+            project_id,
+            legacy_blueprint,
+            installed["project"]["revision"],
+            "Seed legacy pin without ownership inventory",
+            allow_module_changes=True,
+        )
+
+        plan = client.get(f"/api/projects/{project_id}/modules/{module.id}/detach-plan")
+        assert plan.status_code == 200
+        detachment = plan.json()["detachment"]
+        assert detachment["ownership_known"] is False
+        assert detachment["retained_contributions"] is None
+        assert detachment["retained_entities"] == []
+
+
+def test_module_detach_blocks_pinned_dependents_and_disabled_modules(tmp_path):
+    contacts = _installable_module()
+    crm = _installable_module(
+        "business.crm",
+        dependencies=[{"id": contacts.id, "version": contacts.version}],
+        entity="client",
+    )
+    store = ProjectStore(tmp_path / "projects.sqlite3")
+    registry = ModuleRegistry(manifests=[contacts, crm], runtime_version="0.2.0")
+    with TestClient(create_app(project_store=store, module_registry=registry)) as client:
+        project = client.post("/api/projects", json={"blueprint": _draft_blueprint()}).json()
+        installed = _install_module(client, project, crm).json()
+        project_id = project["project"]["id"]
+
+        dependency = client.get(f"/api/projects/{project_id}/modules/{contacts.id}/detach-plan")
+        assert dependency.status_code == 409
+        assert crm.id in dependency.json()["detail"]
+
+        disabled = client.put(
+            f"/api/projects/{project_id}/modules/{crm.id}/activation",
+            json={
+                "enabled": False,
+                "expected_revision": installed["project"]["revision"],
+                "confirm_changes": True,
+            },
+        )
+        assert disabled.status_code == 200
+        inactive_detach = client.get(
+            f"/api/projects/{project_id}/modules/{crm.id}/detach-plan"
+        )
+        assert inactive_detach.status_code == 409
+        assert "Najpierw włącz moduł" in inactive_detach.json()["detail"]
+
+
 def test_generic_project_save_cannot_bypass_module_activation_plan(tmp_path):
     module = _installable_module()
     store = ProjectStore(tmp_path / "projects.sqlite3")
@@ -727,3 +827,11 @@ def test_generic_project_save_cannot_bypass_module_activation_plan(tmp_path):
         persisted = client.get(f"/api/projects/{project['project']['id']}").json()
         assert persisted["blueprint"] == installed["blueprint"]
         assert persisted["project"]["revision"] == installed["project"]["revision"]
+
+        detached = copy.deepcopy(installed["blueprint"])
+        detached["modules"] = []
+        bypass_detach = client.put(
+            f"/api/projects/{project['project']['id']}",
+            json={"blueprint": detached, "expected_revision": installed["project"]["revision"]},
+        )
+        assert bypass_detach.status_code == 409

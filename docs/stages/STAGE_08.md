@@ -1,6 +1,6 @@
 # Etap 8 — Professional Builder & UI/UX
 
-**Status:** PR #28–#43 są scalone do `main`. PR #42 dodaje typowane daty ISO jako wyniki workflow/formularzy, PR #43 agregacje wykresów i osobne renderery słupkowy, liniowy i kołowy. `origin/main` wskazuje `568a1f4`; jego drzewo plików jest identyczne z merge #43 (`11008df`). Bieżąca gałąź `codex/stage-8-schema-deletion-guard-pr` przenosi na tę bazę dialog blokujący usunięcie używanych encji/pól. Po poprawce wykrywania wszystkich pól katalogu: Vitest **197 passed** w 26 plikach, TypeScript czterech projektów, buildy obu UI i `git diff --check` — zaliczone. Zmiana backendowa nie występuje; testy backendu, Ruff, CI i ręczny odbiór UI nie były wykonywane. Gałąź wymaga PR. 8.8 i odbiór 8.7 pozostają otwarte; Etap 8 nie jest ukończony.
+**Status:** PR #28–#52 są scalone do `main`; `origin/main` wskazuje `b2321e5`. PR #42 dodaje typowane daty ISO jako wyniki workflow/formularzy, #43 agregacje wykresów, #44 ochronę przed usuwaniem używanych schematów, #45 powiązania wyników workflow z tabelami i wykresami, #46–#48 usprawnienia publikowania, ostrzeżenia zakresu `own` i akcji formularzy, a #49–#52 historię workflow oraz sterowanie krokami. GitHub obecnie nie pokazuje otwartych PR-ów. Etap 8 nie jest ukończony: brakuje ręcznego odbioru UI i scenariuszy użytkowych/wdrożeniowych oraz testu na fizycznym Raspberry Pi. Nie deklarujemy ich jako wykonanych bez potwierdzenia.
 
 ## 1. Cel i granice
 

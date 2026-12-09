@@ -18,6 +18,85 @@ class ModuleActivationError(ValueError):
     """A module cannot be enabled or disabled without breaking the application."""
 
 
+class ModuleDetachError(ValueError):
+    """A module cannot be detached without orphaning an installed dependency."""
+
+
+def prepare_module_detach(
+    blueprint: Blueprint,
+    registry: ModuleRegistry,
+    module_id: str,
+) -> tuple[Blueprint, dict[str, Any]]:
+    """Remove a registry pin while retaining all Blueprint contributions and data."""
+    pin_index = next(
+        (index for index, pin in enumerate(blueprint.modules) if pin.id == module_id),
+        None,
+    )
+    if pin_index is None:
+        raise ModuleDetachError(f"Moduł {module_id} nie jest przypięty do projektu.")
+    pin = blueprint.modules[pin_index]
+    if not pin.enabled:
+        raise ModuleDetachError(
+            "Najpierw włącz moduł. Odłączenie nie może po cichu przywrócić ukrytych stron "
+            "ani funkcji Runtime."
+        )
+
+    manifest = registry.get(pin.id, pin.version)
+    if manifest is None or registry.fingerprint(manifest) != pin.manifest_sha256:
+        raise ModuleDetachError(
+            "Brakuje dokładnego zaufanego manifestu; odłączenie jest zablokowane."
+        )
+
+    for other_pin in blueprint.modules:
+        if other_pin.id == module_id:
+            continue
+        other_manifest = registry.get(other_pin.id, other_pin.version)
+        if (
+            other_manifest is None
+            or registry.fingerprint(other_manifest) != other_pin.manifest_sha256
+        ):
+            raise ModuleDetachError(
+                f"Nie można zweryfikować modułu {other_pin.id}; odłączenie zostało zablokowane."
+            )
+        try:
+            dependencies = registry.dependency_plan(other_pin.id, other_pin.version)
+        except ModuleRegistryError as error:
+            raise ModuleDetachError(str(error)) from error
+        if any(item.id == module_id and item.version == pin.version for item in dependencies):
+            raise ModuleDetachError(
+                f"Moduł {other_pin.id} zależy od {module_id}; najpierw zmień zależność."
+            )
+
+    document = blueprint.model_dump(mode="json")
+    del document["modules"][pin_index]
+    try:
+        candidate = Blueprint.model_validate(document)
+    except (ValueError, TypeError) as error:
+        raise ModuleDetachError(str(error)) from error
+    problems = errors(validate(candidate))
+    if problems:
+        issue = problems[0]
+        raise ModuleDetachError(
+            "Blueprint po odłączeniu nie przechodzi walidacji "
+            f"({issue.where}): {issue.message}"
+        )
+
+    ownership_known = pin.contributions is not None
+    contributions = (
+        pin.contributions.model_dump(mode="json") if pin.contributions is not None else None
+    )
+    return candidate, {
+        "module_id": module_id,
+        "version": pin.version,
+        "changed": True,
+        "retained_contributions": contributions,
+        "retained_entities": contributions["entities"] if contributions is not None else [],
+        "ownership_known": ownership_known,
+        "data_preserved": True,
+        "requires_confirmation": True,
+    }
+
+
 def prepare_module_activation(
     blueprint: Blueprint,
     registry: ModuleRegistry,

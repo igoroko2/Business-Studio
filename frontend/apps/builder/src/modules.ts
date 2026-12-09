@@ -109,6 +109,28 @@ export interface ModuleActivationResult {
   activation: ModuleActivationSummary;
 }
 
+export interface ModuleDetachSummary {
+  module_id: string;
+  version: string;
+  changed: boolean;
+  retained_contributions: { entities: string[]; pages: string[]; roles: string[]; workflows: string[] } | null;
+  retained_entities: string[];
+  ownership_known: boolean;
+  data_preserved: true;
+  requires_confirmation: true;
+}
+
+export interface ModuleDetachPlan {
+  project_revision: number;
+  detachment: ModuleDetachSummary;
+}
+
+export interface ModuleDetachResult {
+  project: ProjectSummary;
+  blueprint: Blueprint;
+  detachment: ModuleDetachSummary;
+}
+
 export type ModuleInstallConfiguration = Record<
   string,
   Record<string, string | number | boolean | null>
@@ -270,6 +292,44 @@ export async function setModuleActivation(
     throw new Error(`Nie udało się zmienić stanu modułu: ${detail}`);
   }
   return (await response.json()) as ModuleActivationResult;
+}
+
+export async function fetchModuleDetachPlan(
+  projectId: string,
+  moduleId: string,
+  signal?: AbortSignal,
+): Promise<ModuleDetachPlan> {
+  const path = `/api/projects/${encodeURIComponent(projectId)}/modules/${encodeURIComponent(moduleId)}/detach-plan`;
+  const response = await fetch(path, { signal });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null) as { detail?: unknown } | null;
+    const detail = typeof body?.detail === "string" ? body.detail : `Błąd ${response.status}.`;
+    throw new Error(`Nie można przygotować odłączenia modułu: ${detail}`);
+  }
+  return (await response.json()) as ModuleDetachPlan;
+}
+
+export async function detachModule(
+  projectId: string,
+  moduleId: string,
+  expectedRevision: number,
+): Promise<ModuleDetachResult> {
+  const path = `/api/projects/${encodeURIComponent(projectId)}/modules/${encodeURIComponent(moduleId)}/detach`;
+  const response = await fetch(path, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ expected_revision: expectedRevision, confirm_changes: true }),
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null) as { detail?: unknown } | null;
+    const detail = typeof body?.detail === "string"
+      ? body.detail
+      : typeof body?.detail === "object" && body.detail !== null && "message" in body.detail
+        ? String((body.detail as { message: unknown }).message)
+        : `Błąd ${response.status}.`;
+    throw new Error(`Nie udało się odłączyć modułu: ${detail}`);
+  }
+  return (await response.json()) as ModuleDetachResult;
 }
 
 export function filterModuleCatalog(
