@@ -14,6 +14,7 @@ from core.module_registry import (
     ModuleRegistry,
     ModuleRegistryError,
 )
+from studio.module_lifecycle import ModuleUpgradeError, prepare_module_upgrade
 from studio.projects import (
     InvalidProjectBlueprint,
     ProjectArchived,
@@ -36,6 +37,27 @@ class ModuleInstallRequest(BaseModel):
             raise ValueError("Konfiguracja instalacji modułu przekracza limit 64 KiB.")
         if any(len(values) > 100 for values in self.configuration.values()):
             raise ValueError("Moduł nie może otrzymać więcej niż 100 pól konfiguracji.")
+        return self
+
+
+class ModuleUpgradeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    target_version: str = Field(min_length=1, max_length=128)
+    expected_revision: int = Field(ge=1)
+    confirm_changes: bool = False
+
+
+class ModuleConfigurationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    expected_revision: int = Field(ge=1)
+    configuration: dict[str, ConfigValue] = Field(default_factory=dict, max_length=100)
+
+    @model_validator(mode="after")
+    def limit_configuration_size(self) -> ModuleConfigurationRequest:
+        if len(json.dumps(self.configuration, ensure_ascii=False).encode("utf-8")) > 65_536:
+            raise ValueError("Konfiguracja modułu przekracza limit 64 KiB.")
         return self
 
 
@@ -212,6 +234,7 @@ def create_module_install_router(registry: ModuleRegistry, projects: ProjectStor
                 version=item.version,
                 manifest_sha256=fingerprints[item.id],
                 configuration=selected_configs[item.id],
+                contributions=item.blueprint_contributions(),
             )
             for item in new_manifests
         ]
@@ -257,5 +280,163 @@ def create_module_install_router(registry: ModuleRegistry, projects: ProjectStor
             "installed": True,
             "install_order": [{"id": item.id, "version": item.version} for item in plan],
         }
+
+    @router.get("/{project_id}/modules/{module_id}/upgrade-plan")
+    def module_upgrade_plan(
+        project_id: str,
+        module_id: str,
+        target_version: str,
+    ) -> dict[str, Any]:
+        try:
+            current = projects.get(project_id, include_archived=True)
+        except ProjectNotFound as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        if current["project"]["archived_at"] is not None:
+            raise HTTPException(status_code=409, detail="Projekt jest zarchiwizowany.")
+        try:
+            _, summary = prepare_module_upgrade(
+                Blueprint.model_validate(current["blueprint"]),
+                registry,
+                module_id,
+                target_version,
+            )
+        except ModuleUpgradeError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        return {"project_revision": current["project"]["revision"], "upgrade": summary}
+
+    @router.post("/{project_id}/modules/{module_id}/upgrade")
+    def upgrade_module(
+        project_id: str,
+        module_id: str,
+        request: ModuleUpgradeRequest,
+    ) -> dict[str, Any]:
+        if not request.confirm_changes:
+            raise HTTPException(
+                status_code=422,
+                detail="Przed aktualizacją potwierdź wyświetlony zakres zmian.",
+            )
+        try:
+            current = projects.get(project_id, include_archived=True)
+        except ProjectNotFound as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        project_summary = current["project"]
+        if project_summary["archived_at"] is not None:
+            raise HTTPException(status_code=409, detail="Projekt jest zarchiwizowany.")
+        if project_summary["revision"] != request.expected_revision:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "message": "Projekt zmienił się od czasu przygotowania planu aktualizacji.",
+                    "current_revision": project_summary["revision"],
+                },
+            )
+
+        try:
+            candidate, summary = prepare_module_upgrade(
+                Blueprint.model_validate(current["blueprint"]),
+                registry,
+                module_id,
+                request.target_version,
+            )
+        except ModuleUpgradeError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+
+        try:
+            saved = projects.save(
+                project_id,
+                candidate.model_dump(mode="json"),
+                request.expected_revision,
+                f"Aktualizacja modułu {module_id}@{request.target_version}",
+            )
+        except ProjectNotFound as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        except ProjectArchived as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        except ProjectConflict as error:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "message": str(error),
+                    "current_revision": error.current_revision,
+                },
+            ) from error
+        except InvalidProjectBlueprint as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        return {**saved, "upgraded": True, "upgrade": summary}
+
+    @router.put("/{project_id}/modules/{module_id}/configuration")
+    def configure_module(
+        project_id: str,
+        module_id: str,
+        request: ModuleConfigurationRequest,
+    ) -> dict[str, Any]:
+        try:
+            current = projects.get(project_id, include_archived=True)
+        except ProjectNotFound as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        project_summary = current["project"]
+        if project_summary["archived_at"] is not None:
+            raise HTTPException(status_code=409, detail="Projekt jest zarchiwizowany.")
+        if project_summary["revision"] != request.expected_revision:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "message": "Projekt zmienił się od ostatniego odczytu.",
+                    "current_revision": project_summary["revision"],
+                },
+            )
+
+        blueprint = Blueprint.model_validate(current["blueprint"])
+        pin_index = next(
+            (index for index, pin in enumerate(blueprint.modules) if pin.id == module_id),
+            None,
+        )
+        if pin_index is None:
+            raise HTTPException(status_code=404, detail="Moduł nie jest przypięty do projektu.")
+        pin = blueprint.modules[pin_index]
+        manifest = registry.get(pin.id, pin.version)
+        if manifest is None or registry.fingerprint(manifest) != pin.manifest_sha256:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Brakuje dokładnego zaufanego manifestu modułu; "
+                    "konfiguracja jest zablokowana."
+                ),
+            )
+        try:
+            registry.validate_configuration(manifest, request.configuration)
+        except ModuleRegistryError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+
+        normalized_configuration = {
+            name: request.configuration.get(name, field.default)
+            for name, field in manifest.configuration.items()
+            if name in request.configuration or field.default is not None
+        }
+        if normalized_configuration == pin.configuration:
+            return {**current, "configured": False}
+
+        document = blueprint.model_dump(mode="json")
+        document["modules"][pin_index]["configuration"] = normalized_configuration
+        try:
+            candidate = Blueprint.model_validate(document)
+            saved = projects.save(
+                project_id,
+                candidate.model_dump(mode="json"),
+                request.expected_revision,
+                f"Konfiguracja modułu {module_id}",
+            )
+        except ProjectNotFound as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        except ProjectArchived as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        except ProjectConflict as error:
+            raise HTTPException(
+                status_code=409,
+                detail={"message": str(error), "current_revision": error.current_revision},
+            ) from error
+        except InvalidProjectBlueprint as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        return {**saved, "configured": True}
 
     return router

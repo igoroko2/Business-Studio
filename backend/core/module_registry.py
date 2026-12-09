@@ -22,6 +22,7 @@ from core.blueprint import (
     Action,
     Blueprint,
     BlueprintMeta,
+    BlueprintModuleContributions,
     Entity,
     Page,
     Role,
@@ -195,6 +196,15 @@ class ModuleManifest(StrictModel):
             raise ValueError("Zasoby API muszą wskazywać encje eksportowane przez moduł.")
         return self
 
+    def blueprint_contributions(self) -> BlueprintModuleContributions:
+        """Return the exact identifiers this immutable manifest contributes."""
+        return BlueprintModuleContributions(
+            entities=[item.name for item in self.exports.entities],
+            pages=[item.id for item in self.exports.pages],
+            roles=[item.name for item in self.exports.roles],
+            workflows=[item.id for item in self.exports.workflows],
+        )
+
 
 class ModuleRegistryError(ValueError):
     """An invalid catalog, missing dependency, or dependency cycle."""
@@ -300,6 +310,13 @@ class ModuleRegistry:
         if missing:
             return "Brak wymaganych możliwości Runtime: " + ", ".join(missing) + "."
         return None
+
+    @staticmethod
+    def is_newer_version(candidate: str, current: str) -> bool:
+        """Compare two validated SemVer releases using the registry's ordering rules."""
+        if not re.fullmatch(SEMVER, candidate) or not re.fullmatch(SEMVER, current):
+            raise ValueError("Niepoprawna wersja SemVer modułu.")
+        return _compare_versions(candidate, current) > 0
 
     def dependency_plan(self, module_id: str, version: str) -> list[ModuleManifest]:
         """Return dependencies in install order, followed by the requested module."""

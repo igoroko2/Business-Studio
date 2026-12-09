@@ -6,6 +6,7 @@
 - **Etap 9.4:** referencyjny moduł CRM w katalogu, z testami instalacji do szkicu i działania w Runtime Preview.
 - **Etap 9.5:** katalog szablonów i tworzenie szkicu z deklaratywnego szablonu.
 - **Etap 9.6:** import i eksport deklaratywnych pakietów szablonów.
+- **Etap 9.7:** cykl życia modułów i sprawdzanie skutków zmian w szkicu.
 - **Etap:** 8 — Professional Builder & UI/UX.
 - **Podetap:** 8.8 — Data Binding Designer, częściowo wdrożony. PR #28–#45 są scalone; odbiór 8.7 i cały Etap 8 pozostają otwarte.
 - **Baza audytu:** `main` po scaleniu PR #45 (`68bfc52`).

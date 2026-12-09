@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  configureModule,
   fetchModuleInstallPlan,
+  fetchModuleUpgradePlan,
   filterModuleCatalog,
   installModule,
+  upgradeModule,
   type ModuleCatalogEntry,
 } from "./modules";
 
@@ -130,5 +133,79 @@ describe("module catalog helpers", () => {
 
     await expect(installModule("project-1", "business.crm", "1.0.0", 1, {}))
       .rejects.toThrow("Rewizja projektu jest nieaktualna.");
+  });
+
+  it("loads an exact revision-bound module upgrade plan", async () => {
+    const plan = {
+      project_revision: 4,
+      upgrade: {
+        module_id: "business.crm",
+        from_version: "1.0.0",
+        to_version: "1.1.0",
+        added: { entities: [], pages: [], roles: [], workflows: [] },
+        updated: { entities: [{ name: "crm_company", added_fields: ["website"] }], pages: ["crm_companies"] },
+        removed: { entities: [], pages: [], roles: [], workflows: [] },
+        destructive_schema_changes: false,
+        requires_confirmation: true,
+      },
+    };
+    const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => plan });
+    vi.stubGlobal("fetch", fetch);
+
+    await expect(fetchModuleUpgradePlan("project/1", "business.crm", "1.1.0")).resolves.toEqual(plan);
+
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/projects/project%2F1/modules/business.crm/upgrade-plan?target_version=1.1.0",
+      { signal: undefined },
+    );
+  });
+
+  it("posts an explicitly confirmed module upgrade against the reviewed revision", async () => {
+    const result = {
+      project: { id: "project-1", name: "CRM", revision: 5, archived_at: null },
+      blueprint: { format_version: 1 },
+      upgraded: true,
+      upgrade: {},
+    };
+    const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => result });
+    vi.stubGlobal("fetch", fetch);
+
+    await expect(upgradeModule("project/1", "business.crm", "1.1.0", 4)).resolves.toEqual(result);
+
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/projects/project%2F1/modules/business.crm/upgrade",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          target_version: "1.1.0",
+          expected_revision: 4,
+          confirm_changes: true,
+        }),
+      }),
+    );
+  });
+
+  it("saves validated module settings against an expected project revision", async () => {
+    const result = {
+      project: { id: "project-1", name: "CRM", revision: 5, archived_at: null },
+      blueprint: { format_version: 1 },
+      configured: true,
+    };
+    const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => result });
+    vi.stubGlobal("fetch", fetch);
+
+    await expect(configureModule("project/1", "business.crm", 4, { region: "pl" }))
+      .resolves.toEqual(result);
+
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/projects/project%2F1/modules/business.crm/configuration",
+      expect.objectContaining({
+        method: "PUT",
+        body: JSON.stringify({
+          expected_revision: 4,
+          configuration: { region: "pl" },
+        }),
+      }),
+    );
   });
 });

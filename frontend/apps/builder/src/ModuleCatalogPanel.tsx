@@ -3,10 +3,13 @@ import { useEffect, useMemo, useState } from "react";
 import {
   fetchModuleCatalog,
   fetchModuleInstallPlan,
+  fetchModuleUpgradePlan,
   filterModuleCatalog,
   type ModuleCatalogEntry,
   type ModuleInstallConfiguration,
   type ModuleInstallPlan,
+  type ModuleManifest,
+  type ModuleUpgradePlan,
 } from "./modules";
 import type { BlueprintModule } from "@business-studio/renderer";
 
@@ -16,6 +19,8 @@ export function ModuleCatalogPanel({
   installedModules = [],
   canInstall = false,
   onInstall,
+  onUpgrade,
+  onConfigure,
 }: {
   initialCatalog?: { runtime_version: string; modules: ModuleCatalogEntry[] };
   activeProject?: { id: string; name: string; revision: number } | null;
@@ -26,6 +31,12 @@ export function ModuleCatalogPanel({
     version: string,
     configuration: ModuleInstallConfiguration,
   ) => Promise<boolean>;
+  onUpgrade?: (moduleId: string, version: string, expectedRevision: number) => Promise<void>;
+  onConfigure?: (
+    moduleId: string,
+    configuration: Record<string, string | number | boolean | null>,
+    expectedRevision: number,
+  ) => Promise<void>;
 }) {
   const [catalog, setCatalog] = useState(initialCatalog ?? null);
   const [loading, setLoading] = useState(!initialCatalog);
@@ -41,6 +52,16 @@ export function ModuleCatalogPanel({
   const [installBusy, setInstallBusy] = useState<string | null>(null);
   const [installError, setInstallError] = useState<{ key: string; message: string } | null>(null);
   const [installMessage, setInstallMessage] = useState<{ key: string; message: string } | null>(null);
+  const [upgradePlan, setUpgradePlan] = useState<ModuleUpgradePlan | null>(null);
+  const [upgradeFor, setUpgradeFor] = useState<string | null>(null);
+  const [upgradeBusy, setUpgradeBusy] = useState<string | null>(null);
+  const [upgradeError, setUpgradeError] = useState<{ key: string; message: string } | null>(null);
+  const [upgradeMessage, setUpgradeMessage] = useState<{ key: string; message: string } | null>(null);
+  const [confirmUpgrade, setConfirmUpgrade] = useState(false);
+  const [configurationFor, setConfigurationFor] = useState<string | null>(null);
+  const [configurationBusy, setConfigurationBusy] = useState<string | null>(null);
+  const [configurationError, setConfigurationError] = useState<{ key: string; message: string } | null>(null);
+  const [configurationMessage, setConfigurationMessage] = useState<{ key: string; message: string } | null>(null);
 
   useEffect(() => {
     if (initialCatalog) return;
@@ -69,6 +90,16 @@ export function ModuleCatalogPanel({
     () => filterModuleCatalog(modules, query, category),
     [modules, query, category],
   );
+  const newestVersionById = useMemo(() => {
+    const newest = new Map<string, string>();
+    for (const { manifest } of modules) {
+      const current = newest.get(manifest.id);
+      if (!current || compareVersions(manifest.version, current) > 0) {
+        newest.set(manifest.id, manifest.version);
+      }
+    }
+    return newest;
+  }, [modules]);
 
   async function showPlan(entry: ModuleCatalogEntry) {
     const key = `${entry.manifest.id}@${entry.manifest.version}`;
@@ -76,6 +107,11 @@ export function ModuleCatalogPanel({
     setPlanError(null);
     setInstallError(null);
     setInstallMessage(null);
+    setUpgradeFor(null);
+    setUpgradePlan(null);
+    setUpgradeError(null);
+    setUpgradeMessage(null);
+    setConfirmUpgrade(false);
     setPlanFor(key);
     setPlan(null);
     try {
@@ -87,6 +123,56 @@ export function ModuleCatalogPanel({
       });
     } finally {
       setPlanBusy(null);
+    }
+  }
+
+  async function showUpgradePlan(entry: ModuleCatalogEntry) {
+    if (!activeProject) return;
+    const key = `${entry.manifest.id}@${entry.manifest.version}`;
+    setUpgradeBusy(key);
+    setUpgradeError(null);
+    setUpgradeMessage(null);
+    setInstallError(null);
+    setInstallMessage(null);
+    setPlanFor(null);
+    setPlan(null);
+    setUpgradeFor(key);
+    setUpgradePlan(null);
+    setConfirmUpgrade(false);
+    try {
+      setUpgradePlan(await fetchModuleUpgradePlan(
+        activeProject.id,
+        entry.manifest.id,
+        entry.manifest.version,
+      ));
+    } catch (reason) {
+      setUpgradeError({
+        key,
+        message: reason instanceof Error ? reason.message : "Nie udało się przygotować aktualizacji.",
+      });
+    } finally {
+      setUpgradeBusy(null);
+    }
+  }
+
+  async function applyUpgrade(entry: ModuleCatalogEntry, selectedPlan: ModuleUpgradePlan) {
+    if (!activeProject || !onUpgrade || !confirmUpgrade) return;
+    const key = `${entry.manifest.id}@${entry.manifest.version}`;
+    setUpgradeBusy(key);
+    setUpgradeError(null);
+    setUpgradeMessage(null);
+    try {
+      await onUpgrade(entry.manifest.id, entry.manifest.version, selectedPlan.project_revision);
+      setUpgradeMessage({ key, message: "Moduł zaktualizowano w zapisanym szkicu projektu." });
+      setUpgradeFor(null);
+      setUpgradePlan(null);
+    } catch (reason) {
+      setUpgradeError({
+        key,
+        message: reason instanceof Error ? reason.message : "Nie udało się zaktualizować modułu.",
+      });
+    } finally {
+      setUpgradeBusy(null);
     }
   }
 
@@ -129,6 +215,42 @@ export function ModuleCatalogPanel({
       });
     } finally {
       setInstallBusy(null);
+    }
+  }
+
+  function openConfiguration(entry: ModuleCatalogEntry, pinned: BlueprintModule) {
+    const values = Object.fromEntries(
+      Object.entries(entry.manifest.configuration).map(([name, field]) => {
+        const current = pinned.configuration[name];
+        return [name, current === undefined ? (field.default === null ? "" : String(field.default)) : String(current)];
+      }),
+    );
+    setConfigurationDraft((current) => ({ ...current, [entry.manifest.id]: values }));
+    setConfigurationError(null);
+    setConfigurationMessage(null);
+    setConfigurationFor(`${entry.manifest.id}@${entry.manifest.version}`);
+  }
+
+  async function saveConfiguration(entry: ModuleCatalogEntry) {
+    if (!activeProject || !onConfigure) return;
+    const key = `${entry.manifest.id}@${entry.manifest.version}`;
+    setConfigurationBusy(key);
+    setConfigurationError(null);
+    setConfigurationMessage(null);
+    try {
+      const values = parseConfigurationDraft(
+        entry.manifest,
+        configurationDraft[entry.manifest.id] ?? {},
+      );
+      await onConfigure(entry.manifest.id, values, activeProject.revision);
+      setConfigurationMessage({ key, message: "Konfigurację zapisano jako nową rewizję szkicu." });
+    } catch (reason) {
+      setConfigurationError({
+        key,
+        message: reason instanceof Error ? reason.message : "Nie udało się zapisać konfiguracji.",
+      });
+    } finally {
+      setConfigurationBusy(null);
     }
   }
 
@@ -206,6 +328,13 @@ export function ModuleCatalogPanel({
                 const activePlan = planFor === key;
                 const pinned = installedModules.find((item) => item.id === manifest.id);
                 const alreadyInstalled = pinned?.version === manifest.version;
+                const isUpgradeCandidate = Boolean(
+                  pinned
+                  && !alreadyInstalled
+                  && newestVersionById.get(manifest.id) === manifest.version
+                  && compareVersions(manifest.version, pinned.version) > 0,
+                );
+                const activeUpgrade = upgradeFor === key;
                 const planModules = activePlan && plan
                   ? plan.install_order.map((reference) => modules.find(({ manifest: item }) =>
                     item.id === reference.id && item.version === reference.version,
@@ -315,6 +444,83 @@ export function ModuleCatalogPanel({
                         {installMessage?.key === key && <p className="bs-module-installed" role="status">{installMessage.message}</p>}
                       </div>
                     )}
+                    {pinned && isUpgradeCandidate && (
+                      <button
+                        type="button"
+                        className="bs-module-plan-button"
+                        disabled={!entry.installable || !canInstall || !activeProject || !onUpgrade || upgradeBusy === key}
+                        onClick={() => void showUpgradePlan(entry)}
+                      >
+                        {upgradeBusy === key
+                          ? upgradePlan ? "Aktualizuję…" : "Sprawdzam…"
+                          : activeUpgrade ? "Odśwież plan aktualizacji" : `Aktualizuj z ${pinned.version}`}
+                      </button>
+                    )}
+                    {activeUpgrade && upgradePlan && (
+                      <div className="bs-module-plan" aria-label="Plan aktualizacji modułu">
+                        <strong>Plan aktualizacji · {upgradePlan.upgrade.from_version} → {upgradePlan.upgrade.to_version}</strong>
+                        <small>Aktualizacja zapisze nową rewizję szkicu. Nie zmienia teraz baz danych, wydań ani wdrożeń; publikacja może wymagać osobnej migracji.</small>
+                        <UpgradeChangeList title="Dodane" changes={upgradePlan.upgrade.added} />
+                        <UpgradeChangeList title="Zmienione" changes={upgradePlan.upgrade.updated} />
+                        <UpgradeChangeList title="Usuwane" changes={upgradePlan.upgrade.removed} />
+                        <label className="bs-module-upgrade-confirm">
+                          <input
+                            type="checkbox"
+                            checked={confirmUpgrade}
+                            onChange={(event) => setConfirmUpgrade(event.target.checked)}
+                          />
+                          <span>Przejrzałem zakres i zatwierdzam aktualizację szkicu.</span>
+                        </label>
+                        <button
+                          type="button"
+                          className="bs-module-plan-button"
+                          disabled={!confirmUpgrade || !canInstall || upgradeBusy === key}
+                          onClick={() => void applyUpgrade(entry, upgradePlan)}
+                        >
+                          {upgradeBusy === key ? "Aktualizuję…" : "Zastosuj aktualizację"}
+                        </button>
+                      </div>
+                    )}
+                    {pinned?.version === manifest.version && Object.keys(manifest.configuration).length > 0 && (
+                      <>
+                        <button
+                          type="button"
+                          className="bs-module-plan-button"
+                          disabled={!canInstall || !activeProject || !onConfigure || configurationBusy === key}
+                          onClick={() => openConfiguration(entry, pinned)}
+                        >
+                          {configurationFor === key ? "Odśwież ustawienia" : "Konfiguruj moduł"}
+                        </button>
+                        {configurationFor === key && (
+                          <div className="bs-module-plan" aria-label="Konfiguracja przypiętego modułu">
+                            <strong>Ustawienia modułu</strong>
+                            <small>Wartości zapisują się w Blueprint. Moduł wykorzysta je w Runtime tylko wtedy, gdy ma jawnie zdefiniowaną obsługę tych ustawień.</small>
+                            <ConfigurationFields
+                              manifest={manifest}
+                              values={configurationDraft[manifest.id] ?? {}}
+                              onChange={(name, value) => updateConfigValue(manifest.id, name, value)}
+                            />
+                            <div className="bs-module-config-actions">
+                              <button type="button" className="bs-module-plan-button" onClick={() => setConfigurationFor(null)}>
+                                Anuluj
+                              </button>
+                              <button
+                                type="button"
+                                className="bs-module-plan-button"
+                                disabled={!canInstall || configurationBusy === key}
+                                onClick={() => void saveConfiguration(entry)}
+                              >
+                                {configurationBusy === key ? "Zapisuję…" : "Zapisz konfigurację"}
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    )}
+                    {configurationError?.key === key && <p className="bs-module-plan-error" role="alert">{configurationError.message}</p>}
+                    {configurationMessage?.key === key && <p className="bs-module-installed" role="status">{configurationMessage.message}</p>}
+                    {upgradeError?.key === key && <p className="bs-module-plan-error" role="alert">{upgradeError.message}</p>}
+                    {upgradeMessage?.key === key && <p className="bs-module-installed" role="status">{upgradeMessage.message}</p>}
                     {activePlan && planError?.key === key && (
                       <p className="bs-module-plan-error" role="alert">{planError.message}</p>
                     )}
@@ -334,6 +540,143 @@ export function ModuleCatalogPanel({
       [moduleId]: { ...current[moduleId], [name]: value },
     }));
   }
+}
+
+function ConfigurationFields({
+  manifest,
+  values,
+  onChange,
+}: {
+  manifest: ModuleManifest;
+  values: Record<string, string>;
+  onChange: (name: string, value: string) => void;
+}) {
+  return (
+    <fieldset className="bs-module-config">
+      <legend>Konfiguracja · {manifest.name}</legend>
+      {Object.entries(manifest.configuration).map(([name, field]) => {
+        const displayed = values[name] ?? (field.default === null ? "" : String(field.default));
+        return (
+          <label key={name}>
+            <span>{field.label}{field.required ? " *" : ""}</span>
+            {field.type === "enum" || field.type === "boolean" ? (
+              <select
+                value={displayed}
+                required={field.required}
+                onChange={(event) => onChange(name, event.target.value)}
+              >
+                <option value="">Wybierz…</option>
+                {(field.type === "enum" ? field.options : ["true", "false"]).map((option) => (
+                  <option key={option} value={option}>
+                    {field.type === "boolean" ? (option === "true" ? "Tak" : "Nie") : option}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                type={field.type === "date" ? "date" : field.type === "integer" || field.type === "decimal" ? "number" : "text"}
+                step={field.type === "decimal" ? "any" : undefined}
+                min={field.min ?? undefined}
+                max={field.max ?? undefined}
+                maxLength={field.max_length ?? undefined}
+                value={displayed}
+                required={field.required}
+                onChange={(event) => onChange(name, event.target.value)}
+              />
+            )}
+          </label>
+        );
+      })}
+    </fieldset>
+  );
+}
+
+function parseConfigurationDraft(
+  manifest: ModuleManifest,
+  draft: Record<string, string>,
+): Record<string, string | number | boolean | null> {
+  const values: Record<string, string | number | boolean | null> = {};
+  for (const [name, field] of Object.entries(manifest.configuration)) {
+    const raw = draft[name] ?? "";
+    if (raw === "") {
+      if (field.required && field.default === null) {
+        throw new Error(`Uzupełnij wymagane ustawienie: ${field.label}.`);
+      }
+      continue;
+    }
+    if (field.type === "boolean") values[name] = raw === "true";
+    else if (field.type === "integer" || field.type === "decimal") {
+      const number = Number(raw);
+      if (!Number.isFinite(number) || (field.type === "integer" && !Number.isInteger(number))) {
+        throw new Error(`Wartość ustawienia „${field.label}” musi być liczbą${field.type === "integer" ? " całkowitą" : ""}.`);
+      }
+      values[name] = number;
+    } else values[name] = raw;
+  }
+  return values;
+}
+
+function UpgradeChangeList({
+  title,
+  changes,
+}: {
+  title: string;
+  changes: Record<string, string[] | Array<{ name: string; added_fields: string[] }>>;
+}) {
+  const rows = Object.entries(changes).flatMap(([kind, values]) =>
+    values.map((value) => ({
+      kind,
+      value: typeof value === "string"
+        ? value
+        : `${value.name}${value.added_fields.length ? ` · nowe pola: ${value.added_fields.join(", ")}` : ""}`,
+    })),
+  );
+  return (
+    <div className="bs-module-upgrade-changes">
+      <strong>{title}</strong>
+      {rows.length === 0
+        ? <p>Brak</p>
+        : <ul>{rows.map((row) => <li key={`${row.kind}:${row.value}`}>{row.kind}: {row.value}</li>)}</ul>}
+    </div>
+  );
+}
+
+function compareVersions(left: string, right: string): number {
+  const parse = (value: string) => {
+    const buildIndex = value.indexOf("+");
+    const withoutBuild = buildIndex < 0 ? value : value.slice(0, buildIndex);
+    const prereleaseIndex = withoutBuild.indexOf("-");
+    const core = prereleaseIndex < 0 ? withoutBuild : withoutBuild.slice(0, prereleaseIndex);
+    const prerelease = prereleaseIndex < 0 ? null : withoutBuild.slice(prereleaseIndex + 1).split(".");
+    return { core: core.split(".").map(BigInt), prerelease };
+  };
+  const a = parse(left);
+  const b = parse(right);
+  for (let index = 0; index < 3; index += 1) {
+    const difference = a.core[index]! < b.core[index]! ? -1 : a.core[index]! > b.core[index]! ? 1 : 0;
+    if (difference) return difference;
+  }
+  if (a.prerelease === null || b.prerelease === null) {
+    return a.prerelease === b.prerelease ? 0 : a.prerelease === null ? 1 : -1;
+  }
+  for (let index = 0; index < Math.max(a.prerelease.length, b.prerelease.length); index += 1) {
+    const leftPart = a.prerelease[index];
+    const rightPart = b.prerelease[index];
+    if (leftPart === undefined || rightPart === undefined) {
+      return leftPart === rightPart ? 0 : leftPart === undefined ? -1 : 1;
+    }
+    if (leftPart === rightPart) continue;
+    const leftNumeric = /^\d+$/.test(leftPart);
+    const rightNumeric = /^\d+$/.test(rightPart);
+    if (leftNumeric && rightNumeric) {
+      const leftNumber = BigInt(leftPart);
+      const rightNumber = BigInt(rightPart);
+      return leftNumber < rightNumber ? -1 : 1;
+    }
+    if (leftNumeric !== rightNumeric) return leftNumeric ? -1 : 1;
+    return leftPart < rightPart ? -1 : 1;
+  }
+  return 0;
 }
 
 function iconFor(icon: string): string {

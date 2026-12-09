@@ -40,6 +40,7 @@ MODULE_VERSION = (
     rf"(?:-({_MODULE_PRERELEASE_IDENTIFIER}(?:\.{_MODULE_PRERELEASE_IDENTIFIER})*))?"
     r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$"
 )
+ModuleContributionId = Annotated[str, Field(pattern=IDENTIFIER, max_length=63)]
 MODULE_CONFIG_SECRET_PARTS = (
     "secret",
     "password",
@@ -154,6 +155,22 @@ class ApplicationTheme(StrictModel):
     logo_text: str = Field(default="", max_length=80)
 
 
+class BlueprintModuleContributions(StrictModel):
+    """Identifiers copied from one trusted manifest into this Blueprint."""
+
+    entities: list[ModuleContributionId] = Field(default_factory=list, max_length=100)
+    pages: list[ModuleContributionId] = Field(default_factory=list, max_length=100)
+    roles: list[ModuleContributionId] = Field(default_factory=list, max_length=50)
+    workflows: list[ModuleContributionId] = Field(default_factory=list, max_length=100)
+
+    @model_validator(mode="after")
+    def identifiers_are_unique(self) -> BlueprintModuleContributions:
+        for values in (self.entities, self.pages, self.roles, self.workflows):
+            if len(values) != len(set(values)):
+                raise ValueError("Spis wkładów modułu zawiera powtórzone identyfikatory.")
+        return self
+
+
 class BlueprintModule(StrictModel):
     """Immutable module pin stored in the Blueprint; Runtime does not load module code."""
 
@@ -163,6 +180,8 @@ class BlueprintModule(StrictModel):
     configuration: dict[str, str | int | float | bool | None] = Field(
         default_factory=dict, max_length=100
     )
+    # None denotes a legacy pin whose ownership is unknown. Do not infer it from names.
+    contributions: BlueprintModuleContributions | None = None
 
     @model_validator(mode="after")
     def reject_secret_configuration(self) -> BlueprintModule:
@@ -389,6 +408,35 @@ class Blueprint(StrictModel):
         module_ids = [module.id for module in self.modules]
         if len(module_ids) != len(set(module_ids)):
             raise ValueError("Blueprint nie może zawierać dwóch wersji tego samego modułu.")
+
+        owned: dict[str, dict[str, str]] = {
+            "entities": {},
+            "pages": {},
+            "roles": {},
+            "workflows": {},
+        }
+        existing: dict[str, set[str]] = {
+            "entities": {item.name for item in self.entities},
+            "pages": {item.id for item in self.pages},
+            "roles": {item.name for item in self.roles},
+            "workflows": {item.id for item in self.workflows},
+        }
+        for module in self.modules:
+            if module.contributions is None:
+                continue
+            for kind, identifiers in module.contributions.model_dump().items():
+                for identifier in identifiers:
+                    if identifier not in existing[kind]:
+                        raise ValueError(
+                            f"Moduł {module.id} wskazuje nieistniejący wkład {kind}: {identifier}."
+                        )
+                    previous_owner = owned[kind].get(identifier)
+                    if previous_owner is not None:
+                        raise ValueError(
+                            f"Wkład {kind} {identifier} jest przypisany jednocześnie do "
+                            f"modułów {previous_owner} i {module.id}."
+                        )
+                    owned[kind][identifier] = module.id
         return self
 
     def is_supported(self) -> bool:
