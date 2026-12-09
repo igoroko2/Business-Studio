@@ -35,10 +35,12 @@ describe("ModuleCatalogPanel project state boundary", () => {
       initialCatalog: catalog,
       activeProject: { id: "project-b", name: "Projekt B", revision: 4 },
     });
+    const noProject = ModuleCatalogPanel({ initialCatalog: catalog, activeProject: null });
 
     expect(projectA.type).toBe(projectB.type);
     expect(projectA.key).toBe("project:project-a");
     expect(projectB.key).toBe("project:project-b");
     expect(projectA.key).not.toBe(projectB.key);
+    expect(noProject.key).toBe("project:none");
   });
 });
