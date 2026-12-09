@@ -1200,20 +1200,12 @@ function ToolRail({
   onModeChange: (mode: BuilderMode) => void;
 }) {
   const tools = [
-<<<<<<< codex/stage-8-release-publishing-ui
-    { id: "pages" as const, label: "Builder", icon: "▦" },
-    { id: "data" as const, label: "Dane", icon: "◉" },
-    { id: "workflows" as const, label: "Workflow", icon: "⌘" },
-    { id: "permissions" as const, label: "Uprawnienia", icon: "♙" },
-    { id: "theme" as const, label: "Motyw", icon: "◐" },
-    { id: "releases" as const, label: "Wydania", icon: "⇧" },
-=======
     { id: "pages" as const, label: "Builder", icon: "builder" as const },
     { id: "data" as const, label: "Dane", icon: "data" as const },
     { id: "workflows" as const, label: "Workflow", icon: "workflow" as const },
     { id: "permissions" as const, label: "Uprawnienia", icon: "permissions" as const },
     { id: "theme" as const, label: "Motyw", icon: "theme" as const },
->>>>>>> main
+    { id: "releases" as const, label: "Wydania", icon: "file" as const },
   ];
   return (
     <nav className="bs-tool-rail" aria-label="Narzędzia projektu">
