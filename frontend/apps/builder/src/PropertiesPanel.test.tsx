@@ -21,7 +21,12 @@ describe("PropertiesPanel field picker", () => {
     const blueprint = emptyBlueprint();
     blueprint.entities = [{
       ...entity,
-      fields: [...entity.fields, { name: "aktywny", label: "Aktywny", type: "boolean" }, { name: "data", label: "Data", type: "date" }],
+      fields: [
+        ...entity.fields,
+        { name: "aktywny", label: "Aktywny", type: "boolean" },
+        { name: "data", label: "Data", type: "date" },
+        { name: "etap", label: "Etap", type: "enum", options: ["nowy", "aktywny"] },
+      ],
     }];
     blueprint.workflows = [
       {
@@ -68,7 +73,7 @@ describe("PropertiesPanel field picker", () => {
         node={{
           id: "form-klient",
           type: "form",
-          props: { entity: "klient", fields: ["nazwa", "wartosc", "aktywny", "data"], workflow_defaults: {} },
+          props: { entity: "klient", fields: ["nazwa", "wartosc", "aktywny", "data", "etap"], workflow_defaults: {} },
           children: [],
         }}
         responsiveViewport="desktop"
@@ -83,10 +88,12 @@ describe("PropertiesPanel field picker", () => {
     expect(markup).toContain('id="prop-workflow_defaults-wartosc-workflow"');
     expect(markup).toContain('id="prop-workflow_defaults-aktywny-workflow"');
     expect(markup).toContain('id="prop-workflow_defaults-data-workflow"');
+    expect(markup).toContain('id="prop-workflow_defaults-etap-workflow"');
     expect(markup).toContain("Domyślna nazwa");
     expect(markup).toContain("Domyślna kwota");
     expect(markup).toContain("Domyślny status");
     expect(markup).toContain("Domyślna data");
+    expect(markup).toContain("dokładnie odpowiada jednej z opcji pola");
     expect(markup).not.toContain("Wyłączony workflow");
   });
 
@@ -360,5 +367,48 @@ describe("PropertiesPanel field picker", () => {
     expect(markup).toContain("Włącza wyszukiwany wybór rekordu powiązanej encji w tabeli.");
     expect(markup).toContain("Wartość wybiera użytkownik w aplikacji.");
     expect(markup).not.toContain('id="prop-filter_value"');
+  });
+
+  it("shows record workflow bindings in the table data inspector", () => {
+    const blueprint = emptyBlueprint();
+    blueprint.entities = [entity];
+    blueprint.workflows = [{
+      id: "list_customers",
+      name: "Lista klientów",
+      trigger: { event: "manual" },
+      steps: [{ type: "query_records", entity: "klient", variable: "customers" }],
+      outputs: [{ name: "customers", label: "Klienci", value_type: "records", entity: "klient", fields: ["nazwa", "wartosc"] }],
+    }];
+    const markup = renderToStaticMarkup(
+      <PropertiesPanel
+        registry={createBuiltinRegistry()}
+        blueprint={blueprint}
+        node={{
+          id: "workflow-table",
+          type: "table",
+          props: {
+            data_source: "workflow_output",
+            workflow_id: "list_customers",
+            workflow_output: "customers",
+            entity: "klient",
+            columns: ["nazwa", "wartosc"],
+          },
+          children: [],
+        }}
+        responsiveViewport="desktop"
+        onResponsiveChange={() => undefined}
+        onChange={() => undefined}
+        onChangeMany={() => undefined}
+      />,
+    );
+
+    expect(markup).toContain('id="prop-data_source"');
+    expect(markup).toContain('<option value="workflow_output" selected="">Wynik workflow</option>');
+    expect(markup).toContain('id="prop-workflow_id"');
+    expect(markup).toContain("Lista klientów");
+    expect(markup).toContain('id="prop-workflow_output"');
+    expect(markup).toContain("Klienci · customers");
+    expect(markup).not.toContain('id="prop-entity"');
+    expect(markup).not.toContain("Encja źródłowa");
   });
 });
