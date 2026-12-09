@@ -83,6 +83,10 @@ import {
 const registry = createBuiltinRegistry();
 const reducer = createReducer(registry);
 
+function containsComponentType(root: import("@business-studio/renderer").ViewNode, type: string): boolean {
+  return root.type === type || (root.children ?? []).some((child) => containsComponentType(child, type));
+}
+
 export function Builder({ initial }: { initial?: Blueprint }) {
   const [state, dispatch] = useReducer(reducer, initial ?? emptyBlueprint(), initialState);
   const [baselineEntities, setBaselineEntities] = useState(initial?.entities ?? []);
@@ -1125,7 +1129,12 @@ export function Builder({ initial }: { initial?: Blueprint }) {
             <>
               <Pages state={state} dispatch={dispatch} />
               <h4>Biblioteka komponentów</h4>
-              <Palette registry={registry} onAdd={(t) => dispatch({ type: "addComponent", componentType: t })} disabled={!page} />
+              <Palette
+                registry={registry}
+                onAdd={(t) => dispatch({ type: "addComponent", componentType: t })}
+                disabled={!page}
+                disabledComponents={page && containsComponentType(page.root, "date_filter") ? ["date_filter"] : []}
+              />
               {page && (
                 <>
                   <h4>Drzewo strony</h4>
@@ -1359,7 +1368,10 @@ export function Builder({ initial }: { initial?: Blueprint }) {
                     return Boolean(target && registry.get(target.type)?.container && !isNodeLocked(parentId));
                   },
                   onDropComponent: (componentType, parentId) => {
-                    if (componentType !== "page" && registry.has(componentType) && !isNodeLocked(parentId)) {
+                    if (
+                      componentType !== "page" && registry.has(componentType) && !isNodeLocked(parentId) &&
+                      !(componentType === "date_filter" && containsComponentType(page.root, "date_filter"))
+                    ) {
                       dispatch({ type: "addComponent", componentType, parentId });
                     }
                   },

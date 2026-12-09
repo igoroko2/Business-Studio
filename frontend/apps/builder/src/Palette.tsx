@@ -7,6 +7,7 @@ interface Props {
   registry: ComponentRegistry;
   onAdd: (componentType: string) => void;
   disabled?: boolean;
+  disabledComponents?: readonly string[];
 }
 
 const componentInfo: Record<string, { category: string; icon: string; description: string }> = {
@@ -18,11 +19,12 @@ const componentInfo: Record<string, { category: string; icon: string; descriptio
   form: { category: "Dane", icon: "☷", description: "Formularz pól wybranej encji." },
   chart: { category: "Dane", icon: "▥", description: "Wykres danych z wybranej encji." },
   stat: { category: "Dane", icon: "↗", description: "Pojedynczy wskaźnik lub agregat." },
+  date_filter: { category: "Dane", icon: "▦", description: "Jedno pole wyboru zakresu dat dla wskaźników i wykresów na stronie." },
 };
 
 const categories = ["Wszystkie", "Układ", "Treść", "Dane", "Akcje"];
 
-export function Palette({ registry, onAdd, disabled }: Props) {
+export function Palette({ registry, onAdd, disabled, disabledComponents = [] }: Props) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("Wszystkie");
   const items = useMemo(() => registry.list().filter((component) => component.type !== "page"), [registry]);
@@ -60,14 +62,16 @@ export function Palette({ registry, onAdd, disabled }: Props) {
               <button
                 key={component.type}
                 type="button"
-                disabled={disabled}
-                draggable={!disabled}
+                disabled={disabled || disabledComponents.includes(component.type)}
+                draggable={!disabled && !disabledComponents.includes(component.type)}
                 onDragStart={(event) => {
                   event.dataTransfer.effectAllowed = "copy";
                   event.dataTransfer.setData("application/x-business-studio-component", component.type);
                 }}
                 onClick={() => onAdd(component.type)}
-                title={info.description}
+                title={disabledComponents.includes(component.type)
+                  ? `${info.description} Na stronie może być tylko jeden taki element.`
+                  : info.description}
                 aria-label={`Dodaj ${component.label}`}
               >
                 <span className="bs-palette-icon" aria-hidden="true">{info.icon}</span>

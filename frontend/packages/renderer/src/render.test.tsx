@@ -112,6 +112,23 @@ describe("layout rendered from Blueprint", () => {
     expect(html).toContain("Suma zamówień");
   });
 
+  it("renders an accessible page-wide date range control", () => {
+    const root: ViewNode = {
+      id: "orders-date-filter",
+      type: "date_filter",
+      props: { label: "Data zamówienia" },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView root={root} ctx={{ data: new SampleDataSource([]), entities: [], mode: "runtime" }} />,
+    );
+
+    expect(html).toContain('<fieldset class="bs-date-filter" aria-label="Data zamówienia">');
+    expect(html).toContain('aria-label="Data zamówienia: od"');
+    expect(html).toContain('aria-label="Data zamówienia: do"');
+    expect(html).toContain("Wyczyść zakres");
+  });
+
   it("renders the selected chart aggregation from the configured entity fields", () => {
     const root: ViewNode = {
       id: "average-chart",

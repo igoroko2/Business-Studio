@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Entity } from "./blueprint";
-import { aggregate, buildRelationLookupRequests, filterAnalyticsRecords, formatMetricValue, groupAggregate, groupSum, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, SampleDataSource, tableFilterConfig } from "./data";
+import { aggregate, buildRelationLookupRequests, filterAnalyticsRecords, formatMetricValue, groupAggregate, groupSum, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, SampleDataSource, tableFilterConfig, withGlobalDateRange } from "./data";
 
 const entities: Entity[] = [
   {
@@ -212,6 +212,23 @@ describe("filterAnalyticsRecords", () => {
     expect(filterAnalyticsRecords(records, [
       { field: "occurred_at", operator: "lt", value: "2026-03-01T08:30:00Z" },
     ])).toEqual([records[0]]);
+  });
+});
+
+describe("withGlobalDateRange", () => {
+  it("adds inclusive date bounds to a copy of the component filters", () => {
+    const filters = [{ field: "status", operator: "equals" as const, value: "open" }];
+    expect(withGlobalDateRange(filters, "created_at", { start: "2026-01-01", end: "2026-01-31" })).toEqual([
+      ...filters,
+      { field: "created_at", operator: "gte", value: "2026-01-01" },
+      { field: "created_at", operator: "lte", value: "2026-01-31" },
+    ]);
+    expect(withGlobalDateRange(filters, "created_at", { start: "2026-01-01", end: "" })).toEqual([
+      ...filters,
+      { field: "created_at", operator: "gte", value: "2026-01-01" },
+    ]);
+    expect(filters).toEqual([{ field: "status", operator: "equals", value: "open" }]);
+    expect(withGlobalDateRange(filters, undefined, { start: "2026-01-01", end: "2026-01-31" })).toEqual(filters);
   });
 });
 

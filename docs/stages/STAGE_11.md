@@ -46,7 +46,7 @@ Kryteria dla tej części:
 
 1. **11.2 Data Source Designer:** wizualne pola, relacje, filtrowanie, zakresy dat, sortowanie, parametry i agregacje; najpierw kontrakt bez SQL, następnie interfejs Buildera.
 2. **11.3 Metrics Engine:** procenty, trendy i porównania okresów z ustaloną precyzją walut, zaokrągleń i stref czasowych.
-3. **11.4 Dashboard Designer:** filtry globalne i synchronizacja komponentów na istniejącym Canvas.
+3. **11.4 Dashboard Designer:** dalsze globalne filtry i synchronizacja komponentów na istniejącym Canvas. Część 11.4a dostarcza pierwszy zakres dat dla KPI i wykresów.
 4. **11.5 Report Builder:** tabele, grupowania i raporty dziedzinowe z backendową autoryzacją.
 5. **11.6 Eksport i planowanie:** PDF/XLSX/CSV/druk, harmonogram, dostarczanie, historia i bezpieczne ponawianie.
 6. **11.7 Alerty i wydajność:** alerty przez Workflow, limity, indeksy i pomiary na danych syntetycznych.
@@ -90,7 +90,7 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Wyniki bazowe zachowują dokładny typ (`int` lub tekst dziesiętny). `change` jest dokładną różnicą dziesiętną; `change_percent` dzieli różnicę przez bezwzględną wartość poprzedniego okresu i zaokrągla do 2 miejsc metodą half-up. Dla poprzedniej wartości równej zero procent zmiany wynosi `null`.
 - Builderowy i Runtime UI komponent wskaźnika otrzymuje konfigurację porównania w części 11.3b; w Builder Canvas nadal pokazuje agregat przykładowych danych, a rzeczywisty trend renderuje Runtime.
 - Nadal nie ma formatów walut ani ustawień lokalizowanych; wartości KPI i wykresów są prezentowane bez symbolu waluty i grupowania tysięcy.
-- PR #86 jest otwarty i gotowy do przeglądu, oparty na scalonych PR #84 i #85. GitHub CI i PostgreSQL CI: **5/5**. Lokalnie pełny backend: **447 passed, 6 skipped**, Ruff, `pip check` i `git diff --check` zaliczone; pominięte testy wymagają lokalnego PostgreSQL.
+- PR #86 został scalony do `main` przed #87. GitHub CI i PostgreSQL CI: **5/5**. Lokalnie pełny backend: **447 passed, 6 skipped**, Ruff, `pip check` i `git diff --check` zaliczone; pominięte testy wymagają lokalnego PostgreSQL.
 - Nie wykonano testu wizualnego w przeglądarce ani na Raspberry Pi.
 
 ## 11.3b — konfiguracja i prezentacja porównania KPI (PR #87)
@@ -100,6 +100,17 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Runtime korzysta z endpointu porównania, pokazuje bieżącą wartość, trend procentowy, poprzedni okres i czytelny stan błędu/ładowania. Request można anulować przy zmianie komponentu lub konfiguracji.
 - Formatter KPI i etykiet wykresów zachowuje wartości dziesiętne jako tekst, aby nie zgubić precyzji dużych liczb. Wartości osi wykresu nadal są rzutowane na `Number` do geometrii SVG i są przybliżone; etykiety zachowują tekst zwrócony przez serwer.
 - Lokalna weryfikacja podetapu: pełny backend **453 passed, 6 skipped**; pełny Vitest **281 passed**; TypeScript czterech projektów; buildy Buildera i Runtime UI; Ruff i `git diff --check` zaliczone. Sześć pominiętych testów wymaga PostgreSQL. Uwaga: zastane lokalne `node_modules` nie odpowiadają `package-lock.json` (lokalnie Vite 5.4.11/Vitest 2.1.8, lockfile Vite 8.4.2/Vitest 5.1.2), więc frontendowe wyniki lokalne są orientacyjne; autorytatywna weryfikacja wersji lockfile jest w GitHub CI.
-- PR #87 został utworzony na bazie PR #86. GitHub CI i PostgreSQL CI przeszły **5/5** dla commita `f86ff07`, włącznie z zależnościami zapisanymi w lockfile. Nie wykonano merge; PR #86 pozostaje wcześniejszą zależnością.
+- PR #87 został scalony do `main` po PR #86. GitHub CI i PostgreSQL CI przeszły **5/5** dla commita `f86ff07`, włącznie z zależnościami zapisanymi w lockfile.
 - Pozostałe limity formatu walut i odbiór wizualny są niezrealizowane.
 - Nie wykonano odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.
+
+## 11.4a — globalny zakres dat dla KPI i wykresów
+
+- Nowy komponent `date_filter` udostępnia na stronie dostępne pola „Od” i „Do” oraz czyszczenie zakresu. Na jednej stronie może istnieć najwyżej jeden taki komponent.
+- KPI i wykresy mogą wskazać własne pole typu `date` jako `global_date_field`. Zakres działa łącznie z istniejącymi filtrami analitycznymi i jest włączny; niewypełniona granica nie dodaje warunku. Nie jest wymagany kod ani SQL.
+- Runtime przekazuje zakres przez istniejący typed Analytics API, które nadal egzekwuje READ i zakres `own`. Filtr dotyczy tylko komponentów jawnie powiązanych z polem daty; nie filtruje samoczynnie wszystkich komponentów na stronie.
+- Blueprint waliduje obecność pojedynczego filtra, typ pola, zgodność encji i źródła danych. Komponenty workflow nie obsługują tego powiązania. Stat nie może używać tego samego pola jednocześnie do zakresu globalnego i porównania okresu.
+- Istniejący limit API to 12 filtrów; przy powiązaniu globalnego zakresu Builder ogranicza ręczne filtry komponentu do 10, aby zostawić dwa miejsca dla granic dat.
+- Zakres tego przyrostu obejmuje wyłącznie pola `date`, nie `datetime`. Nie ma jeszcze globalnego filtrowania po innych wymiarach ani wspólnych filtrów wybierających encje, statusy czy użytkowników.
+- Weryfikacja lokalna: pełny backend **456 passed, 6 skipped** (lokalne testy PostgreSQL pominięte bez `TEST_DATABASE_URL`); pełny Vitest **286 passed** w 40 plikach; Ruff, TypeScript Buildera i pozostałych projektów oraz `git diff --check` zaliczone. Zostały ostrzeżenia deprecacyjne OpenTelemetry i Starlette/httpx.
+- Lokalne frontendowe zależności nie odpowiadają `package-lock.json` (lokalnie Vite 5.4.11/Vitest 2.1.8, lockfile Vite 8.4.2/Vitest 5.1.2), dlatego weryfikacją wersji lockfile będzie CI. Testy wizualne w przeglądarce i Raspberry Pi nie zostały wykonane.

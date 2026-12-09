@@ -94,6 +94,7 @@ function workflowRecordBindingProps(
       value_field: valueField,
       aggregate: valueField ? "sum" : "count",
       analytics_filters: [],
+      global_date_field: undefined,
     };
   }
   return undefined;
@@ -147,6 +148,10 @@ function usesWorkflowOutput(node: ViewNode): boolean {
   );
 }
 
+function containsNodeType(root: ViewNode | undefined, type: string): boolean {
+  return Boolean(root && (root.type === type || (root.children ?? []).some((child) => containsNodeType(child, type))));
+}
+
 function PropEditor({
   name,
   def,
@@ -173,6 +178,7 @@ function PropEditor({
         id={id}
         fields={componentFieldOptions(blueprint, node, ANALYTICS_FILTER_FIELD_TYPES)}
         filters={readAnalyticsFilters(value)}
+        maxFilters={node.props?.global_date_field ? 10 : 12}
         onChange={(filters) => onChange(name, filters)}
       />
     );
@@ -537,6 +543,14 @@ function PropEditor({
             </div>
           );
         }
+        if ((node.type === "stat" || node.type === "chart") && name === "global_date_field" && fields.length === 0) {
+          return (
+            <div className="bs-prop" role="status">
+              <span>{def.label}</span>
+              <small>Dodaj do encji pole typu Data, aby wiązać ten komponent z globalnym zakresem.</small>
+            </div>
+          );
+        }
         return (
           <SearchableFieldBinding
             key={`${node.id}:${node.props?.entity ?? ""}:${name}`}
@@ -568,6 +582,7 @@ function PropEditor({
                 onChangeMany({
                   ...(entity ? getEntityBindingDefaults(node.type, entity) : clearedEntityBindings(node.type)),
                   ...(node.type === "chart" ? { analytics_filters: [] } : {}),
+                  ...(node.type === "chart" || node.type === "stat" ? { global_date_field: undefined } : {}),
                   ...(node.type === "form" ? { workflow_defaults: {} } : {}),
                 });
               } else if (node.type === "chart" && name === "aggregate") {
@@ -581,12 +596,14 @@ function PropEditor({
               } else if (node.type === "chart" && name === "data_source") {
                 onChangeMany({
                   data_source: nextValue,
-                  ...(nextValue === "workflow_output" ? { analytics_filters: [] } : {}),
+                  ...(nextValue === "workflow_output" ? { analytics_filters: [], global_date_field: undefined } : {}),
                 });
               } else if (node.type === "stat" && name === "value_source") {
                 onChangeMany({
                   value_source: nextValue,
-                  ...(nextValue === "workflow_output" ? { analytics_filters: [], comparison_enabled: false } : {}),
+                  ...(nextValue === "workflow_output"
+                    ? { analytics_filters: [], comparison_enabled: false, global_date_field: undefined }
+                    : {}),
                 });
               } else if (node.type === "button" && name === "workflow_id") {
                 onChangeMany({ workflow_id: nextValue || undefined, workflow_bindings: {} });
@@ -803,10 +820,11 @@ function TableFilterValueEditor({ id, field, value, onChange }: {
   );
 }
 
-function AnalyticsFiltersEditor({ id, fields, filters, onChange }: {
+function AnalyticsFiltersEditor({ id, fields, filters, maxFilters, onChange }: {
   id: string;
   fields: EntityField[];
   filters: AnalyticsFilter[];
+  maxFilters: number;
   onChange: (filters: AnalyticsFilter[]) => void;
 }) {
   const operatorLabels: Record<AnalyticsFilterOperator, string> = {
@@ -822,7 +840,7 @@ function AnalyticsFiltersEditor({ id, fields, filters, onChange }: {
   };
   const addFilter = () => {
     const field = fields[0];
-    if (!field || filters.length >= 12) return;
+    if (!field || filters.length >= maxFilters) return;
     onChange([...filters, {
       field: field.name,
       operator: analyticsFilterOperators(field)[0] ?? "equals",
@@ -834,6 +852,7 @@ function AnalyticsFiltersEditor({ id, fields, filters, onChange }: {
     <fieldset className="bs-prop bs-analytics-filters" aria-labelledby={`${id}-legend`}>
       <legend id={`${id}-legend`}>Filtry danych</legend>
       <small>Warunki łączą się przez „i”. Wskaźnik lub wykres pokaże tylko pasujące rekordy.</small>
+      {maxFilters < 12 && <small>Globalny zakres dat może dodać do dwóch warunków; dostępny limit filtrów ręcznych wynosi {maxFilters}.</small>}
       {filters.length === 0 ? (
         <p className="bs-field-list-empty">Nie dodano filtrów.</p>
       ) : (
@@ -901,8 +920,8 @@ function AnalyticsFiltersEditor({ id, fields, filters, onChange }: {
           })}
         </ol>
       )}
-      <button type="button" disabled={fields.length === 0 || filters.length >= 12} onClick={addFilter}>
-        Dodaj warunek {filters.length >= 12 ? "(limit 12)" : ""}
+      <button type="button" disabled={fields.length === 0 || filters.length >= maxFilters} onClick={addFilter}>
+        Dodaj warunek {filters.length >= maxFilters ? `(limit ${maxFilters})` : ""}
       </button>
       {fields.length === 0 && (
         <small>Wybierz encję z polem tekstowym, liczbowym, logicznym, datą lub datą i czasem.</small>
@@ -1114,6 +1133,10 @@ export function PropertiesPanel({
         (node.type === "stat" && node.props?.value_source !== "workflow_output") ||
         (node.type === "chart" && node.props?.data_source !== "workflow_output")
       )) &&
+      (name !== "global_date_field" || (
+        (node.type === "stat" && node.props?.value_source !== "workflow_output") ||
+        (node.type === "chart" && node.props?.data_source !== "workflow_output")
+      )) &&
       (!name.startsWith("comparison_") || (
         node.type === "stat" &&
         node.props?.value_source !== "workflow_output" &&
@@ -1163,6 +1186,18 @@ export function PropertiesPanel({
           Przycisk może uruchomić aktywny workflow ręczny. Runtime i backend sprawdzają uprawnienia roli przed wykonaniem.
         </p>
       )}
+      {node.type === "date_filter" && (
+        <p className="bs-feature-note" role="note">
+          Na stronie może być jeden taki filtr. Wskaźniki i wykresy korzystają z niego po wskazaniu pola typu Data w ustawieniu „Pole globalnego zakresu dat”.
+        </p>
+      )}
+      {(node.type === "stat" || node.type === "chart") &&
+        typeof node.props?.global_date_field === "string" && node.props.global_date_field &&
+        pageRoot && !containsNodeType(pageRoot, "date_filter") && (
+          <p className="bs-feature-note" role="alert">
+            Dodaj komponent „Zakres dat” do tej strony, aby powiązanie pola daty mogło działać.
+          </p>
+        )}
       {entries.length === 0 && <small>Ten komponent nie ma właściwości.</small>}
       <div className="bs-inspector-tabs" role="tablist" aria-label="Sekcje właściwości">
         {availableSections.map((section) => (

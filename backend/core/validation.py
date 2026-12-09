@@ -49,6 +49,12 @@ from core.tags import normalize_tags
 _REPEAT_OPS = {"MAX_REPEAT", "MIN_REPEAT", "POSSESSIVE_REPEAT"}
 
 
+def _iter_view_nodes(root: ViewNode):
+    yield root
+    for child in root.children:
+        yield from _iter_view_nodes(child)
+
+
 def has_nested_quantifier(pattern: str) -> bool:
     """Wykrywa powtórzenie wewnątrz powtórzenia (np. (a+)+), typowe źródło ReDoS."""
     try:
@@ -360,6 +366,14 @@ class Validator:
                     where,
                     f"Ścieżka {page.path!r} jest zarezerwowana przez endpointy Studio/Runtime.",
                 )
+            date_filter_count = sum(
+                node.type == "date_filter" for node in _iter_view_nodes(page.root)
+            )
+            if date_filter_count > 1:
+                self._error(
+                    f"{where}.root",
+                    "Strona może zawierać tylko jeden globalny komponent zakresu dat.",
+                )
             self._check_node(page.root, f"{where}.root", seen_ids=set(), page_root=page.root)
 
         pages_by_id = {page.id: page for page in self.bp.pages}
@@ -506,7 +520,7 @@ class Validator:
                 ):
                     self._error(prop_where, "Wskaż aktywny workflow z wyzwalaczem ręcznym.")
 
-        self._check_component_rules(node, entity, where)
+        self._check_component_rules(node, entity, where, page_root)
 
     def _check_workflow_bindings(
         self,
@@ -727,7 +741,9 @@ class Validator:
                         allowed = ", ".join(allowed_types)
                         self._error(where, f"Pole {name!r} musi mieć jeden z typów: {allowed}.")
 
-    def _check_component_rules(self, node: ViewNode, entity: Entity | None, where: str) -> None:
+    def _check_component_rules(
+        self, node: ViewNode, entity: Entity | None, where: str, page_root: ViewNode
+    ) -> None:
         """Reguły zależne od konkretnego komponentu."""
         if node.type in {"table", "form", "chart"} and "entity" not in node.props:
             self._error(where, f"Komponent {node.type!r} wymaga wskazania encji.")
@@ -882,6 +898,35 @@ class Validator:
                     "Pola tagów nie można użyć do sortowania tabeli.",
                 )
 
+        global_date_field = node.props.get("global_date_field")
+        if (
+            node.type in {"stat", "chart"}
+            and isinstance(global_date_field, str)
+            and global_date_field
+        ):
+            if (
+                (node.type == "stat" and node.props.get("value_source") == "workflow_output")
+                or (node.type == "chart" and node.props.get("data_source") == "workflow_output")
+            ):
+                self._error(
+                    f"{where}.global_date_field",
+                    "Globalny zakres dat wymaga źródła danych wskazującego encję.",
+                )
+            elif not any(item.type == "date_filter" for item in _iter_view_nodes(page_root)):
+                self._error(
+                    f"{where}.global_date_field",
+                    "Dodaj na stronie komponent „Zakres dat”, aby użyć globalnego zakresu.",
+                )
+            if (
+                node.type == "stat"
+                and node.props.get("comparison_enabled") is True
+                and node.props.get("comparison_date_field") == global_date_field
+            ):
+                self._error(
+                    f"{where}.global_date_field",
+                    "Globalny zakres i porównanie okresów nie mogą używać tego samego pola daty.",
+                )
+
         if node.type == "stat":
             aggregate = node.props.get("aggregate", "count")
             if aggregate != "count":
@@ -963,8 +1008,15 @@ class Validator:
         if not isinstance(value, list):
             self._error(where, "Filtry analityczne muszą być listą warunków.")
             return
-        if len(value) > 12:
-            self._error(where, "Można dodać najwyżej 12 filtrów analitycznych.")
+        max_filters = 10 if node.props.get("global_date_field") else 12
+        if len(value) > max_filters:
+            self._error(
+                where,
+                "Można dodać najwyżej 10 filtrów ręcznych, gdy komponent korzysta "
+                "z globalnego zakresu dat."
+                if max_filters == 10
+                else "Można dodać najwyżej 12 filtrów analitycznych.",
+            )
             return
         try:
             total_length = sum(

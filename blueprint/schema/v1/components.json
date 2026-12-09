@@ -154,7 +154,7 @@
         },
         "value_field": { "type": "field", "label": "Pole wartości", "field_types": ["integer", "decimal"] },
         "analytics_filters": { "type": "analytics_filters", "label": "Filtry danych", "group": "Dane" },
-        "analytics_filters": { "type": "analytics_filters", "label": "Filtry danych", "group": "Dane" }
+        "global_date_field": { "type": "field", "label": "Pole globalnego zakresu dat", "group": "Dane", "field_types": ["date"] }
       }
     },
     {
@@ -181,6 +181,7 @@
         },
         "value_field": { "type": "field", "label": "Pole wartości" },
         "analytics_filters": { "type": "analytics_filters", "label": "Filtry danych", "group": "Dane" },
+        "global_date_field": { "type": "field", "label": "Pole globalnego zakresu dat", "group": "Dane", "field_types": ["date"] },
         "comparison_enabled": {
           "type": "boolean",
           "label": "Porównaj z poprzednim okresem",
@@ -207,6 +208,14 @@
           "group": "Porównanie",
           "default": "UTC"
         }
+      }
+    },
+    {
+      "type": "date_filter",
+      "label": "Zakres dat",
+      "container": false,
+      "props": {
+        "label": { "type": "string", "label": "Tytuł", "group": "Ogólne", "default": "Zakres dat" }
       }
     }
   ]
