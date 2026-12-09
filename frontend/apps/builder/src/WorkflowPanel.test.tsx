@@ -132,6 +132,40 @@ describe("WorkflowPanel visual configuration", () => {
     expect(markup).not.toContain("Konfiguracja kroku");
   });
 
+  it("configures an inbound webhook with declared fields and a selected execution role", () => {
+    const markup = renderToStaticMarkup(
+      <WorkflowPanel
+        workflows={[{
+          id: "customer_created",
+          name: "Nowy klient z API",
+          trigger: {
+            event: "webhook",
+            webhook_id: "customer_created",
+            parameters: [{ name: "customer_name", label: "Nazwa klienta", type: "text" }],
+          },
+          run_as_role: "operator",
+          steps: [{
+            type: "create_record",
+            entity: "customer",
+            values: { name: { ref: "trigger.params.customer_name" } },
+          }],
+        }]}
+        entities={entities}
+        roles={[{ name: "operator", label: "Operator" }]}
+        previewId={null}
+        previewKey=""
+        previewCurrent={false}
+        onChange={() => undefined}
+      />,
+    );
+
+    expect(markup).toContain("Webhook przychodzący");
+    expect(markup).toContain("ID webhooka");
+    expect(markup).toContain("Pola wejściowe webhooka");
+    expect(markup).toContain("Klucz HMAC konfiguruje administrator serwera");
+    expect(markup).toContain('value="operator"');
+  });
+
   it("preserves legacy integration steps and explains that their provider is not registered", () => {
     const markup = renderToStaticMarkup(
       <WorkflowPanel

@@ -216,6 +216,26 @@ def test_deployment_mounts_production_integration_secrets_outside_immutable_rele
 ):
     manager, document, private_key, payload, _commands = deployment_manager
     with_integration = blueprint_with_rest_call(manager, document)
+    with_integration["workflows"].append(
+        {
+            "id": "receive_hook",
+            "name": "Przyjmij webhook",
+            "enabled": True,
+            "trigger": {
+                "event": "webhook",
+                "webhook_id": "incoming",
+                "parameters": [{"name": "nazwa", "label": "Nazwa", "type": "text"}],
+            },
+            "run_as_role": "admin",
+            "steps": [
+                {
+                    "type": "create_record",
+                    "entity": "klient",
+                    "values": {"nazwa": {"ref": "trigger.params.nazwa"}},
+                }
+            ],
+        }
+    )
     app_id, created = make_app(manager, with_integration)
     payload["installation_id"] = created["installation_id"]
     payload["app_id"] = app_id
@@ -260,9 +280,15 @@ def test_deployment_mounts_production_integration_secrets_outside_immutable_rele
     }
     assert "BUSINESS_STUDIO_INTEGRATION_SECRETS_FILE: /config/integration-secrets.json" in compose
     assert "/config/integration-secrets.json:ro" in compose
+    assert "/config/webhook-secrets.json:ro" in compose
     assert secret not in compose
     assert secret not in runtime_configs[0].read_text(encoding="utf-8")
     assert secret not in json.dumps(deployment)
+    if os.name != "nt":
+        webhook_secrets = manager.root / "apps" / app_id / "webhook-secrets.json"
+        assert webhook_secrets.stat().st_mode & 0o777 == 0o640
+        assert f"      - {secrets_file.stat().st_gid}" in compose
+        assert f"      - {webhook_secrets.stat().st_gid}" in compose
 
 
 def test_deployment_refuses_integration_blueprint_without_runtime_connections(
@@ -311,6 +337,13 @@ def test_deployment_stages_candidate_and_leaves_old_runtime_active_on_failed_hea
     compose = Path(first["compose_path"]).read_text(encoding="utf-8")
     assert "image: postgres:16" in compose
     assert "deploy/Dockerfile.runtime" in compose
+    assert "BUSINESS_STUDIO_WEBHOOK_SECRETS_FILE: /config/webhook-secrets.json" in compose
+    assert ":/config/webhook-secrets.json:ro" in compose
+    if os.name != "nt":
+        webhook_secrets = Path(first["compose_path"]).parents[2] / "webhook-secrets.json"
+        assert webhook_secrets.stat().st_mode & 0o777 == 0o640
+        assert "group_add:" in compose
+        assert f"      - {webhook_secrets.stat().st_gid}" in compose
     assert f"business-studio-{first['project_name']}-postgres" in compose
     runtime_configs = list(Path(first["compose_path"]).parent.glob("runtime-*.json"))
     assert len(runtime_configs) == 1

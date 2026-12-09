@@ -24,6 +24,11 @@ describe("workflow reference options", () => {
       event: "manual",
       parameters: [{ name: "customer_name", label: "Nazwa klienta", type: "text" }],
     }, entities, [])).toEqual(["trigger.event", "trigger.params.customer_name"]);
+    expect(workflowReferencesForStep({
+      event: "webhook",
+      webhook_id: "customer_created",
+      parameters: [{ name: "customer_name", label: "Nazwa klienta", type: "text" }],
+    }, entities, [])).toEqual(["trigger.event", "trigger.params.customer_name"]);
   });
 
   it("offers variables guaranteed by earlier steps across conditional paths", () => {
