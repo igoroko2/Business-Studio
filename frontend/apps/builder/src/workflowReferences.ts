@@ -95,6 +95,65 @@ export function collectWorkflowScalarOutputNames(steps: WorkflowStep[]): string[
   return collectWorkflowVariableNames(steps).filter((name) => !nonScalar.has(name));
 }
 
+export interface WorkflowRecordOutputCandidate {
+  name: string;
+  entity: string;
+}
+
+function collectQueryRecordSources(steps: WorkflowStep[], insideLoop = false): Map<string, Set<string>> {
+  const sources = new Map<string, Set<string>>();
+  const add = (name: string, entity: string) => {
+    const entities = sources.get(name) ?? new Set<string>();
+    entities.add(entity);
+    sources.set(name, entities);
+  };
+  for (const step of steps) {
+    switch (step.type) {
+      case "query_records":
+        add(step.variable, insideLoop ? "" : step.entity);
+        break;
+      case "integration_call":
+        if (step.result_variable) add(step.result_variable, "");
+        break;
+      case "set_variable":
+        add(step.name, "");
+        break;
+      case "for_each":
+        add(step.item_variable, "");
+        for (const [name, entities] of collectQueryRecordSources(step.steps, true)) {
+          for (const entity of entities) add(name, entity);
+        }
+        break;
+      case "branch":
+        for (const branch of [step.then_steps, step.else_steps]) {
+          for (const [name, entities] of collectQueryRecordSources(branch, insideLoop)) {
+            for (const entity of entities) add(name, entity);
+          }
+        }
+        break;
+      case "try_catch":
+        for (const branch of [step.try_steps, step.catch_steps]) {
+          for (const [name, entities] of collectQueryRecordSources(branch, insideLoop)) {
+            for (const entity of entities) add(name, entity);
+          }
+        }
+        break;
+      case "create_record":
+      case "update_record":
+      case "delete_record":
+        break;
+    }
+  }
+  return sources;
+}
+
+export function collectWorkflowRecordOutputCandidates(steps: WorkflowStep[]): WorkflowRecordOutputCandidate[] {
+  const guaranteed = new Set(collectWorkflowVariableNames(steps));
+  return [...collectQueryRecordSources(steps)]
+    .filter(([name, entities]) => guaranteed.has(name) && entities.size === 1 && !entities.has(""))
+    .map(([name, entities]) => ({ name, entity: [...entities][0]! }));
+}
+
 export function workflowTriggerReferences(trigger: WorkflowTrigger, entities: Entity[]): string[] {
   const references = ["trigger.event"];
   if (trigger.event === "manual") {

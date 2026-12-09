@@ -136,6 +136,41 @@ describe("schema removal safeguards", () => {
     expect(plan.references).toContain("Strona Zlecenia · table (orders-table) · sort_field");
   });
 
+  it("keeps workflow parameter source fields visible to the schema deletion guard", () => {
+    const bindingConsumers: Pick<Blueprint, "pages" | "roles" | "workflows"> = {
+      pages: [{
+        id: "customer-page",
+        title: "Klienci",
+        path: "/klienci",
+        root: {
+          id: "customer-page-root",
+          type: "page",
+          children: [
+            { id: "customer-form", type: "form", props: { entity: "klient", fields: [] } },
+            {
+              id: "run-workflow",
+              type: "button",
+              props: {
+                workflow_bindings: {
+                  customer_name: { form_id: "customer-form", field: "email" },
+                },
+              },
+            },
+          ],
+        },
+      }],
+      roles: [],
+      workflows: [],
+    };
+
+    const plan = planFieldRemoval("klient", 1, [client], [client], bindingConsumers);
+
+    expect(plan.canConfirm).toBe(false);
+    expect(plan.references).toContain(
+      "Strona Klienci · button (run-workflow) · workflow_bindings.customer_name",
+    );
+  });
+
   it("follows query and loop variables to find workflow field references", () => {
     const plan = planFieldRemoval("klient", 0, [client, order], [client, order], queryLoopConsumers);
     expect(plan.canConfirm).toBe(false);

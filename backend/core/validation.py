@@ -141,6 +141,33 @@ def _workflow_non_scalar_variables(
     return non_scalar
 
 
+def _workflow_query_record_entities(steps: list[WorkflowStep]) -> dict[str, set[str]]:
+    """Map variables assigned directly from query_records to their possible entities."""
+    sources: dict[str, set[str]] = {}
+    for step in steps:
+        if isinstance(step, QueryRecordsStep):
+            sources.setdefault(step.variable, set()).add(step.entity)
+        elif isinstance(step, IntegrationCallStep) and step.result_variable:
+            sources.setdefault(step.result_variable, set()).add("")
+        elif isinstance(step, SetVariableStep):
+            # A reassignment could replace a collection with an arbitrary scalar or object.
+            sources.setdefault(step.name, set()).add("")
+        elif isinstance(step, ForEachStep):
+            sources.setdefault(step.item_variable, set()).add("")
+            nested = _workflow_query_record_entities(step.steps)
+            for name, entities in nested.items():
+                sources.setdefault(name, set()).update(entities)
+        elif isinstance(step, BranchStep):
+            for branch in (step.then_steps, step.else_steps):
+                for name, entities in _workflow_query_record_entities(branch).items():
+                    sources.setdefault(name, set()).update(entities)
+        elif isinstance(step, TryCatchStep):
+            for branch in (step.try_steps, step.catch_steps):
+                for name, entities in _workflow_query_record_entities(branch).items():
+                    sources.setdefault(name, set()).update(entities)
+    return sources
+
+
 Severity = Literal["error", "warning"]
 
 # Agregaty, które wymagają pola liczbowego ("count" działa bez pola).
@@ -310,7 +337,7 @@ class Validator:
                     where,
                     f"Ścieżka {page.path!r} jest zarezerwowana przez endpointy Studio/Runtime.",
                 )
-            self._check_node(page.root, f"{where}.root", seen_ids=set())
+            self._check_node(page.root, f"{where}.root", seen_ids=set(), page_root=page.root)
 
         pages_by_id = {page.id: page for page in self.bp.pages}
         for index, page in enumerate(self.bp.pages):
@@ -359,7 +386,13 @@ class Validator:
         if self.bp.entities and not self.bp.pages:
             self._warn("pages", "Aplikacja ma encje, ale nie ma żadnej strony.")
 
-    def _check_node(self, node: ViewNode, where: str, seen_ids: set[str]) -> None:
+    def _check_node(
+        self,
+        node: ViewNode,
+        where: str,
+        seen_ids: set[str],
+        page_root: ViewNode,
+    ) -> None:
         if node.id in seen_ids:
             self._error(where, f"Identyfikator węzła {node.id!r} powtarza się na tej stronie.")
         seen_ids.add(node.id)
@@ -381,12 +414,12 @@ class Validator:
                 f"Komponent {node.type!r} nie może zawierać innych komponentów.",
             )
 
-        self._check_props(node, definition, where)
+        self._check_props(node, definition, where, page_root)
 
         for i, child in enumerate(node.children):
-            self._check_node(child, f"{where}.children[{i}]:{child.id}", seen_ids)
+            self._check_node(child, f"{where}.children[{i}]:{child.id}", seen_ids, page_root)
 
-    def _check_props(self, node: ViewNode, definition, where: str) -> None:
+    def _check_props(self, node: ViewNode, definition, where: str, page_root: ViewNode) -> None:
         for name in node.props:
             if name not in definition.props:
                 self._error(where, f"Komponent {node.type!r} nie ma właściwości {name!r}.")
@@ -437,6 +470,8 @@ class Validator:
                 )
             elif prop.type == "workflow_defaults":
                 self._check_workflow_defaults(value, node, entity, prop_where)
+            elif prop.type == "workflow_bindings":
+                self._check_workflow_bindings(value, node, page_root, prop_where)
             elif prop.type == "workflow":
                 if not isinstance(value, str):
                     self._error(prop_where, "Identyfikator workflow musi być tekstem.")
@@ -447,6 +482,104 @@ class Validator:
                     self._error(prop_where, "Wskaż aktywny workflow z wyzwalaczem ręcznym.")
 
         self._check_component_rules(node, entity, where)
+
+    def _check_workflow_bindings(
+        self,
+        value: object,
+        node: ViewNode,
+        page_root: ViewNode,
+        where: str,
+    ) -> None:
+        """Validate manual workflow parameters bound to fields in forms on this page."""
+        if node.type != "button":
+            self._error(where, "Powiązania parametrów workflow dotyczą tylko przycisku.")
+            return
+        if not isinstance(value, dict):
+            self._error(
+                where,
+                "Powiązania parametrów muszą być mapą nazw parametrów na pola formularzy.",
+            )
+            return
+        if len(value) > 25:
+            self._error(where, "Przycisk może mieć najwyżej 25 powiązań parametrów.")
+            return
+        if node.props.get("action") != "run_workflow":
+            if value:
+                self._error(where, "Powiązania wymagają akcji uruchomienia workflow.")
+            return
+
+        workflow_id = node.props.get("workflow_id")
+        workflow = next(
+            (item for item in self.bp.workflows if item.id == workflow_id), None
+        ) if isinstance(workflow_id, str) else None
+        if workflow is None or not workflow.enabled or workflow.trigger.event != "manual":
+            if value:
+                self._error(
+                    where,
+                    "Powiązania wymagają aktywnego workflow ręcznego przypisanego do przycisku.",
+                )
+            return
+        parameters = {parameter.name: parameter for parameter in workflow.trigger.parameters}
+        forms: dict[str, ViewNode] = {}
+
+        def collect_forms(current: ViewNode) -> None:
+            if current.type == "form":
+                forms[current.id] = current
+            for child in current.children:
+                collect_forms(child)
+
+        collect_forms(page_root)
+        compatible_field_types = {
+            "text": {"text", "long_text", "email", "phone", "enum"},
+            "number": {"integer", "decimal"},
+            "boolean": {"boolean"},
+            "date": {"date"},
+        }
+        for parameter_name, raw_binding in value.items():
+            binding_where = f"{where}.{parameter_name}"
+            parameter = parameters.get(parameter_name) if isinstance(parameter_name, str) else None
+            if parameter is None:
+                self._error(
+                    binding_where,
+                    "Parametr nie jest zadeklarowany przez wybrany workflow.",
+                )
+                continue
+            if not isinstance(raw_binding, dict) or set(raw_binding) != {"form_id", "field"}:
+                self._error(binding_where, "Powiązanie wymaga tylko form_id i field.")
+                continue
+            form_id = raw_binding.get("form_id")
+            field_name = raw_binding.get("field")
+            if not isinstance(form_id, str) or not isinstance(field_name, str):
+                self._error(binding_where, "Wskaż formularz i jego pole.")
+                continue
+            form = forms.get(form_id)
+            if form is None:
+                self._error(binding_where, "Źródłem musi być formularz z tej samej strony.")
+                continue
+            form_entity_name = form.props.get("entity")
+            form_entity = (
+                self.bp.entity(form_entity_name)
+                if isinstance(form_entity_name, str)
+                else None
+            )
+            selected_fields = form.props.get("fields")
+            if not isinstance(selected_fields, list) or field_name not in selected_fields:
+                self._error(binding_where, "Pole musi być wybrane w formularzu źródłowym.")
+                continue
+            field = (
+                next((item for item in form_entity.fields if item.name == field_name), None)
+                if form_entity
+                else None
+            )
+            if field is None:
+                self._error(binding_where, "Powiązanie wskazuje nieistniejące pole formularza.")
+                continue
+            allowed = compatible_field_types.get(parameter.type, set())
+            if field.type.value not in allowed:
+                self._error(
+                    binding_where,
+                    f"Pole typu {field.type.value} nie pasuje do parametru typu {parameter.type}.",
+                )
 
     def _check_workflow_defaults(
         self,
@@ -509,6 +642,7 @@ class Validator:
                 "long_text": {"text"},
                 "email": {"text"},
                 "phone": {"text"},
+                "enum": {"text"},
                 "integer": {"number"},
                 "decimal": {"number"},
                 "boolean": {"boolean"},
@@ -602,11 +736,83 @@ class Validator:
                         "Wskaźnik wymaga wyniku workflow zadeklarowanego jako liczba.",
                     )
 
+        uses_record_output = (
+            node.type in {"table", "chart"}
+            and node.props.get("data_source", "entity") == "workflow_output"
+        )
+        if uses_record_output:
+            workflow_id = node.props.get("workflow_id")
+            output_name = node.props.get("workflow_output")
+            workflow = next(
+                (item for item in self.bp.workflows if item.id == workflow_id), None
+            ) if isinstance(workflow_id, str) else None
+            if workflow is None or not workflow.enabled or workflow.trigger.event != "manual":
+                self._error(
+                    f"{where}.workflow_id",
+                    "Wskaż aktywny workflow ręczny z wynikiem rekordów.",
+                )
+            else:
+                output = next(
+                    (item for item in workflow.outputs if item.name == output_name), None
+                ) if isinstance(output_name, str) else None
+                if output is None or output.value_type != "records":
+                    self._error(
+                        f"{where}.workflow_output",
+                        "Wybierz kolekcję rekordów zadeklarowaną w wybranym workflow.",
+                    )
+                else:
+                    if output.entity != node.props.get("entity"):
+                        self._error(
+                            f"{where}.entity",
+                            "Encja komponentu musi odpowiadać encji wybranej kolekcji.",
+                        )
+                    available_fields = set(output.fields)
+                    if node.type == "table":
+                        for field_name in node.props.get("columns", []):
+                            if field_name not in available_fields:
+                                self._error(
+                                    f"{where}.columns",
+                                    f"Pole {field_name!r} nie jest udostępnione "
+                                    "przez wynik workflow.",
+                                )
+                        for prop_name in ("filter_field", "sort_field"):
+                            field_name = node.props.get(prop_name)
+                            if field_name is not None and field_name not in available_fields:
+                                self._error(
+                                    f"{where}.{prop_name}",
+                                    f"Pole {field_name!r} nie jest udostępnione "
+                                    "przez wynik workflow.",
+                                )
+                        if node.props.get("filter_interactive") is True:
+                            self._error(
+                                f"{where}.filter_interactive",
+                                "Interaktywny filtr relacji nie działa dla wyników workflow.",
+                            )
+                    elif node.props.get("group_by") not in available_fields:
+                        self._error(
+                            f"{where}.group_by",
+                            "Pole grupowania musi być udostępnione przez wynik workflow.",
+                        )
+                    if (
+                        node.type == "chart"
+                        and node.props.get("aggregate", "sum") in NUMERIC_AGGREGATES
+                    ):
+                        value_field = node.props.get("value_field")
+                        if value_field not in available_fields:
+                            self._error(
+                                f"{where}.value_field",
+                                "Pole wartości musi być udostępnione przez wynik workflow.",
+                            )
+
         if node.type == "button" and node.props.get("action") == "run_workflow":
             if not node.props.get("workflow_id"):
                 self._error(where, "Akcja przycisku wymaga wskazania workflow_id.")
 
-        if node.type == "table" and node.props.get("filter_interactive") is True:
+        if (
+            node.type == "table"
+            and node.props.get("filter_interactive") is True
+            and not uses_record_output
+        ):
             filter_field_name = node.props.get("filter_field")
             filter_field = next(
                 (field for field in entity.fields if field.name == filter_field_name),
@@ -728,6 +934,7 @@ class Validator:
                     self._error(where, "Wyniki są dostępne tylko dla workflow manual.")
                 guaranteed = _guaranteed_workflow_variables(workflow.steps)
                 non_scalar = _workflow_non_scalar_variables(workflow.steps)
+                query_record_entities = _workflow_query_record_entities(workflow.steps)
                 output_names: set[str] = set()
                 for output_index, output in enumerate(workflow.outputs):
                     output_where = f"{where}.outputs[{output_index}]"
@@ -742,6 +949,49 @@ class Validator:
                             f"{output_where}.name",
                             f"Zmienna {output.name!r} nie jest ustawiana na każdej ścieżce "
                             "workflow.",
+                        )
+                    if output.value_type == "records":
+                        if output.entity is None:
+                            self._error(
+                                f"{output_where}.entity",
+                                "Wynik rekordów wymaga wskazania encji zapytania.",
+                            )
+                        elif self.bp.entity(output.entity) is None:
+                            self._error(
+                                f"{output_where}.entity",
+                                f"Encja wyniku {output.entity!r} nie istnieje.",
+                            )
+                        else:
+                            output_entity = self.bp.entity(output.entity)
+                            assert output_entity is not None
+                            entity_fields = {field.name for field in output_entity.fields}
+                            if not output.fields:
+                                self._error(
+                                    f"{output_where}.fields",
+                                    "Wynik rekordów wymaga co najmniej jednego wybranego pola.",
+                                )
+                            if len(set(output.fields)) != len(output.fields):
+                                self._error(
+                                    f"{output_where}.fields",
+                                    "Pola wyniku rekordów muszą być unikalne.",
+                                )
+                            for field_name in output.fields:
+                                if field_name not in entity_fields:
+                                    self._error(
+                                        f"{output_where}.fields",
+                                        f"Encja {output.entity!r} nie ma pola {field_name!r}.",
+                                    )
+                        if query_record_entities.get(output.name) != {output.entity}:
+                            self._error(
+                                f"{output_where}.name",
+                                "Wynik rekordów musi wskazywać zmienną query_records dla tej samej "
+                                "encji, "
+                                "ustawianą bezpośrednio poza pętlą.",
+                            )
+                    elif output.entity is not None or output.fields:
+                        self._error(
+                            output_where,
+                            "Encja i pola są dozwolone tylko dla wyniku typu records.",
                         )
                     elif output.name in non_scalar:
                         self._error(
