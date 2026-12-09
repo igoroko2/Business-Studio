@@ -26,7 +26,15 @@ import { RolesPanel } from "./RolesPanel";
 import { ThemePanel } from "./ThemePanel";
 import { ModuleCatalogPanel } from "./ModuleCatalogPanel";
 import { TemplateLibraryDialog } from "./TemplateLibraryDialog";
-import { createProjectFromTemplate } from "./templates";
+import { TemplateExportDialog } from "./TemplateExportDialog";
+import { TemplateImportDialog } from "./TemplateImportDialog";
+import {
+  createProjectFromTemplate,
+  createProjectFromTemplatePackage,
+  exportProjectTemplate as exportProjectTemplatePackage,
+  type PortableTemplatePackage,
+  type TemplatePackageExportResponse,
+} from "./templates";
 import { installModule as installModuleToProject, type ModuleInstallConfiguration } from "./modules";
 import { PropertiesPanel } from "./PropertiesPanel";
 import { ProjectHistoryDialog } from "./ProjectHistoryDialog";
@@ -76,6 +84,8 @@ export function Builder({ initial }: { initial?: Blueprint }) {
   );
   const [showCreateProject, setShowCreateProject] = useState(false);
   const [showTemplateLibrary, setShowTemplateLibrary] = useState(false);
+  const [showTemplateImport, setShowTemplateImport] = useState(false);
+  const [showTemplateExport, setShowTemplateExport] = useState(false);
   const [showProjectHistory, setShowProjectHistory] = useState(false);
   const [historyProject, setHistoryProject] = useState<ProjectSummary | null>(null);
   const [projectRevisions, setProjectRevisions] = useState<ProjectRevision[] | null>(null);
@@ -463,6 +473,41 @@ export function Builder({ initial }: { initial?: Blueprint }) {
     }
   }
 
+  async function submitImportTemplate(projectName: string, templatePackage: PortableTemplatePackage) {
+    const created = await createProjectFromTemplatePackage(projectName, templatePackage);
+    revisionsRef.current.set(created.project.id, created.project.revision);
+    activeProjectRef.current = created.project;
+    setProjects((current) => [
+      created.project,
+      ...current.filter((project) => project.id !== created.project.id),
+    ]);
+    setActiveProject(created.project);
+    setBaselineEntities(created.blueprint.entities);
+    dispatch({ type: "load", blueprint: created.blueprint });
+    setSaveError(null);
+    setSaveStatus("saved");
+    setShowTemplateImport(false);
+    return created;
+  }
+
+  async function exportActiveTemplate(name: string, description: string): Promise<TemplatePackageExportResponse> {
+    const project = activeProjectRef.current;
+    if (!project) throw new Error("Najpierw zapisz projekt, który chcesz wyeksportować.");
+    if (moduleInstallConflictRef.current) {
+      throw new Error("Najpierw rozwiąż konflikt lokalnych zmian po instalacji modułu.");
+    }
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    await saveQueueRef.current;
+    if (stateRef.current.dirty) {
+      await queueSave(project.id, stateRef.current.blueprint);
+      await saveQueueRef.current;
+    }
+    return exportProjectTemplatePackage(project.id, name, description);
+  }
+
   async function reloadServerVersion() {
     const currentProject = activeProjectRef.current;
     if (!currentProject) return;
@@ -684,6 +729,9 @@ export function Builder({ initial }: { initial?: Blueprint }) {
             <button type="button" onClick={() => setShowTemplateLibrary(true)}>
               Utwórz z szablonu
             </button>
+            <button type="button" onClick={() => setShowTemplateImport(true)}>
+              Importuj plik szablonu
+            </button>
           </div>
         </main>
         {showCreateProject && (
@@ -699,6 +747,12 @@ export function Builder({ initial }: { initial?: Blueprint }) {
           <TemplateLibraryDialog
             onClose={() => setShowTemplateLibrary(false)}
             onCreate={submitCreateTemplate}
+          />
+        )}
+        {showTemplateImport && (
+          <TemplateImportDialog
+            onClose={() => setShowTemplateImport(false)}
+            onImport={submitImportTemplate}
           />
         )}
       </div>
@@ -742,6 +796,7 @@ export function Builder({ initial }: { initial?: Blueprint }) {
         onCreateProject={() => beginCreateProject()}
         onOpenHistory={() => void openProjectHistory()}
         onCreateCopy={() => beginCreateProject(true)}
+        onExportTemplate={() => setShowTemplateExport(true)}
         onReloadServerVersion={() => void reloadServerVersion()}
         onRetrySave={() => void retryCurrentSave()}
       />
@@ -1054,7 +1109,7 @@ export function Builder({ initial }: { initial?: Blueprint }) {
             mode === "data" ? <p className="bs-empty">Pola i relacje edytujesz w modelu danych.</p> :
               mode === "permissions" ? <p className="bs-empty">Uprawnienia konfiguruje się w narzędziu „Uprawnienia”.</p> :
                 mode === "theme" ? <p className="bs-empty">Motyw aplikacji klienta jest częścią Blueprintu. Motyw Buildera zmienia się osobno w górnym pasku.</p> :
-                  mode === "modules" && <p className="bs-empty">Katalog pokazuje wyłącznie zweryfikowane manifesty. Instalacja modułów do projektu będzie kolejnym podetapem.</p>
+                  mode === "modules" && <p className="bs-empty">Wybierz moduł w katalogu, aby sprawdzić jego manifest i dodać go do bieżącego szkicu.</p>
           )}
           {mode === "pages" && state.selectedIds.length <= 1 && (
             <PropertiesPanel
@@ -1108,6 +1163,19 @@ export function Builder({ initial }: { initial?: Blueprint }) {
           onRestore={(revision) => void restoreDraftRevision(revision)}
         />
       )}
+      {showTemplateExport && activeProject && (
+        <TemplateExportDialog
+          project={activeProject}
+          onClose={() => setShowTemplateExport(false)}
+          onExport={exportActiveTemplate}
+        />
+      )}
+      {showTemplateImport && (
+        <TemplateImportDialog
+          onClose={() => setShowTemplateImport(false)}
+          onImport={submitImportTemplate}
+        />
+      )}
     </div>
   );
 }
@@ -1143,6 +1211,7 @@ function Toolbar({
   onCreateProject,
   onOpenHistory,
   onCreateCopy,
+  onExportTemplate,
   onReloadServerVersion,
   onRetrySave,
 }: {
@@ -1176,6 +1245,7 @@ function Toolbar({
   onCreateProject: () => void;
   onOpenHistory: () => void;
   onCreateCopy: () => void;
+  onExportTemplate: () => void;
   onReloadServerVersion: () => void;
   onRetrySave: () => void;
 }) {
@@ -1217,6 +1287,9 @@ function Toolbar({
           </button>
           <button type="button" id="bs-project-history-button" onClick={onOpenHistory}>
             Historia
+          </button>
+          <button type="button" onClick={onExportTemplate}>
+            Zapisz jako szablon
           </button>
         </div>
       )}

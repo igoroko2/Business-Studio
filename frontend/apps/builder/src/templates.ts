@@ -48,6 +48,23 @@ export interface ProjectFromTemplate extends SavedProject {
   template: { id: string; version: string };
 }
 
+export interface PortableTemplatePackage {
+  format: "business-studio.template";
+  format_version: 1;
+  name: string;
+  description: string;
+  blueprint: Blueprint;
+}
+
+export interface TemplatePackageExportResponse {
+  package: PortableTemplatePackage;
+  redactions: string[];
+}
+
+export interface ProjectFromTemplatePackage extends SavedProject {
+  template: { format_version: 1 };
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
     ...init,
@@ -96,5 +113,29 @@ export function createProjectFromTemplate(
       template_version: version,
       project_name: projectName,
     }),
+  });
+}
+
+export function exportProjectTemplate(
+  projectId: string,
+  name: string,
+  description: string,
+): Promise<TemplatePackageExportResponse> {
+  return request<TemplatePackageExportResponse>(
+    `/api/projects/${encodeURIComponent(projectId)}/template-package/export`,
+    {
+      method: "POST",
+      body: JSON.stringify({ name, description, confirm_review: true }),
+    },
+  );
+}
+
+export function createProjectFromTemplatePackage(
+  projectName: string,
+  templatePackage: PortableTemplatePackage,
+): Promise<ProjectFromTemplatePackage> {
+  return request<ProjectFromTemplatePackage>("/api/projects/from-template-package", {
+    method: "POST",
+    body: JSON.stringify({ project_name: projectName, package: templatePackage, confirm_review: true }),
   });
 }
