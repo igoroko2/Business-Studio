@@ -1,6 +1,6 @@
 # Etap 10 — Integrations Hub & Automation
 
-**Stan:** etap 10 w toku. `origin/main` to `155c0e9` po PR #73 (monitoring Preview); PR #63, #64, #70 i #72 również są w `main`. PR #65–#69 zostały scalone kolejno w gałęziach stosu, a teraz są promowane do `main` osobnymi PR-ami w tej samej kolejności. PR #74 promuje Connection Manager, a #75 REST Connector bazuje na #74.
+**Stan:** etap 10 w toku. `origin/main` to `155c0e9` po PR #73 (monitoring Preview); PR #63, #64, #70 i #72 również są w `main`. PR #65–#69 zostały scalone kolejno w gałęziach stosu, a teraz są promowane do `main` osobnymi PR-ami w tej samej kolejności. PR #74 promuje Connection Manager, #75 REST Connector bazuje na #74, a #76 REST Runtime bazuje na #75.
 
 ## 10.1 — trwała kolejka workflow
 
@@ -33,9 +33,9 @@ PR #64 włączył rejestr do `main` (`e893b19`). Nie zawiera on jeszcze dostarcz
 
 ## 10.3–10.6 — konektory
 
-Gałęzie są stosowane kolejno i modyfikują część tych samych plików Runtime/Workflow. PR #65 Connection Manager scalono do gałęzi rejestru, a #66 REST Connector do gałęzi Connection Manager; PR #67 REST Runtime scalono do gałęzi REST Connector. PR #68 Webhooks scalono do Runtime, a PR #69 email do Webhooks. Te scalenia nie włączyły zmian do `main`. PR #74 promuje Connection Manager; PR #75 promuje REST Connector na bazie #74. Kolejne PR-y będą bazować na gałęzi poprzedniego PR.
+Gałęzie są stosowane kolejno i modyfikują część tych samych plików Runtime/Workflow. PR #65 Connection Manager scalono do gałęzi rejestru, a #66 REST Connector do gałęzi Connection Manager; PR #67 REST Runtime scalono do gałęzi REST Connector. PR #68 Webhooks scalono do Runtime, a PR #69 email do Webhooks. Te scalenia nie włączyły zmian do `main`. PR #74 promuje Connection Manager; PR #75 promuje REST Connector na bazie #74, a PR #76 REST Runtime na bazie #75. Kolejne PR-y będą bazować na gałęzi poprzedniego PR.
 
-Po aktualizacji PR #74 do `main` lokalna weryfikacja: pełny backend **382 passed, 6 skipped**, Vitest **267 passed**, TypeScript wszystkich czterech projektów, Ruff i `git diff --check` zaliczone. GitHub Actions dla #74 oczekują. Po aktualizacji PR #75 do #74: testy connection/REST/integration **41 passed**, Builder **14 passed**, TypeScript czterech projektów, Ruff i `git diff --check` zaliczone; GitHub Actions oczekują na push. Ostrzeżenia deprecacyjne: OpenTelemetry, Starlette/httpx i Vite CJS API.
+Po aktualizacji PR #74 do `main` lokalna weryfikacja: pełny backend **382 passed, 6 skipped**, Vitest **267 passed**, TypeScript wszystkich czterech projektów, Ruff i `git diff --check` zaliczone; GitHub Actions **5/5**. Po aktualizacji PR #75 do #74: testy connection/REST/integration **41 passed**, Builder **14 passed**, TypeScript czterech projektów, Ruff i `git diff --check` zaliczone; GitHub Actions oczekują. Po aktualizacji PR #76 do #75: connection/REST/runtime **118 passed**, Vitest **267 passed**, TypeScript czterech projektów, Ruff i `git diff --check` zaliczone; GitHub Actions oczekują na push. Ostrzeżenia deprecacyjne: OpenTelemetry, Starlette/httpx i Vite CJS API.
 
 - **10.3 Connection Manager:** oddzielne połączenia testowe/produkcyjne, bezpieczne przechowywanie i rotacja sekretów, testowanie połączeń oraz audyt.
 - **10.4 REST:** lista dozwolonych hostów, ochrona SSRF, timeouty, limity, paginacja i maskowanie sekretów.
@@ -74,8 +74,8 @@ PR #71 jest scalony do `codex/stage-10-scheduler` (`f1620c7`), nie bezpośrednio
 
 ## Kolejność dalszej pracy
 
-1. Zakończyć lokalną i zdalną weryfikację PR #74 i #75.
-2. Otworzyć zależne PR-y #76–#78; użytkownik scali je w kolejności stosu.
+1. Zakończyć lokalną i zdalną weryfikację PR #75 i #76.
+2. Otworzyć zależne PR-y #77–#78; użytkownik scali je w kolejności stosu.
 3. Zweryfikować przepływy w syntetycznym Preview, ręcznie w UI i na PostgreSQL; nie deklarować testu fizycznego Raspberry Pi bez wykonania.
 
 Żadna z tych prac nie modyfikuje CCRM, Smart Home Registry, produkcyjnych środowisk ani danych klientów.
