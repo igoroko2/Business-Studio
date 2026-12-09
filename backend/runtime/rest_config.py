@@ -6,9 +6,10 @@ import json
 import os
 import stat
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from core.integrations import IntegrationManifest
+from runtime.email_integrations import create_email_test_actions
 from runtime.rest_integrations import RestOriginAllowlist, create_rest_integration_actions
 
 MAX_REST_MANIFESTS = 256
@@ -33,8 +34,10 @@ def load_rest_integration_actions(
     secrets_path: Path | None,
     *,
     config_root: Path,
+    email_test_connections: object = None,
+    environment: Literal["test", "production"] = "production",
 ) -> dict[str, Any]:
-    """Build REST providers from bounded config and a private, same-directory secret file."""
+    """Build trusted Runtime callbacks from bounded manifests and private configuration."""
     if (
         not isinstance(manifest_documents, list)
         or len(manifest_documents) > MAX_REST_MANIFESTS
@@ -44,6 +47,30 @@ def load_rest_integration_actions(
     try:
         manifests = [IntegrationManifest.model_validate(item) for item in manifest_documents]
         origins = RestOriginAllowlist(origin_documents)
+        if email_test_connections is None:
+            email_test_connections = []
+        if (
+            not isinstance(email_test_connections, list)
+            or len(email_test_connections) > MAX_REST_CONNECTIONS
+            or any(
+                not isinstance(item, str) or not item or len(item) > 400
+                for item in email_test_connections
+            )
+        ):
+            raise ValueError("Konfiguracja testowych połączeń email jest niepoprawna.")
+        email_actions = [
+            action
+            for manifest in manifests
+            if manifest.type == "email"
+            for action in manifest.actions
+            if action.email is not None
+        ]
+        if email_actions and environment != "test":
+            raise ValueError("Testowa akcja email nie jest dostępna w Runtime produkcyjnym.")
+        if email_actions and any(not action.preview_only for action in email_actions):
+            raise ValueError("Akcja email bez produkcyjnego adaptera nie może zostać uruchomiona.")
+        if email_actions and not email_test_connections:
+            raise ValueError("Brakuje przypiętego testowego połączenia email.")
         if secrets_path is None:
             credentials_by_connection: dict[str, dict[str, str]] = {}
         else:
@@ -92,4 +119,6 @@ def load_rest_integration_actions(
     if has_rest_actions and secrets_path is None:
         raise ValueError("Brakuje prywatnego pliku połączeń integracji REST.")
 
-    return create_rest_integration_actions(manifests, origins, credentials_by_connection)
+    result = create_rest_integration_actions(manifests, origins, credentials_by_connection)
+    result.update(create_email_test_actions(manifests, email_test_connections))
+    return result

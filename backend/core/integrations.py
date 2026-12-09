@@ -169,6 +169,17 @@ class RestActionDefinition(StrictModel):
         return self
 
 
+class EmailActionDefinition(StrictModel):
+    """Typed mapping for a testable email action; transport is host-owned."""
+
+    recipient_field: str = Field(pattern=INTEGRATION_ACTION_ID)
+    subject_field: str = Field(pattern=INTEGRATION_ACTION_ID)
+    text_body_field: str = Field(pattern=INTEGRATION_ACTION_ID)
+    accepted_output: str = Field(pattern=INTEGRATION_ACTION_ID)
+    message_id_output: str = Field(pattern=INTEGRATION_ACTION_ID)
+    delivery_mode_output: str = Field(pattern=INTEGRATION_ACTION_ID)
+
+
 class IntegrationAction(StrictModel):
     id: str = Field(pattern=INTEGRATION_ACTION_ID)
     name: str = Field(min_length=1, max_length=120)
@@ -177,6 +188,8 @@ class IntegrationAction(StrictModel):
     outputs: list[IntegrationField] = Field(default_factory=list, max_length=50)
     required_permissions: list[str] = Field(default_factory=list, max_length=50)
     rest: RestActionDefinition | None = None
+    email: EmailActionDefinition | None = None
+    preview_only: bool = False
 
     @model_validator(mode="after")
     def check_fields(self) -> IntegrationAction:
@@ -188,6 +201,8 @@ class IntegrationAction(StrictModel):
             raise ValueError("Wymagane uprawnienia akcji nie mogą się powtarzać.")
         if any(not re.fullmatch(INTEGRATION_ACTION_ID, item) for item in self.required_permissions):
             raise ValueError("Niepoprawny identyfikator wymaganego uprawnienia integracji.")
+        if self.rest is not None and self.email is not None:
+            raise ValueError("Akcja integracji nie może łączyć kontraktu REST i email.")
         if self.rest is not None:
             if any(field.type == "array" for field in self.inputs):
                 raise ValueError("Wejścia REST muszą być pojedynczymi wartościami, nie tablicami.")
@@ -212,6 +227,35 @@ class IntegrationAction(StrictModel):
                 ]
                 if len(mapped_items) != 1 or mapped_items[0].type != "array":
                     raise ValueError("Wynik paginacji REST musi mapować jedną tablicę wyjściową.")
+        if self.email is not None:
+            input_ids = {field.id: field for field in self.inputs}
+            output_ids = {field.id: field for field in self.outputs}
+            email_inputs = {
+                self.email.recipient_field,
+                self.email.subject_field,
+                self.email.text_body_field,
+            }
+            email_outputs = {
+                self.email.accepted_output,
+                self.email.message_id_output,
+                self.email.delivery_mode_output,
+            }
+            if not email_inputs <= input_ids.keys() or not email_outputs <= output_ids.keys():
+                raise ValueError("Mapowanie email odwołuje się do niezadeklarowanego pola.")
+            if any(input_ids[item].type != "text" for item in email_inputs):
+                raise ValueError("Odbiorca, temat i treść email muszą być polami tekstowymi.")
+            if (
+                input_ids[self.email.recipient_field].required is False
+                or input_ids[self.email.subject_field].required is False
+                or input_ids[self.email.text_body_field].required is False
+            ):
+                raise ValueError("Odbiorca, temat i treść email muszą być wymagane.")
+            if (
+                output_ids[self.email.accepted_output].type != "boolean"
+                or output_ids[self.email.message_id_output].type != "text"
+                or output_ids[self.email.delivery_mode_output].type != "text"
+            ):
+                raise ValueError("Wyjścia email muszą zawierać boolean i dwa pola tekstowe.")
         return self
 
 
@@ -285,8 +329,11 @@ class IntegrationManifest(StrictModel):
         if any(not re.fullmatch(INTEGRATION_ACTION_ID, item) for item in self.required_permissions):
             raise ValueError("Niepoprawny identyfikator wymaganego uprawnienia integracji.")
         rest_actions = [item for item in self.actions if item.rest is not None]
+        email_actions = [item for item in self.actions if item.email is not None]
         if rest_actions and self.type != "rest":
             raise ValueError("Tylko manifest typu REST może definiować akcje HTTP.")
+        if email_actions and self.type != "email":
+            raise ValueError("Tylko manifest typu email może definiować akcje email.")
         if self.type == "rest" and rest_actions and self.rest_auth is None:
             raise ValueError("Manifest REST z akcjami musi jawnie określić uwierzytelnianie.")
         if self.rest_auth is not None:
@@ -386,8 +433,16 @@ class IntegrationRegistry:
     @staticmethod
     def fingerprint(manifest: IntegrationManifest) -> str:
         """Hash the normalized exact contract to prevent silent SemVer republishing."""
+        document = manifest.model_dump(mode="json")
+        # These fields were added after integration pins had shipped. Keep old manifests'
+        # fingerprints stable when the new email capability is absent.
+        for action in document["actions"]:
+            if action.get("email") is None:
+                action.pop("email", None)
+            if action.get("preview_only") is False:
+                action.pop("preview_only", None)
         serialized = json.dumps(
-            manifest.model_dump(mode="json"),
+            document,
             ensure_ascii=False,
             sort_keys=True,
             separators=(",", ":"),
@@ -448,12 +503,24 @@ class IntegrationRegistry:
                             }
                         )
                         continue
-                    if action.rest is not None and not step.connection_name:
+                    needs_connection = action.rest is not None or action.email is not None
+                    if needs_connection and not step.connection_name:
                         problems.append(
                             {
                                 "severity": "error",
                                 "where": f"{location}.connection_name",
-                                "message": "Wybierz logiczną nazwę połączenia dla akcji REST.",
+                                "message": "Wybierz logiczną nazwę połączenia integracji.",
+                            }
+                        )
+                    if action.preview_only:
+                        problems.append(
+                            {
+                                "severity": "warning",
+                                "where": location,
+                                "message": (
+                                    "Ta akcja działa wyłącznie w Live Preview i nie może "
+                                    "zostać wdrożona."
+                                ),
                             }
                         )
                     declared = {item.id: item for item in action.inputs}
