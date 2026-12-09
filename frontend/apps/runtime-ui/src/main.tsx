@@ -112,16 +112,10 @@ function RuntimeApp() {
         activeRoleRef.current = activeRole;
         setPreviewRole(activeRole);
       }
-      const records = await Promise.all(blueprint.entities.map(async (entity) => {
-        const response = await fetch(`/api/runtime/${encodeURIComponent(entity.name)}`, {
-          credentials: "same-origin",
-          headers: requestHeaders(activeRole),
-        });
-        if (response.status === 403) return [entity.name, []] as const;
-        if (!response.ok) throw await responseError(response);
-        return [entity.name, await response.json() as DataRecord[]] as const;
-      }));
-      setRuntime({ blueprint, records: Object.fromEntries(records) });
+      // Runtime loads table and relation data on demand; analytics are queried
+      // as bounded server-side aggregates instead of preloading the first 100
+      // rows of every entity into the browser.
+      setRuntime({ blueprint, records: {} });
       const licenseResponse = await fetch("/api/runtime/license", {
         credentials: "same-origin",
         headers: requestHeaders(activeRole),

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterator
+from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
@@ -694,6 +695,121 @@ def test_runtime_query_count_and_page_respect_own_scope(blueprint, engine):
         params=[("record_id", str(record_id)) for record_id in range(1, 202)],
     )
     assert too_many_ids.status_code == 422
+
+
+def test_runtime_analytics_aggregates_all_rows_and_caps_groups(blueprint, engine):
+    analytics_blueprint = blueprint.model_copy(deep=True)
+    task = next(entity for entity in analytics_blueprint.entities if entity.name == "task")
+    task.fields.append(EntityField(name="amount", label="Kwota", type=FieldType.DECIMAL))
+    apply_schema(engine, analytics_blueprint)
+    admin = RuntimePrincipal(role="admin", user_id="u-admin")
+    store = RecordStore(analytics_blueprint, engine)
+    store.create("task", {"title": "Otwarte A", "status": "open", "amount": 10.25}, admin)
+    store.create("task", {"title": "Otwarte B", "status": "open", "amount": 20.25}, admin)
+    store.create("task", {"title": "Zamknięte", "status": "done", "amount": 4}, admin)
+    for index in range(120):
+        store.create("customer", {"name": f"Klient {index}"}, admin)
+
+    client = TestClient(
+        create_app(
+            RuntimeConfig(
+                analytics_blueprint,
+                engine,
+                principal_dependency=lambda: admin,
+                migrate_on_startup=False,
+            )
+        )
+    )
+
+    count = client.get("/api/runtime/analytics/customer")
+    assert count.status_code == 200
+    assert count.headers["Cache-Control"] == "no-store"
+    assert count.json()["value"] == 120
+
+    grouped = client.get(
+        "/api/runtime/analytics/task",
+        params={"aggregate": "sum", "value_field": "amount", "group_by": "status"},
+    )
+    assert grouped.status_code == 200
+    assert {item["key"]: item["value"] for item in grouped.json()["groups"]} == {
+        "done": "4.0000",
+        "open": "30.5000",
+    }
+    for aggregate_name, expected in {
+        "avg": "15.25",
+        "min": "10.25",
+        "max": "20.25",
+    }.items():
+        response = client.get(
+            "/api/runtime/analytics/task",
+            params={
+                "aggregate": aggregate_name,
+                "value_field": "amount",
+                "group_by": "status",
+            },
+        )
+        assert response.status_code == 200
+        open_group = next(
+            item["value"] for item in response.json()["groups"] if item["key"] == "open"
+        )
+        assert Decimal(open_group) == Decimal(expected)
+
+    capped = client.get(
+        "/api/runtime/analytics/customer",
+        params={"group_by": "name", "limit": 25},
+    )
+    assert capped.status_code == 200
+    assert len(capped.json()["groups"]) == 25
+    assert capped.json()["truncated"] is True
+    assert client.get(
+        "/api/runtime/analytics/customer", params={"group_by": "created_by"}
+    ).status_code == 422
+    assert client.get(
+        "/api/runtime/analytics/customer", params={"group_by": "name", "limit": 101}
+    ).status_code == 422
+
+
+def test_runtime_analytics_enforces_entity_and_field_scope(blueprint, engine):
+    _grant_customer_read(blueprint, Scope.OWN)
+    apply_schema(engine, blueprint)
+    store = RecordStore(blueprint, engine)
+    admin = RuntimePrincipal(role="admin", user_id="u-admin")
+    owner = RuntimePrincipal(role="owner", user_id="u-1")
+    store.create("customer", {"name": "Cudzy"}, admin)
+    store.create("customer", {"name": "Mój"}, owner)
+    store.create("task", {"title": "Zadanie poza zakresem"}, admin)
+    client = TestClient(
+        create_app(
+            RuntimeConfig(
+                blueprint,
+                engine,
+                principal_dependency=lambda: owner,
+                migrate_on_startup=False,
+            )
+        )
+    )
+
+    response = client.get("/api/runtime/analytics/customer")
+    assert response.status_code == 200
+    assert response.json()["value"] == 1
+    assert client.get("/api/runtime/analytics/task").json()["value"] == 0
+    assert client.get(
+        "/api/runtime/analytics/customer", params={"group_by": "created_by"}
+    ).status_code == 422
+    assert client.get(
+        "/api/runtime/analytics/customer", params={"aggregate": "sum", "value_field": "name"}
+    ).status_code == 422
+    reader_client = TestClient(
+        create_app(
+            RuntimeConfig(
+                blueprint,
+                engine,
+                principal_dependency=lambda: RuntimePrincipal(role="reader", user_id="u-2"),
+                migrate_on_startup=False,
+            )
+        )
+    )
+    assert reader_client.get("/api/runtime/analytics/customer").status_code == 403
 
 
 def test_runtime_rejects_forbidden_and_out_of_scope_records(blueprint, engine):
