@@ -17,17 +17,7 @@ import {
 } from "./modules";
 import type { BlueprintModule } from "@business-studio/renderer";
 
-export function ModuleCatalogPanel({
-  initialCatalog,
-  activeProject,
-  installedModules = [],
-  canInstall = false,
-  onInstall,
-  onUpgrade,
-  onConfigure,
-  onActivation,
-  onDetach,
-}: {
+type ModuleCatalogPanelProps = {
   initialCatalog?: { runtime_version: string; modules: ModuleCatalogEntry[] };
   activeProject?: { id: string; name: string; revision: number } | null;
   installedModules?: BlueprintModule[];
@@ -49,13 +39,77 @@ export function ModuleCatalogPanel({
     expectedRevision: number,
   ) => Promise<void>;
   onDetach?: (moduleId: string, expectedRevision: number) => Promise<void>;
-}) {
+};
+
+type ModuleCatalogPanelStateProps = Omit<ModuleCatalogPanelProps, "initialCatalog"> & {
+  catalog: { runtime_version: string; modules: ModuleCatalogEntry[] } | null;
+  loading: boolean;
+  catalogError: string | null;
+  onRetry: () => void;
+};
+
+export function moduleCatalogProjectKey(projectId: string | null | undefined): string {
+  return projectId === null || projectId === undefined ? "project:none" : "project:" + projectId;
+}
+
+export function ModuleCatalogPanel(props: ModuleCatalogPanelProps) {
+  const { initialCatalog } = props;
   const [catalog, setCatalog] = useState(initialCatalog ?? null);
   const [loading, setLoading] = useState(!initialCatalog);
-  const [error, setError] = useState<string | null>(null);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  useEffect(() => {
+    if (initialCatalog) {
+      setCatalog(initialCatalog);
+      setLoading(false);
+      setCatalogError(null);
+      return;
+    }
+    const controller = new AbortController();
+    setLoading(true);
+    setCatalogError(null);
+    fetchModuleCatalog(controller.signal)
+      .then(setCatalog)
+      .catch((reason: unknown) => {
+        if (!controller.signal.aborted) {
+          setCatalogError(reason instanceof Error ? reason.message : "Wystąpił błąd katalogu modułów.");
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [initialCatalog, reloadKey]);
+
+  return (
+    <ModuleCatalogPanelState
+      key={moduleCatalogProjectKey(props.activeProject?.id)}
+      {...props}
+      catalog={catalog}
+      loading={loading}
+      catalogError={catalogError}
+      onRetry={() => setReloadKey((key) => key + 1)}
+    />
+  );
+}
+
+function ModuleCatalogPanelState({
+  activeProject,
+  installedModules = [],
+  canInstall = false,
+  onInstall,
+  onUpgrade,
+  onConfigure,
+  onActivation,
+  onDetach,
+  catalog,
+  loading,
+  catalogError,
+  onRetry,
+}: ModuleCatalogPanelStateProps) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("all");
-  const [reloadKey, setReloadKey] = useState(0);
   const [plan, setPlan] = useState<ModuleInstallPlan | null>(null);
   const [planFor, setPlanFor] = useState<string | null>(null);
   const [planBusy, setPlanBusy] = useState<string | null>(null);
@@ -86,24 +140,6 @@ export function ModuleCatalogPanel({
   const [detachError, setDetachError] = useState<{ key: string; message: string } | null>(null);
   const [detachMessage, setDetachMessage] = useState<{ key: string; message: string } | null>(null);
   const [confirmDetach, setConfirmDetach] = useState(false);
-
-  useEffect(() => {
-    if (initialCatalog) return;
-    const controller = new AbortController();
-    setLoading(true);
-    setError(null);
-    fetchModuleCatalog(controller.signal)
-      .then(setCatalog)
-      .catch((reason: unknown) => {
-        if (!controller.signal.aborted) {
-          setError(reason instanceof Error ? reason.message : "Wystąpił błąd katalogu modułów.");
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [initialCatalog, reloadKey]);
 
   const modules = catalog?.modules ?? [];
   const categories = useMemo(
@@ -404,14 +440,14 @@ export function ModuleCatalogPanel({
       </div>
 
       {loading && <p className="bs-module-status" role="status">Wczytuję katalog modułów…</p>}
-      {error && (
+      {catalogError && (
         <div className="bs-module-error" role="alert">
-          <span>{error}</span>
-          <button type="button" onClick={() => setReloadKey((key) => key + 1)}>Spróbuj ponownie</button>
+          <span>{catalogError}</span>
+          <button type="button" onClick={onRetry}>Spróbuj ponownie</button>
         </div>
       )}
 
-      {!loading && !error && modules.length === 0 && (
+      {!loading && !catalogError && modules.length === 0 && (
         <div className="bs-module-empty">
           <span className="bs-module-empty-icon" aria-hidden="true">◇</span>
           <h2>Brak gotowych modułów</h2>
@@ -420,7 +456,7 @@ export function ModuleCatalogPanel({
         </div>
       )}
 
-      {!loading && !error && modules.length > 0 && (
+      {!loading && !catalogError && modules.length > 0 && (
         <>
           <div className="bs-module-toolbar">
             <label>
