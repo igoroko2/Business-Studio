@@ -1,6 +1,6 @@
 # Etap 9 — Business Modules & Template Library
 
-**Status:** w toku · **Bieżący podetap:** 9.7 — aktywacja Runtime modułów. PR #58 scalono do `main` z importem/eksportem szablonów i częścią cyklu życia modułów, ale wyklucza Runtime activation/deactivation. Ta funkcja ma 6 commitów nad `main` i nie ma PR. Poprawka izolacji stanu panelu Moduły ma osobną gałąź 3 commity nad `main` i powinna zostać scalona pierwsza. CRM 9.8 jest przygotowany na osobnej gałęzi (12 commitów ponad aktywacją); nie otwierać go przed zakończeniem 9.7.
+**Status:** w toku · **Bieżący podetap:** 9.7 — aktywacja Runtime modułów. PR #58 scalono do `main` z importem/eksportem szablonów i częścią cyklu życia modułów, ale wyklucza Runtime activation/deactivation. Poprawka Dot i aktywacja są zintegrowane oraz lokalnie zweryfikowane na `codex/stage-9-module-activation-dot-integration`; PR nie istnieje. Osobna gałąź CRM 9.8 jest już stosowana na tej bazie.
 
 ## Kolejność prac
 
@@ -34,16 +34,16 @@
 - Bezpieczne odłączenie usuwa wyłącznie pin katalogu. Zapisany plan sprawdza dokładny manifest, zależności, zgodność i walidację Blueprintu; zmiana wymaga jawnego potwierdzenia i rewizji projektu. Żadne strony, role, workflow, encje ani rekordy nie są usuwane. Moduły zależne blokują odłączenie; moduł wyłączony trzeba najpierw aktywować, by odłączenie nie przywróciło ukrytych funkcji.
 - Starszy pin bez spisu ownership pozostawia cały projekt i dane bez zmian poza usunięciem pinu. Plan nie zgaduje, które elementy były pierwotnie dostarczone przez moduł; Builder pokazuje to ograniczenie.
 - Test wydań potwierdza, że zmiana wersji modułu w kolejnym wydaniu nie zmienia Blueprintu ani pinu wcześniejszego, niezmiennego wydania.
-- **Zakres 9.7 nie jest jeszcze zamknięty operacyjnie.** PR #58 dostarczył import/eksport i część cyklu życia modułów, lecz jawnie nie zawiera Runtime activation/deactivation. Pozostałe zmiany są na `codex/stage-9-module-activation`; PR i CI dla tej gałęzi nie istnieją. Przed PR trzeba zintegrować poprawkę przełączania projektu, ponieważ obie zmiany edytują `ModuleCatalogPanel.tsx`. Nie wykonywano destrukcyjnego usuwania schematu ani danych.
+- **Zakres 9.7 nie jest jeszcze zamknięty operacyjnie.** PR #58 dostarczył import/eksport i część cyklu życia modułów, lecz jawnie nie zawiera Runtime activation/deactivation. Poprawka Dot oraz aktywacja są już połączone na osobnej gałęzi, która zachowuje poprawkę przed aktywacją; PR/CI i ręczny odbiór nie istnieją. Nie wykonywano destrukcyjnego usuwania schematu ani danych.
 - Aktualizacja działa wyłącznie w szkicu Buildera. Nie uruchamia kodu ani SQL manifestu i nie zmienia wdrożonych aplikacji, danych Runtime lub opublikowanych wydań.
 
 ### Weryfikacja 9.7 (lokalna, Windows)
 
-- Backend: **305 passed, 5 skipped**; pominięte testy wymagają `TEST_DATABASE_URL` dla PostgreSQL.
-- Vitest: **222 passed** w 30 plikach. TypeScript wszystkich czterech projektów, produkcyjne buildy Buildera i Runtime UI, Ruff oraz `git diff --check` — zaliczone.
+- Backend po integracji Dot/aktywacji: **317 passed, 5 skipped**; pominięte testy wymagają `TEST_DATABASE_URL` dla PostgreSQL.
+- Vitest: **248 passed** w 36 plikach. TypeScript wszystkich czterech projektów i buildy Buildera/Runtime UI — zaliczone.
 - `git diff --check` — zaliczone. Pozostają ostrzeżenia deprecacyjne OpenTelemetry, `starlette.testclient`/httpx i Vite CJS API.
 - Nie wykonano GitHub Actions/CI, ręcznego odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.
-- Bieżące porównanie GitHub: `codex/stage-9-module-activation` ma 6 commitów nad `main` (`efe85ba`). [Porównanie z `main`](https://github.com/igoroko2/Business-Studio/compare/main...codex/stage-9-module-activation?expand=1). Gałąź `codex/fix-module-panel-state-on-project-switch` ma niezależnie 3 commity nad `main` i [formularz draft PR](https://github.com/igoroko2/Business-Studio/pull/new/codex/fix-module-panel-state-on-project-switch). Po scaleniu poprawki Dot trzeba zintegrować ją z aktywacją i powtórzyć testy komponentu oraz regresję Buildera; oba PR-y są obecnie nieotwarte.
+- `codex/stage-9-module-activation-dot-integration` zawiera aktywację i wszystkie trzy commity Dot. [Porównanie stosu aktywacji z gałęzią Dot](https://github.com/igoroko2/Business-Studio/compare/codex/fix-module-panel-state-on-project-switch...codex/stage-9-module-activation-dot-integration?expand=1). Mały PR Dot należy otworzyć najpierw do `main`; aktywację można zgłosić po nim. Żaden z tych PR-ów nie jest otwarty.
 
 ## 9.6 — przenośne pakiety szablonów
 
@@ -169,8 +169,8 @@
 - Oś pokazuje rekordy `crm_activity`, nie historię CRUD kontaktu. Połączenie obu strumieni, ręczny odbiór UI, CI/PostgreSQL oraz pełne SEC-02 pozostają otwarte. Historia zmian nie zastępuje indywidualnych kont ani audytu produkcyjnego.
 - Pola własne CRM dodaje się do encji przez Data Model Builder i wybiera dla tabel/formularzy. Test syntetycznego Live Preview sprawdza pole `industry_segment` od zapisu i ponownego odczytu szkicu po utworzenie i odczyt rekordu Runtime. Aktualizacja modułu zachowująca pola klienta jest objęta osobnym testem cyklu życia.
 - Po dodaniu filtra tagów pełny backend: **330 passed, 6 skipped**; pominięte testy wymagają PostgreSQL przez `TEST_DATABASE_URL`.
-- Vitest: **254 passed** w 35 plikach. TypeScript wszystkich czterech projektów, buildy produkcyjne Buildera i Runtime UI, Ruff i `git diff --check` — zaliczone. Pozostają ostrzeżenia deprecacyjne OpenTelemetry, Starlette/httpx i Vite CJS API.
-- Zmiana jest zweryfikowana lokalnie na `codex/stage-9-crm-audit`; CI i ręczny odbiór przeglądarkowy nie zostały wykonane. Merge pozostaje ręczny.
+- Vitest: **255 passed** w 36 plikach. TypeScript wszystkich czterech projektów, buildy produkcyjne Buildera i Runtime UI — zaliczone. Pozostają ostrzeżenia deprecacyjne OpenTelemetry, Starlette/httpx i Vite CJS API.
+- Zmiana jest zweryfikowana lokalnie na gałęzi CRM stosowanej na aktywacji z poprawką Dot; CI i ręczny odbiór przeglądarkowy nie zostały wykonane. Merge pozostaje ręczny.
 - Brak wdrożenia testowego i odbioru użytkownika oznacza, że etap nie jest ukończony po 9.1.
 
 ## 9.8 — historia zmian Runtime (częściowo ukończone)
@@ -184,6 +184,6 @@
 - Pola własne CRM korzystają z istniejącego edytora modelu danych jako zwykłe pola encji; aktualizacja modułu zachowuje dodane pola i kolejność. Nie ma osobnego typu pola własnego CRM.
 - Pierwotny audyt 9.8 pozostawił tagi otwarte z powodu braku relacji wiele-do-wielu. Późniejsze wydanie CRM `1.2.0` dostarcza walidowane pola list tagów bez niejawnej relacji wiele-do-wielu.
 - **Weryfikacja lokalna audytu 9.8:** pełny backend **310 passed, 5 skipped** (testy pominięte wymagają PostgreSQL przez `TEST_DATABASE_URL`); po końcowej zmianie filtrowania historii testy Runtime **54 passed**. Ruff i `git diff --check` zaliczone. Pozostają ostrzeżenia deprecacyjne OpenTelemetry i Starlette/httpx.
-- Commit `6844d10` wypchnięto na `codex/stage-9-crm-audit`, bazującą na `codex/stage-9-module-activation`. Próba utworzenia draft PR przez GitHub connector została odrzucona błędem 403 `Resource not accessible by integration`. [Porównanie 9.8 z 9.7 i formularz ręcznego PR](https://github.com/igoroko2/Business-Studio/compare/codex/stage-9-module-activation...codex/stage-9-crm-audit?expand=1). Nie ma jeszcze CI PostgreSQL dla tej gałęzi.
+- CRM 9.8 jest przygotowany na `codex/stage-9-crm-audit-after-dot`, stosowanej na gałęzi aktywacji z poprawką Dot. [Porównanie CRM z aktywacją](https://github.com/igoroko2/Business-Studio/compare/codex/stage-9-module-activation-dot-integration...codex/stage-9-crm-audit-after-dot?expand=1). PR/CI PostgreSQL i ręczny odbiór nie zostały wykonane.
 - Renderer Runtime pokazuje przy tabeli akcję „Historia”; panel pobiera historię dla aktywnej roli, jest stronicowany i bezpiecznie renderuje wartości jako tekst. Ekran pokazuje jawne ograniczenie: na razie nie przewija dalej niż do offsetu 5000. Nie wykonano kontroli w przeglądarce zgodnie z wcześniejszą prośbą.
 - Weryfikacja UI 9.8: Vitest **224 passed** w 30 plikach; TypeScript komponentów, renderera, Buildera i Runtime UI; produkcyjne buildy obu aplikacji — zaliczone. Pozostaje ręczne sprawdzenie wyglądu i zachowania w przeglądarce.
