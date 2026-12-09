@@ -1,6 +1,6 @@
 # Etap 10 — Integrations Hub & Automation
 
-**Stan:** etap w toku. `origin/main` to `c84d1e2` po PR #62 (CSV/JSON). Gałąź 10.1 kolejki jest zweryfikowana na tej bazie, ale czeka na PR użytkownika. Gałąź 10.2 ma lokalny fix pinów i jest wypchnięta jako baza 10.3; Connection Manager jest właśnie przebazowywany. Użytkownik tworzy i scala PR-y.
+**Stan:** etap 10 w toku. `origin/main` to `155c0e9` po PR #73 (monitoring Preview); PR #63, #64, #70 i #72 również są w `main`. PR #65–#69 zostały scalone kolejno w gałęziach stosu, a teraz są promowane do `main` osobnymi PR-ami w tej samej kolejności. PR #74 promuje Connection Manager.
 
 ## 10.1 — trwała kolejka workflow
 
@@ -15,7 +15,7 @@
 - Payload jest przechowywany do wznowienia pracy i czyszczony po sukcesie. Terminalne joby są usuwane po 30 dniach lub po przekroczeniu 10 000 wierszy; aktywne joby nie są usuwane.
 - Admin API umożliwia odczyt ograniczonej listy jobów oraz jednorazowe ponowienie terminalnego `failed` zadania dla bieżącego Blueprintu. Historia wykonania workflow zawiera `job_id`.
 
-Rebase na `origin/main` po PR #62 połączył zmiany kodu automatycznie; konflikty dokumentacji zostały ręcznie uzgodnione. Pełna lokalna regresja po rebase: backend **353 passed, 6 skipped**, Ruff i `git diff --check` zaliczone. Sześć pominiętych testów wymaga PostgreSQL przez `TEST_DATABASE_URL`. GitHub CI nie zostało jeszcze uruchomione.
+PR #63 scala kolejkę do `main`. GitHub CI run #189 i PostgreSQL run #84 zaliczone. Poprawka `claim_workflow_effect` używa `RETURNING`; trzy lokalne testy regresyjne, Ruff i diff check zaliczone. Pełny lokalny backend suite po poprawce nie został ukończony.
 
 Ograniczenia: brak UI monitorowania kolejki. Retry API nie rejestruje oddzielnego audytu operatora; pełna tożsamość użytkownika zależy od SEC-02. Nie wykonano testów na fizycznym Raspberry Pi.
 
@@ -29,18 +29,15 @@ Pole `required_permissions` w manifeście jest obecnie deklaracją dla providera
 
 Rejestr został przebazowany na kolejkę 10.1; rebase połączył zmiany kodu i wymagał ręcznego uzgodnienia dokumentacji. Po zmianach kontroli pinów pełny backend: **364 passed, 6 skipped** (pominięte testy wymagają PostgreSQL). Ruff i `git diff --check` zaliczone. Vitest (**262 passed**), cztery projekty TypeScript, oba buildy produkcyjne UI i `pip check` zaliczyły się po rebase przed tą zmianą backendu; frontend i zależności nie były zmieniane później. Pozostały dwa ostrzeżenia deprecacyjne: OpenTelemetry i Starlette/httpx. Nie wykonano GitHub CI, odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.
 
-## 10.3 — Connection Manager
+PR #64 włączył rejestr do `main` (`e893b19`). Nie zawiera on jeszcze dostarczonych providerów; te powstają w dalszych podetapach.
 
-Istniejąca gałąź `codex/stage-10-connection-manager` dodaje połączenia przypisane do projektu i oddzielone według środowiska `test`/`production`. Sekrety są szyfrowane Fernet w oddzielnej bazie Studio; panel i API zwracają tylko metadane. Zapis audytu jest transakcyjny, rotacja poświadczeń nie włącza wyłączonego połączenia, a rotacja kluczy używa `MultiFernet`.
+## 10.3–10.6 — konektory
 
-Test adapter może być jawnie zarejestrowany wyłącznie dla środowiska testowego. Połączenie produkcyjne nie może trafić do testera. Usunięcie/rotacja lokalna nie unieważnia tokenu u dostawcy. Wspólny administracyjny klucz Studio nie daje indywidualnego RBAC ani actor ID; to ograniczenie pozostaje otwarte do SEC-02 i blokuje użycie produkcyjne. Nie dodano jeszcze providerów ani testerów usług zewnętrznych.
+Gałęzie są stosowane kolejno i modyfikują część tych samych plików Runtime/Workflow. PR #65 Connection Manager scalono do gałęzi rejestru, a #66 REST Connector do gałęzi Connection Manager; PR #67 REST Runtime scalono do gałęzi REST Connector. PR #68 Webhooks scalono do Runtime, a PR #69 email do Webhooks. Te scalenia nie włączyły zmian do `main`. PR #74 promuje wyłącznie Connection Manager; kolejne PR-y będą bazować na gałęzi poprzedniego PR, żeby zmiany można było scalać kolejno.
 
-Po przebazowaniu na zaktualizowaną 10.2 dodano limit 64 KiB dla żądań konfiguracji połączeń; nadmiarowe body jest odrzucane przed parsowaniem JSON-u. Lokalna regresja: backend **375 passed, 6 skipped**, Vitest **266 passed**, TypeScript czterech projektów, buildy Buildera i Runtime UI, Ruff, `git diff --check` i `pip check` zaliczone. Sześć pominiętych testów wymaga PostgreSQL. Pozostały dwa ostrzeżenia deprecacyjne: OpenTelemetry i Starlette/httpx. GitHub CI, przeglądarkowy odbiór UI i test fizycznego Raspberry Pi nie zostały wykonane.
+Po aktualizacji PR #74 do `main` lokalna weryfikacja: pełny backend **382 passed, 6 skipped**, Vitest **267 passed**, TypeScript wszystkich czterech projektów, Ruff i `git diff --check` zaliczone. GitHub Actions uruchomi się po wypchnięciu rozwiązań konfliktów. Ostrzeżenia deprecacyjne: OpenTelemetry i Starlette/httpx.
 
-## 10.4–10.6 — konektory
-
-Istnieją osobne gałęzie `codex/stage-10-connection-manager`, `codex/stage-10-rest-connector`, `codex/stage-10-rest-runtime`, `codex/stage-10-webhooks` i `codex/stage-10-email-connector`. Są stosowane kolejno i modyfikują część tych samych plików Runtime/Workflow. Przebazowywać po zatwierdzeniu poprzedniego podetapu.
-
+- **10.3 Connection Manager:** oddzielne połączenia testowe/produkcyjne, bezpieczne przechowywanie i rotacja sekretów, testowanie połączeń oraz audyt.
 - **10.4 REST:** lista dozwolonych hostów, ochrona SSRF, timeouty, limity, paginacja i maskowanie sekretów.
 - **10.5 Webhooki:** podpisy, ochrona przed replay, idempotencja, retry i historia.
 - **10.6 Email:** testowy sink; żadne testy nie mogą wysyłać prawdziwych wiadomości.
@@ -50,22 +47,35 @@ Istnieją osobne gałęzie `codex/stage-10-connection-manager`, `codex/stage-10-
 
 CSV/JSON zostało scalone przez PR #62 (`c84d1e2`). Runtime wymaga uprawnień, filtruje zakres `own`, pokazuje mapowanie i walidację, wiąże podgląd ze skrótem pliku, wykonuje zapis i audyt atomowo oraz ogranicza rozmiar i liczbę rekordów. Eksport jest strumieniowany i pomija wewnętrzne pola. CSV zabezpiecza przed formułami arkusza.
 
-XLSX jest na `codex/stage-10-xlsx-transfer` jako pojedynczy commit `601c58b` nad bieżącym `main`. Import czyta pierwszy arkusz z nagłówkami w pierwszym wierszu, do 2 MiB, 500 rekordów i 100 kolumn. Kontrola archiwum ogranicza liczbę i rozmiary części oraz współczynnik kompresji; odrzuca niebezpieczne ścieżki, szyfrowanie, DTD/encje, formuły, makra, łącza zewnętrzne i osadzone pliki. Wymaga `defusedxml`; eksport używa trybu strumieniowego i zapisuje wartości jako tekst.
+PR #72 z gałęzi `codex/stage-10-xlsx-transfer` został scalony do `main` (merge commit `c859345`). Import czyta pierwszy arkusz z nagłówkami w pierwszym wierszu, do 2 MiB, 500 rekordów i 100 kolumn. Kontrola archiwum ogranicza liczbę i rozmiary części oraz współczynnik kompresji; odrzuca niebezpieczne ścieżki, szyfrowanie, DTD/encje, formuły, makra, łącza zewnętrzne i osadzone pliki. Wymaga `defusedxml`; eksport jest strumieniowy, ograniczony do 10 000 wierszy i zapisuje wartości jako tekst.
 
-Lokalna regresja gałęzi XLSX: backend **344 passed, 6 skipped**, Vitest **260 passed** w 37 plikach, TypeScript czterech projektów, buildy Buildera i Runtime UI, Ruff, `pip check` i diff check zaliczone. GitHub CI, audyt pip-audit dla kandydata i odbiór UI nie zostały jeszcze wykonane. Gałąź należy zgłosić osobnym PR po ustabilizowaniu kolejki 10.1, bo dotyka wspólnych plików API.
+Testy transferu XLSX: backend **14 passed**, Runtime UI **5 passed**, TypeScript Runtime UI, Ruff i `pip check` zaliczone. Odbiór UI pozostaje niewykonany.
 
 Importy nie mają trwałego rejestru ani gwarancji idempotencji między osobnymi żądaniami; ponowny import może utworzyć kolejny rekord, jeśli model nie ma ograniczenia unikalności.
 
-## 10.8–10.9 — scheduler i monitoring
+## 10.8 — harmonogram kalendarzowy
 
-Kolejka 10.1 stanowi podstawę do schedulerów. Pozostaje obsłużyć strefy czasowe, blokady współbieżności, zaległe uruchomienia i historię ponowień. Monitoring ma pokazywać status, czas, błędy i retry, z maskowaniem danych poufnych. Operacje zewnętrzne nie mogą być deklarowane jako exactly-once bez idempotentnego kontraktu danego providera.
+PR #70 dodaje codzienną godzinę lokalną z jawną strefą IANA, zachowując istniejące interwały. Terminy są liczone według lokalnej daty, zapisywane jako UTC, a zaległe uruchomienia są scalane do najnowszego należnego terminu. Nieistniejąca godzina przy rozpoczęciu czasu letniego jest pomijana; przy zakończeniu czasu letniego powtórzona godzina uruchamia się raz przy pierwszym wystąpieniu. Migracja dodaje nullable kolumny `daily_time` i `timezone`; `tzdata` zapewnia bazę IANA w systemach bez niej.
+
+PR #70 jest scalony do `main` (`43c6470`); CI i PostgreSQL integration przeszły. Po rebase lokalne `test_blueprint.py` + `test_runtime.py`: **184 passed**, Builder **11 passed**, TypeScript wszystkich czterech projektów i Ruff zaliczone.
+
+## 10.9 — integracje w Workflow Designer
+
+Skumulowana gałąź e-maila dodaje wybór aktywnego, wersjonowanego manifestu i jego akcji w kroku workflow. Builder pokazuje typowane pola wejściowe, pozwala wiązać wartości z referencjami workflow i wybiera połączenie testowe bieżącego projektu dla REST/e-mail. Blueprint przypina wersję i SHA-256 manifestu; nie zapisuje sekretów ani dowolnego URL. PR #69 został scalony do gałęzi Webhooks, a nie do `main`.
+
+## 10.10 — monitoring workflow
+
+PR #71 jest scalony do `codex/stage-10-scheduler` (`f1620c7`), nie bezpośrednio do `main`. Monitoring pokazuje historię i status wykonania z maskowaniem danych poufnych oraz kontrolowane ponawianie. PR #73 promuje te zmiany do `main`. Po aktualizacji gałęzi: pełny backend **371 passed, 6 skipped**, Vitest **263 passed**, TypeScript wszystkich czterech projektów, Ruff i `git diff --check` zaliczone; GitHub Actions **5/5** (backend, PostgreSQL, frontend, runtime-image, security-scan). Nie wykonano ręcznego odbioru UI ani testu na fizycznym Raspberry Pi.
+
+- Builder pokazuje do 50 ostatnich trwałych zadań Live Preview ze statusem, identyfikatorem, workflow, zdarzeniem, encją, numerem próby, terminem kolejnej próby, czasem utworzenia i heartbeat.
+- Historia workflow i kolejka odświeżają się wspólnie. Retry jest dostępne wyłącznie dla zadania `failed`; Runtime ponownie sprawdza administratora, stan zadania i zgodność odcisku Blueprintu. Builder nie zapisuje bezpośrednio do kolejki.
+- Runtime maskuje typowe postacie tokenów Bearer/Basic, haseł, kluczy, tokenów w URL i poświadczeń URL. Komunikaty są limitowane, a Builder wyświetla ich skróconą wersję. Wzorce nie gwarantują usunięcia każdego możliwego sekretu, więc błędy providerów nadal nie powinny zawierać sekretów ani danych klientów.
+- Podgląd i retry przechodzą przez Studio Preview API z kluczem Studio oraz kontrolą administratora Preview; Runtime ponownie egzekwuje uprawnienia. Brak osobnego audytu operatora retry pozostaje ograniczeniem SEC-02.
 
 ## Kolejność dalszej pracy
 
-1. Użytkownik tworzy i scala PR kolejki 10.1; gałęzie 10.2/10.3 pozostają na niej ułożone.
-2. Po scaleniu 10.1 zgłosić 10.2 i 10.3 jako osobne draft PR-y do `main`.
-3. Przechodzić kolejno przez REST, webhooki i e-mail, uruchamiając testy i CI dla każdego PR.
-4. Dodać scheduler/monitoring oraz testy odporności i PostgreSQL.
-5. Zweryfikować przepływy w syntetycznym Preview i ręcznie w interfejsie.
+1. Zakończyć GitHub Actions dla PR #74 Connection Manager.
+2. Otworzyć zależne PR-y #66–#69 po kolei; użytkownik scali je w kolejności stosu.
+3. Zweryfikować przepływy w syntetycznym Preview, ręcznie w UI i na PostgreSQL; nie deklarować testu fizycznego Raspberry Pi bez wykonania.
 
 Żadna z tych prac nie modyfikuje CCRM, Smart Home Registry, produkcyjnych środowisk ani danych klientów.

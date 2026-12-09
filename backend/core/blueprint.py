@@ -280,6 +280,8 @@ class WorkflowTrigger(StrictModel):
     event: Literal["manual", "scheduled", "record.created", "record.updated", "record.deleted"]
     entity: str | None = Field(default=None, pattern=IDENTIFIER)
     interval_seconds: int | None = Field(default=None, ge=60, le=86_400)
+    daily_time: str | None = Field(default=None, pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$")
+    timezone: str | None = Field(default=None, min_length=1, max_length=64)
     parameters: list[WorkflowParameter] = Field(default_factory=list, max_length=25)
 
 
