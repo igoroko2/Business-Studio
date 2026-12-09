@@ -48,7 +48,8 @@ describe("Runtime data transfer helpers", () => {
   it("accepts only CSV and JSON files within the request size limit", () => {
     expect(importFileFormat("customers.CSV", 1024)).toBe("csv");
     expect(importFileFormat("customers.json", 1024)).toBe("json");
-    expect(() => importFileFormat("customers.xlsx", 1024)).toThrow("CSV lub JSON");
+    expect(importFileFormat("customers.xlsx", 1024)).toBe("xlsx");
+    expect(() => importFileFormat("customers.xlsm", 1024)).toThrow("CSV lub JSON");
     expect(() => importFileFormat("customers.csv", 2 * 1024 * 1024 + 1)).toThrow("2 MiB");
   });
 

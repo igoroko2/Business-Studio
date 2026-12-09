@@ -16,6 +16,7 @@ import math
 import re
 from dataclasses import dataclass
 from typing import Any, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from core.blueprint import (
     PAGE_RESERVED_PATH_PREFIXES,
@@ -1048,9 +1049,15 @@ class Validator:
                             "wartość z pętli; wybierz zmienną skalarną.",
                         )
             if workflow.trigger.event == "manual":
-                if trigger_entity is not None or workflow.trigger.interval_seconds is not None:
+                if (
+                    trigger_entity is not None
+                    or workflow.trigger.interval_seconds is not None
+                    or workflow.trigger.daily_time is not None
+                    or workflow.trigger.timezone is not None
+                ):
                     self._error(
-                        f"{where}.trigger", "Wyzwalacz manual nie może mieć encji ani interwału."
+                        f"{where}.trigger",
+                        "Wyzwalacz manual nie może mieć encji ani harmonogramu.",
                     )
                 if workflow.run_as_role is not None:
                     self._error(where, "run_as_role jest dostępne tylko dla workflow scheduled.")
@@ -1062,8 +1069,33 @@ class Validator:
                     )
                 if trigger_entity is not None:
                     self._error(f"{where}.trigger", "Wyzwalacz scheduled nie może wskazywać encji.")
-                if workflow.trigger.interval_seconds is None:
-                    self._error(f"{where}.trigger", "Wyzwalacz scheduled wymaga interval_seconds.")
+                has_interval = workflow.trigger.interval_seconds is not None
+                has_daily_time = workflow.trigger.daily_time is not None
+                if has_interval == has_daily_time:
+                    self._error(
+                        f"{where}.trigger",
+                        "Harmonogram scheduled wymaga jednego ustawienia: interval_seconds "
+                        "albo daily_time.",
+                    )
+                if has_daily_time and workflow.trigger.timezone is None:
+                    self._error(
+                        f"{where}.trigger.timezone",
+                        "Codzienny harmonogram wymaga strefy czasowej IANA.",
+                    )
+                elif workflow.trigger.timezone is not None:
+                    if not has_daily_time:
+                        self._error(
+                            f"{where}.trigger.timezone",
+                            "Strefa czasowa jest dozwolona tylko dla harmonogramu daily_time.",
+                        )
+                    else:
+                        try:
+                            ZoneInfo(workflow.trigger.timezone)
+                        except (ZoneInfoNotFoundError, ValueError):
+                            self._error(
+                                f"{where}.trigger.timezone",
+                                "Podaj prawidłową strefę czasową IANA, np. Europe/Warsaw.",
+                            )
                 if workflow.run_as_role is None:
                     self._error(where, "Workflow scheduled wymaga jawnego run_as_role.")
                 elif not any(role.name == workflow.run_as_role for role in self.bp.roles):
@@ -1074,8 +1106,12 @@ class Validator:
                         f"{where}.trigger.parameters",
                         "Parametry są dostępne tylko dla workflow manual.",
                     )
-                if workflow.trigger.interval_seconds is not None:
-                    self._error(f"{where}.trigger", "Zdarzenie rekordu nie może mieć interwału.")
+                if (
+                    workflow.trigger.interval_seconds is not None
+                    or workflow.trigger.daily_time is not None
+                    or workflow.trigger.timezone is not None
+                ):
+                    self._error(f"{where}.trigger", "Zdarzenie rekordu nie może mieć harmonogramu.")
                 if trigger_entity is None:
                     self._error(f"{where}.trigger", "Wyzwalacz rekordu wymaga wskazania encji.")
                 elif self.bp.entity(trigger_entity) is None:
