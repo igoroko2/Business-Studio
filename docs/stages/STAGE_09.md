@@ -1,12 +1,12 @@
 # Etap 9 — Business Modules & Template Library
 
-**Status:** w toku · **Bieżący podetap:** 9.2 — katalog modułów w Builderze.
+**Status:** w toku · **Bieżący podetap:** 9.3 — instalacja modułów do szkicu.
 
 ## Kolejność prac
 
 1. **9.1 Rejestr manifestów** — ścisły kontrakt, katalog zaufanych manifestów, kompatybilność Runtime, dokładne zależności, walidacja wkładu Blueprintu i API podglądu. Bez wykonywania kodu modułu.
 2. **9.2 Katalog w Builderze** — wyszukiwanie, kategorie, wersje, kompatybilność, zależności, zakres zmian i wyraźne stany pusty/błąd.
-3. **9.3 Cykl życia projektu** — transakcyjna instalacja wkładu do szkicu, zapis przypiętych wersji, konfiguracja bez sekretów, aktywacja/dezaktywacja bez kasowania danych i jawne usuwanie po analizie zależności.
+3. **9.3 Instalacja do projektu** — transakcyjne dodanie wkładu do szkicu, zapis dokładnych pinów i konfiguracji bez sekretów; aktualizacje i usuwanie wymagają osobnych, chronionych operacji.
 4. **9.4 CRM referencyjny** — kompletny moduł biznesowy oparty wyłącznie na funkcjach wspieranych przez Blueprint i Runtime, z testami od modelu do Live Preview.
 5. **9.5 Biblioteka szablonów** — szablony z pinned modules i walidacją przed utworzeniem projektu.
 6. **9.6 Import i eksport** — zapis projektu jako szablonu oraz walidowany import/eksport z usuwaniem danych i sekretów.
@@ -19,16 +19,32 @@
 - Katalog czyta wyłącznie dołączone manifesty JSON. Nie uruchamia kodu, poleceń SQL ani zewnętrznych paczek. Dla pustego katalogu zwraca pustą listę, bez modułów demonstracyjnych.
 - Dodano API tylko do odczytu: lista katalogu, dokładny manifest i kolejność planu instalacyjnego. `changes_data: false` informuje, że plan nie wykonuje operacji.
 - Dodano widok katalogu do narzędzi Buildera: karty, wyszukiwanie bez polskich znaków, kategorie, wersja, zakres Blueprintu, zgodność Runtime, zależności i podgląd kolejności instalacji.
-- Pusty katalog wyjaśnia, że nie ma jeszcze ukończonych modułów; ekran nie pokazuje danych demonstracyjnych. Nie ma przycisku „Instaluj”, bo trwała instalacja nie jest jeszcze zaimplementowana.
+- Pusty katalog wyjaśnia, że nie ma jeszcze ukończonych modułów; ekran nie pokazuje danych demonstracyjnych.
 - Dodano ADR-0006 i testy kontraktu, konfiguracji, SemVer, zależności, walidacji wkładu, API, filtrowania i stanów widoku.
 
 ### Ograniczenia 9.1
 
 - W repozytorium nie ma jeszcze ukończonego modułu biznesowego; katalog produkcyjny jest pusty.
 - Ręcznego odbioru widoku w przeglądarce nie wykonano zgodnie z prośbą użytkownika, który zastrzegł samodzielne klikanie.
-- Endpoint planu nie instaluje modułów i nie zmienia Blueprintu ani bazy.
+- Endpoint planu pozostaje tylko do odczytu. Oddzielny endpoint instalacji zapisuje wyłącznie rewizję szkicu Buildera.
 - Brak migracji wykonywanych przez moduły. Zmiany schematu pozostają pod kontrolą istniejącego modelu Blueprint/Runtime.
-- Wersje są dokładnymi pinami, ale jeszcze nie są zapisywane w niezmiennym wydaniu aplikacji.
+- Aktualizacja, konfiguracja po instalacji, aktywacja/dezaktywacja, usunięcie oraz przypięcie modułów do opublikowanego wydania nie są jeszcze zaimplementowane.
+
+## 9.3 — transakcyjna instalacja do szkicu
+
+- Blueprint przechowuje listę unikalnych przypięć modułu: ID, dokładną wersję SemVer, SHA-256 kanonicznego manifestu i ograniczoną konfigurację bez kluczy sekretów.
+- `POST /api/projects/{project_id}/modules/{module_id}/install` wymaga rewizji projektu. Rozwiązuje i sprawdza cały graf zależności, zgodność Runtime, konfigurację i kolizje identyfikatorów; nie nadpisuje istniejących encji, stron, ról ani workflow.
+- Eksporty modułu i piny trafiają razem do nowej, niezmiennej rewizji przez transakcyjny `ProjectStore.save`. Niepoprawny Blueprint, nieaktualna rewizja, projekt zarchiwizowany lub konflikt wersji nie zmieniają szkicu. Ponowienie instalacji już obecnego pinu jest idempotentne.
+- Katalog Buildera pokazuje zakres zmian, formularze konfiguracji, stan przypiętej wersji oraz dodaje moduł dopiero po zapisie bieżących edycji. Instalacja nie uruchamia SQL ani kodu modułu i nie zmienia wdrożonych aplikacji ani danych klientów.
+- Pozostają poza zakresem tego podetapu: zmiana konfiguracji już zainstalowanego modułu, aktualizacja, aktywacja/dezaktywacja, odinstalowanie oraz instalacja do wydania. Nie deklarujemy ukończenia całego cyklu życia modułu.
+
+### Weryfikacja 9.3 (lokalna)
+
+- Backend: **263 passed, 5 skipped**; pominięte testy wymagają `TEST_DATABASE_URL` dla PostgreSQL.
+- Vitest: **207 passed** w 28 plikach.
+- TypeScript wszystkich czterech projektów, produkcyjny build Buildera, pełny Ruff backendu i `git diff --check`: zaliczone.
+- Dwa ostrzeżenia deprecacyjne z OpenTelemetry i `starlette.testclient`/httpx pozostają.
+- Nie ma jeszcze PR ani wyniku CI; GitHub PR connector zwrócił 403. Weryfikacja UI w przeglądarce pozostaje niewykonana zgodnie z prośbą użytkownika, a test fizycznego Raspberry Pi nie był możliwy.
 
 ### Weryfikacja 9.1
 

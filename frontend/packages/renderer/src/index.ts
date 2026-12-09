@@ -1,5 +1,6 @@
 export type {
   Blueprint,
+  BlueprintModule,
   ApplicationTheme,
   Entity,
   EntityField,

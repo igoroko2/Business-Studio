@@ -35,7 +35,7 @@ describe("ModuleCatalogPanel", () => {
     expect(markup).toContain("Katalog nie pokazuje przykładowych atrap");
   });
 
-  it("shows verified manifest details and only a read-only plan action", () => {
+  it("shows verified manifest details and requires a saved project before installation", () => {
     const markup = renderToStaticMarkup(
       <ModuleCatalogPanel initialCatalog={{ runtime_version: "0.2.0", modules: [manifest] }} />,
     );
@@ -43,8 +43,22 @@ describe("ModuleCatalogPanel", () => {
     expect(markup).toContain("CRM dla firmy usługowej");
     expect(markup).toContain("business.crm");
     expect(markup).toContain("Sprawdź plan");
-    expect(markup).toContain("Instalacja modułów do projektu będzie dostępna");
-    expect(markup).not.toContain(">Instaluj</button>");
+    expect(markup).toContain("Otwórz lub utwórz zapisany projekt");
+    expect(markup).not.toContain("Dodaj moduł do projektu");
+  });
+
+  it("shows installation scope without promising client-data or production changes", () => {
+    const markup = renderToStaticMarkup(
+      <ModuleCatalogPanel
+        initialCatalog={{ runtime_version: "0.2.0", modules: [manifest] }}
+        activeProject={{ id: "project-1", name: "CRM klienta", revision: 3 }}
+        canInstall
+        onInstall={async () => true}
+      />,
+    );
+
+    expect(markup).toContain("rewizja 3");
+    expect(markup).toContain("Instalacja tworzy nową rewizję szkicu.");
   });
 
   it("clearly explains when Runtime compatibility blocks a module", () => {

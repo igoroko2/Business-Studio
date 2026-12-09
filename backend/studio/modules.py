@@ -2,9 +2,41 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException
+import json
+from typing import Any
 
-from core.module_registry import ModuleRegistry, ModuleRegistryError
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from core.blueprint import Blueprint, BlueprintModule
+from core.module_registry import (
+    ConfigValue,
+    ModuleRegistry,
+    ModuleRegistryError,
+)
+from studio.projects import (
+    InvalidProjectBlueprint,
+    ProjectArchived,
+    ProjectConflict,
+    ProjectNotFound,
+    ProjectStore,
+)
+
+
+class ModuleInstallRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    version: str = Field(min_length=1, max_length=128)
+    expected_revision: int = Field(ge=1)
+    configuration: dict[str, dict[str, ConfigValue]] = Field(default_factory=dict, max_length=50)
+
+    @model_validator(mode="after")
+    def limit_configuration_size(self) -> ModuleInstallRequest:
+        if len(json.dumps(self.configuration, ensure_ascii=False).encode("utf-8")) > 65_536:
+            raise ValueError("Konfiguracja instalacji modułu przekracza limit 64 KiB.")
+        if any(len(values) > 100 for values in self.configuration.values()):
+            raise ValueError("Moduł nie może otrzymać więcej niż 100 pól konfiguracji.")
+        return self
 
 
 def create_modules_router(registry: ModuleRegistry) -> APIRouter:
@@ -56,6 +88,174 @@ def create_modules_router(registry: ModuleRegistry) -> APIRouter:
                 {"id": manifest.id, "version": manifest.version} for manifest in plan
             ],
             "changes_data": False,
+        }
+
+    return router
+
+
+def create_module_install_router(registry: ModuleRegistry, projects: ProjectStore) -> APIRouter:
+    """Install trusted declarative contributions into one saved Builder draft revision."""
+    router = APIRouter(prefix="/api/projects", tags=["Builder modules"])
+
+    @router.post("/{project_id}/modules/{module_id}/install")
+    def install_module(
+        project_id: str,
+        module_id: str,
+        request: ModuleInstallRequest,
+    ) -> dict[str, Any]:
+        manifest = registry.get(module_id, request.version)
+        if manifest is None:
+            raise HTTPException(status_code=404, detail="Nie znaleziono wersji modułu.")
+        try:
+            plan = registry.dependency_plan(module_id, request.version)
+            current = projects.get(project_id, include_archived=True)
+        except ModuleRegistryError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        except ProjectNotFound as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+
+        project_summary = current["project"]
+        if project_summary["archived_at"] is not None:
+            raise HTTPException(
+                status_code=409,
+                detail="Projekt jest zarchiwizowany. Przywróć go przed instalacją modułu.",
+            )
+        if project_summary["revision"] != request.expected_revision:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "message": "Projekt zmienił się od ostatniego odczytu.",
+                    "current_revision": project_summary["revision"],
+                },
+            )
+
+        blueprint = Blueprint.model_validate(current["blueprint"])
+        existing_by_id = {item.id: item for item in blueprint.modules}
+        fingerprints = {item.id: registry.fingerprint(item) for item in plan}
+        for item in plan:
+            installed = existing_by_id.get(item.id)
+            if installed is not None and (
+                installed.version != item.version
+                or installed.manifest_sha256 != fingerprints[item.id]
+            ):
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        f"Projekt ma już przypiętą inną wersję lub treść modułu {item.id}. "
+                        "Aktualizacja wymaga osobnego, kontrolowanego procesu."
+                    ),
+                )
+
+        plan_ids = {item.id for item in plan}
+        unknown_config_modules = set(request.configuration) - plan_ids
+        if unknown_config_modules:
+            raise HTTPException(status_code=422, detail="Konfiguracja wskazuje moduł spoza planu.")
+        already_configured_modules = set(request.configuration) & set(existing_by_id)
+        if already_configured_modules:
+            raise HTTPException(
+                status_code=409,
+                detail="Konfiguracja zainstalowanego modułu wymaga osobnej operacji.",
+            )
+        new_manifests = [item for item in plan if item.id not in existing_by_id]
+
+        # A retry after a successful install is safe and does not create another revision.
+        if not new_manifests:
+            return {
+                **current,
+                "installed": False,
+                "install_order": [{"id": item.id, "version": item.version} for item in plan],
+            }
+
+        selected_configs: dict[str, dict[str, ConfigValue]] = {}
+        for item in new_manifests:
+            values = request.configuration.get(item.id, {})
+            try:
+                registry.validate_configuration(item, values)
+            except ModuleRegistryError as error:
+                raise HTTPException(status_code=422, detail=str(error)) from error
+            selected_configs[item.id] = {
+                name: values.get(name, field.default)
+                for name, field in item.configuration.items()
+                if name in values or field.default is not None
+            }
+
+        existing_ids = {
+            "encje": {item.name for item in blueprint.entities},
+            "strony": {item.id for item in blueprint.pages},
+            "role": {item.name for item in blueprint.roles},
+            "workflow": {item.id for item in blueprint.workflows},
+        }
+        for item in new_manifests:
+            exports = item.exports
+            contributions = (
+                ("encje", exports.entities, lambda value: value.name),
+                ("strony", exports.pages, lambda value: value.id),
+                ("role", exports.roles, lambda value: value.name),
+                ("workflow", exports.workflows, lambda value: value.id),
+            )
+            for kind, values, identify in contributions:
+                for value in values:
+                    identifier = identify(value)
+                    if identifier in existing_ids[kind]:
+                        raise HTTPException(
+                            status_code=409,
+                            detail=(
+                                f"Moduł {item.id} wymaga {kind} „{identifier}”, "
+                                "która już istnieje w projekcie. Niczego nie nadpisano."
+                            ),
+                        )
+                    existing_ids[kind].add(identifier)
+
+        additions = [
+            BlueprintModule(
+                id=item.id,
+                version=item.version,
+                manifest_sha256=fingerprints[item.id],
+                configuration=selected_configs[item.id],
+            )
+            for item in new_manifests
+        ]
+        document = blueprint.model_dump(mode="json")
+        document["modules"] = [
+            *document["modules"],
+            *(item.model_dump(mode="json") for item in additions),
+        ]
+        for item in new_manifests:
+            document["entities"].extend(
+                value.model_dump(mode="json") for value in item.exports.entities
+            )
+            document["pages"].extend(value.model_dump(mode="json") for value in item.exports.pages)
+            document["roles"].extend(value.model_dump(mode="json") for value in item.exports.roles)
+            document["workflows"].extend(
+                value.model_dump(mode="json") for value in item.exports.workflows
+            )
+
+        try:
+            saved = projects.save(
+                project_id,
+                document,
+                request.expected_revision,
+                f"Instalacja modułu {module_id}@{request.version}",
+            )
+        except ProjectNotFound as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        except ProjectArchived as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        except ProjectConflict as error:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "message": str(error),
+                    "current_revision": error.current_revision,
+                },
+            ) from error
+        except InvalidProjectBlueprint as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+
+        return {
+            **saved,
+            "installed": True,
+            "install_order": [{"id": item.id, "version": item.version} for item in plan],
         }
 
     return router

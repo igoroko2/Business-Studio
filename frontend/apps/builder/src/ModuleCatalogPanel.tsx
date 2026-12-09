@@ -5,13 +5,27 @@ import {
   fetchModuleInstallPlan,
   filterModuleCatalog,
   type ModuleCatalogEntry,
+  type ModuleInstallConfiguration,
   type ModuleInstallPlan,
 } from "./modules";
+import type { BlueprintModule } from "@business-studio/renderer";
 
 export function ModuleCatalogPanel({
   initialCatalog,
+  activeProject,
+  installedModules = [],
+  canInstall = false,
+  onInstall,
 }: {
   initialCatalog?: { runtime_version: string; modules: ModuleCatalogEntry[] };
+  activeProject?: { id: string; name: string; revision: number } | null;
+  installedModules?: BlueprintModule[];
+  canInstall?: boolean;
+  onInstall?: (
+    moduleId: string,
+    version: string,
+    configuration: ModuleInstallConfiguration,
+  ) => Promise<boolean>;
 }) {
   const [catalog, setCatalog] = useState(initialCatalog ?? null);
   const [loading, setLoading] = useState(!initialCatalog);
@@ -23,6 +37,10 @@ export function ModuleCatalogPanel({
   const [planFor, setPlanFor] = useState<string | null>(null);
   const [planBusy, setPlanBusy] = useState<string | null>(null);
   const [planError, setPlanError] = useState<{ key: string; message: string } | null>(null);
+  const [configurationDraft, setConfigurationDraft] = useState<Record<string, Record<string, string>>>({});
+  const [installBusy, setInstallBusy] = useState<string | null>(null);
+  const [installError, setInstallError] = useState<{ key: string; message: string } | null>(null);
+  const [installMessage, setInstallMessage] = useState<{ key: string; message: string } | null>(null);
 
   useEffect(() => {
     if (initialCatalog) return;
@@ -56,6 +74,8 @@ export function ModuleCatalogPanel({
     const key = `${entry.manifest.id}@${entry.manifest.version}`;
     setPlanBusy(key);
     setPlanError(null);
+    setInstallError(null);
+    setInstallMessage(null);
     setPlanFor(key);
     setPlan(null);
     try {
@@ -67,6 +87,48 @@ export function ModuleCatalogPanel({
       });
     } finally {
       setPlanBusy(null);
+    }
+  }
+
+  async function installSelected(entry: ModuleCatalogEntry, selectedPlan: ModuleInstallPlan) {
+    if (!activeProject || !onInstall) return;
+    const key = `${entry.manifest.id}@${entry.manifest.version}`;
+    const configuration: ModuleInstallConfiguration = {};
+    for (const reference of selectedPlan.install_order) {
+      const dependency = modules.find(
+        ({ manifest }) => manifest.id === reference.id && manifest.version === reference.version,
+      )?.manifest;
+      if (!dependency) continue;
+      const values: Record<string, string | number | boolean | null> = {};
+      for (const [name, field] of Object.entries(dependency.configuration)) {
+        const raw = configurationDraft[dependency.id]?.[name];
+        if (raw === undefined) continue;
+        if (raw === "" && !field.required) continue;
+        if (field.type === "boolean") values[name] = raw === "true";
+        else if (field.type === "integer" || field.type === "decimal") {
+          values[name] = raw === "" ? null : Number(raw);
+        } else values[name] = raw;
+      }
+      if (Object.keys(values).length) configuration[dependency.id] = values;
+    }
+    setInstallBusy(key);
+    setInstallError(null);
+    setInstallMessage(null);
+    try {
+      const installed = await onInstall(entry.manifest.id, entry.manifest.version, configuration);
+      setInstallMessage({
+        key,
+        message: installed
+          ? "Moduł został dodany do szkicu jako nowa rewizja."
+          : "Moduł był już zainstalowany w tej wersji.",
+      });
+    } catch (reason) {
+      setInstallError({
+        key,
+        message: reason instanceof Error ? reason.message : "Nie udało się dodać modułu.",
+      });
+    } finally {
+      setInstallBusy(null);
     }
   }
 
@@ -86,7 +148,11 @@ export function ModuleCatalogPanel({
 
       <div className="bs-module-catalog-notice" role="note">
         <strong>Katalog i podgląd zależności</strong>
-        <span>Instalacja modułów do projektu będzie dostępna po wdrożeniu kontroli zmian Blueprintu.</span>
+        <span>
+          {activeProject
+            ? `Projekt: ${activeProject.name} · rewizja ${activeProject.revision}. Instalacja tworzy nową rewizję szkicu.`
+            : "Otwórz lub utwórz zapisany projekt, aby dodać do niego moduł."}
+        </span>
       </div>
 
       {loading && <p className="bs-module-status" role="status">Wczytuję katalog modułów…</p>}
@@ -138,6 +204,13 @@ export function ModuleCatalogPanel({
                 const { manifest } = entry;
                 const key = `${manifest.id}@${manifest.version}`;
                 const activePlan = planFor === key;
+                const pinned = installedModules.find((item) => item.id === manifest.id);
+                const alreadyInstalled = pinned?.version === manifest.version;
+                const planModules = activePlan && plan
+                  ? plan.install_order.map((reference) => modules.find(({ manifest: item }) =>
+                    item.id === reference.id && item.version === reference.version,
+                  )?.manifest).filter((item) => item !== undefined)
+                  : [];
                 return (
                   <article className="bs-module-card" key={key}>
                     <div className="bs-module-card-top">
@@ -177,10 +250,69 @@ export function ModuleCatalogPanel({
                       {planBusy === key ? "Sprawdzam…" : activePlan ? "Odśwież plan" : "Sprawdź plan"}
                     </button>
                     {activePlan && plan && (
-                      <div className="bs-module-plan" role="status">
-                        <strong>Kolejność instalacji</strong>
+                      <div className="bs-module-plan">
+                        <strong>Zakres instalacji</strong>
                         <ol>{plan.install_order.map((item) => <li key={`${item.id}@${item.version}`}>{item.id} <code>{item.version}</code></li>)}</ol>
-                        <small>To podgląd. Nie zmienia projektu ani danych.</small>
+                        <small>Dodanie zmienia tylko zapisany szkic Blueprintu. Nie uruchamia migracji ani nie zmienia wdrożonych aplikacji.</small>
+                        {planModules.filter((item) => !installedModules.some((pin) => pin.id === item.id && pin.version === item.version)).map((item) => (
+                          <fieldset className="bs-module-config" key={`${item.id}@${item.version}`}>
+                            <legend>Konfiguracja · {item.name}</legend>
+                            {Object.entries(item.configuration).length === 0
+                              ? <p>Ten moduł nie wymaga konfiguracji.</p>
+                              : Object.entries(item.configuration).map(([name, field]) => {
+                                const draftValue = configurationDraft[item.id]?.[name];
+                                const displayed = draftValue ?? (field.default === null ? "" : String(field.default));
+                                return (
+                                  <label key={name}>
+                                    <span>{field.label}{field.required ? " *" : ""}</span>
+                                    {field.type === "enum" ? (
+                                      <select
+                                        value={displayed}
+                                        required={field.required}
+                                        onChange={(event) => updateConfigValue(item.id, name, event.target.value)}
+                                      >
+                                        <option value="">Wybierz…</option>
+                                        {field.options.map((option) => <option key={option} value={option}>{option}</option>)}
+                                      </select>
+                                    ) : field.type === "boolean" ? (
+                                      <select
+                                        value={displayed}
+                                        required={field.required}
+                                        onChange={(event) => updateConfigValue(item.id, name, event.target.value)}
+                                      >
+                                        <option value="">Wybierz…</option>
+                                        <option value="true">Tak</option>
+                                        <option value="false">Nie</option>
+                                      </select>
+                                    ) : (
+                                      <input
+                                        type={field.type === "date" ? "date" : field.type === "integer" || field.type === "decimal" ? "number" : "text"}
+                                        step={field.type === "decimal" ? "any" : undefined}
+                                        min={field.min ?? undefined}
+                                        max={field.max ?? undefined}
+                                        maxLength={field.max_length ?? undefined}
+                                        value={displayed}
+                                        required={field.required}
+                                        onChange={(event) => updateConfigValue(item.id, name, event.target.value)}
+                                      />
+                                    )}
+                                  </label>
+                                );
+                              })}
+                          </fieldset>
+                        ))}
+                        <button
+                          type="button"
+                          className="bs-module-plan-button"
+                          disabled={!canInstall || !activeProject || !onInstall || installBusy === key || alreadyInstalled || Boolean(pinned)}
+                          onClick={() => void installSelected(entry, plan)}
+                        >
+                          {installBusy === key ? "Instaluję…" : alreadyInstalled ? "Zainstalowany" : pinned ? `Przypięto ${pinned.version}` : "Dodaj moduł do projektu"}
+                        </button>
+                        {!canInstall && activeProject && <small>Rozwiąż konflikt wersji projektu przed instalacją.</small>}
+                        {!activeProject && <small>Instalacja jest dostępna po zapisaniu projektu.</small>}
+                        {installError?.key === key && <p className="bs-module-plan-error" role="alert">{installError.message}</p>}
+                        {installMessage?.key === key && <p className="bs-module-installed" role="status">{installMessage.message}</p>}
                       </div>
                     )}
                     {activePlan && planError?.key === key && (
@@ -195,6 +327,13 @@ export function ModuleCatalogPanel({
       )}
     </section>
   );
+
+  function updateConfigValue(moduleId: string, name: string, value: string) {
+    setConfigurationDraft((current) => ({
+      ...current,
+      [moduleId]: { ...current[moduleId], [name]: value },
+    }));
+  }
 }
 
 function iconFor(icon: string): string {

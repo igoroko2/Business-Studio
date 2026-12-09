@@ -6,6 +6,7 @@ executes scripts, downloads packages, or runs SQL from a module.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
@@ -274,6 +275,17 @@ class ModuleRegistry:
 
     def get(self, module_id: str, version: str) -> ModuleManifest | None:
         return self._manifests.get((module_id, version))
+
+    @staticmethod
+    def fingerprint(manifest: ModuleManifest) -> str:
+        """Return a stable digest for the exact trusted manifest content."""
+        encoded = json.dumps(
+            manifest.model_dump(mode="json"),
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+        ).encode("utf-8")
+        return hashlib.sha256(encoded).hexdigest()
 
     def compatibility_error(self, manifest: ModuleManifest) -> str | None:
         runtime = self.runtime_version

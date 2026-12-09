@@ -14,6 +14,7 @@ from core.module_registry import (
     _compare_versions,
 )
 from studio.app import create_app
+from studio.projects import ProjectStore
 
 
 def manifest(
@@ -179,12 +180,8 @@ def test_dependency_plan_rejects_missing_dependency_and_cycle():
 def test_dependency_plan_rejects_two_versions_of_same_dependency():
     base_v1 = manifest("business.base", version="1.0.0")
     base_v2 = manifest("business.base", version="2.0.0")
-    left = manifest(
-        "business.left", dependencies=[{"id": "business.base", "version": "1.0.0"}]
-    )
-    right = manifest(
-        "business.right", dependencies=[{"id": "business.base", "version": "2.0.0"}]
-    )
+    left = manifest("business.left", dependencies=[{"id": "business.base", "version": "1.0.0"}])
+    right = manifest("business.right", dependencies=[{"id": "business.base", "version": "2.0.0"}])
     root = manifest(
         "business.root",
         dependencies=[
@@ -258,9 +255,7 @@ def test_text_configuration_has_a_default_maximum_size():
 
 
 def test_module_catalog_api_lists_empty_catalog_without_fake_modules():
-    with TestClient(
-        create_app(module_registry=ModuleRegistry(runtime_version="0.2.0"))
-    ) as client:
+    with TestClient(create_app(module_registry=ModuleRegistry(runtime_version="0.2.0"))) as client:
         response = client.get("/api/modules")
 
     assert response.status_code == 200
@@ -301,3 +296,264 @@ def test_module_catalog_api_reports_missing_and_broken_dependency_plans():
 
     assert missing.status_code == 404
     assert failed_plan.status_code == 409
+
+
+def _draft_blueprint() -> dict:
+    return {
+        "format_version": 1,
+        "meta": {"name": "Projekt testowy", "description": ""},
+        "entities": [],
+        "pages": [],
+        "roles": [{"name": "admin", "label": "Administrator", "admin": True}],
+        "workflows": [],
+    }
+
+
+def _installable_module(
+    module_id: str = "business.contacts",
+    *,
+    dependencies: list[dict[str, str]] | None = None,
+    entity: str = "contact",
+    configuration: dict | None = None,
+) -> ModuleManifest:
+    return manifest(
+        module_id,
+        dependencies=dependencies,
+        configuration=configuration or {},
+        exports={
+            "entities": [
+                {
+                    "name": entity,
+                    "label": entity.title(),
+                    "fields": [{"name": "name", "label": "Nazwa", "type": "text"}],
+                }
+            ]
+        },
+    )
+
+
+def _install_module(client: TestClient, project: dict, module: ModuleManifest, **payload):
+    return client.post(
+        f"/api/projects/{project['project']['id']}/modules/{module.id}/install",
+        json={
+            "version": module.version,
+            "expected_revision": project["project"]["revision"],
+            **payload,
+        },
+    )
+
+
+def test_module_install_adds_dependency_exports_and_exact_pins_in_one_revision(tmp_path):
+    contacts = _installable_module(
+        configuration={
+            "region": {"type": "enum", "label": "Region", "default": "pl", "options": ["pl", "eu"]}
+        }
+    )
+    crm = _installable_module(
+        "business.crm",
+        dependencies=[{"id": contacts.id, "version": contacts.version}],
+        entity="client",
+    )
+    store = ProjectStore(tmp_path / "projects.sqlite3")
+    registry = ModuleRegistry(manifests=[contacts, crm], runtime_version="0.2.0")
+    with TestClient(create_app(project_store=store, module_registry=registry)) as client:
+        project = client.post("/api/projects", json={"blueprint": _draft_blueprint()}).json()
+        response = _install_module(client, project, crm)
+
+        saved = response.json()
+        assert response.status_code == 200
+        assert saved["installed"] is True
+        assert saved["project"]["revision"] == 2
+        assert [item["name"] for item in saved["blueprint"]["entities"]] == ["contact", "client"]
+        assert [item["id"] for item in saved["blueprint"]["modules"]] == [contacts.id, crm.id]
+        assert saved["blueprint"]["modules"][0]["configuration"] == {"region": "pl"}
+        assert saved["blueprint"]["modules"][0]["manifest_sha256"] == registry.fingerprint(contacts)
+        revisions = client.get(f"/api/projects/{project['project']['id']}/revisions").json()[
+            "revisions"
+        ]
+        assert [item["revision"] for item in revisions] == [2, 1]
+
+
+def test_module_install_configuration_errors_are_atomic(tmp_path):
+    module = _installable_module(
+        configuration={
+            "region": {"type": "enum", "label": "Region", "required": True, "options": ["pl", "eu"]}
+        }
+    )
+    store = ProjectStore(tmp_path / "projects.sqlite3")
+    with TestClient(
+        create_app(
+            project_store=store,
+            module_registry=ModuleRegistry(manifests=[module], runtime_version="0.2.0"),
+        )
+    ) as client:
+        project = client.post("/api/projects", json={"blueprint": _draft_blueprint()}).json()
+        response = _install_module(client, project, module)
+
+        assert response.status_code == 422
+        current = client.get(f"/api/projects/{project['project']['id']}").json()
+        assert current == project
+
+
+def test_module_install_never_overwrites_existing_blueprint_entities(tmp_path):
+    module = _installable_module()
+    blueprint = _draft_blueprint()
+    blueprint["entities"] = [
+        {
+            "name": "contact",
+            "label": "Własny kontakt",
+            "fields": [{"name": "name", "label": "Nazwa", "type": "text"}],
+        }
+    ]
+    store = ProjectStore(tmp_path / "projects.sqlite3")
+    with TestClient(
+        create_app(
+            project_store=store,
+            module_registry=ModuleRegistry(manifests=[module], runtime_version="0.2.0"),
+        )
+    ) as client:
+        project = client.post("/api/projects", json={"blueprint": blueprint}).json()
+        response = _install_module(client, project, module)
+
+        assert response.status_code == 409
+        assert client.get(f"/api/projects/{project['project']['id']}").json() == project
+
+
+def test_module_install_rejects_stale_revision_without_overwriting_newer_draft(tmp_path):
+    module = _installable_module()
+    store = ProjectStore(tmp_path / "projects.sqlite3")
+    with TestClient(
+        create_app(
+            project_store=store,
+            module_registry=ModuleRegistry(manifests=[module], runtime_version="0.2.0"),
+        )
+    ) as client:
+        project = client.post("/api/projects", json={"blueprint": _draft_blueprint()}).json()
+        changed = {**project["blueprint"], "meta": {"name": "Nowsza wersja", "description": ""}}
+        client.put(
+            f"/api/projects/{project['project']['id']}",
+            json={"blueprint": changed, "expected_revision": 1},
+        )
+        response = _install_module(client, project, module)
+
+        assert response.status_code == 409
+        assert response.json()["detail"]["current_revision"] == 2
+        current = client.get(f"/api/projects/{project['project']['id']}").json()
+        assert current["blueprint"]["meta"]["name"] == "Nowsza wersja"
+        assert current["blueprint"]["modules"] == []
+
+
+def test_module_install_retry_is_idempotent_and_does_not_create_revision(tmp_path):
+    module = _installable_module()
+    store = ProjectStore(tmp_path / "projects.sqlite3")
+    with TestClient(
+        create_app(
+            project_store=store,
+            module_registry=ModuleRegistry(manifests=[module], runtime_version="0.2.0"),
+        )
+    ) as client:
+        project = client.post("/api/projects", json={"blueprint": _draft_blueprint()}).json()
+        installed = _install_module(client, project, module).json()
+        retry = _install_module(client, installed, module)
+
+        assert retry.status_code == 200
+        assert retry.json()["installed"] is False
+        assert retry.json()["project"]["revision"] == 2
+        assert (
+            len(
+                client.get(f"/api/projects/{project['project']['id']}/revisions").json()[
+                    "revisions"
+                ]
+            )
+            == 2
+        )
+
+
+def test_module_install_rejects_different_pin_for_already_installed_module(tmp_path):
+    module = _installable_module()
+    blueprint = _draft_blueprint()
+    blueprint["modules"] = [
+        {
+            "id": module.id,
+            "version": "0.9.0",
+            "manifest_sha256": "0" * 64,
+            "configuration": {},
+        }
+    ]
+    store = ProjectStore(tmp_path / "projects.sqlite3")
+    with TestClient(
+        create_app(
+            project_store=store,
+            module_registry=ModuleRegistry(manifests=[module], runtime_version="0.2.0"),
+        )
+    ) as client:
+        project = client.post("/api/projects", json={"blueprint": blueprint}).json()
+        response = _install_module(client, project, module)
+
+        assert response.status_code == 409
+        assert "inną wersję" in response.json()["detail"]
+        assert client.get(f"/api/projects/{project['project']['id']}").json() == project
+
+
+def test_module_install_rejects_configuration_for_an_already_installed_dependency(tmp_path):
+    contacts = _installable_module(
+        configuration={
+            "region": {
+                "type": "enum",
+                "label": "Region",
+                "default": "pl",
+                "options": ["pl", "eu"],
+            }
+        }
+    )
+    crm = _installable_module(
+        "business.crm",
+        dependencies=[{"id": contacts.id, "version": contacts.version}],
+        entity="client",
+    )
+    store = ProjectStore(tmp_path / "projects.sqlite3")
+    registry = ModuleRegistry(manifests=[contacts, crm], runtime_version="0.2.0")
+    with TestClient(create_app(project_store=store, module_registry=registry)) as client:
+        project = client.post("/api/projects", json={"blueprint": _draft_blueprint()}).json()
+        installed_contacts = _install_module(
+            client,
+            project,
+            contacts,
+            configuration={contacts.id: {"region": "pl"}},
+        ).json()
+        response = _install_module(
+            client,
+            installed_contacts,
+            crm,
+            configuration={contacts.id: {"region": "eu"}},
+        )
+
+        assert response.status_code == 409
+        assert "osobnej operacji" in response.json()["detail"]
+        current = client.get(f"/api/projects/{project['project']['id']}").json()
+        assert [item["id"] for item in current["blueprint"]["modules"]] == [contacts.id]
+        assert current["blueprint"]["modules"][0]["configuration"] == {"region": "pl"}
+
+
+def test_module_install_rejects_oversized_configuration_before_project_mutation(tmp_path):
+    module = _installable_module(
+        configuration={"notes": {"type": "text", "label": "Uwagi", "max_length": 10_000}}
+    )
+    store = ProjectStore(tmp_path / "projects.sqlite3")
+    with TestClient(
+        create_app(
+            project_store=store,
+            module_registry=ModuleRegistry(manifests=[module], runtime_version="0.2.0"),
+        )
+    ) as client:
+        project = client.post("/api/projects", json={"blueprint": _draft_blueprint()}).json()
+        response = _install_module(
+            client,
+            project,
+            module,
+            configuration={module.id: {"notes": "x" * 70_000}},
+        )
+
+        assert response.status_code == 422
+        assert "64 KiB" in response.json()["detail"][0]["msg"]
+        assert client.get(f"/api/projects/{project['project']['id']}").json() == project

@@ -1,3 +1,6 @@
+import type { Blueprint } from "@business-studio/renderer";
+import type { ProjectSummary } from "./projects";
+
 export interface ModuleManifest {
   manifest_version: 1;
   id: string;
@@ -9,10 +12,14 @@ export interface ModuleManifest {
   compatibility: { min_version: string; max_version: string | null };
   dependencies: Array<{ id: string; version: string }>;
   configuration: Record<string, {
-    type: string;
+    type: "text" | "integer" | "decimal" | "boolean" | "enum" | "date";
     label: string;
     required: boolean;
     default: string | number | boolean | null;
+    options: string[];
+    min: number | null;
+    max: number | null;
+    max_length: number | null;
   }>;
   api_resources: Array<{ entity: string; actions: string[] }>;
   required_capabilities: string[];
@@ -42,6 +49,18 @@ export interface ModuleInstallPlan {
   changes_data: false;
 }
 
+export interface ModuleInstallResult {
+  project: ProjectSummary;
+  blueprint: Blueprint;
+  installed: boolean;
+  install_order: Array<{ id: string; version: string }>;
+}
+
+export type ModuleInstallConfiguration = Record<
+  string,
+  Record<string, string | number | boolean | null>
+>;
+
 export async function fetchModuleCatalog(signal?: AbortSignal): Promise<ModuleCatalogResponse> {
   const response = await fetch("/api/modules", { signal });
   if (!response.ok) throw new Error(`Nie udało się pobrać katalogu modułów (${response.status}).`);
@@ -61,6 +80,31 @@ export async function fetchModuleInstallPlan(
     throw new Error(`Nie można przygotować planu modułu: ${detail}`);
   }
   return (await response.json()) as ModuleInstallPlan;
+}
+
+export async function installModule(
+  projectId: string,
+  moduleId: string,
+  version: string,
+  expectedRevision: number,
+  configuration: ModuleInstallConfiguration,
+): Promise<ModuleInstallResult> {
+  const path = `/api/projects/${encodeURIComponent(projectId)}/modules/${encodeURIComponent(moduleId)}/install`;
+  const response = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ version, expected_revision: expectedRevision, configuration }),
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null) as { detail?: unknown } | null;
+    const detail = typeof body?.detail === "string"
+      ? body.detail
+      : typeof body?.detail === "object" && body.detail !== null && "message" in body.detail
+        ? String((body.detail as { message: unknown }).message)
+        : `Błąd ${response.status}.`;
+    throw new Error(`Nie udało się zainstalować modułu: ${detail}`);
+  }
+  return (await response.json()) as ModuleInstallResult;
 }
 
 export function filterModuleCatalog(

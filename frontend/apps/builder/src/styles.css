@@ -768,6 +768,53 @@ body {
   color: var(--muted);
 }
 
+.bs-module-config {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 14px 0 4px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.bs-module-config legend {
+  padding: 0 5px;
+  font-weight: 650;
+}
+
+.bs-module-config label {
+  display: grid;
+  gap: 5px;
+}
+
+.bs-module-config label > span {
+  color: var(--muted);
+}
+
+.bs-module-config input:not([type="checkbox"]),
+.bs-module-config select {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+}
+
+.bs-module-config input:focus-visible,
+.bs-module-config select:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.bs-module-installed {
+  color: var(--ok);
+  font-size: 12px;
+}
+
 .bs-module-plan-error {
   color: var(--danger);
   font-size: 12px;

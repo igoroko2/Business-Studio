@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   fetchModuleInstallPlan,
   filterModuleCatalog,
+  installModule,
   type ModuleCatalogEntry,
 } from "./modules";
 
@@ -87,5 +88,47 @@ describe("module catalog helpers", () => {
 
     await expect(fetchModuleInstallPlan("business.crm", "1.0.0"))
       .rejects.toThrow("Konflikt wersji zależności.");
+  });
+
+  it("installs an exact module version into the selected project revision", async () => {
+    const installed = {
+      project: { id: "project-1", name: "CRM", revision: 4, archived_at: null },
+      blueprint: { format_version: 1 },
+      installed: true,
+      install_order: [{ id: "business.crm", version: "1.0.0" }],
+    };
+    const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => installed });
+    vi.stubGlobal("fetch", fetch);
+
+    await expect(installModule(
+      "project/1",
+      "business.crm",
+      "1.0.0+build.2",
+      3,
+      { "business.crm": { region: "pl" } },
+    )).resolves.toEqual(installed);
+
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/projects/project%2F1/modules/business.crm/install",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          version: "1.0.0+build.2",
+          expected_revision: 3,
+          configuration: { "business.crm": { region: "pl" } },
+        }),
+      }),
+    );
+  });
+
+  it("surfaces install conflicts returned by the project API", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: false,
+      status: 409,
+      json: async () => ({ detail: "Rewizja projektu jest nieaktualna." }),
+    }));
+
+    await expect(installModule("project-1", "business.crm", "1.0.0", 1, {}))
+      .rejects.toThrow("Rewizja projektu jest nieaktualna.");
   });
 });

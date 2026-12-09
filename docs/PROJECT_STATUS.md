@@ -3,10 +3,10 @@
 ## Aktualny etap
 
 - **Etap:** 9 — Business Modules & Template Library.
-- **Podetap:** 9.2 — katalog modułów w Builderze. Rejestr API i ekran listy/podglądu planu są zrealizowane na bieżącej gałęzi; trwała instalacja pozostaje otwarta.
+- **Podetap:** 9.3 — instalacja modułów do szkicu. 9.1–9.2 są zrealizowane; instalacja manifestu i zależności do zapisanej rewizji projektu jest zaimplementowana lokalnie, trwa pełna walidacja przed publikacją gałęzi.
 - **Baza pracy:** `origin/main` zawierający scalony PR #44. Etap 9 jest celowo rozwijany na osobnej gałęzi od oczekujących zmian Etapu 8.
 - **Bieżąca gałąź:** `codex/stage-9-module-registry-foundation`. Dodała rejestr JSON-only, dokładne piny SemVer, kontrolę zgodności i zależności, walidację połączonego wkładu Blueprint oraz wyłącznie odczytowe API katalogu.
-- **Weryfikacja gałęzi:** backend **255 passed, 5 skipped** (PostgreSQL wymaga `TEST_DATABASE_URL`); Vitest **204 passed**; TypeScript wszystkich czterech projektów; produkcyjny build Buildera; Ruff i `git diff --check` — zaliczone. Dwa ostrzeżenia deprecacyjne pochodzą z OpenTelemetry i `starlette.testclient`/httpx. Nie ma jeszcze PR ani CI. Ręczny odbiór przeglądarkowy pozostaje niewykonany zgodnie z Twoją prośbą.
+- **Weryfikacja lokalna Etapu 9.3:** backend **263 passed, 5 skipped** (PostgreSQL wymaga `TEST_DATABASE_URL`); Vitest **207 passed**; TypeScript wszystkich czterech projektów; produkcyjne buildy Buildera i Runtime UI; Ruff i `git diff --check` — zaliczone. Dwa ostrzeżenia deprecacyjne pochodzą z OpenTelemetry i `starlette.testclient`/httpx. Zmiany 9.3 nie zostały jeszcze wypchnięte; PR/CI nie istnieją. Ręczny odbiór przeglądarkowy pozostaje niewykonany zgodnie z Twoją prośbą.
 - **Etap 8:** nie jest ukończony. Na `main` nadal brakuje ochrony usuwania schematu oraz kilku gałęzi wiązań danych/UX. Ręczny odbiór UI i test fizycznego Raspberry Pi również pozostają niewykonane.
 - **PR #43:** scalony do `main` merge commitem `11008df`; dodaje agregacje wykresów i renderowanie liniowe/kołowe we wspólnym rendererze.
 - **PR #42:** scalony do `main` merge commitem `e4bbff1`; obsługuje daty ISO jako wyniki workflow i wartości początkowe pól formularza.
@@ -184,17 +184,24 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Zaprojektować trwałe, transakcyjne dodanie wkładu modułów do projektu z zapisem dokładnych pinów wersji i ochroną przed nadpisaniem zmian klienta. Nie włączać niezweryfikowanego kodu ani automatycznych migracji SQL. Równolegle pozostawić gałęzie Etapu 8 bez auto-merge; ich PR i odbiór GitHub wykonuje użytkownik.
+Dokończyć odbiór i publikację podetapu 9.3, a następnie zaprojektować bezpieczną obsługę zmian konfiguracji, aktualizacji i usuwania modułów bez utraty danych ani nadpisania własnych zmian projektu. Nie włączać niezweryfikowanego kodu ani automatycznych migracji SQL. Równolegle pozostawić gałęzie Etapu 8 bez auto-merge; ich PR i odbiór GitHub wykonuje użytkownik.
 
 ## Postęp 9.1 — deklaratywny Module Registry (2026-12-09)
 
 - Dodano manifest `manifest_version: 1` z namespaced ID, SemVer, zgodnością Runtime, dokładnymi zależnościami, polami konfiguracji bez sekretów, zasobami API opartymi na encjach oraz wkładami do Blueprintu.
 - Rejestr sprawdza duplikaty, brakujące zależności, cykle, konflikty wersji, capabilities oraz zgodność Runtime. Plan instalacji waliduje wszystkie złączone wkłady istniejącym walidatorem Blueprintu.
 - Studio udostępnia `GET /api/modules`, dokładny podgląd manifestu i odczytowy plan kolejności instalacji. Brak manifestów oznacza pusty katalog; nie dodano atrapy CRM.
-- Builder ma ekran katalogu z kategoriami, wyszukiwaniem, kompatybilnością, zależnościami i tylko odczytowym planem. Nie ma przycisku instalacji bez implementacji cyklu życia.
-- Testy: pełny backend **255 passed, 5 skipped**; Vitest **204 passed**; TypeScript czterech projektów, build Buildera, pełny Ruff i `git diff --check` zaliczone. CI jeszcze nie ma.
-- Brak jeszcze trwałego stanu modułów projektu, instalacji, aktywacji, aktualizacji, odinstalowania, szablonów i rzeczywistego modułu CRM. Podgląd nie zmienia danych.
+- Builder ma ekran katalogu z kategoriami, wyszukiwaniem, kompatybilnością, zależnościami i planem instalacji.
+- Instalacja jest opisana w następnym wpisie 9.3. Brak aktywacji, aktualizacji, odinstalowania, szablonów i rzeczywistego modułu CRM.
 - Decyzja architektoniczna: [ADR-0006](adr/0006-deklaratywny-rejestr-modulow.md).
+
+## Postęp 9.3 — instalacja do szkicu
+
+- Blueprint przechowuje unikalne piny modułów (ID, dokładny SemVer, SHA-256 manifestu i konfigurację bez sekretów); Runtime nadal konsumuje zwykłe encje, strony, role i workflow. Nie ładuje kodu modułu.
+- Endpoint instalacji wymaga bieżącej rewizji, sprawdza graf zależności, wersje, kompatybilność, konfigurację i kolizje; istniejących elementów nie nadpisuje. Wkład i piny zapisuje jako jedną niezmienną rewizję szkicu. Ponowienie dla już przypiętych wersji jest idempotentne.
+- Builder najpierw opróżnia kolejkę zapisu bieżących zmian, potem instaluje i wczytuje zwrócony Blueprint. Użytkownik widzi zakres instalacji oraz formularze pól manifestu. Instalacja nie uruchamia SQL, nie dotyka wdrożeń ani danych klientów.
+- Weryfikacja: backend **263 passed, 5 skipped**; Vitest **207 passed**; TypeScript wszystkich czterech projektów; buildy Buildera i Runtime UI; Ruff; `git diff --check` zaliczone. CI czeka na PR. Nie wykonano kontroli w przeglądarce ani na Raspberry Pi.
+- Otwarte: konfiguracja już zainstalowanego modułu, aktualizacja, aktywacja/dezaktywacja, usunięcie, przypięcie modułu do wydania, moduły CRM i szablony. Nie oznaczać Etapu 9 jako ukończonego.
 
 ## Postęp po scaleniu PR #39 — Inspector i spójność modelu
 

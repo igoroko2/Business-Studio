@@ -26,7 +26,7 @@ from runtime.api import RuntimeConfig, create_runtime_router, prepare_runtime
 from runtime.licensing import LicenseManager, load_trust_store_from_env
 from runtime.workflows import WorkflowExecutor
 from studio.deployments import DeploymentManager, create_deployment_router
-from studio.modules import create_modules_router
+from studio.modules import create_module_install_router, create_modules_router
 from studio.previews import PreviewManager, create_preview_router
 from studio.projects import ProjectStore, create_projects_router
 
@@ -117,8 +117,10 @@ def create_app(
         root=Path(__file__).resolve().parent / "module_manifests",
         runtime_version=VERSION,
     )
-    app.include_router(create_projects_router(project_store or ProjectStore()))
+    project_store = project_store or ProjectStore()
+    app.include_router(create_projects_router(project_store))
     app.include_router(create_modules_router(module_registry))
+    app.include_router(create_module_install_router(module_registry, project_store))
     app.include_router(create_preview_router(preview_manager))
     if deployment_manager is not None:
         app.include_router(create_deployment_router(deployment_manager))
