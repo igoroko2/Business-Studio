@@ -43,7 +43,7 @@
 - Vitest: **222 passed** w 30 plikach. TypeScript wszystkich czterech projektów, produkcyjne buildy Buildera i Runtime UI, Ruff oraz `git diff --check` — zaliczone.
 - `git diff --check` — zaliczone. Pozostają ostrzeżenia deprecacyjne OpenTelemetry, `starlette.testclient`/httpx i Vite CJS API.
 - Nie wykonano GitHub Actions/CI, ręcznego odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.
-- Zmiany ownership/konfiguracji są bazą gałęzi `codex/stage-9-module-lifecycle`; aktywacja/dezaktywacja i odłączenie są na stosie `codex/stage-9-module-activation`. Próba utworzenia draft PR przez GitHub connector zwróciła 403 `Resource not accessible by integration`; [ręczne porównanie gałęzi](https://github.com/igoroko2/Business-Studio/compare/codex/stage-9-module-lifecycle...codex/stage-9-module-activation?expand=1). Merge pozostaje ręczny.
+- Zmiany ownership/konfiguracji są bazą gałęzi `codex/stage-9-module-lifecycle`; aktywacja/dezaktywacja, odłączenie i zachowanie dostosowań są na stosie `codex/stage-9-module-activation` (commit `9b65e7a`). Próba utworzenia draft PR przez GitHub connector zwróciła 403 `Resource not accessible by integration`; [ręczne porównanie gałęzi](https://github.com/igoroko2/Business-Studio/compare/codex/stage-9-module-lifecycle...codex/stage-9-module-activation?expand=1). Merge pozostaje ręczny.
 
 ## 9.6 — przenośne pakiety szablonów
 
