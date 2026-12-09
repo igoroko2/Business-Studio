@@ -1,6 +1,6 @@
 # Etap 9 — Business Modules & Template Library
 
-**Status:** w toku · **Bieżący podetap:** 9.8 — domknięcie modułu CRM. Typowane tagi z dokładnym filtrem członkostwa, historia zmian CRUD, filtrowana oś aktywności i pola własne modelu są zaimplementowane lub objęte lokalną weryfikacją; PR/CI i odbiór końcowy pozostają otwarte.
+**Status:** w toku · **Bieżący podetap:** 9.7 — aktywacja Runtime modułów. PR #58 scalono do `main` z importem/eksportem szablonów i częścią cyklu życia modułów, ale wyklucza Runtime activation/deactivation. Ta funkcja ma 6 commitów nad `main` i nie ma PR. Poprawka izolacji stanu panelu Moduły ma osobną gałąź 3 commity nad `main` i powinna zostać scalona pierwsza. CRM 9.8 jest przygotowany na osobnej gałęzi (12 commitów ponad aktywacją); nie otwierać go przed zakończeniem 9.7.
 
 ## Kolejność prac
 
@@ -34,7 +34,7 @@
 - Bezpieczne odłączenie usuwa wyłącznie pin katalogu. Zapisany plan sprawdza dokładny manifest, zależności, zgodność i walidację Blueprintu; zmiana wymaga jawnego potwierdzenia i rewizji projektu. Żadne strony, role, workflow, encje ani rekordy nie są usuwane. Moduły zależne blokują odłączenie; moduł wyłączony trzeba najpierw aktywować, by odłączenie nie przywróciło ukrytych funkcji.
 - Starszy pin bez spisu ownership pozostawia cały projekt i dane bez zmian poza usunięciem pinu. Plan nie zgaduje, które elementy były pierwotnie dostarczone przez moduł; Builder pokazuje to ograniczenie.
 - Test wydań potwierdza, że zmiana wersji modułu w kolejnym wydaniu nie zmienia Blueprintu ani pinu wcześniejszego, niezmiennego wydania.
-- **Zakres 9.7 nie jest jeszcze zamknięty operacyjnie.** Lokalna implementacja i regresja są gotowe, ale nie ma CI ani ręcznego odbioru PR. Nie wykonywano destrukcyjnego usuwania schematu ani danych.
+- **Zakres 9.7 nie jest jeszcze zamknięty operacyjnie.** PR #58 dostarczył import/eksport i część cyklu życia modułów, lecz jawnie nie zawiera Runtime activation/deactivation. Pozostałe zmiany są na `codex/stage-9-module-activation`; PR i CI dla tej gałęzi nie istnieją. Przed PR trzeba zintegrować poprawkę przełączania projektu, ponieważ obie zmiany edytują `ModuleCatalogPanel.tsx`. Nie wykonywano destrukcyjnego usuwania schematu ani danych.
 - Aktualizacja działa wyłącznie w szkicu Buildera. Nie uruchamia kodu ani SQL manifestu i nie zmienia wdrożonych aplikacji, danych Runtime lub opublikowanych wydań.
 
 ### Weryfikacja 9.7 (lokalna, Windows)
@@ -43,7 +43,7 @@
 - Vitest: **222 passed** w 30 plikach. TypeScript wszystkich czterech projektów, produkcyjne buildy Buildera i Runtime UI, Ruff oraz `git diff --check` — zaliczone.
 - `git diff --check` — zaliczone. Pozostają ostrzeżenia deprecacyjne OpenTelemetry, `starlette.testclient`/httpx i Vite CJS API.
 - Nie wykonano GitHub Actions/CI, ręcznego odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.
-- Zmiany ownership/konfiguracji są bazą gałęzi `codex/stage-9-module-lifecycle`; aktywacja/dezaktywacja, odłączenie i zachowanie dostosowań są na stosie `codex/stage-9-module-activation` (commit `9b65e7a`). Próba utworzenia draft PR przez GitHub connector zwróciła 403 `Resource not accessible by integration`; [ręczne porównanie gałęzi](https://github.com/igoroko2/Business-Studio/compare/codex/stage-9-module-lifecycle...codex/stage-9-module-activation?expand=1). Merge pozostaje ręczny.
+- Bieżące porównanie GitHub: `codex/stage-9-module-activation` ma 6 commitów nad `main` (`efe85ba`). [Porównanie z `main`](https://github.com/igoroko2/Business-Studio/compare/main...codex/stage-9-module-activation?expand=1). Gałąź `codex/fix-module-panel-state-on-project-switch` ma niezależnie 3 commity nad `main` i [formularz draft PR](https://github.com/igoroko2/Business-Studio/pull/new/codex/fix-module-panel-state-on-project-switch). Po scaleniu poprawki Dot trzeba zintegrować ją z aktywacją i powtórzyć testy komponentu oraz regresję Buildera; oba PR-y są obecnie nieotwarte.
 
 ## 9.6 — przenośne pakiety szablonów
 
@@ -60,7 +60,7 @@
 - Frontend Vitest: **214 passed** w 30 plikach. TypeScript wszystkich czterech projektów i produkcyjne buildy Buildera oraz Runtime UI: zaliczone.
 - Ruff backendu i `git diff --check`: zaliczone.
 - Pozostają ostrzeżenia deprecacyjne z OpenTelemetry i `starlette.testclient`/httpx; Vite wypisuje ostrzeżenie o CJS API.
-- Commit `f9087e0` jest wypchnięty na `codex/stage-9-template-import-export`. GitHub connector odmówił utworzenia draft PR (403 `Resource not accessible by integration`); [porównanie 9.6 z 9.5](https://github.com/igoroko2/Business-Studio/compare/codex/stage-9-template-library...codex/stage-9-template-import-export?expand=1) jest gotowe do ręcznego otwarcia.
+- Import/eksport z gałęzi tej pracy znalazł się w scalonym PR #56; integracja zakresu 9.6 i części 9.7 trafiła do `main` przez PR #58.
 - Nie wykonano GitHub Actions/CI ani ręcznego odbioru w przeglądarce; nie uruchamiano `act` ani testów na fizycznym Raspberry Pi.
 
 ## 9.1 — zrealizowane na bieżącej gałęzi
@@ -134,7 +134,7 @@
 - Vitest: **210 passed** w 29 plikach.
 - TypeScript wszystkich czterech projektów, produkcyjne buildy Buildera i Runtime UI, Ruff i `git diff --check` — zaliczone.
 - Pełny backend: **268 passed, 5 skipped**; pominięte testy wymagają `TEST_DATABASE_URL` dla PostgreSQL. API test szablonów: **4 passed**.
-- Commit `330b1f2` jest wypchnięty na `codex/stage-9-template-library`. GitHub connector odmówił utworzenia PR (403 `Resource not accessible by integration`); lokalny `gh` jest niezalogowany z powodu nieważnego tokenu i niedostępnego API. [Porównanie 9.5 z 9.4](https://github.com/igoroko2/Business-Studio/compare/codex/stage-9-crm-reference-module...codex/stage-9-template-library?expand=1) można otworzyć ręcznie.
+- Biblioteka szablonów została scalona do `main` przez PR #55.
 - PR/CI, ręczny odbiór przeglądarkowy i test fizycznego Raspberry Pi nie wykonane. Użytkownik klika UI samodzielnie; Docker/Act nie są dostępne w tym środowisku.
 
 ### Weryfikacja 9.1
@@ -168,8 +168,8 @@
 - Wspólny komponent tabeli otrzymuje opcję `filter_required`. Blueprint odrzuca tę opcję bez interaktywnego filtra relacji; Runtime nie wysyła zapytania bez wyboru relacji. Chroni to przed przypadkowym pokazaniem listy wszystkich aktywności.
 - Oś pokazuje rekordy `crm_activity`, nie historię CRUD kontaktu. Połączenie obu strumieni, ręczny odbiór UI, CI/PostgreSQL oraz pełne SEC-02 pozostają otwarte. Historia zmian nie zastępuje indywidualnych kont ani audytu produkcyjnego.
 - Pola własne CRM dodaje się do encji przez Data Model Builder i wybiera dla tabel/formularzy. Test syntetycznego Live Preview sprawdza pole `industry_segment` od zapisu i ponownego odczytu szkicu po utworzenie i odczyt rekordu Runtime. Aktualizacja modułu zachowująca pola klienta jest objęta osobnym testem cyklu życia.
-- Po synchronizacji z gałęzią 9.7 pełny backend: **329 passed, 5 skipped**; pominięte testy wymagają PostgreSQL przez `TEST_DATABASE_URL`.
-- Vitest: **253 passed** w 35 plikach. TypeScript wszystkich czterech projektów, buildy produkcyjne Buildera i Runtime UI, Ruff i `git diff --check` — zaliczone. Pozostają ostrzeżenia deprecacyjne OpenTelemetry, Starlette/httpx i Vite CJS API.
+- Po dodaniu filtra tagów pełny backend: **330 passed, 6 skipped**; pominięte testy wymagają PostgreSQL przez `TEST_DATABASE_URL`.
+- Vitest: **254 passed** w 35 plikach. TypeScript wszystkich czterech projektów, buildy produkcyjne Buildera i Runtime UI, Ruff i `git diff --check` — zaliczone. Pozostają ostrzeżenia deprecacyjne OpenTelemetry, Starlette/httpx i Vite CJS API.
 - Zmiana jest zweryfikowana lokalnie na `codex/stage-9-crm-audit`; CI i ręczny odbiór przeglądarkowy nie zostały wykonane. Merge pozostaje ręczny.
 - Brak wdrożenia testowego i odbioru użytkownika oznacza, że etap nie jest ukończony po 9.1.
 
