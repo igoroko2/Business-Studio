@@ -61,6 +61,9 @@ LOG_RETENTION_DAYS = 30
 LOG_MAX_ROWS = 10_000
 LOG_PRUNE_INTERVAL_SECONDS = 3600
 MAX_WORKFLOW_OUTPUT_STRING_CHARS = 5_000
+MAX_WORKFLOW_OUTPUT_CELL_CHARS = 1_000
+MAX_WORKFLOW_OUTPUT_RECORDS = 100
+MAX_WORKFLOW_OUTPUT_RESPONSE_BYTES = 1_000_000
 
 logger = logging.getLogger(__name__)
 
@@ -239,11 +242,67 @@ class WorkflowExecutor:
 
     @staticmethod
     def _safe_manual_outputs(workflow: Workflow, variables: Mapping[str, Any]) -> dict[str, Any]:
-        """Expose explicitly declared, bounded JSON scalars; never store them in run detail."""
+        """Expose explicitly declared, bounded values; never store them in run detail."""
         outputs: dict[str, Any] = {}
+        response_bytes = 0
         for output in workflow.outputs:
             value = variables.get(output.name)
-            if value is None:
+            if output.value_type == "records":
+                if not isinstance(value, list):
+                    continue
+                fields = output.fields
+                rows: list[dict[str, Any]] = []
+                truncated = len(value) > MAX_WORKFLOW_OUTPUT_RECORDS
+                for record in value[:MAX_WORKFLOW_OUTPUT_RECORDS]:
+                    if not isinstance(record, Mapping):
+                        truncated = True
+                        continue
+                    record_id = record.get("id")
+                    if type(record_id) is not int or record_id < 1:
+                        truncated = True
+                        continue
+                    row: dict[str, Any] = {"id": record_id}
+                    valid = True
+                    for field_name in fields:
+                        cell = record.get(field_name)
+                        if cell is None or isinstance(cell, bool):
+                            row[field_name] = cell
+                        elif isinstance(cell, str):
+                            row[field_name] = cell[:MAX_WORKFLOW_OUTPUT_CELL_CHARS]
+                            truncated = truncated or len(cell) > MAX_WORKFLOW_OUTPUT_CELL_CHARS
+                        elif isinstance(cell, int) and abs(cell) <= 9_007_199_254_740_991:
+                            row[field_name] = cell
+                        elif isinstance(cell, float) and math.isfinite(cell):
+                            row[field_name] = cell
+                        elif isinstance(cell, Decimal) and cell.is_finite():
+                            numeric = float(cell)
+                            if (
+                                abs(cell) <= Decimal(9_007_199_254_740_991)
+                                and math.isfinite(numeric)
+                                and Decimal(str(numeric)) == cell
+                            ):
+                                row[field_name] = numeric
+                            else:
+                                valid = False
+                                break
+                        elif isinstance(cell, date | datetime):
+                            row[field_name] = cell.isoformat()
+                        else:
+                            valid = False
+                            break
+                    if not valid:
+                        truncated = True
+                        continue
+                    row_bytes = len(
+                        json.dumps(row, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                    )
+                    if response_bytes + row_bytes > MAX_WORKFLOW_OUTPUT_RESPONSE_BYTES:
+                        truncated = True
+                        break
+                    rows.append(row)
+                    response_bytes += row_bytes
+                outputs[output.name] = {"records": rows, "truncated": truncated}
+            elif value is None:
                 outputs[output.name] = value
             elif output.value_type == "text" and isinstance(value, str):
                 outputs[output.name] = value[:MAX_WORKFLOW_OUTPUT_STRING_CHARS]
@@ -270,6 +329,26 @@ class WorkflowExecutor:
                     continue
                 if parsed_date.isoformat() == value:
                     outputs[output.name] = value
+
+        def encoded_size() -> int:
+            encoded = json.dumps(outputs, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            return len(encoded)
+
+        while encoded_size() > MAX_WORKFLOW_OUTPUT_RESPONSE_BYTES:
+            oversized_collection = next(
+                (
+                    value
+                    for value in reversed(list(outputs.values()))
+                    if isinstance(value, dict)
+                    and isinstance(value.get("records"), list)
+                    and value["records"]
+                ),
+                None,
+            )
+            if oversized_collection is None:
+                break
+            oversized_collection["records"].pop()
+            oversized_collection["truncated"] = True
         return outputs
 
     @staticmethod
