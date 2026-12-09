@@ -9,7 +9,7 @@
 - **PR #67:** scalony do gałęzi REST Connector; poprawka testu pliku sekretów ustawia fixture na `0640`. PR #68 i #69 pozostają otwarte; CI obu wymaga potwierdzenia po tej poprawce.
 - **PR #70:** przebazowany i wypchnięty na `e893b19`; lokalnie po rebase backend **184 passed**, Builder **11 passed**, TypeScript czterech projektów i Ruff zaliczone. Oczekuje na nowe CI.
 - **PR #72:** otwarty i nadal wymaga przebazowania dokumentacji na `e893b19`.
-- **PR #71:** dotychczasowe CI przeszło; gałąź jest przebazowywana na nowy commit #70, więc testy będą uruchomione ponownie po wypchnięciu.
+- **PR #71:** rebase na aktualną gałąź scheduler #70 zakończony lokalnie. Po rebase `test_previews.py` + `test_runtime.py` **90 passed**, testy `WorkflowPanel` **14 passed**, TypeScript Buildera i Ruff zaliczone. Po wypchnięciu oczekuje na nowe CI; pozostaje stosowany na PR #70 i nie powinien być scalany przed bazą.
 - **Weryfikacja lokalna stosu 10:** rejestr **12 backend + 10 Builder**, Connection Manager **11 backend + 12 Builder**, REST Connector **36 backend + 12 Builder**, REST Runtime **47 backend**, webhooki **19 backend + 15 Builder**, e-mail **10 backend + 12 Builder**, scheduler **4 testy harmonogramu + 9 Builder**; Ruff zaliczony na każdej gałęzi.
 - **Etap 10.7:** lokalne testy XLSX przed zmianą `main`: backend **14 passed**, Runtime UI **5 passed**, Ruff zaliczony. Po rozwiązaniu konfliktu trzeba powtórzyć je i poczekać na CI PR #72.
 - **Etap 9:** kod do PR #61 jest w `main`. Pozostają ręczny odbiór Buildera/Runtime Preview i sprawdzenie urządzeń docelowych. SEC-02 nadal wymaga indywidualnych kont, `user_id`, cyklu życia sesji/tokenów i audytu per użytkownik przed produkcją.

@@ -57,7 +57,13 @@ PR #70 dodaje codzienną godzinę lokalną z jawną strefą IANA, zachowując is
 
 PR #70 przebazowano na `e893b19`; po rebase backend `test_blueprint.py` + `test_runtime.py`: **184 passed**, Builder **11 passed**, TypeScript wszystkich czterech projektów i Ruff zaliczone. GitHub CI uruchomi się ponownie po wypchnięciu; pełny backend suite, CI i odbiór przeglądarkowy pozostają do wykonania.
 
-## 10.9 — monitoring workflow
+## 10.9 — integracje w Workflow Designer
+
+Skumulowana gałąź `codex/stage-10-email-connector` dodaje wybór aktywnego, wersjonowanego manifestu i jego akcji w kroku workflow. Builder pokazuje typowane pola wejściowe manifestu, pozwala wiązać wartości z referencjami workflow i wybiera połączenie testowe bieżącego projektu dla REST/e-mail. Blueprint przypina wersję i SHA-256 manifestu; nie zapisuje sekretów ani dowolnego URL. Zmiana treści przypiętego manifestu wymaga jawnego potwierdzenia aktualizacji.
+
+Test `WorkflowPanel` sprawdza wizualny wybór akcji i wejść, a testy backendu weryfikują przypięcie manifestu i wykonanie przez zarejestrowany provider. Lokalna regresja skumulowanej gałęzi e-maila: backend **418 passed, 6 skipped**, Vitest **268 passed**, TypeScript czterech projektów, buildy Buildera i Runtime UI, Ruff oraz `pip check` zaliczone. Sześć pominiętych testów wymaga PostgreSQL. CI stosu nie zostało uruchomione.
+
+## 10.10 — monitoring workflow
 
 PR #71 bazuje na gałęzi PR #70 i jest przebazowywany po aktualizacji harmonogramu. Dodaje do panelu Workflow podgląd do 50 ostatnich trwałych zadań Live Preview:
 
@@ -71,10 +77,10 @@ Dotychczasowe CI #71 przeszło, ale po rebase uruchomi się ponownie. Nie scala�
 
 ## Kolejność dalszej pracy
 
-1. Dokończyć PR #67–#69 i włączyć sprawdzone konektory do `main` w kolejności stosu.
-2. Przebazować PR #70 na bieżący `main`, zaliczyć CI i scalić harmonogram.
-3. Następnie zmienić bazę PR #71 na `main`, ponownie sprawdzić CI i scalić monitoring.
-4. Przebazować PR #72 XLSX na bieżący `main`, zaliczyć CI i scalić import/eksport XLSX.
-5. Zweryfikować przepływy w syntetycznym Preview, ręcznie w UI i na PostgreSQL; nie deklarować testu fizycznego Raspberry Pi bez wykonania.
+  1. Zaktualizować PR #68 i #69 o poprawkę fixture z #67, sprawdzić CI i scalać w kolejności stosu.
+  2. Poczekać na CI PR #70 i scalić harmonogram do `main`.
+  3. Po #70 zmienić bazę PR #71 na `main`, ponownie sprawdzić CI i scalić monitoring.
+  4. Przebazować PR #72 XLSX na bieżący `main`, zaliczyć CI i scalić import/eksport XLSX.
+  5. Zweryfikować przepływy w syntetycznym Preview, ręcznie w UI i na PostgreSQL; nie deklarować testu fizycznego Raspberry Pi bez wykonania.
 
 Żadna z tych prac nie modyfikuje CCRM, Smart Home Registry, produkcyjnych środowisk ani danych klientów.
