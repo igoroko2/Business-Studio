@@ -1,0 +1,49 @@
+{
+  "manifest_version": 1,
+  "id": "business-studio.email-preview",
+  "version": "1.0.0",
+  "name": "Testowa poczta (Live Preview)",
+  "description": "Bezpieczny sink do testowania workflow. Nie wysyła wiadomości i nie zapisuje ich treści.",
+  "category": "communication",
+  "type": "email",
+  "status": "active",
+  "documentation": "Dostępne wyłącznie w Live Preview. Akcja zwraca potwierdzenie testowego sinka, ale nie łączy się z serwerem pocztowym.",
+  "compatibility": {
+    "min_version": "0.2.0"
+  },
+  "limits": {
+    "timeout_seconds": 5,
+    "requests_per_minute": 20
+  },
+  "auth_methods": [],
+  "credential_fields": [],
+  "actions": [
+    {
+      "id": "send_test_message",
+      "name": "Przetestuj wysłanie email",
+      "description": "Wyłącznie potwierdza testową wiadomość w Live Preview. Nie wysyła emaila.",
+      "inputs": [
+        {"id": "recipient", "label": "Odbiorca", "type": "text", "required": true},
+        {"id": "subject", "label": "Temat", "type": "text", "required": true},
+        {"id": "text_body", "label": "Treść tekstowa", "type": "text", "required": true}
+      ],
+      "outputs": [
+        {"id": "accepted", "label": "Przyjęto do testu", "type": "boolean", "required": true},
+        {"id": "message_id", "label": "Identyfikator testu", "type": "text", "required": true},
+        {"id": "delivery_mode", "label": "Tryb", "type": "text", "required": true}
+      ],
+      "required_permissions": [],
+      "preview_only": true,
+      "email": {
+        "recipient_field": "recipient",
+        "subject_field": "subject",
+        "text_body_field": "text_body",
+        "accepted_output": "accepted",
+        "message_id_output": "message_id",
+        "delivery_mode_output": "delivery_mode"
+      }
+    }
+  ],
+  "triggers": [],
+  "required_permissions": []
+}

@@ -39,6 +39,7 @@ def create_preview_app():
         secrets_path = Path(secrets_value).resolve() if secrets_value else None
         manifest_documents = config.get("integration_manifests", [])
         origin_documents = config.get("integration_origins", {})
+        email_test_connections = config.get("integration_email_test_connections", [])
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise RuntimeError("Nie można odczytać konfiguracji procesu Live Preview.") from error
     if database_path.parent != workdir or activity_path.parent != workdir:
@@ -65,6 +66,8 @@ def create_preview_app():
             origin_documents,
             secrets_path,
             config_root=workdir,
+            email_test_connections=email_test_connections,
+            environment="test",
         )
     except (ValueError, OSError, TypeError) as error:
         raise RuntimeError(
