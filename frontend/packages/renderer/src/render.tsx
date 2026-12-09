@@ -9,12 +9,13 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 import type { Entity, EntityField, ResponsiveLayout, ViewNode, Workflow, WorkflowOutputValue, WorkflowParameter, WorkflowRecordCollectionValue } from "./blueprint";
-import { aggregate, buildRelationLookupRequests, groupAggregate, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, tableFilterConfig, type Aggregate, type AggregateQuery, type AggregateResult, type DataPage, type DataRecord, type DataSource, type RecordHistoryPage } from "./data";
+import { aggregate, buildRelationLookupRequests, filterAnalyticsRecords, groupAggregate, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, tableFilterConfig, type Aggregate, type AggregateQuery, type AggregateResult, type AnalyticsFilter, type DataPage, type DataRecord, type DataSource, type RecordHistoryPage } from "./data";
 import { initialFormFieldValue, mergeUntouchedFormValues, resolveFormWorkflowDefaults, resolveWorkflowFormInputs, type WorkflowInputBindings } from "./formBindings";
 
 const EMPTY_COLUMNS: string[] = [];
 const EMPTY_RECORDS: DataRecord[] = [];
 const EMPTY_TAGS: string[] = [];
+const EMPTY_ANALYTICS_FILTERS: AnalyticsFilter[] = [];
 
 export interface RenderContext {
   data: DataSource;
@@ -1365,10 +1366,11 @@ function StatView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
   const valueSource = prop<string>(node, "value_source", "aggregate");
   const kind = prop<Aggregate>(node, "aggregate", "count");
   const valueField = prop<string | undefined>(node, "value_field", undefined);
+  const filters = prop<AnalyticsFilter[]>(node, "analytics_filters", EMPTY_ANALYTICS_FILTERS);
   const remote = useRuntimeAggregate(
     ctx,
     entity,
-    { aggregate: kind, valueField },
+    { aggregate: kind, valueField, filters },
     valueSource !== "workflow_output",
   );
   if (valueSource === "workflow_output") {
@@ -1402,7 +1404,7 @@ function StatView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
       </div>
     );
   }
-  const value = aggregate(ctx.data.list(entity), kind, valueField);
+  const value = aggregate(filterAnalyticsRecords(ctx.data.list(entity), filters), kind, valueField);
   return (
     <div className="bs-stat">
       <div className="bs-stat-value">{Number.isInteger(value) ? value : value.toFixed(2)}</div>
@@ -1564,20 +1566,21 @@ function ChartView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   const workflowOutputSource = prop<string>(node, "data_source", "entity") === "workflow_output";
   const workflowId = node.props?.workflow_id;
   const workflowOutputName = node.props?.workflow_output;
+  const filters = prop<AnalyticsFilter[]>(node, "analytics_filters", EMPTY_ANALYTICS_FILTERS);
   const workflowValue = typeof workflowId === "string" && typeof workflowOutputName === "string"
     ? ctx.workflowOutputs?.[workflowId]?.[workflowOutputName]
     : undefined;
   const workflowCollection = workflowOutputSource ? workflowRecordCollection(workflowValue) : undefined;
   const sourceRecords = workflowOutputSource
     ? (workflowCollection?.records as DataRecord[] | undefined) ?? EMPTY_RECORDS
-    : ctx.data.list(entity);
+    : filterAnalyticsRecords(ctx.data.list(entity), filters);
   const groupBy = prop(node, "group_by", "");
   const valueField = prop<string | undefined>(node, "value_field", undefined);
   const aggregateKind = prop<Aggregate>(node, "aggregate", valueField ? "sum" : "count");
   const remote = useRuntimeAggregate(
     ctx,
     entity,
-    { aggregate: aggregateKind, valueField, groupBy, limit: 50 },
+    { aggregate: aggregateKind, valueField, groupBy, limit: 50, filters },
     !workflowOutputSource && Boolean(groupBy),
   );
   const serverBacked = ctx.mode === "runtime" && !workflowOutputSource &&

@@ -248,6 +248,45 @@ export interface AnalyticsFilter {
   value: string;
 }
 
+/** Local, typed sample filtering for Builder Canvas; Runtime repeats this on the server. */
+export function filterAnalyticsRecords(
+  records: DataRecord[],
+  filters: readonly AnalyticsFilter[],
+): DataRecord[] {
+  if (filters.length === 0) return records;
+  return records.filter((record) => filters.every(({ field, operator, value }) => {
+    const actual = record[field];
+    if (actual === null || actual === undefined || value.trim() === "") return false;
+    if (operator === "contains") {
+      return String(actual).toLocaleLowerCase().includes(value.trim().toLocaleLowerCase());
+    }
+    if (operator === "equals") {
+      return String(actual).toLocaleLowerCase() === value.trim().toLocaleLowerCase();
+    }
+    if (typeof actual === "number") {
+      const expected = Number(value);
+      if (!Number.isFinite(expected)) return false;
+      if (operator === "gt") return actual > expected;
+      if (operator === "gte") return actual >= expected;
+      if (operator === "lt") return actual < expected;
+      return actual <= expected;
+    }
+    if (typeof actual !== "string") return false;
+    const actualTimestamp = Date.parse(actual);
+    const expectedTimestamp = Date.parse(value);
+    if (Number.isFinite(actualTimestamp) && Number.isFinite(expectedTimestamp)) {
+      if (operator === "gt") return actualTimestamp > expectedTimestamp;
+      if (operator === "gte") return actualTimestamp >= expectedTimestamp;
+      if (operator === "lt") return actualTimestamp < expectedTimestamp;
+      return actualTimestamp <= expectedTimestamp;
+    }
+    if (operator === "gt") return actual > value;
+    if (operator === "gte") return actual >= value;
+    if (operator === "lt") return actual < value;
+    return actual <= value;
+  }));
+}
+
 export interface AggregateQuery {
   aggregate: Aggregate;
   valueField?: string;

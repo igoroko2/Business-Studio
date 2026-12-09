@@ -68,5 +68,16 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Dozwolone operatory: `equals`, `contains`, `gt`, `gte`, `lt`, `lte`. Porównania zakresowe działają dla liczb, dat i dat/czasów; `contains` tylko dla typów tekstowych.
 - Nazwy pól są sprawdzane względem encji Blueprintu, wartości walidowane według typu i wiązane przez SQLAlchemy. Warunki łączą się przez AND i nadal respektują READ oraz zakres `own`.
 - Limit to 12 filtrów, maksymalnie 1000 znaków wartości, 1400 znaków na definicję i 4096 znaków łącznie. Nie ma OR, relacyjnego joinu ani swobodnego SQL.
-- Runtime TypeScript umie serializować filtry; następnym krokiem jest wizualny edytor filtrów w Inspectorze i powiązanie konfiguracji widgetów z tym kontraktem.
-- Weryfikacja gałęzi 11.2a lokalnie: pełny backend **427 passed, 6 skipped**, Vitest **271 passed**, TypeScript czterech projektów, buildy Buildera i Runtime UI, Ruff, `pip check` i `git diff --check` zaliczone. Pominięte testy wymagają PostgreSQL; CI dla tej gałęzi jest uruchamiane po otwarciu PR.
+- Runtime TypeScript serializuje filtry. Wizualny edytor Inspector w części 11.2b wiąże właściwości komponentów z tym kontraktem.
+- Weryfikacja gałęzi 11.2a lokalnie: pełny backend **427 passed, 6 skipped**, Vitest **271 passed**, TypeScript czterech projektów, buildy Buildera i Runtime UI, Ruff, `pip check` i `git diff --check` zaliczone. GitHub CI dla PR #84 zakończyło się **5/5**; sześć testów PostgreSQL przeszło w jobie `backend-postgres`.
+
+## 11.2b — wizualny edytor filtrów analitycznych
+
+- Inspector udostępnia warunki dla wykresów i wskaźników w sekcji Dane: pole, operator i wartość; warunki są łączone przez AND, mają limit 12 i można je usuwać.
+- Lista pól pokazuje tylko wspierane typy. Zmiana pola czyści poprzednią wartość i dobiera dozwolone operatory; tekst ma równość/wyszukiwanie fragmentu, a liczby i daty również porównania zakresowe.
+- Wartości korzystają z właściwych kontrolek dla tekstu, liczb, enum, boolean i daty. Data/czas ISO ma jawne objaśnienie UTC. Puste warunki są sygnalizowane przed zapisem.
+- Zapisany Blueprint przechodzi walidację po stronie backendu: kontrola kształtu i kluczy, limitów rozmiaru, istnienia pola, zgodności operatora i typu oraz wartości liczbowych, dat, boolean i enum. Filtry encji są odrzucane dla komponentów opartych o wynik workflow.
+- Canvas filtruje syntetyczne dane lokalnie; Runtime przekazuje te same warunki do serwerowej agregacji. Porównania dat/czasu uwzględniają strefę podaną w ISO.
+- Po PR #84: backend **427 passed, 6 skipped**, Vitest **271 passed**, TypeScript czterech projektów, oba buildy UI, Ruff, `pip check` i `git diff --check` zaliczone; CI #84 **5/5**.
+- Weryfikacja 11.2b lokalnie: backend **437 passed, 6 skipped**, Vitest **276 passed** (39 plików), TypeScript wszystkich czterech projektów, buildy Buildera i Runtime UI, Ruff, `pip check`, kontrola JSON katalogu i `git diff --check` zaliczone. Sześć pominiętych testów wymaga PostgreSQL. GitHub CI dla PR 11.2b oczekuje po publikacji.
+- Ręczny odbiór przeglądarkowy pominięto zgodnie z prośbą użytkownika.

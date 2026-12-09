@@ -448,6 +448,59 @@ def test_chart_count_aggregation_does_not_require_a_value_field(doc):
     assert messages(doc) == []
 
 
+def test_chart_analytics_filters_accept_typed_entity_conditions(doc):
+    chart = doc["pages"][0]["root"]["children"][1]["children"][0]
+    chart["props"]["analytics_filters"] = [
+        {"field": "stan", "operator": "equals", "value": "wyslana"},
+        {"field": "wartosc", "operator": "gte", "value": "100.25"},
+        {"field": "wazna_do", "operator": "lt", "value": "2026-12-31"},
+    ]
+    assert messages(doc) == []
+
+
+@pytest.mark.parametrize(
+    ("rule", "message"),
+    [
+        ({"field": "missing", "operator": "equals", "value": "ok"}, "nieobsługiwane pole"),
+        ({"field": "stan", "operator": "gte", "value": "wyslana"}, "nie jest obsługiwany"),
+        ({"field": "wartosc", "operator": "gte", "value": "NaN"}, "nie pasuje do pola"),
+        ({"field": "wazna_do", "operator": "lt", "value": "not-a-date"}, "nie pasuje do pola"),
+        ({"field": "stan", "operator": "equals", "value": "nieznany"}, "nie pasuje do pola"),
+        ({"field": "stan", "operator": ["equals"], "value": "wyslana"}, "operator filtra"),
+        (
+            {"field": "stan", "operator": "equals", "value": "wyslana", "sql": "drop table"},
+            "tylko pola",
+        ),
+    ],
+)
+def test_chart_analytics_filters_reject_invalid_bindings(doc, rule, message):
+    chart = doc["pages"][0]["root"]["children"][1]["children"][0]
+    chart["props"]["analytics_filters"] = [rule]
+    assert any(message in item for item in messages(doc))
+
+
+def test_chart_analytics_filters_reject_workflow_output_source(doc):
+    chart = doc["pages"][0]["root"]["children"][1]["children"][0]
+    chart["props"].update({
+        "data_source": "workflow_output",
+        "analytics_filters": [{"field": "stan", "operator": "equals", "value": "wyslana"}],
+    })
+    assert any("wymagają źródła danych wskazującego encję" in item for item in messages(doc))
+
+
+def test_chart_analytics_filters_enforce_count_and_total_size_limits(doc):
+    chart = doc["pages"][0]["root"]["children"][1]["children"][0]
+    chart["props"]["analytics_filters"] = [
+        {"field": "numer", "operator": "contains", "value": "x"} for _ in range(13)
+    ]
+    assert any("najwyżej 12" in item for item in messages(doc))
+
+    chart["props"]["analytics_filters"] = [
+        {"field": "numer", "operator": "contains", "value": "x" * 1000} for _ in range(4)
+    ]
+    assert any("Łączny rozmiar" in item for item in messages(doc))
+
+
 @pytest.mark.parametrize("aggregate", ["sum", "avg", "min", "max"])
 def test_stat_aggregates_require_numeric_fields(doc, aggregate):
     stat = doc["pages"][0]["root"]["children"][0]["children"][1]
