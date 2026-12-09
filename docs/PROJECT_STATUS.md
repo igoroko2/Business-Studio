@@ -2,10 +2,12 @@
 
 ## Aktualny etap
 
-- **Etap:** 8 — Professional Builder & UI/UX.
-- **Podetap:** 8.8 — Data Binding Designer, częściowo wdrożony. PR #28–#43 są scalone; odbiór 8.7 i cały Etap 8 pozostają otwarte.
-- **Baza audytu:** `origin/main` na `568a1f4d6e3aa92ee2121f2140644f65f0e48179`. Drzewo plików jest identyczne z merge PR #43 (`11008dfd8dd523a2a2533f7bfa729fd630f2484c`); późniejszy commit nie wnosi zmian plików.
-- **Bieżąca gałąź:** `codex/stage-8-schema-deletion-guard-pr`, oparta na aktualnym `origin/main`. Dialog blokuje usuwanie encji/pól z referencjami w stronach, rolach, relacjach i workflow; rozpoznawanie pól komponentu korzysta z typów w rejestrze. Testy: Vitest **197 passed** w 26 plikach, TypeScript czterech projektów, buildy Vite obu UI i `git diff --check` — zaliczone. Backend i Ruff nie były uruchamiane, bo zmiana dotyczy Buildera. Gałąź wymaga wypchnięcia i PR/CI.
+- **Etap:** 9 — Business Modules & Template Library.
+- **Podetap:** 9.2 — katalog modułów w Builderze. Rejestr API i ekran listy/podglądu planu są zrealizowane na bieżącej gałęzi; trwała instalacja pozostaje otwarta.
+- **Baza pracy:** `origin/main` zawierający scalony PR #44. Etap 9 jest celowo rozwijany na osobnej gałęzi od oczekujących zmian Etapu 8.
+- **Bieżąca gałąź:** `codex/stage-9-module-registry-foundation`. Dodała rejestr JSON-only, dokładne piny SemVer, kontrolę zgodności i zależności, walidację połączonego wkładu Blueprint oraz wyłącznie odczytowe API katalogu.
+- **Weryfikacja gałęzi:** backend **255 passed, 5 skipped** (PostgreSQL wymaga `TEST_DATABASE_URL`); Vitest **204 passed**; TypeScript wszystkich czterech projektów; produkcyjny build Buildera; Ruff i `git diff --check` — zaliczone. Dwa ostrzeżenia deprecacyjne pochodzą z OpenTelemetry i `starlette.testclient`/httpx. Nie ma jeszcze PR ani CI. Ręczny odbiór przeglądarkowy pozostaje niewykonany zgodnie z Twoją prośbą.
+- **Etap 8:** nie jest ukończony. Na `main` nadal brakuje ochrony usuwania schematu oraz kilku gałęzi wiązań danych/UX. Ręczny odbiór UI i test fizycznego Raspberry Pi również pozostają niewykonane.
 - **PR #43:** scalony do `main` merge commitem `11008df`; dodaje agregacje wykresów i renderowanie liniowe/kołowe we wspólnym rendererze.
 - **PR #42:** scalony do `main` merge commitem `e4bbff1`; obsługuje daty ISO jako wyniki workflow i wartości początkowe pól formularza.
 - **PR #41:** scalony do `main`; GitHub Actions CI `48168099603` oraz PostgreSQL integration `48168099650` zakończyły się sukcesem.
@@ -182,7 +184,17 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Wypchnąć `codex/stage-8-schema-deletion-guard-pr` i przygotować draft PR; po sprawdzeniu CI użytkownik wykonuje merge. Następnie kontynuować pozostałe wiązania danych w 8.8 i odbiór 8.7 na syntetycznym mini CRM. Przygotować checklistę publikacji/testowego wdrożenia. Deployment Manager nie jest włączony w Compose urządzenia testowego; nie montować Docker socketu jako obejścia. Ręczny odbiór w przeglądarce i test na fizycznym Raspberry Pi pozostają niewykonane.
+Zaprojektować trwałe, transakcyjne dodanie wkładu modułów do projektu z zapisem dokładnych pinów wersji i ochroną przed nadpisaniem zmian klienta. Nie włączać niezweryfikowanego kodu ani automatycznych migracji SQL. Równolegle pozostawić gałęzie Etapu 8 bez auto-merge; ich PR i odbiór GitHub wykonuje użytkownik.
+
+## Postęp 9.1 — deklaratywny Module Registry (2026-12-09)
+
+- Dodano manifest `manifest_version: 1` z namespaced ID, SemVer, zgodnością Runtime, dokładnymi zależnościami, polami konfiguracji bez sekretów, zasobami API opartymi na encjach oraz wkładami do Blueprintu.
+- Rejestr sprawdza duplikaty, brakujące zależności, cykle, konflikty wersji, capabilities oraz zgodność Runtime. Plan instalacji waliduje wszystkie złączone wkłady istniejącym walidatorem Blueprintu.
+- Studio udostępnia `GET /api/modules`, dokładny podgląd manifestu i odczytowy plan kolejności instalacji. Brak manifestów oznacza pusty katalog; nie dodano atrapy CRM.
+- Builder ma ekran katalogu z kategoriami, wyszukiwaniem, kompatybilnością, zależnościami i tylko odczytowym planem. Nie ma przycisku instalacji bez implementacji cyklu życia.
+- Testy: pełny backend **255 passed, 5 skipped**; Vitest **204 passed**; TypeScript czterech projektów, build Buildera, pełny Ruff i `git diff --check` zaliczone. CI jeszcze nie ma.
+- Brak jeszcze trwałego stanu modułów projektu, instalacji, aktywacji, aktualizacji, odinstalowania, szablonów i rzeczywistego modułu CRM. Podgląd nie zmienia danych.
+- Decyzja architektoniczna: [ADR-0006](adr/0006-deklaratywny-rejestr-modulow.md).
 
 ## Postęp po scaleniu PR #39 — Inspector i spójność modelu
 

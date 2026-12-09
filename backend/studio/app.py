@@ -20,11 +20,13 @@ from starlette.staticfiles import StaticFiles
 from core.blueprint import FORMAT_VERSION, blueprint_json_schema
 from core.components import load_catalog
 from core.loader import load_document
+from core.module_registry import ModuleRegistry
 from core.validation import is_publishable
 from runtime.api import RuntimeConfig, create_runtime_router, prepare_runtime
 from runtime.licensing import LicenseManager, load_trust_store_from_env
 from runtime.workflows import WorkflowExecutor
 from studio.deployments import DeploymentManager, create_deployment_router
+from studio.modules import create_modules_router
 from studio.previews import PreviewManager, create_preview_router
 from studio.projects import ProjectStore, create_projects_router
 
@@ -39,6 +41,7 @@ def create_app(
     project_store: ProjectStore | None = None,
     builder_ui_dir: Path | None = None,
     serve_builder_ui: bool = True,
+    module_registry: ModuleRegistry | None = None,
 ) -> FastAPI:
     """Fabryka aplikacji FastAPI (wzorzec create_app ze Smart Home Registry)."""
 
@@ -110,7 +113,12 @@ def create_app(
                 preview_manager.close()
 
     app = FastAPI(title="Business Studio", version=VERSION, lifespan=lifespan)
+    module_registry = module_registry or ModuleRegistry(
+        root=Path(__file__).resolve().parent / "module_manifests",
+        runtime_version=VERSION,
+    )
     app.include_router(create_projects_router(project_store or ProjectStore()))
+    app.include_router(create_modules_router(module_registry))
     app.include_router(create_preview_router(preview_manager))
     if deployment_manager is not None:
         app.include_router(create_deployment_router(deployment_manager))
