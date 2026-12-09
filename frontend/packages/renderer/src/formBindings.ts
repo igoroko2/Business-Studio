@@ -1,4 +1,8 @@
+<<<<<<< codex/stage-8-form-workflow-bindings
 import type { Entity, EntityField, ViewNode, Workflow, WorkflowOutputValue, WorkflowParameter } from "./blueprint";
+=======
+import type { Entity, EntityField, Workflow, WorkflowOutputScalar, WorkflowOutputValue } from "./blueprint";
+>>>>>>> main
 
 export interface WorkflowFieldBinding {
   workflow_id: string;
@@ -99,7 +103,7 @@ function isWorkflowParameterValue(type: WorkflowParameter["type"], value: unknow
 }
 
 export function outputTypeForFormField(field: EntityField): "text" | "number" | "boolean" | "date" | null {
-  if (["text", "long_text", "email", "phone"].includes(field.type)) return "text";
+  if (["text", "long_text", "email", "phone", "enum"].includes(field.type)) return "text";
   if (["integer", "decimal"].includes(field.type)) return "number";
   if (field.type === "boolean") return "boolean";
   if (field.type === "date") return "date";
@@ -122,12 +126,13 @@ export function formFieldWorkflowOutputs(
 export function formWorkflowValueIsCompatible(
   field: EntityField,
   value: WorkflowOutputValue | undefined,
-): value is Exclude<WorkflowOutputValue, null> {
+): value is Exclude<WorkflowOutputScalar, null> {
   if (value === undefined || value === null) return false;
   switch (outputTypeForFormField(field)) {
     case "text":
-      return typeof value === "string" &&
-        (field.max_length === undefined || field.max_length === null || value.length <= field.max_length);
+      if (typeof value !== "string") return false;
+      if (field.type === "enum") return field.options?.includes(value) === true;
+      return field.max_length === undefined || field.max_length === null || value.length <= field.max_length;
     case "number":
       if (typeof value !== "number" || !Number.isFinite(value)) return false;
       if (field.type === "integer" && !Number.isSafeInteger(value)) return false;
@@ -161,9 +166,9 @@ export function resolveFormWorkflowDefaults(
   entity: Entity | undefined,
   bindings: unknown,
   workflowOutputs: Record<string, Record<string, WorkflowOutputValue>> | undefined,
-): Record<string, Exclude<WorkflowOutputValue, null>> {
+): Record<string, Exclude<WorkflowOutputScalar, null>> {
   if (!entity || typeof bindings !== "object" || bindings === null || Array.isArray(bindings)) return {};
-  const result: Record<string, Exclude<WorkflowOutputValue, null>> = {};
+  const result: Record<string, Exclude<WorkflowOutputScalar, null>> = {};
   const bindingMap = bindings as Record<string, unknown>;
   for (const fieldName of fieldNames) {
     const field = entity.fields.find((item) => item.name === fieldName);
@@ -183,7 +188,7 @@ export function mergeUntouchedFormValues(
   fieldNames: string[],
   touchedFields: Set<string>,
   entity: Entity | undefined,
-  workflowDefaults: Record<string, Exclude<WorkflowOutputValue, null>>,
+  workflowDefaults: Record<string, Exclude<WorkflowOutputScalar, null>>,
 ): Record<string, unknown> {
   let changed = false;
   const next = { ...currentValues };

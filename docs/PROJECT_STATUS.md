@@ -4,10 +4,8 @@
 
 - **Etap:** 8 — Professional Builder & UI/UX.
 - **Podetap:** 8.8 — Data Binding Designer, częściowo wdrożony. PR #28–#44 są scalone; odbiór 8.7 i cały Etap 8 pozostają otwarte.
-- **Baza audytu:** `origin/main` na `13ac34c2e7fe42e7ddeb7e2925f3d7ca1852a998` (merge PR #44).
-- **Bieżąca gałąź:** `codex/stage-8-command-palette` jest stacked na `codex/stage-8-form-workflow-bindings` i dodaje wyszukiwarkę stron, projektów, narzędzi i poleceń pod `Ctrl/⌘K`. Lokalnie: Vitest **204 passed**; TypeScript czterech projektów, build Buildera i `git diff --check` — zaliczone. Pełny backend **237 passed, 5 skipped** został zaliczony na poprzedniej gałęzi (kod backendu nie zmienił się).
-- **Gałąź `codex/stage-8-form-workflow-bindings`:** wypchnięta do `origin` z commitami `d61ef69` i `3b58a14`. GitHub connector odmówił otwarcia draft PR (403 `Resource not accessible by integration`); lokalny `gh` ma nieprawidłowy token. Wymaga ręcznego utworzenia PR oraz CI.
-- **PR #44:** scalony do `main` merge commitem `13ac34c`; blokuje usuwanie używanych encji i pól.
+- **Baza audytu:** `origin/main` na merge commicie PR #44 (`13ac34c2e7fe42e7ddeb7e2925f3d7ca1852a998`).
+- **Bieżąca gałąź:** `codex/stage-8-binding-completion`, na bazie PR #44. Zawiera obsługę wartości workflow dla pól enum, syntetyczny test CRM w izolowanym Runtime Preview, wspólne ikony SVG oraz ograniczone kolekcje `query_records` jako wyniki workflow ręcznego z wiązaniem tabeli/wykresu przez wspólny Renderer. Test akceptacyjny Preview sprawdza teraz również odpowiedź kolekcji z projekcją wybranych pól. Backend **240 passed, 5 skipped**; Vitest **206 passed**; TypeScript czterech projektów, buildy Vite Buildera i Runtime UI, Ruff i `git diff --check` — zaliczone. Pięć pominiętych testów wymaga PostgreSQL przez `TEST_DATABASE_URL`; pozostały dwa ostrzeżenia deprecacyjne. Nie wykonano testu na fizycznym Raspberry Pi ani odbioru w przeglądarce. Push zakończony. Draft PR nie został utworzony, bo integracja GitHub zwraca 403; link do ręcznego utworzenia: https://github.com/igoroko2/Business-Studio/pull/new/codex/stage-8-binding-completion. Po utworzeniu sprawdzić GitHub CI; nie wykonywać automatycznego merge.
 - **PR #43:** scalony do `main` merge commitem `11008df`; dodaje agregacje wykresów i renderowanie liniowe/kołowe we wspólnym rendererze.
 - **PR #42:** scalony do `main` merge commitem `e4bbff1`; obsługuje daty ISO jako wyniki workflow i wartości początkowe pól formularza.
 - **PR #41:** scalony do `main`; GitHub Actions CI `48168099603` oraz PostgreSQL integration `48168099650` zakończyły się sukcesem.
@@ -16,6 +14,9 @@
 - **PR #38:** scalony 2026-12-08; commit `813c42d` jest przodkiem `origin/main`. CI run `48109534088` oraz PostgreSQL integration run `48109534147` przeszły.
 - **PR #39:** scalony 2026-12-08 do `c6dbc59`. CI run `48112753427` oraz PostgreSQL integration run `48112753418` przeszły; 5/5 kontroli zakończonych sukcesem.
 - **PR #40:** scalony do `origin/main` commitem `99b3d61`. CI run `48163369265` (backend, frontend, runtime-image, security-scan) oraz PostgreSQL 16 run `48163369258` zakończyły się powodzeniem.
+- **PR #44:** scalony do `main` merge commitem `13ac34c`; 5 kontroli GitHub zakończyło się powodzeniem. Dodaje ochronę przed usuwaniem encji i pól używanych przez Blueprint.
+- **PR — bieżąca zmiana:** gałąź z obsługą wartości workflow i kolekcji dla tabel/wykresów została wypchnięta. Draft PR nie został utworzony przez integrację GitHub (403); użytkownik może utworzyć go z linku podanego powyżej.
+- **PR — bieżąca zmiana:** wiązanie kolekcji wyników workflow z tabelą i wykresem jest przygotowane lokalnie; PR jeszcze nie istnieje.
 - **PR #36:** zamknięty przez użytkownika 2026-12-08; SEC-08 jest już w scalonym PR #35. PR #36 zawierał wyłącznie nieaktualne dokumenty i miał konflikt w `docs/PROJECT_STATUS.md`; nie scalać.
 - **Roadmap źródłowy:** [MASTER_ROADMAP.md](MASTER_ROADMAP.md) — śledzona w repozytorium kopia zatwierdzonego planu etapów 8–15.
 - **Zakres zatwierdzony przez użytkownika:** realizacja etapów 8–15 etapami.
@@ -107,7 +108,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 - Tabela obsługuje konfigurowalne pole i warunek filtra (`contains`/`equals`), wyszukiwanie, sortowanie i stronicowanie na danych pobranych przez Runtime.
 - Przycisk może uruchomić aktywny workflow ręczny. Wybór workflow jest ograniczony do aktywnych wyzwalaczy ręcznych, walidowany przy publikacji i wykonywany przez Runtime API.
 - Endpoint ręcznego workflow już wymaga roli administratora; Runtime przekazuje rolę, pokazuje błąd HTTP i odświeża dane po wykonaniu.
-- Ograniczenia: wykonanie z przycisku jest admin-only i nie przekazuje parametrów. Pełny wizualny projektant źródeł danych i zdarzeń pozostaje do realizacji.
+- Ograniczenia: wykonanie z przycisku jest admin-only; Runtime prosi o jawnie zadeklarowane parametry, ale Builder nie wiąże ich dynamicznie z wartościami formularza. Pełny wizualny projektant źródeł danych i zdarzeń pozostaje do realizacji.
 - Weryfikacja kodu z tamtej zmiany: backend 109 testów, frontend 89 testów, Ruff, TypeScript i buildy Vite zaliczone.
 
 ## Postęp 8.5 — ERD i przegląd zmian modelu
@@ -139,7 +140,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 ## Pozostałe braki do Etapu 8
 
 1. Canvas nie ma współrzędnego freeform. Ustawienia lock/hide są lokalne dla przeglądarki, nie synchronizują się między urządzeniami.
-2. Na gałęzi `codex/stage-8-form-workflow-bindings` parametry manualnego workflow można wiązać z kompatybilnymi polami formularzy na tej samej stronie; niewiązane parametry nadal są podawane przy uruchomieniu. Funkcja wymaga ręcznego PR/CI i pozostaje ograniczona do administratora. Inne akcje przycisku nie są jeszcze dostępne.
+2. Przycisk uruchamia ręczne workflow tylko jako administrator. PR #48 pozwala przekazać typowane pola formularza z tej samej strony; niewiązane dane wejściowe nadal podaje się przy uruchomieniu. Inne akcje przycisku pozostają poza tym zakresem.
 3. Workflow Designer pokazuje wyzwalacz, sekwencję kroków i rozgałęzienia IF/ELSE w układzie zgodnym z drzewiastym Blueprintem; kroki można przesuwać góra/dół, a ich konfigurację zwijać. Nie ma dowolnego łączenia węzłów ani osobnego modelu krawędzi. `for_each` i `try_catch` mają formularze; integracje nadal wymagają zaawansowanego JSON. Test i historia w UI są ograniczone do aktywnych workflow ręcznych w bieżącym Preview.
 4. Motyw klienta i responsywne nadpisania są już dostępne; wymagają jeszcze ręcznego sprawdzenia wizualnego po stronie użytkownika.
 5. ERD jest podglądem relacji, a nie edytorem ich kierunku/kardynalności. Ostrzeżenia schematu są Blueprint diffem, nie planem względem konkretnej bazy wdrożenia.
@@ -184,7 +185,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Wypchnąć `codex/stage-8-form-workflow-bindings` i przygotować draft PR; po sprawdzeniu CI użytkownik wykonuje merge. Kontynuować pozostałe wiązania 8.8 i odbiór 8.7 na syntetycznym mini CRM. Przygotować checklistę publikacji/testowego wdrożenia. Deployment Manager nie jest włączony w Compose urządzenia testowego; nie montować Docker socketu jako obejścia. Ręczny odbiór w przeglądarce i test na fizycznym Raspberry Pi pozostają niewykonane.
+Po utworzeniu draft PR z linku powyżej sprawdzić GitHub CI. Syntetyczny scenariusz CRM przechodzi lokalnie przez API Buildera i prawdziwy proces Runtime Preview; nie zastępuje testu UI w przeglądarce ani wdrożenia Dockera. Do odbioru 8.7 pozostają ręczne sprawdzenie interfejsu, publikacja/testowe wdrożenie z health check i rollback. Przeglądarki nie używam zgodnie z instrukcją użytkownika. Deployment Manager nie jest włączony do Compose Preview; nie montować Docker socketu jako obejścia. Test na fizycznym Raspberry Pi pozostaje niewykonany.
 
 ## Postęp po scaleniu PR #39 — Inspector i spójność modelu
 
@@ -212,19 +213,3 @@ Wypchnąć `codex/stage-8-form-workflow-bindings` i przygotować draft PR; po sp
 - Rozpoznaje pola filtrów i sortowania tabel. Analiza workflow śledzi referencje `trigger.record.*` i zmienne rekordów przekazywane przez `query_records`, `set_variable` oraz `for_each`; gałęzie i try/catch uwzględniają przepływ zmiennych.
 - Usunięcie definicji nie kasuje danych z bazy. Ostatniego pola nie można usunąć, a po usunięciu pola wyświetlania wybierane jest prawidłowe pole zastępcze. Migrację nadal waliduje Runtime.
 - Weryfikacja po poprawce: Vitest **197 passed** w 26 plikach, TypeScript czterech projektów, buildy Vite Buildera/Runtime UI i `git diff --check` zaliczone. Brak zmian backendu; nie uruchamiano testów backendowych ani Ruff. Push/PR/CI oraz odbiór wizualny pozostają do wykonania.
-
-## Kontynuacja 8.8 — parametry workflow z bieżącego formularza
-
-- Bieżąca gałąź `codex/stage-8-form-workflow-bindings` dodaje Inspector do wiązania parametrów aktywnego manualnego workflow z typowanymi polami formularza z tej samej strony.
-- Runtime zbiera wartości bieżącej sesji bez ich utrwalania; stan resetuje się po zmianie strony albo testowanej roli, by nie przenosić wartości między formularzami Preview. Brak wymaganej wartości blokuje uruchomienie; pozostałe niewiązane parametry nadal są podawane przy uruchomieniu. Backend nadal ogranicza wywołanie do administratora.
-- Blueprint waliduje akcję, workflow, deklarację parametru, stronę i formularz, obecność pola w formularzu oraz zgodność typów. Ochrona zmian schematu uwzględnia referencje z tych powiązań.
-- Lokalnie: backend **237 passed, 5 skipped**; Vitest **201 passed** w 26 plikach; Ruff, cztery projekty TypeScript, produkcyjne buildy Vite obu UI i `git diff --check` — zaliczone. Pięć testów PostgreSQL pominięto bez `TEST_DATABASE_URL`; pozostały dwa ostrzeżenia deprecacyjne.
-- Push i GitHub Actions dla tej gałęzi pozostają do wykonania. Nie wykonano odbioru w przeglądarce ani testu fizycznego Raspberry Pi. Etap 8.8 jest częściowy; 8.7 i cały Etap 8 pozostają otwarte.
-
-## Kontynuacja 8.14 — wyszukiwarka poleceń Buildera
-
-- Bieżąca gałąź `codex/stage-8-command-palette` jest oparta o `codex/stage-8-form-workflow-bindings` i dodaje widoczne polecenie wyszukiwania oraz skrót `Ctrl+K`/`⌘K`.
-- Paleta przeszukuje strony, projekty, narzędzia i aktywne akcje Buildera. Obsługuje wyszukiwanie bez polskich znaków diakrytycznych, nawigację strzałkami, Enter, Escape oraz pułapkę fokusu. Niedostępne akcje są wyłączone i mają wyjaśnienie.
-- Nie uruchomiono przeglądarki zgodnie z instrukcją użytkownika; interfejs wymaga ręcznego odbioru.
-- Lokalnie: Vitest **204 passed** w 27 plikach, TypeScript czterech projektów, produkcyjny build Buildera i `git diff --check` — zaliczone. Ta gałąź nie zawiera zmian backendu.
-- Gałąź nie została jeszcze wypchnięta. PR wymaga najpierw utworzenia/scalenia bazowego PR wiązań formularzy albo ustawienia bazy jako `codex/stage-8-form-workflow-bindings`.

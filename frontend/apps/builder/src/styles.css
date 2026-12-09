@@ -396,6 +396,12 @@ body {
   line-height: 1;
 }
 
+.bs-tool-icon svg {
+  display: block;
+  width: 1em;
+  height: 1em;
+}
+
 .bs-panel-heading {
   display: flex;
   align-items: center;
@@ -1280,6 +1286,21 @@ body {
   border: 1px solid var(--border);
   border-radius: 6px;
 }
+.bs-workflow-output-fields {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin: 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.bs-workflow-output-fields legend { padding: 0 4px; color: var(--muted); font-size: 12px; }
+.bs-workflow-output-fields label { display: inline-flex; flex-direction: row; align-items: center; gap: 5px; }
+.bs-workflow-output-fields input[type="checkbox"] { width: 16px; min-width: 16px; padding: 0; accent-color: var(--primary); }
+.bs-workflow-output-fields code { color: var(--muted); }
+.bs-workflow-output-fields small { flex-basis: 100%; }
 @media (max-width: 680px) {
   .bs-workflow-output-row { grid-template-columns: 1fr; }
 }
@@ -2020,6 +2041,12 @@ a:focus-visible {
   place-items: center;
   color: var(--accent);
   font-size: 15px;
+}
+
+.bs-page-icon svg {
+  display: block;
+  width: 18px;
+  height: 18px;
 }
 
 .bs-page-child-mark {
