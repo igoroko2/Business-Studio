@@ -83,7 +83,8 @@
 - Vitest: **210 passed** w 29 plikach.
 - TypeScript wszystkich czterech projektów, produkcyjne buildy Buildera i Runtime UI, Ruff i `git diff --check` — zaliczone.
 - Pełny backend: **268 passed, 5 skipped**; pominięte testy wymagają `TEST_DATABASE_URL` dla PostgreSQL. API test szablonów: **4 passed**.
-- GitHub PR/CI, ręczny odbiór przeglądarkowy i test fizycznego Raspberry Pi nie wykonane. Użytkownik klika UI samodzielnie; Docker/Act nie są dostępne w tym środowisku.
+- Commit `330b1f2` jest wypchnięty na `codex/stage-9-template-library`. GitHub connector odmówił utworzenia PR (403 `Resource not accessible by integration`); lokalny `gh` jest niezalogowany z powodu nieważnego tokenu i niedostępnego API. [Porównanie 9.5 z 9.4](https://github.com/igoroko2/Business-Studio/compare/codex/stage-9-crm-reference-module...codex/stage-9-template-library?expand=1) można otworzyć ręcznie.
+- PR/CI, ręczny odbiór przeglądarkowy i test fizycznego Raspberry Pi nie wykonane. Użytkownik klika UI samodzielnie; Docker/Act nie są dostępne w tym środowisku.
 
 ### Weryfikacja 9.1
 
