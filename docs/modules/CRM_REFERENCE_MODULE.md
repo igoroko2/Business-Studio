@@ -19,6 +19,7 @@
 - Pięć stron Runtime: pulpit, firmy, kontakty, aktywności/zadania i szanse sprzedaży. Strony zawierają działające tabele, wyszukiwanie i formularze zapisu; Runtime umożliwia edycję i usuwanie zgodnie z uprawnieniami.
 - Strona kontaktów zawiera oś aktywności opartą na `crm_activity`, z wyszukiwaniem, paginacją i wyborem kontaktu. Uprawnienia do odczytu encji nadal sprawdza backend Runtime.
 - Role deklaratywne: `crm_manager` ma CRUD, `crm_sales` może odczytywać/tworzyć/edytować, a `crm_viewer` ma tylko odczyt. API backendowe egzekwuje uprawnienia.
+- Pola własne dodaje się do encji CRM w Modelu danych Buildera, a potem wybiera jako kolumny tabel i pola formularza. Zmiany trafiają do Blueprintu i kontrolowanego planu migracji Runtime; nie ma odrębnego typu pola własnego CRM. Test Live Preview pokrywa pole `industry_segment` od ponownego odczytu szkicu po utworzenie i odczyt rekordu.
 - Relacje oraz ograniczenia unikalności i wartości są sprawdzane przez Runtime i bazę danych.
 - Tagi mają ograniczenie 50 unikalnych (bez rozróżniania wielkości liter) etykiet na pole, po 64 znaki każda. Runtime sprawdza typ i zawartość po stronie serwera; formularze Buildera i Runtime pozwalają je dodawać oraz usuwać. Tagi można pokazywać w tabelach, ale obecnie nie można po nich sortować ani ustawiać filtra tabeli.
 
@@ -41,6 +42,6 @@ Te ograniczenia wynikają z obecnych kontraktów Blueprint/Runtime. Manifest nie
 
 ## Weryfikacja
 
-`backend/tests/test_crm_module.py` instaluje manifest do szkicu, waliduje Blueprint, uruchamia odizolowany proces Live Preview i wykonuje CRUD wyłącznie na syntetycznych rekordach. Sprawdza też wyszukiwanie, filtrowanie aktywności po kontakcie, kolejność terminów, ograniczenia relacji, unikalność/zakresy, role, bezpośrednią trasę strony i sprzątanie instancji Preview. Testy renderera sprawdzają, że wymagany filtr relacji nie pokazuje nieprzefiltrowanych wyników przed wyborem.
+`backend/tests/test_crm_module.py` instaluje manifest do szkicu, dodaje własne pole CRM, zapisuje i ponownie odczytuje Blueprint, uruchamia odizolowany proces Live Preview i wykonuje CRUD wyłącznie na syntetycznych rekordach. Sprawdza też wyszukiwanie, filtrowanie aktywności po kontakcie, kolejność terminów, ograniczenia relacji, unikalność/zakresy, role, bezpośrednią trasę strony i sprzątanie instancji Preview. Testy renderera sprawdzają, że wymagany filtr relacji nie pokazuje nieprzefiltrowanych wyników przed wyborem.
 
 Ręcznego odbioru wizualnego nie wykonano, ponieważ użytkownik zastrzegł samodzielną obsługę przeglądarki.

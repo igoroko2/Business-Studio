@@ -131,7 +131,49 @@ def test_bundled_crm_module_is_discoverable_and_installable_into_preview(tmp_pat
                 },
             }
         ]
-        validation = client.post("/api/blueprint/validate", json=installed["blueprint"]).json()
+
+        custom_blueprint = installed["blueprint"]
+        company_entity = next(
+            entity for entity in custom_blueprint["entities"] if entity["name"] == "crm_company"
+        )
+        company_entity["fields"].append(
+            {
+                "name": "industry_segment",
+                "label": "Branża klienta",
+                "type": "text",
+                "max_length": 120,
+            }
+        )
+        companies_page = next(
+            page for page in custom_blueprint["pages"] if page["id"] == "crm_companies"
+        )
+        company_table, company_card = companies_page["root"]["children"]
+        company_table["props"]["columns"].append("industry_segment")
+        company_card["children"][0]["props"]["fields"].append("industry_segment")
+
+        custom_field_saved = client.put(
+            f"/api/projects/{project['project']['id']}",
+            json={
+                "blueprint": custom_blueprint,
+                "expected_revision": installed["project"]["revision"],
+            },
+        )
+        assert custom_field_saved.status_code == 200, custom_field_saved.text
+        installed_blueprint = client.get(
+            f"/api/projects/{project['project']['id']}"
+        ).json()["blueprint"]
+        persisted_company = next(
+            entity for entity in installed_blueprint["entities"] if entity["name"] == "crm_company"
+        )
+        assert any(field["name"] == "industry_segment" for field in persisted_company["fields"])
+        persisted_companies_page = next(
+            page for page in installed_blueprint["pages"] if page["id"] == "crm_companies"
+        )
+        persisted_table, persisted_card = persisted_companies_page["root"]["children"]
+        assert "industry_segment" in persisted_table["props"]["columns"]
+        assert "industry_segment" in persisted_card["children"][0]["props"]["fields"]
+
+        validation = client.post("/api/blueprint/validate", json=installed_blueprint).json()
         assert validation["valid"] is True, validation["problems"]
         assert validation["publishable"] is True, validation["problems"]
 
@@ -149,7 +191,7 @@ def test_bundled_crm_module_is_discoverable_and_installable_into_preview(tmp_pat
         runtime_ui_dir=runtime_ui,
         startup_timeout=15,
     )
-    session = manager.create(installed["blueprint"])
+    session = manager.create(installed_blueprint)
     connection = http.client.HTTPConnection("127.0.0.1", session["port"], timeout=5)
     token = parse_qs(urlsplit(session["preview_url"]).fragment)["token"][0]
     try:
@@ -193,11 +235,13 @@ def test_bundled_crm_module_is_discoverable_and_installable_into_preview(tmp_pat
                 "email": "biuro@example.test",
                 "city": "Warszawa",
                 "status": "Aktywny",
+                "industry_segment": "Usługi",
             },
         )
         assert status == 201
 
         assert company["country"] == "Polska"
+        assert company["industry_segment"] == "Usługi"
 
         status, duplicate_company, _ = _preview_request(
             connection,

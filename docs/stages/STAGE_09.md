@@ -1,6 +1,6 @@
 # Etap 9 — Business Modules & Template Library
 
-**Status:** w toku · **Bieżący podetap:** 9.8 — domknięcie modułu CRM. Typowane tagi, historia zmian CRUD i filtrowana oś aktywności są zaimplementowane i lokalnie zweryfikowane; push/PR/CI, pola własne i odbiór końcowy pozostają otwarte.
+**Status:** w toku · **Bieżący podetap:** 9.8 — domknięcie modułu CRM. Typowane tagi, historia zmian CRUD, filtrowana oś aktywności i pola własne modelu są zaimplementowane lub objęte lokalną weryfikacją; PR/CI i odbiór końcowy pozostają otwarte.
 
 ## Kolejność prac
 
@@ -165,9 +165,10 @@
 
 - CRM `1.2.0` dostarcza typowane tagi; CRM `1.3.0` dodaje tabelę aktywności kontaktu na stronie kontaktów. Wybór kontaktu jest obowiązkowy, filtr działa po stronie Runtime, a kolejność wynika z `due_at` malejąco. Poprawiono też filtrowanie równości w Runtime, aby identyfikatory relacji przekazywane w URL były konwertowane do bezpiecznego typu całkowitego.
 - Wspólny komponent tabeli otrzymuje opcję `filter_required`. Blueprint odrzuca tę opcję bez interaktywnego filtra relacji; Runtime nie wysyła zapytania bez wyboru relacji. Chroni to przed przypadkowym pokazaniem listy wszystkich aktywności.
-- Oś pokazuje rekordy `crm_activity`, nie historię CRUD kontaktu. Połączenie obu strumieni, pola własne, ręczny odbiór UI, CI/PostgreSQL oraz pełne SEC-02 pozostają otwarte. Historia zmian nie zastępuje indywidualnych kont ani audytu produkcyjnego.
-- Pełny backend: **317 passed, 5 skipped**; pominięte testy wymagają PostgreSQL przez `TEST_DATABASE_URL`. Test modułu CRM uruchomił Live Preview i zweryfikował filtrowanie po kontakcie oraz kolejność aktywności.
-- Vitest: **228 passed** w 30 plikach. TypeScript wszystkich czterech projektów, buildy produkcyjne Buildera i Runtime UI, Ruff i `git diff --check` — zaliczone. Pozostają ostrzeżenia deprecacyjne OpenTelemetry, Starlette/httpx i Vite CJS API.
+- Oś pokazuje rekordy `crm_activity`, nie historię CRUD kontaktu. Połączenie obu strumieni, ręczny odbiór UI, CI/PostgreSQL oraz pełne SEC-02 pozostają otwarte. Historia zmian nie zastępuje indywidualnych kont ani audytu produkcyjnego.
+- Pola własne CRM dodaje się do encji przez Data Model Builder i wybiera dla tabel/formularzy. Test syntetycznego Live Preview sprawdza pole `industry_segment` od zapisu i ponownego odczytu szkicu po utworzenie i odczyt rekordu Runtime. Aktualizacja modułu zachowująca pola klienta jest objęta osobnym testem cyklu życia.
+- Po synchronizacji z gałęzią 9.7 pełny backend: **329 passed, 5 skipped**; pominięte testy wymagają PostgreSQL przez `TEST_DATABASE_URL`.
+- Vitest: **253 passed** w 35 plikach. TypeScript wszystkich czterech projektów, buildy produkcyjne Buildera i Runtime UI, Ruff i `git diff --check` — zaliczone. Pozostają ostrzeżenia deprecacyjne OpenTelemetry, Starlette/httpx i Vite CJS API.
 - Zmiana jest zweryfikowana lokalnie na `codex/stage-9-crm-audit`; CI i ręczny odbiór przeglądarkowy nie zostały wykonane. Merge pozostaje ręczny.
 - Brak wdrożenia testowego i odbioru użytkownika oznacza, że etap nie jest ukończony po 9.1.
 
