@@ -63,7 +63,7 @@ Skumulowana gałąź e-maila dodaje wybór aktywnego, wersjonowanego manifestu i
 
 ## 10.10 — monitoring workflow
 
-PR #71 jest scalony do `codex/stage-10-scheduler` (`f1620c7`), nie bezpośrednio do `main`. Monitoring pokazuje historię i status wykonania z maskowaniem danych poufnych oraz kontrolowane ponawianie. Draft PR #73 promuje te zmiany do `main`. Po scaleniu bieżącego `main` lokalnie: pełny backend **371 passed, 6 skipped**, Vitest **263 passed**, TypeScript wszystkich czterech projektów, Ruff i `git diff --check` zaliczone. Zaktualizowana gałąź czeka na push i nowe GitHub Actions. Nie wykonano ręcznego odbioru UI ani testu na fizycznym Raspberry Pi.
+PR #71 jest scalony do `codex/stage-10-scheduler` (`f1620c7`), nie bezpośrednio do `main`. Monitoring pokazuje historię i status wykonania z maskowaniem danych poufnych oraz kontrolowane ponawianie. PR #73 promuje te zmiany do `main`. Po aktualizacji gałęzi: pełny backend **371 passed, 6 skipped**, Vitest **263 passed**, TypeScript wszystkich czterech projektów, Ruff i `git diff --check` zaliczone; GitHub Actions **5/5** (backend, PostgreSQL, frontend, runtime-image, security-scan). Nie wykonano ręcznego odbioru UI ani testu na fizycznym Raspberry Pi.
 
 - Builder pokazuje do 50 ostatnich trwałych zadań Live Preview ze statusem, identyfikatorem, workflow, zdarzeniem, encją, numerem próby, terminem kolejnej próby, czasem utworzenia i heartbeat.
 - Historia workflow i kolejka odświeżają się wspólnie. Retry jest dostępne wyłącznie dla zadania `failed`; Runtime ponownie sprawdza administratora, stan zadania i zgodność odcisku Blueprintu. Builder nie zapisuje bezpośrednio do kolejki.
@@ -72,7 +72,7 @@ PR #71 jest scalony do `codex/stage-10-scheduler` (`f1620c7`), nie bezpośrednio
 
 ## Kolejność dalszej pracy
 
-1. Dokończyć PR #73: wypchnąć rozwiązanie konfliktów, potwierdzić GitHub Actions i przygotować go do przeglądu; nie scalać automatycznie.
+1. PR #73 jest przygotowany do przeglądu; merge pozostaje decyzją użytkownika.
 2. Przejrzeć stos konektorów #65–#69 i przygotować jego kontrolowane promowanie do `main` po kolei.
 3. Zweryfikować przepływy w syntetycznym Preview, ręcznie w UI i na PostgreSQL; nie deklarować testu fizycznego Raspberry Pi bez wykonania.
 
