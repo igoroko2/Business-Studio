@@ -966,6 +966,7 @@ class Validator:
 
     def _check_workflows(self) -> None:
         seen: set[str] = set()
+        seen_webhook_ids: set[str] = set()
         for index, workflow in enumerate(self.bp.workflows):
             where = f"workflows[{index}]:{workflow.id}"
             if workflow.id in seen:
@@ -1048,31 +1049,61 @@ class Validator:
                             "wartość z pętli; wybierz zmienną skalarną.",
                         )
             if workflow.trigger.event == "manual":
-                if trigger_entity is not None or workflow.trigger.interval_seconds is not None:
+                if (
+                    trigger_entity is not None
+                    or workflow.trigger.webhook_id is not None
+                    or workflow.trigger.interval_seconds is not None
+                ):
                     self._error(
-                        f"{where}.trigger", "Wyzwalacz manual nie może mieć encji ani interwału."
+                        f"{where}.trigger",
+                        "Wyzwalacz manual nie może mieć encji, webhook_id ani interwału.",
                     )
                 if workflow.run_as_role is not None:
-                    self._error(where, "run_as_role jest dostępne tylko dla workflow scheduled.")
+                    self._error(
+                        where,
+                        "run_as_role jest dostępne tylko dla workflow scheduled lub webhook.",
+                    )
             elif workflow.trigger.event == "scheduled":
                 if workflow.trigger.parameters:
                     self._error(
                         f"{where}.trigger.parameters",
                         "Parametry są dostępne tylko dla workflow manual.",
                     )
-                if trigger_entity is not None:
-                    self._error(f"{where}.trigger", "Wyzwalacz scheduled nie może wskazywać encji.")
+                if trigger_entity is not None or workflow.trigger.webhook_id is not None:
+                    self._error(
+                        f"{where}.trigger",
+                        "Wyzwalacz scheduled nie może wskazywać encji ani webhook_id.",
+                    )
                 if workflow.trigger.interval_seconds is None:
                     self._error(f"{where}.trigger", "Wyzwalacz scheduled wymaga interval_seconds.")
                 if workflow.run_as_role is None:
                     self._error(where, "Workflow scheduled wymaga jawnego run_as_role.")
                 elif not any(role.name == workflow.run_as_role for role in self.bp.roles):
                     self._error(where, f"Nieznana rola run_as_role {workflow.run_as_role!r}.")
-            else:
-                if workflow.trigger.parameters:
+            elif workflow.trigger.event == "webhook":
+                if trigger_entity is not None or workflow.trigger.interval_seconds is not None:
                     self._error(
-                        f"{where}.trigger.parameters",
-                        "Parametry są dostępne tylko dla workflow manual.",
+                        f"{where}.trigger",
+                        "Wyzwalacz webhook nie może wskazywać encji ani interwału.",
+                    )
+                if workflow.trigger.webhook_id is None:
+                    self._error(f"{where}.trigger", "Wyzwalacz webhook wymaga webhook_id.")
+                elif workflow.trigger.webhook_id in seen_webhook_ids:
+                    self._error(
+                        f"{where}.trigger.webhook_id",
+                        "Identyfikator webhooka musi być unikalny wśród workflow.",
+                    )
+                else:
+                    seen_webhook_ids.add(workflow.trigger.webhook_id)
+                if workflow.run_as_role is None:
+                    self._error(where, "Workflow webhook wymaga jawnego run_as_role.")
+                elif not any(role.name == workflow.run_as_role for role in self.bp.roles):
+                    self._error(where, f"Nieznana rola run_as_role {workflow.run_as_role!r}.")
+            else:
+                if workflow.trigger.parameters or workflow.trigger.webhook_id is not None:
+                    self._error(
+                        f"{where}.trigger",
+                        "Zdarzenie rekordu nie może mieć parametrów ani webhook_id.",
                     )
                 if workflow.trigger.interval_seconds is not None:
                     self._error(f"{where}.trigger", "Zdarzenie rekordu nie może mieć interwału.")

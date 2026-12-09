@@ -311,6 +311,13 @@ def test_deployment_stages_candidate_and_leaves_old_runtime_active_on_failed_hea
     compose = Path(first["compose_path"]).read_text(encoding="utf-8")
     assert "image: postgres:16" in compose
     assert "deploy/Dockerfile.runtime" in compose
+    assert "BUSINESS_STUDIO_WEBHOOK_SECRETS_FILE: /config/webhook-secrets.json" in compose
+    assert ":/config/webhook-secrets.json:ro" in compose
+    if os.name != "nt":
+        webhook_secrets = Path(first["compose_path"]).parents[2] / "webhook-secrets.json"
+        assert webhook_secrets.stat().st_mode & 0o777 == 0o640
+        assert "group_add:" in compose
+        assert f"      - {webhook_secrets.stat().st_gid}" in compose
     assert f"business-studio-{first['project_name']}-postgres" in compose
     runtime_configs = list(Path(first["compose_path"]).parent.glob("runtime-*.json"))
     assert len(runtime_configs) == 1

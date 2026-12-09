@@ -19,6 +19,7 @@ from runtime.api import RuntimeConfig
 from runtime.licensing import LicenseManager, TrustStore
 from runtime.permissions import RuntimePrincipal
 from runtime.rest_config import load_rest_integration_actions
+from runtime.webhooks import is_public_webhook_request, load_inbound_webhook_configs
 from studio.app import create_app
 from studio.runtime_ui import RuntimeUIFiles
 
@@ -43,6 +44,7 @@ def create_deployed_runtime():
             expected_sha256=os.environ.get("BUSINESS_STUDIO_LICENSE_TRUST_STORE_SHA256"),
         )
         license_state = Path(os.environ["BUSINESS_STUDIO_LICENSE_STATE"])
+        webhook_secrets_file = os.environ.get("BUSINESS_STUDIO_WEBHOOK_SECRETS_FILE")
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise RuntimeError("Brakuje lub jest niepoprawna konfiguracja Runtime.") from error
 
@@ -107,12 +109,16 @@ def create_deployed_runtime():
                 root=Path(__file__).resolve().parent / "integration_manifests"
             ),
             integration_actions=integration_actions,
+            inbound_webhooks=load_inbound_webhook_configs(
+                Path(webhook_secrets_file) if webhook_secrets_file else None
+            ),
         )
     )
 
     @app.middleware("http")
     async def require_runtime_token(request: Request, call_next):
-        if request.url.path.startswith("/api/runtime"):
+        public_webhook = is_public_webhook_request(request.method, request.url.path)
+        if request.url.path.startswith("/api/runtime") and not public_webhook:
             try:
                 principal_from_bearer(request)
             except HTTPException as error:

@@ -28,7 +28,7 @@ import {
   workflowTriggerReferences,
 } from "./workflowReferences";
 
-type Role = { name: string; label: string };
+type Role = { name: string; label: string; admin?: boolean };
 
 function WorkflowOutputsEditor({
   workflow,
@@ -399,16 +399,26 @@ export function WorkflowPanel({
                     ...(event.target.value === "scheduled"
                       ? { interval_seconds: workflow.trigger.interval_seconds ?? 3600 }
                       : {}),
+                    ...(event.target.value === "webhook"
+                      ? { webhook_id: workflow.trigger.webhook_id ?? workflow.id }
+                      : {}),
+                    ...(event.target.value === "manual" || event.target.value === "webhook"
+                      ? { parameters: workflow.trigger.parameters ?? [] }
+                      : {}),
                   };
                   update(index, {
                     trigger,
-                    run_as_role:
-                      event.target.value === "scheduled" ? workflow.run_as_role ?? "admin" : null,
+                    run_as_role: event.target.value === "scheduled"
+                      ? workflow.run_as_role ?? "admin"
+                      : event.target.value === "webhook"
+                        ? workflow.run_as_role ?? roles.find((role) => !role.admin)?.name ?? ""
+                        : null,
                   });
                 }}
               >
                 <option value="manual">Ręczne uruchomienie (administrator)</option>
                 <option value="scheduled">Harmonogram cykliczny</option>
+                <option value="webhook">Webhook przychodzący</option>
                 <option value="record.created">Po utworzeniu rekordu</option>
                 <option value="record.updated">Po zmianie rekordu</option>
                 <option value="record.deleted">Po usunięciu rekordu</option>
@@ -417,10 +427,44 @@ export function WorkflowPanel({
             {workflow.trigger.event === "manual" && (
               <ManualParameterEditor
                 parameters={workflow.trigger.parameters ?? []}
+                mode="manual"
                 onChange={(parameters) => update(index, {
                   trigger: { ...workflow.trigger, parameters },
                 })}
               />
+            )}
+            {workflow.trigger.event === "webhook" && (
+              <>
+                <label>
+                  ID webhooka
+                  <input
+                    value={workflow.trigger.webhook_id ?? ""}
+                    pattern="[a-z][a-z0-9_]{0,62}"
+                    maxLength={63}
+                    onChange={(event) => update(index, {
+                      trigger: { ...workflow.trigger, webhook_id: event.target.value },
+                    })}
+                  />
+                </label>
+                <ManualParameterEditor
+                  parameters={workflow.trigger.parameters ?? []}
+                  mode="webhook"
+                  onChange={(parameters) => update(index, {
+                    trigger: { ...workflow.trigger, parameters },
+                  })}
+                />
+                <label>
+                  Uruchom jako rola
+                  <select
+                    value={workflow.run_as_role ?? ""}
+                    onChange={(event) => update(index, { run_as_role: event.target.value })}
+                  >
+                    <option value="" disabled>Wybierz rolę</option>
+                    {roles.map((role) => <option key={role.name} value={role.name}>{role.label}</option>)}
+                  </select>
+                </label>
+                <p>Klucz HMAC konfiguruje administrator serwera. Nie zapisuj sekretu w Blueprincie.</p>
+              </>
             )}
             {workflow.trigger.event.startsWith("record.") && (
               <label>
@@ -699,9 +743,11 @@ function workflowReferenceLabel(reference: string): string {
 
 function ManualParameterEditor({
   parameters,
+  mode,
   onChange,
 }: {
   parameters: WorkflowParameter[];
+  mode: "manual" | "webhook";
   onChange: (parameters: WorkflowParameter[]) => void;
 }) {
   function updateParameter(index: number, patch: Partial<WorkflowParameter>) {
@@ -722,8 +768,10 @@ function ManualParameterEditor({
 
   return (
     <fieldset className="bs-workflow-parameters">
-      <legend>Parametry uruchomienia</legend>
-      <p>Runtime poprosi o te wartości. W krokach workflow będą dostępne na liście referencji.</p>
+      <legend>{mode === "webhook" ? "Pola wejściowe webhooka" : "Parametry uruchomienia"}</legend>
+      <p>{mode === "webhook"
+        ? "Dozwolone pola JSON będą dostępne w krokach jako parametry workflow."
+        : "Runtime poprosi o te wartości. W krokach workflow będą dostępne na liście referencji."}</p>
       {parameters.map((parameter, index) => (
         <div className="bs-workflow-parameter" key={`${parameter.name}-${index}`}>
           <label>Nazwa techniczna
@@ -1432,6 +1480,7 @@ function WorkflowStepEditor({
 function workflowTriggerLabel(trigger: WorkflowTrigger, entities: Entity[]): string {
   if (trigger.event === "manual") return "Ręczne uruchomienie";
   if (trigger.event === "scheduled") return `Harmonogram · co ${trigger.interval_seconds ?? 3600} s`;
+  if (trigger.event === "webhook") return `Webhook · ${trigger.webhook_id ?? "bez ID"}`;
   const eventLabel = trigger.event === "record.created" ? "Utworzenie rekordu"
     : trigger.event === "record.updated" ? "Zmiana rekordu" : "Usunięcie rekordu";
   const entity = entities.find((item) => item.name === trigger.entity);

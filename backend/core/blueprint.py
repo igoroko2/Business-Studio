@@ -277,8 +277,16 @@ class WorkflowOutput(StrictModel):
 
 
 class WorkflowTrigger(StrictModel):
-    event: Literal["manual", "scheduled", "record.created", "record.updated", "record.deleted"]
+    event: Literal[
+        "manual",
+        "scheduled",
+        "webhook",
+        "record.created",
+        "record.updated",
+        "record.deleted",
+    ]
     entity: str | None = Field(default=None, pattern=IDENTIFIER)
+    webhook_id: str | None = Field(default=None, pattern=IDENTIFIER)
     interval_seconds: int | None = Field(default=None, ge=60, le=86_400)
     parameters: list[WorkflowParameter] = Field(default_factory=list, max_length=25)
 
