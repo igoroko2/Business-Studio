@@ -35,7 +35,7 @@ PR #64 włączył rejestr do `main` (`e893b19`). Nie zawiera on jeszcze dostarcz
 
 Gałęzie są stosowane kolejno i modyfikują część tych samych plików Runtime/Workflow. PR #65 Connection Manager scalono do gałęzi rejestru, a #66 REST Connector do gałęzi Connection Manager; PR #67 REST Runtime scalono do gałęzi REST Connector. PR #68 Webhooks scalono do Runtime, a PR #69 email do Webhooks. Te scalenia nie włączyły zmian do `main`. PR #74 promuje Connection Manager; PR #75 promuje REST Connector na bazie #74, a PR #76 REST Runtime na bazie #75. Kolejne PR-y będą bazować na gałęzi poprzedniego PR.
 
-Po aktualizacji PR #74 do `main` lokalna weryfikacja: pełny backend **382 passed, 6 skipped**, Vitest **267 passed**, TypeScript wszystkich czterech projektów, Ruff i `git diff --check` zaliczone; GitHub Actions **5/5**. PR #75 na bazie #74: testy connection/REST/integration **41 passed**, Builder **14 passed**, TypeScript czterech projektów, Ruff, diff check oraz GitHub Actions **5/5** zaliczone. PR #76 na bazie #75: testy connection/REST/runtime **118 passed**, Vitest **267 passed**, TypeScript czterech projektów, Ruff, diff check oraz GitHub Actions **5/5** zaliczone; PR gotowy do przeglądu. PR #77 na bazie #76: pełny backend **415 passed, 6 skipped**, Vitest **268 passed**, TypeScript czterech projektów, oba buildy UI, Ruff, `pip check`, diff check oraz GitHub Actions **5/5** zaliczone; PR gotowy do przeglądu. PR #78 (Email) bazuje na #77; draft jest otwarty, konflikty w dokumentacji są rozwiązywane lokalnie, a testy i CI skumulowanego stosu oczekują. Ostrzeżenia: deprecacje OpenTelemetry, Starlette/httpx i Vite CJS API.
+Po aktualizacji PR #74 do `main` lokalna weryfikacja: pełny backend **382 passed, 6 skipped**, Vitest **267 passed**, TypeScript wszystkich czterech projektów, Ruff i `git diff --check` zaliczone; GitHub Actions **5/5**. PR #75 na bazie #74: testy connection/REST/integration **41 passed**, Builder **14 passed**, TypeScript czterech projektów, Ruff, diff check oraz GitHub Actions **5/5** zaliczone. PR #76 na bazie #75: testy connection/REST/runtime **118 passed**, Vitest **267 passed**, TypeScript czterech projektów, Ruff, diff check oraz GitHub Actions **5/5** zaliczone; PR gotowy do przeglądu. PR #77 na bazie #76: pełny backend **415 passed, 6 skipped**, Vitest **268 passed**, TypeScript czterech projektów, oba buildy UI, Ruff, `pip check`, diff check oraz GitHub Actions **5/5** zaliczone; PR gotowy do przeglądu. PR #78 (Email) bazuje na #77; pełna lokalna regresja: backend **425 passed, 6 skipped**, Vitest **269 passed**, TypeScript czterech projektów, oba buildy UI, Ruff, `pip check` i diff check zaliczone. Ostateczne GitHub CI i PostgreSQL integration dla #78 oczekują na wypchnięcie zintegrowanej gałęzi. Ostrzeżenia: deprecacje OpenTelemetry, Starlette/httpx i Vite CJS API.
 
 - **10.3 Connection Manager:** oddzielne połączenia testowe/produkcyjne, bezpieczne przechowywanie i rotacja sekretów, testowanie połączeń oraz audyt.
 - **10.4 REST:** lista dozwolonych hostów, ochrona SSRF, timeouty, limity, paginacja i maskowanie sekretów.
@@ -50,7 +50,7 @@ Po aktualizacji PR #74 do `main` lokalna weryfikacja: pełny backend **382 passe
 - Sink nie otwiera połączeń sieciowych, nie odczytuje poświadczeń i nie zapisuje treści. Zwraca wyłącznie `accepted`, syntetyczny identyfikator testowy oraz `delivery_mode=test_sink`.
 - Provider przyjmuje `idempotency_key` i `timeout_seconds` z trwałej kolejki. Ponieważ sink nie wykonuje zewnętrznego efektu, oba parametry nie zmieniają jego zachowania. Test integracyjny wykonuje `record.created` przez pełny worker kolejki.
 - Workflow Engine zapisuje w historii tylko typ i status kroku integracji, nie payload ani wynik providera. Test Live Preview używa znacznika syntetycznej treści i potwierdza, że nie trafia on do odpowiedzi ani historii.
-- Ograniczenie: to nie jest produkcyjny konektor SMTP ani rzeczywista dostawa wiadomości.
+- Ograniczenie: to nie jest produkcyjny konektor SMTP ani rzeczywista dostawa wiadomości. W pełnym stosie połączenie e-maila z providerem SMTP pozostaje poza zakresem.
 
 ## 10.7 — Import/Export Center
 
@@ -83,7 +83,7 @@ PR #71 jest scalony do `codex/stage-10-scheduler` (`f1620c7`), nie bezpośrednio
 
 ## Kolejność dalszej pracy
 
-1. Dokończyć lokalną regresję PR #78 po scaleniu bazy #77, wypchnąć rozwiązania i sprawdzić GitHub CI; oznaczyć gotowy po zaliczeniu.
+1. Wypchnąć zintegrowaną gałąź PR #78, sprawdzić GitHub CI i oznaczyć gotowy po zaliczeniu.
 2. Użytkownik scali #74–#78 w kolejności stosu.
 3. Zweryfikować przepływy w syntetycznym Preview, ręcznie w UI i na PostgreSQL; nie deklarować testu fizycznego Raspberry Pi bez wykonania.
 
