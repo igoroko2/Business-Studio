@@ -8,6 +8,8 @@ from pathlib import Path
 import pytest
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, select
+from sqlalchemy.pool import StaticPool
 
 from core.blueprint import Blueprint, BlueprintMeta, IntegrationCallStep, Workflow, WorkflowTrigger
 from core.integrations import IntegrationManifest, IntegrationRegistry
@@ -16,6 +18,8 @@ from runtime.email_integrations import EmailIntegrationError, create_email_test_
 from runtime.permissions import RuntimePrincipal
 from runtime.rest_config import load_rest_integration_actions
 from runtime.rest_integrations import RestOriginAllowlist
+from runtime.schema import apply_schema
+from runtime.workflows import WorkflowExecutor, _workflow_runs
 from studio.app import create_app
 from studio.connections import ConnectionCreateRequest, ConnectionManager
 from studio.previews import PreviewManager
@@ -302,3 +306,78 @@ def test_live_preview_runs_email_sink_without_network_or_message_retention(tmp_p
             assert stopped.status_code == 204
     finally:
         manager.close()
+
+
+def test_email_preview_sink_supports_durable_record_workflows_without_network(tmp_path):
+    manifest = email_manifest()
+    registry = IntegrationRegistry(manifests=[manifest])
+    key = f"{manifest.id}@{manifest.version}:safe-preview"
+    callback_map = load_rest_integration_actions(
+        [manifest.model_dump(mode="json")],
+        {},
+        None,
+        config_root=tmp_path,
+        email_test_connections=[key],
+        environment="test",
+    )
+    example = Path(__file__).resolve().parents[2] / "blueprint" / "examples" / "mini-crm.json"
+    document = json.loads(example.read_text(encoding="utf-8"))
+    document["workflows"] = [
+        {
+            "id": "preview_email_on_create",
+            "name": "Testowa wiadomość po utworzeniu klienta",
+            "trigger": {"event": "record.created", "entity": "klient"},
+            "steps": [
+                {
+                    "type": "integration_call",
+                    "integration": manifest.id,
+                    "integration_version": manifest.version,
+                    "integration_sha256": registry.fingerprint(manifest),
+                    "action": manifest.actions[0].id,
+                    "connection_name": "safe-preview",
+                    "payload": {
+                        "recipient": "test@example.com",
+                        "subject": "Synthetic record event",
+                        "text_body": "NO_NETWORK_DURABLE_EMAIL_SENTINEL",
+                    },
+                }
+            ],
+        }
+    ]
+    loaded = load_document(document)
+    assert loaded.ok, loaded.problems
+    assert loaded.blueprint is not None
+
+    engine = create_engine(
+        "sqlite+pysqlite:///:memory:",
+        future=True,
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    try:
+        apply_schema(engine, loaded.blueprint)
+        executor = WorkflowExecutor(
+            loaded.blueprint,
+            engine,
+            integration_actions=callback_map,
+            integration_registry=registry,
+        )
+        executor.records.create(
+            "klient",
+            {"nazwa": "Syntetyczny klient"},
+            RuntimePrincipal(role="admin", user_id="preview-user"),
+        )
+
+        result = executor.run_next_job()
+
+        assert result is not None
+        assert result["status"] == "completed"
+        assert result["runs"][0]["status"] == "success"
+        assert result["runs"][0]["steps"][0]["status"] == "success"
+        assert "NO_NETWORK_DURABLE_EMAIL_SENTINEL" not in json.dumps(result)
+        with engine.connect() as connection:
+            details = connection.execute(select(_workflow_runs.c.detail)).scalars().all()
+        assert all("NO_NETWORK_DURABLE_EMAIL_SENTINEL" not in detail for detail in details)
+        assert executor.queue.list_jobs(limit=10)[0]["status"] == "completed"
+    finally:
+        engine.dispose()

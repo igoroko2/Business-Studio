@@ -82,8 +82,9 @@ Gałęzie `codex/stage-10-connection-manager`, `codex/stage-10-rest-connector`, 
 - Manifest `business-studio.email-preview` deklaruje akcję wyłącznie dla Preview. Rejestr odrzuca tę akcję przy publikacji wydania/instalacji produkcyjnej.
 - Provider wymaga jawnie wybranego, aktywnego połączenia testowego bieżącego projektu. Sprawdza odbiorcę, temat, treść, długości i niedozwolone znaki; odrzuca nieznane pola.
 - Sink nie otwiera połączeń sieciowych, nie odczytuje poświadczeń i nie zapisuje treści. Zwraca wyłącznie `accepted`, syntetyczny identyfikator testowy oraz `delivery_mode=test_sink`.
+- Provider przyjmuje `idempotency_key` i `timeout_seconds` z trwałej kolejki. Ponieważ sink nie wykonuje zewnętrznego efektu, oba parametry nie zmieniają jego zachowania. Test integracyjny wykonuje `record.created` przez pełny worker kolejki.
 - Workflow Engine zapisuje w historii tylko typ i status kroku integracji, nie payload ani wynik providera. Test Live Preview używa znacznika syntetycznej treści i potwierdza, że nie trafia on do odpowiedzi ani historii.
-- Lokalna regresja zintegrowanego stosu: backend **417 passed, 6 skipped**; Vitest **268 passed**; TypeScript czterech projektów; buildy produkcyjne Buildera i Runtime UI; Ruff; `pip check`; `git diff --check` — zaliczone. Dwa ostrzeżenia deprecacyjne dotyczą OpenTelemetry i Starlette/httpx. Sześć pominiętych testów wymaga PostgreSQL przez `TEST_DATABASE_URL`.
+- Lokalna regresja zintegrowanego stosu: backend **418 passed, 6 skipped**; Vitest **268 passed**; TypeScript czterech projektów; buildy produkcyjne Buildera i Runtime UI; Ruff; `pip check`; `git diff --check` — zaliczone. Dwa ostrzeżenia deprecacyjne dotyczą OpenTelemetry i Starlette/httpx. Sześć pominiętych testów wymaga PostgreSQL przez `TEST_DATABASE_URL`.
 - Nie uruchomiono GitHub CI, testów SMTP, odbioru w przeglądarce, builda/startu Docker ani fizycznego Raspberry Pi. Brak rzeczywistej dostawy wiadomości oznacza, że 10.6 nie jest kompletnym konektorem e-mail.
 
 ## 10.7 — Import/Export Center

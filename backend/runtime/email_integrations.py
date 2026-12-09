@@ -68,10 +68,15 @@ def create_email_test_actions(
                 payload: dict[str, object],
                 _principal: RuntimePrincipal,
                 *,
+                idempotency_key: str | None = None,
+                timeout_seconds: float | None = None,
                 selected=definition,
                 allowed=enabled,
                 integration_key=f"{manifest.id}@{manifest.version}",
             ) -> object:
+                # This sink has no external side effect, so retries are intrinsically safe.
+                # Accept the durable provider contract without using its operation key/budget.
+                del idempotency_key, timeout_seconds
                 connection_name = payload.get("_connection_name")
                 if not isinstance(connection_name, str) or not connection_name:
                     raise EmailIntegrationError("Wybierz połączenie testowe email.")
