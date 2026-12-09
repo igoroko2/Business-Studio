@@ -69,6 +69,12 @@ describe("Builder preferences", () => {
     expect(loadBuilderPreferences(storage).mode).toBe("releases");
   });
 
+  it("restores the connections tool", () => {
+    const storage = memoryStorage();
+    saveBuilderPreferences({ ...DEFAULT_BUILDER_PREFERENCES, mode: "connections" }, storage);
+    expect(loadBuilderPreferences(storage).mode).toBe("connections");
+  });
+
   it("clamps invalid panel widths and falls back on malformed stored data", () => {
     const storage = memoryStorage();
     storage.setItem("business-studio.builder-preferences.v1", JSON.stringify({

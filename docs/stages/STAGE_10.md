@@ -1,6 +1,6 @@
 # Etap 10 — Integrations Hub & Automation
 
-**Stan:** etap w toku. `origin/main` to `c84d1e2` po PR #62 (CSV/JSON). Gałąź 10.1 kolejki jest zweryfikowana na tej bazie, ale czeka na PR użytkownika. Gałąź 10.2 jest gotowa jako stos na 10.1; po scaleniu 10.1 będzie można utworzyć PR 10.2 do `main`. PR-y tworzy i scala użytkownik.
+**Stan:** etap w toku. `origin/main` to `c84d1e2` po PR #62 (CSV/JSON). Gałąź 10.1 kolejki jest zweryfikowana na tej bazie, ale czeka na PR użytkownika. Gałąź 10.2 ma lokalny fix pinów i jest wypchnięta jako baza 10.3; Connection Manager jest właśnie przebazowywany. Użytkownik tworzy i scala PR-y.
 
 ## 10.1 — trwała kolejka workflow
 
@@ -29,11 +29,18 @@ Pole `required_permissions` w manifeście jest obecnie deklaracją dla providera
 
 Rejestr został przebazowany na kolejkę 10.1; rebase połączył zmiany kodu i wymagał ręcznego uzgodnienia dokumentacji. Po zmianach kontroli pinów pełny backend: **364 passed, 6 skipped** (pominięte testy wymagają PostgreSQL). Ruff i `git diff --check` zaliczone. Vitest (**262 passed**), cztery projekty TypeScript, oba buildy produkcyjne UI i `pip check` zaliczyły się po rebase przed tą zmianą backendu; frontend i zależności nie były zmieniane później. Pozostały dwa ostrzeżenia deprecacyjne: OpenTelemetry i Starlette/httpx. Nie wykonano GitHub CI, odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.
 
-## 10.3–10.6 — konektory
+## 10.3 — Connection Manager
+
+Istniejąca gałąź `codex/stage-10-connection-manager` dodaje połączenia przypisane do projektu i oddzielone według środowiska `test`/`production`. Sekrety są szyfrowane Fernet w oddzielnej bazie Studio; panel i API zwracają tylko metadane. Zapis audytu jest transakcyjny, rotacja poświadczeń nie włącza wyłączonego połączenia, a rotacja kluczy używa `MultiFernet`.
+
+Test adapter może być jawnie zarejestrowany wyłącznie dla środowiska testowego. Połączenie produkcyjne nie może trafić do testera. Usunięcie/rotacja lokalna nie unieważnia tokenu u dostawcy. Wspólny administracyjny klucz Studio nie daje indywidualnego RBAC ani actor ID; to ograniczenie pozostaje otwarte do SEC-02 i blokuje użycie produkcyjne. Nie dodano jeszcze providerów ani testerów usług zewnętrznych.
+
+Poprzednia lokalna weryfikacja przed ponownym rebase: backend **349 passed, 6 skipped**, Vitest **261 passed**, TypeScript czterech projektów, buildy Buildera i Runtime UI, Ruff i `git diff --check` zaliczone. Po rebase na nowej bazie 10.2 trzeba powtórzyć testy; GitHub CI i odbiór UI nie zostały wykonane.
+
+## 10.4–10.6 — konektory
 
 Istnieją osobne gałęzie `codex/stage-10-connection-manager`, `codex/stage-10-rest-connector`, `codex/stage-10-rest-runtime`, `codex/stage-10-webhooks` i `codex/stage-10-email-connector`. Są stosowane kolejno i modyfikują część tych samych plików Runtime/Workflow. Przebazowywać po zatwierdzeniu poprzedniego podetapu.
 
-- **10.3 Connection Manager:** oddzielne połączenia testowe/produkcyjne, bezpieczne przechowywanie i rotacja sekretów, testowanie połączeń oraz audyt.
 - **10.4 REST:** lista dozwolonych hostów, ochrona SSRF, timeouty, limity, paginacja i maskowanie sekretów.
 - **10.5 Webhooki:** podpisy, ochrona przed replay, idempotencja, retry i historia.
 - **10.6 Email:** testowy sink; żadne testy nie mogą wysyłać prawdziwych wiadomości.
@@ -55,9 +62,9 @@ Kolejka 10.1 stanowi podstawę do schedulerów. Pozostaje obsłużyć strefy cza
 
 ## Kolejność dalszej pracy
 
-1. Użytkownik tworzy i scala PR kolejki 10.1; gałąź rejestru pozostaje na niej oparta.
-2. Po scaleniu 10.1 zgłosić 10.2 jako osobny draft PR do `main`.
-3. Przechodzić kolejno przez Connection Manager, REST, webhooki i e-mail, uruchamiając testy i CI dla każdego PR.
+1. Użytkownik tworzy i scala PR kolejki 10.1; gałęzie 10.2/10.3 pozostają na niej ułożone.
+2. Po scaleniu 10.1 zgłosić 10.2 i 10.3 jako osobne draft PR-y do `main`.
+3. Przechodzić kolejno przez REST, webhooki i e-mail, uruchamiając testy i CI dla każdego PR.
 4. Dodać scheduler/monitoring oraz testy odporności i PostgreSQL.
 5. Zweryfikować przepływy w syntetycznym Preview i ręcznie w interfejsie.
 

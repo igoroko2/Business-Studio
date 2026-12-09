@@ -27,6 +27,7 @@ from core.validation import is_publishable
 from runtime.api import RuntimeConfig, create_runtime_router, prepare_runtime
 from runtime.licensing import LicenseManager, load_trust_store_from_env
 from runtime.workflows import WorkflowExecutor
+from studio.connections import ConnectionManager, create_connections_router
 from studio.deployments import DeploymentManager, create_deployment_router
 from studio.integrations import create_integrations_router
 from studio.modules import create_module_install_router, create_modules_router
@@ -48,6 +49,7 @@ def create_app(
     serve_builder_ui: bool = True,
     module_registry: ModuleRegistry | None = None,
     integration_registry: IntegrationRegistry | None = None,
+    connection_manager: ConnectionManager | None = None,
 ) -> FastAPI:
     """Fabryka aplikacji FastAPI (wzorzec create_app ze Smart Home Registry)."""
 
@@ -141,11 +143,15 @@ def create_app(
         module_registry=module_registry,
     )
     project_store = project_store or ProjectStore()
+    connection_manager = connection_manager or ConnectionManager.from_environment(
+        project_store, integration_registry
+    )
     app.include_router(create_projects_router(project_store))
     app.include_router(create_modules_router(module_registry))
     app.include_router(create_module_install_router(module_registry, project_store))
     app.include_router(create_templates_router(template_registry, project_store))
     app.include_router(create_integrations_router(integration_registry))
+    app.include_router(create_connections_router(connection_manager))
     app.include_router(create_template_packages_router(project_store, module_registry))
     app.include_router(create_preview_router(preview_manager))
     if deployment_manager is not None:

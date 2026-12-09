@@ -26,6 +26,7 @@ import { WorkflowPanel } from "./WorkflowPanel";
 import { RolesPanel } from "./RolesPanel";
 import { ThemePanel } from "./ThemePanel";
 import { ModuleCatalogPanel } from "./ModuleCatalogPanel";
+import { ConnectionsPanel } from "./ConnectionsPanel";
 import { TemplateLibraryDialog } from "./TemplateLibraryDialog";
 import { TemplateExportDialog } from "./TemplateExportDialog";
 import { TemplateImportDialog } from "./TemplateImportDialog";
@@ -1093,7 +1094,7 @@ export function Builder({ initial }: { initial?: Blueprint }) {
         <ToolRail mode={mode} onModeChange={(nextMode) => updatePreferences({ mode: nextMode })} />
         <aside className={`bs-sidebar${preferences.leftPanelCollapsed ? " is-collapsed" : ""}`} aria-label="Panel narzędzia">
           <div className="bs-panel-heading">
-            <strong>{mode === "pages" ? "Strony" : mode === "data" ? "Model danych" : mode === "workflows" ? "Workflow" : mode === "permissions" ? "Uprawnienia" : mode === "modules" ? "Katalog modułów" : mode === "releases" ? "Wydania" : "Motyw"}</strong>
+            <strong>{mode === "pages" ? "Strony" : mode === "data" ? "Model danych" : mode === "workflows" ? "Workflow" : mode === "permissions" ? "Uprawnienia" : mode === "modules" ? "Katalog modułów" : mode === "connections" ? "Połączenia" : mode === "releases" ? "Wydania" : "Motyw"}</strong>
             <button
               type="button"
               aria-label={preferences.leftPanelCollapsed ? "Rozwiń panel narzędzia" : "Zwiń panel narzędzia"}
@@ -1157,6 +1158,13 @@ export function Builder({ initial }: { initial?: Blueprint }) {
               <p>Podgląd zgodności i zależności</p>
               <p>Bez uruchamiania kodu modułu</p>
             </div>
+          ) : mode === "connections" ? (
+            <div className="bs-model-summary">
+              <h4>Połączenia</h4>
+              <p>Oddzielne ustawienia dla projektu</p>
+              <p>Test i produkcja</p>
+              <p>Sekrety zaszyfrowane po stronie serwera</p>
+            </div>
           ) : mode === "releases" ? (
             <div className="bs-model-summary">
               <h4>Publikowanie</h4>
@@ -1183,7 +1191,13 @@ export function Builder({ initial }: { initial?: Blueprint }) {
           onResize={(leftPanelWidth) => updatePreferences({ leftPanelWidth })}
         />
 
-        {mode === "modules" ? (
+        {mode === "connections" ? (
+          <ConnectionsPanel
+            key={activeProject?.id ?? "no-project"}
+            projectId={activeProject?.id ?? null}
+            projectName={activeProject?.name ?? null}
+          />
+        ) : mode === "modules" ? (
           <main id="bs-main-content" className="bs-modules-canvas" tabIndex={-1}>
             <ModuleCatalogPanel
               activeProject={activeProject}
@@ -1413,6 +1427,7 @@ export function Builder({ initial }: { initial?: Blueprint }) {
               mode === "permissions" ? <p className="bs-empty">Uprawnienia konfiguruje się w narzędziu „Uprawnienia”.</p> :
                 mode === "theme" ? <p className="bs-empty">Motyw aplikacji klienta jest częścią Blueprintu. Motyw Buildera zmienia się osobno w górnym pasku.</p> :
                   mode === "modules" ? <p className="bs-empty">Wybierz moduł w katalogu, aby sprawdzić jego manifest i dodać go do bieżącego szkicu.</p> :
+                  mode === "connections" ? <p className="bs-empty">Połączenia zawierają sekrety i nie są zapisywane w Blueprint.</p> :
                   mode === "releases" && <p className="bs-empty">Wersja opublikowana jest niezmienną kopią Blueprintu. Wdrożenie to oddzielna operacja.</p>
           )}
           {mode === "pages" && state.selectedIds.length <= 1 && (
@@ -1704,6 +1719,7 @@ function ToolRail({
     { id: "data" as const, label: "Dane", icon: "data" as const },
     { id: "workflows" as const, label: "Workflow", icon: "workflow" as const },
     { id: "modules" as const, label: "Moduły", icon: "inventory" as const },
+    { id: "connections" as const, label: "Połączenia", icon: "data" as const },
     { id: "permissions" as const, label: "Uprawnienia", icon: "permissions" as const },
     { id: "theme" as const, label: "Motyw", icon: "theme" as const },
     { id: "releases" as const, label: "Wydania", icon: "file" as const },

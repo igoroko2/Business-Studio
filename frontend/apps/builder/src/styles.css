@@ -615,6 +615,103 @@ body {
   background: var(--bg);
 }
 
+.bs-connections {
+  min-width: 0;
+  overflow: auto;
+  padding: clamp(18px, 3vw, 36px);
+  background: var(--bg);
+}
+
+.bs-connections > * {
+  width: min(100%, 1120px);
+  margin-right: auto;
+  margin-left: auto;
+}
+
+.bs-connections-header { margin: 0 auto 20px; }
+.bs-connections-header h1 { margin: 0; font-size: clamp(22px, 2.4vw, 30px); line-height: 1.2; }
+.bs-connections-header p:not(.bs-eyebrow) { margin: 8px 0 0; color: var(--muted); }
+.bs-connections-security,
+.bs-connections-auth,
+.bs-connections-section {
+  margin-top: 16px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  box-shadow: var(--shadow-panel);
+}
+.bs-connections-security { display: grid; gap: 5px; border-left: 4px solid var(--warning); }
+.bs-connections-security span,
+.bs-connections-note { color: var(--muted); font-size: 13px; }
+.bs-connections-auth { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px 12px; }
+.bs-connections-auth label { grid-column: 1 / -1; font-weight: 650; }
+.bs-connections-auth input,
+.bs-connections-form input,
+.bs-connections-form select {
+  min-width: 0;
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+}
+.bs-connections-auth button,
+.bs-connections-actions button {
+  min-height: 38px;
+  padding: 8px 13px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+.bs-connections-auth button:disabled,
+.bs-connections-actions button:disabled { opacity: .55; cursor: not-allowed; }
+.bs-connections-section > header,
+.bs-connection-card-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.bs-connections-section > header h2 { margin: 0; font-size: 17px; }
+.bs-connections-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 13px; margin-top: 14px; }
+.bs-connections-form > label { display: grid; align-content: start; gap: 6px; font-size: 13px; font-weight: 650; }
+.bs-connections-form input:focus-visible,
+.bs-connections-form select:focus-visible,
+.bs-connections-auth input:focus-visible,
+.bs-connections-auth button:focus-visible,
+.bs-connections-actions button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.bs-connections-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; grid-column: 1 / -1; }
+.bs-connections-actions button.is-secondary { border-color: var(--border-strong); background: var(--panel); color: var(--text); font-weight: 550; }
+.bs-connections-actions button.is-danger { border-color: var(--danger); background: var(--panel); color: var(--danger); font-weight: 600; }
+.bs-connections-message { width: min(100%, 1120px); margin: 12px auto; color: var(--ok); }
+.bs-connections-message.is-error { color: var(--danger); }
+.bs-connections-empty { padding: 16px 0; color: var(--muted); }
+.bs-connections-list { display: grid; gap: 12px; margin-top: 14px; }
+.bs-connection-card { min-width: 0; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); }
+.bs-connection-card h3 { margin: 0; font-size: 15px; }
+.bs-connection-card p { margin: 3px 0 0; color: var(--muted); font-size: 12px; }
+.bs-connection-card-heading > span { padding: 4px 8px; border-radius: 999px; background: var(--panel-muted); font-size: 12px; }
+.bs-connection-card-heading > span.is-enabled { color: var(--ok); }
+.bs-connection-card-heading > span.is-disabled { color: var(--muted); }
+.bs-connection-card dl { display: flex; flex-wrap: wrap; gap: 12px 28px; margin: 14px 0; }
+.bs-connection-card dl div { display: grid; gap: 2px; }
+.bs-connection-card dt { color: var(--muted); font-size: 11px; }
+.bs-connection-card dd { margin: 0; font-size: 13px; }
+.bs-connections-audit { display: grid; gap: 7px; padding-left: 20px; }
+.bs-connections-audit li { display: grid; grid-template-columns: minmax(120px, 1fr) auto auto; gap: 12px; align-items: center; }
+.bs-connections-audit time,
+.bs-connections-audit span { color: var(--muted); font-size: 12px; }
+
+@media (max-width: 760px) {
+  .bs-connections { padding: 14px; }
+  .bs-connections-auth { grid-template-columns: minmax(0, 1fr); }
+  .bs-connections-auth label { grid-column: auto; }
+  .bs-connections-audit li { grid-template-columns: 1fr auto; }
+  .bs-connections-audit span { grid-column: 1 / -1; }
+}
+
 .bs-module-catalog {
   width: min(100%, 1280px);
   margin: 0 auto;
