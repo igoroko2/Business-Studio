@@ -47,7 +47,7 @@ CSV/JSON zostało scalone przez PR #62 (`c84d1e2`). Runtime wymaga uprawnień, f
 
 PR #72 z gałęzi `codex/stage-10-xlsx-transfer` jest przebazowywany na `main` `43c6470`. Import czyta pierwszy arkusz z nagłówkami w pierwszym wierszu, do 2 MiB, 500 rekordów i 100 kolumn. Kontrola archiwum ogranicza liczbę i rozmiary części oraz współczynnik kompresji; odrzuca niebezpieczne ścieżki, szyfrowanie, DTD/encje, formuły, makra, łącza zewnętrzne i osadzone pliki. Wymaga `defusedxml`; eksport jest strumieniowy, ograniczony do 10 000 wierszy i zapisuje wartości jako tekst.
 
-Przed aktualnym rebase testy transferu XLSX: backend **14 passed**, Runtime UI **5 passed**, Ruff i diff check. Nie zaliczają one jeszcze kandydata opartego na `43c6470`; po rebase trzeba je powtórzyć i poczekać na CI.
+Po rebase na `43c6470` testy transferu XLSX: backend **14 passed**, Runtime UI **5 passed**, TypeScript Runtime UI, Ruff i `pip check` zaliczone. Nowe GitHub CI uruchomi się po wypchnięciu; odbiór UI pozostaje niewykonany.
 
 Importy nie mają trwałego rejestru ani gwarancji idempotencji między osobnymi żądaniami; ponowny import może utworzyć kolejny rekord, jeśli model nie ma ograniczenia unikalności.
 

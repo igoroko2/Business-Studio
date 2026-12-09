@@ -8,7 +8,7 @@
 - **`origin/main`:** `43c6470` po PR #70. PR #63 (kolejka), #64 (rejestr) i #70 (scheduler) są w `main`.
 - **PR #68–#69:** scalone kolejno do gałęzi bazowych stosu, nie bezpośrednio do `main`.
 - **PR #71:** scalony do `codex/stage-10-scheduler` (`f1620c7`), nie do `main`; aktualny `main` nie zawiera jeszcze monitoringu.
-- **PR #72:** otwarty do `main`; konflikt z poprzednim SHA został rozwiązany lokalnym rebase na `43c6470`. Lokalne testy i nowe CI są do wykonania.
+- **PR #72:** otwarty do `main`; po rebase na `43c6470` backend XLSX **14 passed**, Runtime UI **5 passed**, TypeScript Runtime UI, Ruff i `pip check` zaliczone. Nowe GitHub CI czeka na wypchnięcie.
 - **Weryfikacja lokalna stosu 10:** rejestr **12 backend + 10 Builder**, Connection Manager **11 backend + 12 Builder**, REST Connector **36 backend + 12 Builder**, REST Runtime **47 backend**, webhooki **19 backend + 15 Builder**, e-mail **10 backend + 12 Builder**, scheduler **4 testy harmonogramu + 9 Builder**; Ruff zaliczony na każdej gałęzi.
 - **Etap 10.7:** przed aktualnym rebase lokalne testy XLSX: backend **14 passed**, Runtime UI **5 passed**, Ruff zaliczony. Ten wynik nie weryfikuje jeszcze kandydata opartego na `43c6470`.
 - **Etap 9:** kod do PR #61 jest w `main`. Pozostają ręczny odbiór Buildera/Runtime Preview i sprawdzenie urządzeń docelowych. SEC-02 nadal wymaga indywidualnych kont, `user_id`, cyklu życia sesji/tokenów i audytu per użytkownik przed produkcją.
