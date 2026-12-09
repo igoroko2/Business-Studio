@@ -300,6 +300,7 @@ function RuntimeApp() {
           {page ? (
             <RenderView
               root={page.root}
+              scopeKey={`${page.id}:${previewRole}`}
               ctx={{
                 data,
                 entities: runtime.blueprint.entities,

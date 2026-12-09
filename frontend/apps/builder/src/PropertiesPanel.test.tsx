@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { createBuiltinRegistry } from "@business-studio/components";
+import { ComponentRegistry, createBuiltinRegistry } from "@business-studio/components";
 import { emptyBlueprint, type Entity, type ViewNode } from "@business-studio/renderer";
 
 import { PropertiesPanel } from "./PropertiesPanel";
@@ -17,6 +17,66 @@ const entity: Entity = {
 };
 
 describe("PropertiesPanel field picker", () => {
+  it("offers compatible same-page form fields for manual workflow parameters", () => {
+    const registry = new ComponentRegistry();
+    registry.register({
+      type: "button",
+      label: "Przycisk",
+      container: false,
+      props: {
+        workflow_id: { type: "workflow", label: "Workflow ręczny", group: "Akcje" },
+        workflow_bindings: { type: "workflow_bindings", label: "Parametry z formularza", group: "Akcje" },
+      },
+    });
+    const blueprint = emptyBlueprint();
+    blueprint.entities = [entity];
+    blueprint.workflows = [{
+      id: "create_followup",
+      name: "Utwórz zadanie",
+      trigger: {
+        event: "manual",
+        parameters: [{ name: "customer_name", label: "Klient", type: "text" }],
+      },
+      steps: [{ type: "set_variable", name: "result", value: "ok" }],
+    }];
+    const pageRoot: ViewNode = {
+      id: "page-root",
+      type: "page",
+      children: [{
+        id: "customer-form",
+        type: "form",
+        props: { entity: "klient", fields: ["nazwa", "wartosc"] },
+      }],
+    };
+    const markup = renderToStaticMarkup(
+      <PropertiesPanel
+        registry={registry}
+        blueprint={blueprint}
+        node={{
+          id: "run-followup",
+          type: "button",
+          props: {
+            action: "run_workflow",
+            workflow_id: "create_followup",
+            workflow_bindings: { customer_name: { form_id: "customer-form", field: "nazwa" } },
+          },
+          children: [],
+        }}
+        pageRoot={pageRoot}
+        responsiveViewport="desktop"
+        onResponsiveChange={() => undefined}
+        onChange={() => undefined}
+        onChangeMany={() => undefined}
+      />,
+    );
+
+    expect(markup).toContain("Parametry z formularza");
+    expect(markup).toContain('id="prop-workflow_bindings-customer_name-form"');
+    expect(markup).toContain("Formularz customer-form · Klient");
+    expect(markup).toContain("Nazwa");
+    expect(markup).not.toContain("Wartość</option>");
+  });
+
   it("offers manual workflow outputs only for selected form fields with matching types", () => {
     const blueprint = emptyBlueprint();
     blueprint.entities = [{

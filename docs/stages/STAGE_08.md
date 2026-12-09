@@ -370,3 +370,8 @@ Po całym etapie integrator może bez edycji JSON:
 - Weryfikacja lokalna: backend **240 passed, 5 skipped**; Vitest **206 passed** w 27 plikach; cztery projekty TypeScript, buildy Vite obu UI, Ruff i `git diff --check` — zaliczone. Pięć testów PostgreSQL pominięto bez `TEST_DATABASE_URL`; testów fizycznego Raspberry Pi i przeglądarkowego odbioru nie wykonano.
 - Ograniczenia: kolekcja jest wynikiem ręcznego workflow w sesji Preview, bez trwałego przechowywania; konfiguracja danych tabeli/wykresu nadal wymaga wyboru encji i pól w Inspectorze. Nie ma jeszcze wizualnego łączenia wielu źródeł ani wielokrotnego odświeżania wyniku w ramach długiej sesji.
 - Zmiana jest wypchnięta na `codex/stage-8-binding-completion`; GitHub integration odmówiła utworzenia draft PR (403). Utworzyć draft ręcznie z linku podanego na początku pliku i sprawdzić GitHub Actions. Nie scalać automatycznie.
+
+### Parametry workflow z bieżącego formularza i paleta poleceń
+
+- Przycisk może przekazać typowane wartości z formularza na tej samej stronie do ręcznego workflow. Runtime waliduje wymagane dane, nie utrwala ich w Blueprint ani historii i czyści stan formularza przy zmianie strony lub roli Preview.
+- Paleta poleceń (`Ctrl+K` / `⌘K`, PR #49 włączony do #48) wyszukuje m.in. strony, projekty, narzędzia i polecenia. Bank testów i ręczny odbiór to oddzielne kontrole.
