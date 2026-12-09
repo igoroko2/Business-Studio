@@ -1,20 +1,6 @@
 # Etap 8 — Professional Builder & UI/UX
 
-<<<<<<< codex/stage-8-release-publishing-ui
-## 8.13 — Interfejs rejestru wydań w Builderze (prace lokalne)
-
-- Builder ma osobne narzędzie **Wydania**. Łączy zapisany projekt z istniejącym Deployment Managerem, tworzy szkice z zapisanego Blueprintu, pokazuje niezmienne wersje i pozwala opublikować szkic.
-- Powiązanie `source_project_id` jest dodawane migracją SQLite w istniejącym rejestrze wydań. Dotychczasowe aplikacje zachowują `NULL` i nadal są obsługiwane; unikalny indeks chroni przed przypisaniem wielu rejestrów do jednego projektu.
-- Odczyt powiązania wymaga klucza Deployment Managera. API zwraca nazwę aplikacji i identyfikator wydania, bez `installation_id`. Klucz w interfejsie pozostaje tylko w pamięci Buildera i nie jest zapisywany w localStorage ani Blueprint.
-- Publikacja utrwala niezmienny Blueprint, ale nie uruchamia endpointu wdrażającego, Dockera, migracji klienta ani aktualizacji Runtime. Wdrożenie pozostaje odrębną operacją Deployment Managera.
-- Wymagania uruchomienia: backend Studio musi mieć skonfigurowany `BUSINESS_STUDIO_DEPLOYMENT_KEY` (co najmniej 32 znaki); klucz wpisany do Buildera musi odpowiadać tej konfiguracji.
-- Test migracji starej tabeli `release_apps` i API powiązania przechodzi w backend suite. Weryfikacja gałęzi: backend **234 passed, 5 skipped** (lokalny PostgreSQL nie był skonfigurowany); Ruff bez uwag; Vitest **201 passed** w 27 plikach; TypeScript czterech projektów; buildy Buildera i Runtime UI; `git diff --check` — zaliczone. Pozostały dwa ostrzeżenia deprecacyjne bibliotek.
-- CI, odbiór wizualny w przeglądarce, Docker deployment oraz test na fizycznym Raspberry Pi pozostają niewykonane. Gałąź jest wypchnięta jako `codex/stage-8-release-publishing-ui`; connector GitHub zwrócił 403 przy próbie utworzenia draft PR. Ręczny link: `https://github.com/igoroko2/Business-Studio/pull/new/codex/stage-8-release-publishing-ui`.
-
-**Status:** PR #28–#44 są scalone do `main`; PR #42 dodaje typowane daty ISO jako wyniki workflow/formularzy, PR #43 agregacje wykresów, a PR #44 ochronę przed usuwaniem używanych encji i pól. Aktualna gałąź oraz jej weryfikacja są opisane powyżej. 8.8 i odbiór 8.7 pozostają otwarte; Etap 8 nie jest ukończony.
-=======
-**Status:** PR #28–#44 są scalone do `main`. PR #44 zabezpiecza usuwanie encji i pól używanych przez Blueprint. Gałąź `codex/stage-8-binding-completion` została wypchnięta i obejmuje m.in. wartości workflow dla pól enum, test syntetycznego CRM w izolowanym Runtime Preview, wspólne ikony SVG i wiązanie kolekcji workflow z tabelą/wykresem. Backend **240 passed, 5 skipped**, Vitest **206 passed**, Ruff, TypeScript czterech projektów, buildy Vite obu UI oraz `git diff --check` — zaliczone. Pięć testów wymaga PostgreSQL przez `TEST_DATABASE_URL`; dwa ostrzeżenia deprecacyjne pozostają. Draft PR nie został utworzony: GitHub integration zwraca 403. Link: https://github.com/igoroko2/Business-Studio/pull/new/codex/stage-8-binding-completion. Po utworzeniu sprawdzić CI. Brak ręcznego odbioru UI i testu na fizycznym Raspberry Pi. 8.8, odbiór 8.7 i cały Etap 8 pozostają otwarte.
->>>>>>> main
+**Status:** PR #28–#45 są scalone do `main`. PR #45 obejmuje wartości workflow dla pól enum, test API syntetycznego CRM, spójne ikony SVG i powiązania kolekcji z tabelą/wykresem. Odbiór 8.7 i Etap 8 pozostają otwarte.
 
 ## 1. Cel i granice
 
@@ -270,6 +256,12 @@ Business Studio jest wewnętrznym narzędziem firmy wdrożeniowej, nie publiczny
 - Pełna lokalna weryfikacja po wsparciu Wskaźnika: backend **223 passed, 5 skipped**; Vitest **173 passed** w 23 plikach; cztery projekty TypeScript, buildy Vite Buildera i Runtime UI, Ruff i `git diff --check` — zaliczone. Pięć pominiętych testów wymaga PostgreSQL przez `TEST_DATABASE_URL`; pozostały dwa ostrzeżenia deprecacyjne bibliotek.
 - Inspector Wskaźnika obsługuje źródło `workflow_output`; wybiera tylko ręczne workflow z wyjściem typu `number`. Renderer prezentuje skończone wartości liczbowe, a Blueprint odrzuca wiązanie do wyjścia tekstowego lub logicznego.
 - Ograniczenie: bezpośrednie wiązanie wyników workflow obsługuje komponenty Tekst i Wskaźnik. Powiązania formularzy, tabel, wykresów, relacji i wyników agregowanych wymagają dalszej pracy; 8.8 pozostaje częściowy.
+
+### 8.13 — Interfejs wydań w Builderze
+
+- Narzędzie **Wydania** łączy zapisany projekt z Deployment Managerem, tworzy szkice z zapisanego Blueprintu i publikuje niezmienne wydania. Publikacja nie wdraża Runtime.
+- Migracja rejestru dodaje opcjonalne i unikalne `source_project_id`; dotychczasowe aplikacje bez powiązania pozostają obsługiwane.
+- Odczyt i publikacja wymagają skonfigurowanego klucza Deployment Managera, przechowywanego w UI tylko w pamięci. Odbiór UI i faktyczne wdrożenie testowe nadal pozostają osobnymi kontrolami.
 
 ## 7. Kryteria akceptacji Etapu 8
 
