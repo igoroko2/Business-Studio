@@ -900,13 +900,16 @@ class Validator:
 
         global_date_field = node.props.get("global_date_field")
         if (
-            node.type in {"stat", "chart"}
+            node.type in {"stat", "chart", "table"}
             and isinstance(global_date_field, str)
             and global_date_field
         ):
             if (
                 (node.type == "stat" and node.props.get("value_source") == "workflow_output")
-                or (node.type == "chart" and node.props.get("data_source") == "workflow_output")
+                or (
+                    node.type in {"chart", "table"}
+                    and node.props.get("data_source") == "workflow_output"
+                )
             ):
                 self._error(
                     f"{where}.global_date_field",

@@ -38,6 +38,9 @@ export class RuntimeDataSource implements DataSource {
       limit: String(query.limit),
       offset: String(query.offset),
     });
+    for (const filter of query.analyticsFilters ?? []) {
+      parameters.append("filter", JSON.stringify(filter));
+    }
     const search = query.search.trim();
     if (search) {
       parameters.set("search", search);

@@ -11,6 +11,7 @@ export type DataRecord = Record<string, unknown> & { id: number | string };
 
 export interface TableQueryConfig {
   columns: string[];
+  analyticsFilters?: AnalyticsFilter[];
   filterField?: string;
   filterOperator?: "contains" | "equals";
   filterValue?: string;

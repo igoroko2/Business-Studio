@@ -46,7 +46,7 @@ Kryteria dla tej części:
 
 1. **11.2 Data Source Designer:** wizualne pola, relacje, filtrowanie, zakresy dat, sortowanie, parametry i agregacje; najpierw kontrakt bez SQL, następnie interfejs Buildera.
 2. **11.3 Metrics Engine:** procenty, trendy i porównania okresów z ustaloną precyzją walut, zaokrągleń i stref czasowych.
-3. **11.4 Dashboard Designer:** dalsze globalne filtry i synchronizacja komponentów na istniejącym Canvas. Część 11.4a dostarcza pierwszy zakres dat dla KPI i wykresów.
+3. **11.4 Dashboard Designer:** dalsze globalne filtry i synchronizacja komponentów na istniejącym Canvas. Część 11.4a dostarcza zakres dat dla KPI i wykresów; 11.4b rozszerza go na tabele Runtime.
 4. **11.5 Report Builder:** tabele, grupowania i raporty dziedzinowe z backendową autoryzacją.
 5. **11.6 Eksport i planowanie:** PDF/XLSX/CSV/druk, harmonogram, dostarczanie, historia i bezpieczne ponawianie.
 6. **11.7 Alerty i wydajność:** alerty przez Workflow, limity, indeksy i pomiary na danych syntetycznych.
@@ -114,4 +114,13 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Zakres tego przyrostu obejmuje wyłącznie pola `date`, nie `datetime`. Nie ma jeszcze globalnego filtrowania po innych wymiarach ani wspólnych filtrów wybierających encje, statusy czy użytkowników.
 - Weryfikacja lokalna: pełny backend **456 passed, 6 skipped** (lokalne testy PostgreSQL pominięte bez `TEST_DATABASE_URL`); pełny Vitest **286 passed** w 40 plikach; Ruff, TypeScript Buildera i pozostałych projektów oraz `git diff --check` zaliczone. Zostały ostrzeżenia deprecacyjne OpenTelemetry i Starlette/httpx.
 - PR #88 jest gotowy do przeglądu; wszystkie **5/5** kontroli GitHub przeszło na commicie `e86b64e`, w tym PostgreSQL 16, pełny backend, frontend, oba obrazy i skan zależności.
+- Lokalne frontendowe zależności nie odpowiadają `package-lock.json` (lokalnie Vite 5.4.11/Vitest 2.1.8, lockfile Vite 8.4.2/Vitest 5.1.2), dlatego weryfikacją wersji lockfile będzie CI. Testy wizualne w przeglądarce i Raspberry Pi nie zostały wykonane.
+
+## 11.4b — globalny zakres dat dla tabel Runtime (PR w przygotowaniu)
+
+- Tabele zasilane encją mogą wskazać pole typu `date` powiązane ze wspólnym zakresem strony. Builder Canvas filtruje przykładowe rekordy, a Runtime przekazuje granice do stronicowanego endpointu rekordów.
+- API parsuje powtarzane filtry typowanego Analytics API; pola i wartości waliduje względem Blueprintu, a warunki pozostają parametryzowane. Odczyt zachowuje READ i zakres `own`; tabele oparte o wynik workflow nie obsługują tego powiązania.
+- Pole jest dostępne w Inspectorze tylko dla tabel encji, a zmiana źródła na workflow usuwa niezgodne powiązanie. Blueprint ponownie waliduje źródło, typ pola i obecność komponentu zakresu dat na tej samej stronie.
+- Lokalna weryfikacja: backend **458 passed, 6 skipped**; Vitest **290 passed** w 40 plikach; TypeScript wszystkich czterech projektów; buildy Buildera i Runtime UI; Ruff oraz `git diff --check` zaliczone. Sześć pominiętych testów lokalnych wymaga PostgreSQL; wymagany jest PostgreSQL CI PR-a.
+- Lokalne Vite/Vitest (`5.4.11`/`2.1.8`) różnią się od wersji z lockfile (`8.4.2`/`5.1.2`), więc CI na lockfile jest autorytatywne. Nie wykonano ręcznego odbioru w przeglądarce ani na Raspberry Pi.
 - Lokalne frontendowe zależności nie odpowiadają `package-lock.json` (lokalnie Vite 5.4.11/Vitest 2.1.8, lockfile Vite 8.4.2/Vitest 5.1.2), dlatego weryfikacją wersji lockfile będzie CI. Testy wizualne w przeglądarce i Raspberry Pi nie zostały wykonane.

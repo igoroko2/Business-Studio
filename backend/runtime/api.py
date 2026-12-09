@@ -535,6 +535,7 @@ def create_runtime_router(
         filter_field: str | None = Query(default=None),
         filter_operator: Literal["contains", "equals"] = Query(default="contains"),
         filter_value: str | None = Query(default=None, max_length=1000),
+        filter_values: Annotated[list[str] | None, Query(alias="filter")] = None,
         sort_field: str | None = Query(default=None),
         sort_order: Literal["asc", "desc"] = Query(default="asc"),
         record_ids: Annotated[list[int] | None, Query(alias="record_id")] = None,
@@ -544,6 +545,7 @@ def create_runtime_router(
         if record_ids is not None and len(record_ids) > 200:
             raise HTTPException(status_code=422, detail="Wyszukiwanie rekordów przekracza limit.")
         try:
+            analytics_filters = parse_analytics_filters(filter_values)
             records, total = store.query(
                 entity,
                 active,
@@ -555,6 +557,7 @@ def create_runtime_router(
                 filter_field=filter_field,
                 filter_operator=filter_operator,
                 filter_value=filter_value,
+                analytics_filters=analytics_filters,
                 sort_field=sort_field,
                 sort_order=sort_order,
                 record_ids=record_ids,

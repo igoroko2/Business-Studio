@@ -659,4 +659,51 @@ describe("PropertiesPanel field picker", () => {
 
     expect(markup).not.toContain('id="prop-global_date_field-search"');
   });
+
+  it("offers the global date binding for entity-backed tables", () => {
+    const blueprint = emptyBlueprint();
+    blueprint.entities = [{
+      ...entity,
+      fields: [...entity.fields, { name: "created_on", label: "Data utworzenia", type: "date" }],
+    }];
+    const markup = renderToStaticMarkup(
+      <PropertiesPanel
+        registry={createBuiltinRegistry()}
+        blueprint={blueprint}
+        node={{
+          id: "orders-table",
+          type: "table",
+          props: { entity: "klient", global_date_field: "created_on" },
+        }}
+        responsiveViewport="desktop"
+        onResponsiveChange={() => undefined}
+        onChange={() => undefined}
+        onChangeMany={() => undefined}
+      />,
+    );
+
+    expect(markup).toContain("Pole globalnego zakresu dat");
+    expect(markup).toContain('id="prop-global_date_field-search"');
+    expect(markup).toContain("Data utworzenia · created_on · Data");
+  });
+
+  it("hides the global date binding for workflow-output tables", () => {
+    const markup = renderToStaticMarkup(
+      <PropertiesPanel
+        registry={createBuiltinRegistry()}
+        blueprint={emptyBlueprint()}
+        node={{
+          id: "workflow-table",
+          type: "table",
+          props: { data_source: "workflow_output", global_date_field: "created_on" },
+        }}
+        responsiveViewport="desktop"
+        onResponsiveChange={() => undefined}
+        onChange={() => undefined}
+        onChangeMany={() => undefined}
+      />,
+    );
+
+    expect(markup).not.toContain('id="prop-global_date_field-search"');
+  });
 });

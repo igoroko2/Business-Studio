@@ -643,6 +643,48 @@ def test_runtime_query_filters_searches_and_sorts_before_pagination(blueprint, e
     assert [row["title"] for row in relation_response.json()] == ["Zadanie Alpha"]
 
 
+def test_runtime_table_query_applies_typed_date_range_and_own_scope(blueprint, engine):
+    analytics_blueprint = blueprint.model_copy(deep=True)
+    customer = next(entity for entity in analytics_blueprint.entities if entity.name == "customer")
+    customer.fields.append(EntityField(name="created_on", label="Utworzono", type=FieldType.DATE))
+    _grant_customer_read(analytics_blueprint, Scope.OWN)
+    apply_schema(engine, analytics_blueprint)
+    admin = RuntimePrincipal(role="admin", user_id="u-admin")
+    owner = RuntimePrincipal(role="owner", user_id="u-1")
+    store = RecordStore(analytics_blueprint, engine)
+    store.create("customer", {"name": "Cudzy w zakresie", "created_on": "2026-03-15"}, admin)
+    store.create("customer", {"name": "Mój poza zakresem", "created_on": "2026-04-01"}, owner)
+    mine = store.create("customer", {"name": "Mój w zakresie", "created_on": "2026-03-31"}, owner)
+    client = _relation_client(analytics_blueprint, engine, owner)
+
+    response = client.get(
+        "/api/runtime/customer",
+        params=[
+            (
+                "filter",
+                json.dumps({"field": "created_on", "operator": "gte", "value": "2026-03-01"}),
+            ),
+            (
+                "filter",
+                json.dumps({"field": "created_on", "operator": "lte", "value": "2026-03-31"}),
+            ),
+        ],
+    )
+
+    assert response.status_code == 200
+    assert response.headers["X-Total-Count"] == "1"
+    assert [row["id"] for row in response.json()] == [mine["id"]]
+    invalid = client.get(
+        "/api/runtime/customer",
+        params={
+            "filter": json.dumps(
+                {"field": "missing", "operator": "gte", "value": "2026-03-01"}
+            )
+        },
+    )
+    assert invalid.status_code == 422
+
+
 def test_runtime_query_rejects_fields_outside_entity_definition(blueprint, engine):
     apply_schema(engine, blueprint)
     admin = RuntimePrincipal(role="admin", user_id="u-admin")

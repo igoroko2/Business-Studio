@@ -517,6 +517,37 @@ def test_global_date_filter_binds_chart_to_a_page_scoped_date_control(doc):
     assert any("musi mieć jeden z typów" in item for item in messages(doc))
 
 
+def test_global_date_filter_binds_entity_table_to_a_page_scoped_date_control(doc):
+    def nodes(root):
+        yield root
+        for child in root.get("children", []):
+            yield from nodes(child)
+
+    page, table = next(
+        (page, node)
+        for page in doc["pages"]
+        for node in nodes(page["root"])
+        if node["type"] == "table"
+    )
+    entity = next(item for item in doc["entities"] if item["name"] == table["props"]["entity"])
+    entity["fields"].append({"name": "created_on", "label": "Utworzono", "type": "date"})
+    table["props"]["global_date_field"] = "created_on"
+    assert any("Dodaj na stronie komponent „Zakres dat”" in item for item in messages(doc))
+
+    page["root"]["children"].append({
+        "id": "table-global-date-range",
+        "type": "date_filter",
+        "props": {},
+    })
+    assert messages(doc) == []
+
+    table["props"]["data_source"] = "workflow_output"
+    assert any(
+        "Globalny zakres dat wymaga źródła danych wskazującego encję" in item
+        for item in messages(doc)
+    )
+
+
 def test_global_date_filter_rejects_duplicate_controls_and_workflow_sources(doc):
     page = doc["pages"][0]
     page["root"]["children"].extend([

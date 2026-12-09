@@ -4,7 +4,7 @@
 
 - **Stan na:** 2026-12-10.
 - **Etap:** 11 — Business Intelligence & Reporting (w toku; bez deklarowania ukończenia Etapu 10).
-- **Podetap:** 11.4a — pierwszy przyrost globalnego filtra dat dla KPI i wykresów. Gałąź `codex/stage-11-global-date-filters` jest przygotowywana do PR do `main`; nie jest scalona.
+- **Podetap:** 11.4b — globalny zakres dat dla tabel Runtime. Gałąź `codex/stage-11-global-date-table-binding` jest ułożona na PR #88; po lokalnej weryfikacji otworzę PR do bazy #88. Kolejność scalania: #88, następnie nowy PR.
 - **`origin/main`:** `44335ad` po scaleniu PR #87; PR #84–#87 są scalone do `main`.
 - **PR #75–#78:** scalone kolejno do gałęzi bazowych stosu; później promowane do `main` przez PR #79–#82.
 - **PR #79–#82:** scalone kolejno do `main` (REST Connector, REST Runtime, Webhooks, Email), każdy z GitHub Actions **5/5**.
@@ -224,7 +224,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-PR #88 jest gotowy do przeglądu, a jego 5/5 kontroli GitHub przeszło; merge pozostawić użytkownikowi. Kontynuować pozostałe globalne filtry dashboardu w kolejnych małych PR-ach. PR #86 i #87 są już scalone. Pełny odbiór etapów 8–10, SEC-02, test na fizycznym Raspberry Pi oraz wdrożenie pilota pozostają otwarte.
+PR #88 jest gotowy do przeglądu, a jego 5/5 kontroli GitHub przeszło; merge pozostawić użytkownikowi. Kontynuować małymi PR-ami filtry dashboardu, zaczynając od tabel Runtime w gałęzi ułożonej na #88. PR #86 i #87 są już scalone. Pełny odbiór etapów 8–10, SEC-02, test na fizycznym Raspberry Pi oraz wdrożenie pilota pozostają otwarte.
 
 ## Postęp 9.1 — deklaratywny Module Registry (2026-12-09)
 

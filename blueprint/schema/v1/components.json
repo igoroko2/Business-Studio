@@ -110,6 +110,7 @@
         "filter_required": { "type": "boolean", "label": "Wymagaj wyboru relacji przed pokazaniem rekordów", "group": "Dane", "default": false },
         "filter_operator": { "type": "enum", "label": "Warunek filtra", "group": "Dane", "default": "contains", "options": ["contains", "equals"] },
         "filter_value": { "type": "string", "label": "Wartość filtra", "group": "Dane", "default": "" },
+        "global_date_field": { "type": "field", "label": "Pole globalnego zakresu dat", "group": "Dane", "field_types": ["date"] },
         "sort_field": { "type": "field", "label": "Sortuj według", "group": "Dane", "field_types": ["text", "long_text", "integer", "decimal", "boolean", "date", "datetime", "email", "phone", "enum", "relation"] },
         "sort_order": { "type": "enum", "label": "Kolejność sortowania", "group": "Dane", "default": "asc", "options": ["asc", "desc"] }
       }

@@ -107,6 +107,7 @@ describe("wbudowany katalog", () => {
     expect(registry.get("stat")?.props["comparison_date_field"]?.field_types).toEqual(["date", "datetime"]);
     expect(registry.get("chart")?.props["global_date_field"]?.field_types).toEqual(["date"]);
     expect(registry.get("stat")?.props["global_date_field"]?.field_types).toEqual(["date"]);
+    expect(registry.get("table")?.props["global_date_field"]?.field_types).toEqual(["date"]);
     expect(registry.get("date_filter")?.container).toBe(false);
   });
 });
