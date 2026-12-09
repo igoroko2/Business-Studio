@@ -164,20 +164,29 @@ export function RolesPanel({
                           ))}
                         </div>
                         {permission && permission.actions.length > 0 && (
-                          <label>
-                            Zakres rekordów
-                            <select
-                              value={permission.scope ?? "all"}
-                              onChange={(event) => updateRole(index, {
-                                permissions: role.permissions?.map((item) => item.entity === entity.name
-                                  ? { ...item, scope: event.target.value as "all" | "own" }
-                                  : item),
-                              })}
-                            >
-                              <option value="all">Wszystkie rekordy</option>
-                              <option value="own">Tylko własne rekordy</option>
-                            </select>
-                          </label>
+                          <>
+                            <label>
+                              Zakres rekordów
+                              <select
+                                value={permission.scope ?? "all"}
+                                onChange={(event) => updateRole(index, {
+                                  permissions: role.permissions?.map((item) => item.entity === entity.name
+                                    ? { ...item, scope: event.target.value as "all" | "own" }
+                                    : item),
+                                })}
+                              >
+                                <option value="all">Wszystkie rekordy</option>
+                                <option value="own">Tylko własne rekordy</option>
+                              </select>
+                            </label>
+                            {permission.scope === "own" && (
+                              <p className="bs-feature-note" role="note">
+                                Zakres filtruje rekordy po polu <code>created_by</code>. Obecne wdrożenia
+                                przypisują <code>user_id</code> do tokenu, a nie do indywidualnego konta;
+                                nie zapewnia to identyfikacji poszczególnych osób.
+                              </p>
+                            )}
+                          </>
                         )}
                       </fieldset>
                     );

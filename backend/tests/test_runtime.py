@@ -836,6 +836,86 @@ def test_manual_workflow_outputs_are_bounded_and_exclude_structured_values():
     assert mismatch == {"message": "Gotowe", "large": "Gotowe"}
 
 
+def test_manual_workflow_record_outputs_project_fields_and_bound_rows():
+    from datetime import date
+
+    from core.blueprint import WorkflowOutput
+    from runtime.workflows import WorkflowExecutor
+
+    workflow = Workflow(
+        id="record_outputs",
+        name="Wyniki rekordów",
+        trigger=WorkflowTrigger(event="manual"),
+        steps=[{"type": "query_records", "entity": "customer", "variable": "customers"}],
+        outputs=[WorkflowOutput(
+            name="customers",
+            label="Klienci",
+            value_type="records",
+            entity="customer",
+            fields=["name", "started"],
+        )],
+    )
+    source = [
+        {
+            "id": row_id,
+            "name": f"Klient {row_id}",
+            "started": date(2026, 1, 1),
+            "secret": "nie ujawniaj",
+        }
+        for row_id in range(1, 102)
+    ]
+    source[0]["name"] = "x" * 1_001
+
+    result = WorkflowExecutor._safe_manual_outputs(workflow, {"customers": source})
+
+    assert len(result["customers"]["records"]) == 100
+    assert result["customers"]["truncated"] is True
+    assert result["customers"]["records"][0] == {
+        "id": 1,
+        "name": "x" * 1_000,
+        "started": "2026-01-01",
+    }
+    assert "secret" not in result["customers"]["records"][0]
+
+
+def test_manual_workflow_outputs_obey_total_response_size_limit():
+    import json
+
+    from core.blueprint import WorkflowOutput
+    from runtime.workflows import MAX_WORKFLOW_OUTPUT_RESPONSE_BYTES, WorkflowExecutor
+
+    fields = [f"field_{index}" for index in range(20)]
+    workflow = Workflow(
+        id="large_record_outputs",
+        name="Duży wynik rekordów",
+        trigger=WorkflowTrigger(event="manual"),
+        steps=[{"type": "query_records", "entity": "customer", "variable": "customers"}],
+        outputs=[
+            WorkflowOutput(
+                name="customers",
+                label="Klienci",
+                value_type="records",
+                entity="customer",
+                fields=fields,
+            ),
+            WorkflowOutput(name="message", label="Komunikat"),
+        ],
+    )
+    source = [
+        {"id": row_id, **{field: "x" * 1_000 for field in fields}}
+        for row_id in range(1, 101)
+    ]
+
+    result = WorkflowExecutor._safe_manual_outputs(
+        workflow,
+        {"customers": source, "message": "z" * 5_000},
+    )
+
+    encoded = json.dumps(result, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    assert len(encoded) <= MAX_WORKFLOW_OUTPUT_RESPONSE_BYTES
+    assert result["customers"]["truncated"] is True
+
+
 def test_manual_workflow_date_outputs_require_canonical_iso_dates():
     from core.blueprint import WorkflowOutput
     from runtime.workflows import WorkflowExecutor

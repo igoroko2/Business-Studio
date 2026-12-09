@@ -63,6 +63,12 @@ describe("Builder preferences", () => {
     expect(loadBuilderPreferences(storage).mode).toBe("modules");
   });
 
+  it("restores the release manager", () => {
+    const storage = memoryStorage();
+    saveBuilderPreferences({ ...DEFAULT_BUILDER_PREFERENCES, mode: "releases" }, storage);
+    expect(loadBuilderPreferences(storage).mode).toBe("releases");
+  });
+
   it("clamps invalid panel widths and falls back on malformed stored data", () => {
     const storage = memoryStorage();
     storage.setItem("business-studio.builder-preferences.v1", JSON.stringify({

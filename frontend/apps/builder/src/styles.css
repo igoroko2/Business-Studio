@@ -108,6 +108,152 @@ body {
   z-index: 2;
 }
 
+.bs-command-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 5px 9px;
+  color: var(--muted);
+  background: var(--panel-muted);
+  border-color: var(--border);
+  white-space: nowrap;
+}
+
+.bs-command-trigger kbd,
+.bs-command-dialog kbd {
+  padding: 1px 5px;
+  color: var(--muted);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font: 11px/1.5 ui-monospace, monospace;
+}
+
+.bs-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.bs-command-backdrop {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: grid;
+  align-items: start;
+  justify-items: center;
+  padding: min(14vh, 120px) 16px 24px;
+  background: rgb(15 23 42 / 52%);
+}
+
+.bs-command-dialog {
+  display: grid;
+  width: min(600px, 100%);
+  max-height: min(70vh, 640px);
+  overflow: hidden;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 24px 80px rgb(15 23 42 / 28%);
+}
+
+.bs-command-dialog h2 {
+  margin: 0;
+  padding: 18px 20px 8px;
+  font-size: 15px;
+}
+
+.bs-command-search {
+  display: block;
+  padding: 8px 16px 14px;
+}
+
+.bs-command-search input {
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 12px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  font: inherit;
+}
+
+.bs-command-search input:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.bs-command-results {
+  display: grid;
+  gap: 3px;
+  max-height: min(48vh, 430px);
+  overflow-y: auto;
+  margin: 0;
+  padding: 0 8px 10px;
+  list-style: none;
+}
+
+.bs-command-results li button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 42px;
+  padding: 8px 12px;
+  text-align: left;
+  background: transparent;
+  border-color: transparent;
+}
+
+.bs-command-results li button.is-active {
+  color: var(--text);
+  background: var(--accent-soft);
+  border-color: var(--border);
+}
+
+.bs-command-results li button small {
+  color: var(--muted);
+  text-align: right;
+}
+
+.bs-command-results li button:disabled {
+  opacity: 0.55;
+}
+
+.bs-command-empty {
+  padding: 18px 12px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.bs-command-dialog footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 14px;
+  padding: 10px 16px;
+  color: var(--muted);
+  background: var(--panel-muted);
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+}
+
+.bs-command-dialog footer span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .bs-preview-key-input {
   width: 164px;
   min-width: 112px;
@@ -248,6 +394,12 @@ body {
 .bs-tool-icon {
   font-size: 20px;
   line-height: 1;
+}
+
+.bs-tool-icon svg {
+  display: block;
+  width: 1em;
+  height: 1em;
 }
 
 .bs-panel-heading {
@@ -1585,6 +1737,21 @@ body {
   border: 1px solid var(--border);
   border-radius: 6px;
 }
+.bs-workflow-output-fields {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin: 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.bs-workflow-output-fields legend { padding: 0 4px; color: var(--muted); font-size: 12px; }
+.bs-workflow-output-fields label { display: inline-flex; flex-direction: row; align-items: center; gap: 5px; }
+.bs-workflow-output-fields input[type="checkbox"] { width: 16px; min-width: 16px; padding: 0; accent-color: var(--primary); }
+.bs-workflow-output-fields code { color: var(--muted); }
+.bs-workflow-output-fields small { flex-basis: 100%; }
 @media (max-width: 680px) {
   .bs-workflow-output-row { grid-template-columns: 1fr; }
 }
@@ -1609,21 +1776,60 @@ body {
 .bs-workflow-run-history summary {
   cursor: pointer;
   font-weight: 600;
+  padding: 8px 0;
 }
 
 .bs-workflow-run-history ol,
 .bs-workflow-run-history ul {
   display: grid;
   gap: 8px;
-  padding-left: 22px;
+  padding: 0;
+  list-style: none;
 }
 
 .bs-workflow-run-history ol > li {
   display: grid;
-  gap: 4px;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--panel);
 }
 
-.bs-workflow-run-history time {
+.bs-workflow-run-heading,
+.bs-workflow-run-metadata {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.bs-workflow-run-status {
+  color: var(--muted);
+}
+
+.bs-workflow-run-status[data-status="success"] {
+  color: var(--ok);
+}
+
+.bs-workflow-run-status[data-status="failed"] {
+  color: var(--danger);
+}
+
+.bs-workflow-run-heading time,
+.bs-workflow-run-metadata {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.bs-workflow-run-history ul {
+  margin: 0;
+  padding-left: 18px;
+  list-style: disc;
+}
+
+.bs-workflow-run-history ul li {
   color: var(--muted);
   font-size: 0.875rem;
 }
@@ -1642,6 +1848,235 @@ body {
 .bs-model-summary p {
   margin: 4px 0;
   color: var(--muted);
+}
+
+.bs-release-panel {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: clamp(18px, 3vw, 36px);
+  background: var(--bg);
+}
+
+.bs-release-header,
+.bs-release-list-heading,
+.bs-release-connect-row,
+.bs-release-version-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.bs-release-header {
+  max-width: 1040px;
+  margin: 0 auto 20px;
+}
+
+.bs-release-header h1,
+.bs-release-card h2 {
+  margin: 0 0 6px;
+  color: var(--text);
+}
+
+.bs-release-header p,
+.bs-release-card p {
+  color: var(--muted);
+}
+
+.bs-release-header p {
+  margin: 4px 0;
+}
+
+.bs-release-header .bs-eyebrow {
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.bs-release-app-id {
+  max-width: 40%;
+  overflow: hidden;
+  padding: 5px 9px;
+  color: var(--muted);
+  background: var(--panel-muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font: 12px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace;
+  text-overflow: ellipsis;
+}
+
+.bs-release-card {
+  max-width: 1040px;
+  margin: 0 auto 16px;
+  padding: 20px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-panel);
+}
+
+.bs-release-card h2 {
+  font-size: 16px;
+}
+
+.bs-release-card > p {
+  margin: 6px 0 16px;
+}
+
+.bs-release-card label {
+  display: block;
+  margin: 14px 0 6px;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.bs-release-connect-row input,
+.bs-release-card textarea {
+  min-width: 0;
+  padding: 9px 11px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  font: inherit;
+}
+
+.bs-release-connect-row input {
+  flex: 1;
+}
+
+.bs-release-card textarea {
+  display: block;
+  width: 100%;
+  resize: vertical;
+}
+
+.bs-release-connect-row input:focus-visible,
+.bs-release-card textarea:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.bs-release-project {
+  margin-bottom: 0 !important;
+}
+
+.bs-release-card .bs-release-note,
+.bs-release-card .bs-release-warning {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  background: var(--panel-muted);
+  border-radius: var(--radius-md);
+  font-size: 13px;
+}
+
+.bs-release-card .bs-release-warning {
+  color: var(--warning);
+}
+
+.bs-release-list-heading {
+  margin-bottom: 10px;
+}
+
+.bs-release-list-heading p {
+  margin: 0;
+}
+
+.bs-release-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bs-release-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 16px;
+  padding: 14px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.bs-release-version-title {
+  justify-content: flex-start;
+}
+
+.bs-release-list li p,
+.bs-release-list li time,
+.bs-release-list li code {
+  grid-column: 1;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.bs-release-list li code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bs-release-list li > button {
+  grid-column: 2;
+  grid-row: 1 / span 4;
+}
+
+.bs-release-status {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.bs-release-status.is-draft {
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 12%, var(--panel));
+}
+
+.bs-release-status.is-published {
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 12%, var(--panel));
+}
+
+.bs-success-message {
+  color: var(--ok) !important;
+}
+
+@media (max-width: 720px) {
+  .bs-release-panel {
+    padding: 14px;
+  }
+
+  .bs-release-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .bs-release-app-id {
+    max-width: 100%;
+  }
+
+  .bs-release-connect-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .bs-release-list li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .bs-release-list li > button {
+    grid-column: 1;
+    grid-row: auto;
+    justify-self: start;
+    margin-top: 8px;
+  }
 }
 
 .bs-data-model {
@@ -2683,6 +3118,12 @@ a:focus-visible {
   font-size: 15px;
 }
 
+.bs-page-icon svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+
 .bs-page-child-mark {
   color: var(--muted);
 }
@@ -3661,6 +4102,10 @@ fieldset.bs-prop {
 
   .bs-app-name {
     width: min(100%, 220px);
+  }
+
+  .bs-command-trigger kbd {
+    display: none;
   }
 
   .bs-layout {
