@@ -5,12 +5,13 @@
 - **Etap:** 8 — Professional Builder & UI/UX.
 - **Podetap:** 8.8 — Data Binding Designer, częściowo wdrożony. PR #28–#44 są scalone; odbiór 8.7 i cały Etap 8 pozostają otwarte.
 - **Baza audytu:** `origin/main` na `13ac34c2e7fe42e7ddeb7e2925f3d7ca1852a998` (merge PR #44).
-- **Bieżąca gałąź:** `codex/stage-8-command-palette` jest stacked na `codex/stage-8-form-workflow-bindings` i dodaje wyszukiwarkę stron, projektów, narzędzi i poleceń pod `Ctrl/⌘K`. Lokalnie: Vitest **204 passed**; TypeScript czterech projektów, build Buildera i `git diff --check` — zaliczone. Pełny backend **237 passed, 5 skipped** został zaliczony na poprzedniej gałęzi (kod backendu nie zmienił się).
+- **Bieżąca gałąź:** `codex/stage-8-workflow-history-ux` jest stacked na `codex/stage-8-command-palette`, które jest stacked na `codex/stage-8-form-workflow-bindings`. Dodaje czytelną historię wykonania workflow (polskie statusy, wyzwalacz, czas i opisy kroków); Vitest **207 passed**, Builder TypeScript i build — zaliczone.
+- **Gałąź `codex/stage-8-command-palette`:** dodaje wyszukiwarkę stron, projektów, narzędzi i poleceń pod `Ctrl/⌘K`. Lokalnie: Vitest **204 passed**; TypeScript czterech projektów, build Buildera i `git diff --check` — zaliczone. Pełny backend **237 passed, 5 skipped** został zaliczony na poprzedniej gałęzi (kod backendu nie zmienił się).
 - **Gałąź `codex/stage-8-form-workflow-bindings`:** wypchnięta do `origin` z commitami `d61ef69` i `3b58a14`. GitHub connector odmówił otwarcia draft PR (403 `Resource not accessible by integration`); lokalny `gh` ma nieprawidłowy token. Wymaga ręcznego utworzenia PR oraz CI.
+- Draft PR-y dla gałęzi etapów 8.5/8.8 nie zostały utworzone: integracja GitHub zwraca 403, a lokalny `gh` ma nieprawidłowy token. CI tych zmian pozostaje niewykonane.
 - **PR #44:** scalony do `main` merge commitem `13ac34c`; blokuje usuwanie używanych encji i pól.
 - **PR #43:** scalony do `main` merge commitem `11008df`; dodaje agregacje wykresów i renderowanie liniowe/kołowe we wspólnym rendererze.
 - **PR #42:** scalony do `main` merge commitem `e4bbff1`; obsługuje daty ISO jako wyniki workflow i wartości początkowe pól formularza.
-- **PR #41:** scalony do `main`; GitHub Actions CI `48168099603` oraz PostgreSQL integration `48168099650` zakończyły się sukcesem.
 - **PR #41:** scalony do `main`; GitHub Actions CI `48168099603` oraz PostgreSQL integration `48168099650` zakończyły się sukcesem.
 - **PR #37:** scalony 2026-12-08. CI #132 oraz PostgreSQL integration #27 przeszły.
 - **PR #38:** scalony 2026-12-08; commit `813c42d` jest przodkiem `origin/main`. CI run `48109534088` oraz PostgreSQL integration run `48109534147` przeszły.

@@ -11,6 +11,14 @@ import type {
 } from "@business-studio/renderer";
 import { useEffect, useState, type FormEvent } from "react";
 import {
+  formatWorkflowRunDate,
+  workflowRunDuration,
+  workflowRunEventLabel,
+  workflowRunStatusLabel,
+  workflowStepLabel,
+  workflowStepStatusLabel,
+} from "./workflowRunPresentation";
+import {
   collectWorkflowScalarOutputNames,
   variableNamesFromReferences,
   workflowReferencesForStep,
@@ -381,7 +389,7 @@ export function WorkflowPanel({
   );
 }
 
-type WorkflowRunStep = { type?: string; status?: string };
+type WorkflowRunStep = { type?: string; name?: string; entity?: string; status?: string };
 type WorkflowRun = {
   id: number;
   workflow_id: string;
@@ -389,6 +397,7 @@ type WorkflowRun = {
   event?: string;
   started_at?: string;
   finished_at?: string;
+  entity?: string | null;
   steps?: WorkflowRunStep[];
   detail?: { steps?: WorkflowRunStep[]; error?: string | null };
   error?: string | null;
@@ -418,14 +427,30 @@ function WorkflowRunHistory({ runs }: { runs: WorkflowRun[] }) {
         {runs.map((run) => {
           const steps = run.steps ?? run.detail?.steps ?? [];
           const error = run.error ?? run.detail?.error;
+          const duration = workflowRunDuration(run.started_at, run.finished_at);
+          const startedLabel = run.started_at ? formatWorkflowRunDate(run.started_at) : null;
           return (
             <li key={run.id}>
-              <strong>{run.status === "success" ? "Sukces" : run.status === "failed" ? "Błąd" : run.status}</strong>
-              {run.started_at && <time dateTime={run.started_at}>{new Date(run.started_at).toLocaleString()}</time>}
-              <span>{steps.length} kroków</span>
+              <div className="bs-workflow-run-heading">
+                <strong className="bs-workflow-run-status" data-status={run.status}>{workflowRunStatusLabel(run.status)}</strong>
+                {run.started_at && startedLabel && <time dateTime={run.started_at}>{startedLabel}</time>}
+              </div>
+              <div className="bs-workflow-run-metadata">
+                {run.event && <span>{workflowRunEventLabel(run.event)}</span>}
+                {run.entity && <span>Encja: {run.entity}</span>}
+                {duration && <span>Czas: {duration}</span>}
+                <span>{steps.length} kroków</span>
+              </div>
               {error && <span className="bs-error">{error.slice(0, 500)}</span>}
               {steps.length > 0 && (
-                <ul>{steps.map((step, index) => <li key={`${run.id}-${index}`}>{step.type ?? "Krok"}: {step.status ?? "wykonano"}</li>)}</ul>
+                <ul>{steps.map((step, index) => (
+                  <li key={`${run.id}-${index}`}>
+                    {workflowStepLabel(step.type)}
+                    {step.entity && ` · ${step.entity}`}
+                    {step.name && ` · ${step.name}`}
+                    {`: ${workflowStepStatusLabel(step.status)}`}
+                  </li>
+                ))}</ul>
               )}
             </li>
           );
