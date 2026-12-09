@@ -79,5 +79,15 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Zapisany Blueprint przechodzi walidację po stronie backendu: kontrola kształtu i kluczy, limitów rozmiaru, istnienia pola, zgodności operatora i typu oraz wartości liczbowych, dat, boolean i enum. Filtry encji są odrzucane dla komponentów opartych o wynik workflow.
 - Canvas filtruje syntetyczne dane lokalnie; Runtime przekazuje te same warunki do serwerowej agregacji. Porównania dat/czasu uwzględniają strefę podaną w ISO.
 - Po PR #84: backend **427 passed, 6 skipped**, Vitest **271 passed**, TypeScript czterech projektów, oba buildy UI, Ruff, `pip check` i `git diff --check` zaliczone; CI #84 **5/5**.
-- Weryfikacja 11.2b lokalnie: backend **437 passed, 6 skipped**, Vitest **276 passed** (39 plików), TypeScript wszystkich czterech projektów, buildy Buildera i Runtime UI, Ruff, `pip check`, kontrola JSON katalogu i `git diff --check` zaliczone. Sześć pominiętych testów wymaga PostgreSQL. GitHub CI dla PR 11.2b oczekuje po publikacji.
+- Weryfikacja 11.2b lokalnie: backend **437 passed, 6 skipped**, Vitest **276 passed** (39 plików), TypeScript wszystkich czterech projektów, buildy Buildera i Runtime UI, Ruff, `pip check`, kontrola JSON katalogu i `git diff --check` zaliczone. Sześć pominiętych testów wymaga PostgreSQL. GitHub CI dla PR #85 przeszło **5/5**.
 - Ręczny odbiór przeglądarkowy pominięto zgodnie z prośbą użytkownika.
+
+## 11.3a — porównanie okresów w Runtime
+
+- `GET /api/runtime/analytics/{entity}/comparison` porównuje `count`, `sum`, `avg`, `min` lub `max` dla wskazanego pola daty i tego samego zestawu opcjonalnych filtrów analitycznych.
+- Okno ma od 1 do 366 dni i korzysta z jawnej strefy IANA (`timezone`, domyślnie `UTC`). Dla pola `date` porównywane są dwa sąsiednie zakresy pełnych lokalnych dni, łącznie z bieżącym dniem. Dla `datetime` zakres bieżący kończy się w chwili żądania, a poprzedni ma te same lokalne godziny zegarowe; granice są przekazywane do SQL w UTC.
+- Oba agregaty są liczone jednym zapytaniem SQL, ograniczonym do READ oraz `own`. Identyfikatory pól pochodzą z Blueprintu, operacje są wybierane z zamkniętego zestawu, a filtry pozostają typowane i parametryzowane. Pole daty porównania nie może być równocześnie filtrem.
+- Wyniki bazowe zachowują dokładny typ (`int` lub tekst dziesiętny). `change` jest dokładną różnicą dziesiętną; `change_percent` dzieli różnicę przez bezwzględną wartość poprzedniego okresu i zaokrągla do 2 miejsc metodą half-up. Dla poprzedniej wartości równej zero procent zmiany wynosi `null`.
+- API nie wprowadza jeszcze prezentacji w Inspectorze/Runtime, walut ani konfigurowalnego formatowania wartości; to pozostaje do następnych części 11.3. Formatowanie obecnego komponentu nadal wymaga osobnego sprawdzenia pod kątem utraty precyzji w JavaScript.
+- Lokalnie: pełny backend **447 passed, 6 skipped**, w tym 12 testów analitycznych zaliczonych; Ruff i `git diff --check` zaliczone. Sześć testów wymagających PostgreSQL pominięto lokalnie; PostgreSQL CI ma potwierdzić zgodność przed scaleniem.
+- Nie wykonano testu wizualnego w przeglądarce ani na Raspberry Pi.
