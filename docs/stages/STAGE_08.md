@@ -1,6 +1,6 @@
 # Etap 8 — Professional Builder & UI/UX
 
-**Status:** PR #28–#52 są scalone do `main`; ostatnio pobrany `origin/main` wskazuje `efe85ba`. PR #42 dodaje typowane daty ISO jako wyniki workflow/formularzy, #43 agregacje wykresów, #44 ochronę przed usuwaniem używanych schematów, #45 powiązania wyników workflow z tabelami i wykresami, #46–#48 usprawnienia publikowania, ostrzeżenia zakresu `own` i akcji formularzy, a #49–#52 historię workflow oraz sterowanie krokami. Etap 8 nie jest ukończony: brakuje ręcznego odbioru UI i scenariuszy użytkowych/wdrożeniowych oraz testu na fizycznym Raspberry Pi. Nie deklarujemy ich jako wykonanych bez potwierdzenia.
+**Status:** PR #28–#52 są scalone do `main`. PR #42 dodaje typowane daty ISO jako wyniki workflow/formularzy, #43 agregacje wykresów, #44 ochronę przed usuwaniem używanych schematów, #45 powiązania wyników workflow z tabelami i wykresami, #46–#48 usprawnienia publikowania, ostrzeżenia zakresu `own` i akcji formularzy, a #49–#52 historię workflow oraz sterowanie krokami. Etap 8 pozostaje otwarty do ręcznego odbioru UI, pełnego syntetycznego scenariusza CRM, testu publikacji/wdrożenia/rollbacku oraz testu na fizycznym Raspberry Pi. Nie deklarujemy ich jako wykonanych bez dowodu.
 
 ## 1. Cel i granice
 
@@ -287,7 +287,7 @@ Po całym etapie integrator może bez edycji JSON:
 - Osadzone lub osobne okno Preview ma nadal uruchamiać rzeczywisty Runtime, nie imitację Canvas.
 - Makiety pokazują funkcje z kilku etapów. W Etapie 8 mogą być widoczne wyłącznie narzędzia działające lub jawnie oznaczone jako przyszłe.
 - Interaktywny browser pozostaje wyłączony na prośbę użytkownika; ręczne klikanie i odbiór UI wykonuje użytkownik.
-- Następny krok: wypchnąć `codex/stage-8-schema-deletion-guard-pr`, przygotować draft PR i przeanalizować CI; merge pozostaje ręczną decyzją użytkownika. Następnie kontynuować nieukończone wiązania danych 8.8 oraz formalny odbiór 8.7 na syntetycznym mini CRM. Test publikacji/deploymentu wymaga bezpiecznego dostępu do Deployment Managera; nie montować Docker socketu jako obejścia. Ręczny odbiór UI i test na fizycznym Raspberry Pi nie zostały wykonane.
+- Poprawka ochrony usuwania schematu została scalona przez PR #44. Pozostałe prace Etapu 8 to domknięcie brakujących powiązań danych 8.8 oraz formalny odbiór 8.7 na syntetycznym mini CRM. Test publikacji/deploymentu wymaga bezpiecznego dostępu do Deployment Managera; nie montować Docker socketu jako obejścia. Ręczny odbiór UI i test na fizycznym Raspberry Pi nie zostały wykonane.
 
 ### Kontynuacja 8.8 po scaleniu PR #39 — filtr i etykiety relacji w tabelach
 
@@ -316,7 +316,7 @@ Po całym etapie integrator może bez edycji JSON:
 - Dodano typ `date` do kontraktu wyników Blueprint i selektora Buildera. Runtime ujawnia tylko kanoniczne daty `YYYY-MM-DD`, które można sparsować jako rzeczywisty dzień kalendarzowy; daty niemożliwe, znaczniki czasu, zapisy niekanoniczne i wartości o innym typie są pomijane.
 - Data może być wiązana tylko z polem typu `date`; Renderer dodatkowo sprawdza wartość przed wstawieniem jej do kontrolki HTML `input type="date"`.
 - Testy regresyjne obejmują kontrakt Blueprint, sanitizację Runtime, wybór i walidację po stronie frontendu, Inspector oraz Renderer. Pełna lokalna weryfikacja: backend **231 passed, 5 skipped**, Vitest **180 passed** w 24 plikach, TypeScript czterech projektów, buildy Vite obu UI, Ruff i `git diff --check` — zaliczone. Pominięte testy wymagają PostgreSQL przez `TEST_DATABASE_URL`; pozostały dwa ostrzeżenia deprecacyjne zależności.
-- Etap 8.8 pozostaje częściowy; wiązania encji/relacji, inne źródła danych, CI dla tej gałęzi i ręczny odbiór UI nadal wymagają pracy.
+- Etap 8.8 ma częściowe wiązania encji/relacji oraz wyniki workflow dla formularzy, tekstu, wskaźników, tabel i wykresów. Pełny wizualny wybór źródeł, filtrów i agregacji oraz odbiór integracyjny całego 8.8 nadal wymagają pracy.
 
 ### Kontynuacja 8.5 — bezpieczne usuwanie encji i pól
 
@@ -324,4 +324,4 @@ Po całym etapie integrator może bez edycji JSON:
 - Referencje właściwości komponentów są rozpoznawane z katalogu typów `field` i `field_list`; obejmuje to kolumny, filtry i sortowanie tabel oraz pola wykresów, formularzy i wskaźników.
 - Analiza workflow sprawdza wyzwalacze, kroki CRUD/query, warunki, referencje rekordów i przenoszenie zmiennych przez kroki zagnieżdżone. Dialog nie odczytuje ani nie modyfikuje bazy danych; wdrożenie Blueprintu nadal podlega walidacji migracji Runtime.
 - Usunięcie pola wyświetlania wybiera prawidłowe pole zastępcze, a usunięcie jedynego pola encji jest zablokowane.
-- Oryginalna `codex/stage-8-schema-deletion-guard` pozostała zachowana; ta gałąź (`codex/stage-8-schema-deletion-guard-pr`) opiera się na aktualnym `origin/main`. Weryfikacja: Vitest **197 passed**, TypeScript czterech projektów, buildy Vite obu UI, `git diff --check` — zaliczone. Nie było zmian backendu. PR/CI i odbiór interfejsu pozostają do wykonania.
+- Oryginalna gałąź `codex/stage-8-schema-deletion-guard` może nadal istnieć jako pozostałość po scaleniu; PR #44 dostarczył ochronę usuwania. Weryfikacja pierwotnego PR: Vitest **197 passed**, TypeScript czterech projektów, buildy Vite obu UI, `git diff --check` — zaliczone. Nie było zmian backendu. Ręczny odbiór interfejsu pozostaje do wykonania.

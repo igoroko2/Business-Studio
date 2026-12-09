@@ -1,0 +1,631 @@
+"""Small durable Runtime queue for declarative workflow jobs.
+
+The queue lives in the same database as the customer Runtime. It deliberately
+uses SQLAlchemy and does not require a separate broker or paid service.
+"""
+
+from __future__ import annotations
+
+import json
+import random
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from typing import Any
+from uuid import uuid4
+
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Column,
+    DateTime,
+    Index,
+    Integer,
+    MetaData,
+    String,
+    Table,
+    Text,
+    and_,
+    delete,
+    func,
+    insert,
+    inspect,
+    or_,
+    select,
+    update,
+)
+from sqlalchemy.dialects.postgresql import insert as postgres_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.engine import Connection, Engine
+
+JOB_TABLE_NAME = "business_studio_workflow_jobs"
+EFFECT_TABLE_NAME = "business_studio_workflow_effects"
+JOB_MAX_ATTEMPTS = 5
+JOB_LEASE_SECONDS = 120
+JOB_RETRY_BASE_SECONDS = 5
+JOB_RETRY_MAX_SECONDS = 3600
+JOB_TERMINAL_RETENTION_DAYS = 30
+JOB_TERMINAL_MAX_ROWS = 10_000
+JOB_PRUNE_BATCH_SIZE = 500
+MAX_JOB_PAYLOAD_BYTES = 1_048_576
+MAX_JOB_EVENT_DEPTH = 100
+
+_metadata = MetaData()
+_jobs = Table(
+    JOB_TABLE_NAME,
+    _metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("idempotency_key", String(255), nullable=True, unique=True),
+    Column("workflow_ids", Text, nullable=False),
+    Column("event", String(32), nullable=False),
+    Column("entity", String(63), nullable=True),
+    Column("record", Text, nullable=True),
+    Column("principal_role", String(128), nullable=False),
+    Column("principal_user_id", String(255), nullable=True),
+    Column("trigger_params", Text, nullable=False),
+    Column("blueprint_fingerprint", String(64), nullable=False),
+    Column("event_depth", Integer, nullable=False, default=0, server_default="0"),
+    Column("status", String(16), nullable=False),
+    Column("attempts", Integer, nullable=False),
+    Column("max_attempts", Integer, nullable=False),
+    Column("available_at", DateTime(timezone=True), nullable=False),
+    Column("lease_owner", String(36), nullable=True),
+    Column("lease_until", DateTime(timezone=True), nullable=True),
+    Column("heartbeat_at", DateTime(timezone=True), nullable=True),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    Column("completed_at", DateTime(timezone=True), nullable=True),
+    Column("dead_lettered_at", DateTime(timezone=True), nullable=True),
+    Column("last_error", Text, nullable=True),
+    CheckConstraint("status IN ('pending', 'running', 'completed', 'failed')"),
+    CheckConstraint("attempts >= 0"),
+    CheckConstraint("max_attempts >= 1"),
+    CheckConstraint("event_depth >= 0"),
+)
+Index("ix_business_studio_workflow_jobs_due", _jobs.c.status, _jobs.c.available_at)
+Index("ix_business_studio_workflow_jobs_lease", _jobs.c.status, _jobs.c.lease_until)
+
+_effects = Table(
+    EFFECT_TABLE_NAME,
+    _metadata,
+    Column("idempotency_key", String(255), primary_key=True),
+    Column("operation", String(32), nullable=False),
+    Column("result", Text, nullable=True),
+    Column("completed", Boolean, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+)
+
+
+class WorkflowQueueError(RuntimeError):
+    """The workflow queue cannot safely accept or claim a job."""
+
+
+def _json_default(value: Any) -> Any:
+    if isinstance(value, datetime):
+        return {"$business_studio_type": "datetime", "value": value.isoformat()}
+    if isinstance(value, date):
+        return {"$business_studio_type": "date", "value": value.isoformat()}
+    if isinstance(value, Decimal):
+        return {"$business_studio_type": "decimal", "value": format(value, "f")}
+    raise TypeError(f"Nieobsługiwany typ danych kolejki: {type(value).__name__}")
+
+
+def encode_json(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=_json_default)
+
+
+def _json_object_hook(value: dict[str, Any]) -> Any:
+    marker = value.get("$business_studio_type")
+    raw = value.get("value")
+    if marker == "datetime" and isinstance(raw, str):
+        return datetime.fromisoformat(raw)
+    if marker == "date" and isinstance(raw, str):
+        return date.fromisoformat(raw)
+    if marker == "decimal" and isinstance(raw, str):
+        return Decimal(raw)
+    return value
+
+
+def decode_json(value: str | None, *, default: Any = None) -> Any:
+    if value is None:
+        return default
+    return json.loads(value, object_hook=_json_object_hook)
+
+
+def ensure_workflow_queue_tables(engine: Engine) -> None:
+    """Create Runtime-owned queue tables; no customer Blueprint migration is needed."""
+    _metadata.create_all(engine, checkfirst=True)
+    # Keep installations with an existing queue schema readable after this addition.
+    with engine.begin() as connection:
+        columns = {column["name"] for column in inspect(connection).get_columns(JOB_TABLE_NAME)}
+        if "event_depth" not in columns:
+            connection.exec_driver_sql(
+                f"ALTER TABLE {JOB_TABLE_NAME} "
+                "ADD COLUMN event_depth INTEGER NOT NULL DEFAULT 0"
+            )
+
+
+def _dialect_insert(connection: Connection, table: Table):
+    dialect = connection.dialect.name
+    if dialect == "postgresql":
+        return postgres_insert(table)
+    if dialect == "sqlite":
+        return sqlite_insert(table)
+    raise WorkflowQueueError("Kolejka workflow obsługuje PostgreSQL i SQLite.")
+
+
+def claim_workflow_effect(
+    connection: Connection,
+    *,
+    idempotency_key: str | None,
+    operation: str,
+) -> tuple[bool, Any]:
+    """Claim an internal DB effect in the same transaction as its mutation.
+
+    A committed effect and its business mutation are atomic. Concurrent replays
+    wait on the unique key and read the first committed result.
+    """
+    if idempotency_key is None:
+        return True, None
+    if len(idempotency_key) > 255:
+        raise WorkflowQueueError("Klucz idempotentności workflow jest zbyt długi.")
+    statement = _dialect_insert(connection, _effects).values(
+        idempotency_key=idempotency_key,
+        operation=operation,
+        result=None,
+        completed=False,
+        created_at=datetime.now(UTC),
+    ).on_conflict_do_nothing(index_elements=[_effects.c.idempotency_key])
+    # Do not rely on DBAPI ``rowcount`` for INSERT .. ON CONFLICT. Drivers can
+    # report it differently for this statement; PostgreSQL may otherwise make
+    # a newly inserted, still-uncommitted effect look like a replay below.
+    inserted_key = connection.execute(
+        statement.returning(_effects.c.idempotency_key)
+    ).scalar_one_or_none()
+    if inserted_key is not None:
+        return True, None
+    existing = connection.execute(
+        select(_effects).where(_effects.c.idempotency_key == idempotency_key)
+    ).mappings().one_or_none()
+    if existing is None or not existing["completed"]:
+        raise WorkflowQueueError("Nie można bezpiecznie odtworzyć efektu workflow.")
+    if existing["operation"] != operation:
+        raise WorkflowQueueError("Klucz idempotentności został użyty dla innej operacji.")
+    return False, decode_json(existing["result"])
+
+
+def complete_workflow_effect(
+    connection: Connection, *, idempotency_key: str | None, result: Any
+) -> None:
+    if idempotency_key is None:
+        return
+    connection.execute(
+        update(_effects)
+        .where(_effects.c.idempotency_key == idempotency_key)
+        .values(result=encode_json(result), completed=True)
+    )
+
+
+class WorkflowJobQueue:
+    """Transactional outbox and leased, retryable job queue."""
+
+    def __init__(
+        self,
+        engine: Engine,
+        *,
+        max_attempts: int = JOB_MAX_ATTEMPTS,
+        lease_seconds: int = JOB_LEASE_SECONDS,
+        retry_base_seconds: int = JOB_RETRY_BASE_SECONDS,
+        retry_max_seconds: int = JOB_RETRY_MAX_SECONDS,
+    ) -> None:
+        self.engine = engine
+        self.max_attempts = max_attempts
+        self.lease_seconds = lease_seconds
+        self.retry_base_seconds = retry_base_seconds
+        self.retry_max_seconds = retry_max_seconds
+        ensure_workflow_queue_tables(engine)
+
+    def enqueue(
+        self,
+        connection: Connection,
+        *,
+        event: str,
+        entity: str | None,
+        record: dict[str, Any] | None,
+        role: str,
+        user_id: str | None,
+        workflow_ids: list[str],
+        blueprint_fingerprint: str,
+        idempotency_key: str | None = None,
+        trigger_params: dict[str, Any] | None = None,
+        event_depth: int = 0,
+        now: datetime | None = None,
+    ) -> int | None:
+        """Add an event job in the caller's transaction (the transactional outbox)."""
+        if not workflow_ids:
+            return None
+        if type(event_depth) is not int or not 0 <= event_depth <= MAX_JOB_EVENT_DEPTH:
+            raise WorkflowQueueError("Przekroczono limit 100 zdarzeń w łańcuchu workflow.")
+        current = now or datetime.now(UTC)
+        if current.tzinfo is None:
+            current = current.replace(tzinfo=UTC)
+        record_json = encode_json(record) if record is not None else None
+        params_json = encode_json(trigger_params or {})
+        payload_bytes = len((record_json or "").encode("utf-8")) + len(
+            params_json.encode("utf-8")
+        )
+        if payload_bytes > MAX_JOB_PAYLOAD_BYTES:
+            raise WorkflowQueueError("Zdarzenie workflow przekracza limit 1 MiB.")
+        values = {
+            "idempotency_key": idempotency_key,
+            "workflow_ids": encode_json(workflow_ids),
+            "event": event,
+            "entity": entity,
+            "record": record_json,
+            "principal_role": role,
+            "principal_user_id": user_id,
+            "trigger_params": params_json,
+            "blueprint_fingerprint": blueprint_fingerprint,
+            "event_depth": event_depth,
+            "status": "pending",
+            "attempts": 0,
+            "max_attempts": self.max_attempts,
+            "available_at": current,
+            "created_at": current,
+            "updated_at": current,
+        }
+        if idempotency_key is None:
+            result = connection.execute(insert(_jobs).values(**values))
+            return int(result.inserted_primary_key[0])
+        if len(idempotency_key) > 255:
+            raise WorkflowQueueError("Klucz idempotentności kolejki jest zbyt długi.")
+        statement = _dialect_insert(connection, _jobs).values(**values).on_conflict_do_nothing(
+            index_elements=[_jobs.c.idempotency_key]
+        )
+        result = connection.execute(statement)
+        if result.rowcount == 1:
+            return int(result.inserted_primary_key[0])
+        existing_id = connection.execute(
+            select(_jobs.c.id).where(_jobs.c.idempotency_key == idempotency_key)
+        ).scalar_one_or_none()
+        if existing_id is None:
+            raise WorkflowQueueError("Nie można potwierdzić idempotentnego zadania.")
+        return int(existing_id)
+
+    def enqueue_scheduled(
+        self,
+        connection: Connection,
+        *,
+        workflow_id: str,
+        role: str,
+        blueprint_fingerprint: str,
+        scheduled_for: datetime,
+        now: datetime,
+    ) -> int | None:
+        if scheduled_for.tzinfo is None:
+            scheduled_for = scheduled_for.replace(tzinfo=UTC)
+        key = f"schedule:{workflow_id}:{scheduled_for.astimezone(UTC).isoformat()}"
+        return self.enqueue(
+            connection,
+            event="scheduled",
+            entity=None,
+            record=None,
+            role=role,
+            user_id=None,
+            workflow_ids=[workflow_id],
+            blueprint_fingerprint=blueprint_fingerprint,
+            idempotency_key=key,
+            now=now,
+        )
+
+    def claim(self, *, worker_id: str, now: datetime | None = None) -> dict[str, Any] | None:
+        current = now or datetime.now(UTC)
+        if current.tzinfo is None:
+            current = current.replace(tzinfo=UTC)
+        owner = str(uuid4()) if worker_id == "auto" else worker_id
+        lease_until = current + timedelta(seconds=self.lease_seconds)
+        eligible = or_(
+            and_(
+                _jobs.c.status == "pending",
+                _jobs.c.available_at <= current,
+                _jobs.c.attempts < _jobs.c.max_attempts,
+            ),
+            and_(
+                _jobs.c.status == "running",
+                _jobs.c.lease_until <= current,
+                _jobs.c.attempts < _jobs.c.max_attempts,
+            ),
+        )
+        with self.engine.begin() as connection:
+            connection.execute(
+                update(_jobs)
+                .where(
+                    _jobs.c.status == "running",
+                    _jobs.c.lease_until <= current,
+                    _jobs.c.attempts >= _jobs.c.max_attempts,
+                )
+                .values(
+                    status="failed",
+                    lease_owner=None,
+                    lease_until=None,
+                    heartbeat_at=None,
+                    dead_lettered_at=current,
+                    last_error=func.coalesce(
+                        _jobs.c.last_error,
+                        "Worker utracił dzierżawę po wykorzystaniu limitu prób.",
+                    ),
+                    updated_at=current,
+                )
+            )
+            candidates = connection.execute(
+                select(_jobs.c.id)
+                .where(eligible)
+                .order_by(_jobs.c.available_at, _jobs.c.created_at, _jobs.c.id)
+                .limit(10)
+            ).scalars().all()
+            for job_id in candidates:
+                result = connection.execute(
+                    update(_jobs)
+                    .where(_jobs.c.id == job_id, eligible)
+                    .values(
+                        status="running",
+                        attempts=_jobs.c.attempts + 1,
+                        lease_owner=owner,
+                        lease_until=lease_until,
+                        heartbeat_at=current,
+                        updated_at=current,
+                    )
+                )
+                if result.rowcount != 1:
+                    continue
+                row = connection.execute(
+                    select(_jobs).where(_jobs.c.id == job_id)
+                ).mappings().one()
+                return self._decode_job(row)
+        return None
+
+    @staticmethod
+    def _decode_job(row: Any) -> dict[str, Any]:
+        job = dict(row)
+        job["workflow_ids"] = decode_json(job["workflow_ids"], default=[])
+        job["record"] = decode_json(job["record"])
+        job["trigger_params"] = decode_json(job["trigger_params"], default={})
+        return job
+
+    def heartbeat(self, job_id: int, worker_id: str, *, now: datetime | None = None) -> bool:
+        current = now or datetime.now(UTC)
+        if current.tzinfo is None:
+            current = current.replace(tzinfo=UTC)
+        with self.engine.begin() as connection:
+            result = connection.execute(
+                update(_jobs)
+                .where(
+                    _jobs.c.id == job_id,
+                    _jobs.c.status == "running",
+                    _jobs.c.lease_owner == worker_id,
+                )
+                .values(
+                    heartbeat_at=current,
+                    lease_until=current + timedelta(seconds=self.lease_seconds),
+                    updated_at=current,
+                )
+            )
+        return result.rowcount == 1
+
+    def complete(self, job_id: int, worker_id: str, *, now: datetime | None = None) -> bool:
+        current = now or datetime.now(UTC)
+        if current.tzinfo is None:
+            current = current.replace(tzinfo=UTC)
+        with self.engine.begin() as connection:
+            result = connection.execute(
+                update(_jobs)
+                .where(
+                    _jobs.c.id == job_id,
+                    _jobs.c.status == "running",
+                    _jobs.c.lease_owner == worker_id,
+                )
+                .values(
+                    status="completed",
+                    completed_at=current,
+                    lease_owner=None,
+                    lease_until=None,
+                    heartbeat_at=None,
+                    last_error=None,
+                    record=None,
+                    trigger_params="{}",
+                    principal_user_id=None,
+                    updated_at=current,
+                )
+            )
+        return result.rowcount == 1
+
+    def fail_or_retry(
+        self,
+        job: dict[str, Any],
+        worker_id: str,
+        error: str,
+        *,
+        retryable: bool,
+        now: datetime | None = None,
+        jitter: float | None = None,
+    ) -> str:
+        current = now or datetime.now(UTC)
+        if current.tzinfo is None:
+            current = current.replace(tzinfo=UTC)
+        attempts = int(job["attempts"])
+        retry = retryable and attempts < int(job["max_attempts"])
+        if retry:
+            delay = min(
+                self.retry_max_seconds,
+                self.retry_base_seconds * (2 ** max(0, attempts - 1)),
+            )
+            factor = random.uniform(0.8, 1.2) if jitter is None else jitter
+            available_at = current + timedelta(seconds=delay * factor)
+            status = "pending"
+        else:
+            available_at = current
+            status = "failed"
+        with self.engine.begin() as connection:
+            result = connection.execute(
+                update(_jobs)
+                .where(
+                    _jobs.c.id == job["id"],
+                    _jobs.c.status == "running",
+                    _jobs.c.lease_owner == worker_id,
+                )
+                .values(
+                    status=status,
+                    available_at=available_at,
+                    lease_owner=None,
+                    lease_until=None,
+                    heartbeat_at=None,
+                    dead_lettered_at=current if status == "failed" else None,
+                    last_error=error[:2000],
+                    updated_at=current,
+                )
+            )
+        if result.rowcount != 1:
+            return "lost_lease"
+        return status
+
+    def retry_failed(
+        self,
+        job_id: int,
+        *,
+        blueprint_fingerprint: str,
+        now: datetime | None = None,
+    ) -> str:
+        """Requeue one terminal job only when it belongs to this Blueprint snapshot."""
+        current = now or datetime.now(UTC)
+        if current.tzinfo is None:
+            current = current.replace(tzinfo=UTC)
+        with self.engine.begin() as connection:
+            row = connection.execute(
+                select(_jobs.c.status, _jobs.c.blueprint_fingerprint)
+                .where(_jobs.c.id == job_id)
+                .with_for_update()
+            ).first()
+            if row is None:
+                return "not_found"
+            if row.blueprint_fingerprint != blueprint_fingerprint:
+                return "stale_blueprint"
+            if row.status != "failed":
+                return "not_failed"
+            result = connection.execute(
+                update(_jobs)
+                .where(_jobs.c.id == job_id, _jobs.c.status == "failed")
+                .values(
+                    status="pending",
+                    attempts=0,
+                    available_at=current,
+                    lease_owner=None,
+                    lease_until=None,
+                    heartbeat_at=None,
+                    completed_at=None,
+                    dead_lettered_at=None,
+                    last_error=None,
+                    updated_at=current,
+                )
+            )
+        return "pending" if result.rowcount == 1 else "not_failed"
+
+    def prune_terminal_jobs(
+        self,
+        *,
+        now: datetime | None = None,
+        retention_days: int = JOB_TERMINAL_RETENTION_DAYS,
+        max_rows: int = JOB_TERMINAL_MAX_ROWS,
+        batch_size: int = JOB_PRUNE_BATCH_SIZE,
+    ) -> int:
+        """Bound terminal job retention and delete their idempotency result snapshots."""
+        if retention_days < 1 or max_rows < 1 or batch_size < 1:
+            raise ValueError("Nieprawidłowa polityka retencji kolejki workflow.")
+        current = now or datetime.now(UTC)
+        if current.tzinfo is None:
+            current = current.replace(tzinfo=UTC)
+        cutoff = current - timedelta(days=retention_days)
+        terminal = _jobs.c.status.in_({"completed", "failed"})
+        deleted = 0
+
+        with self.engine.begin() as connection:
+            while True:
+                expired_ids = connection.execute(
+                    select(_jobs.c.id)
+                    .where(terminal, _jobs.c.updated_at < cutoff)
+                    .order_by(_jobs.c.updated_at, _jobs.c.id)
+                    .limit(batch_size)
+                ).scalars().all()
+                if not expired_ids:
+                    break
+                self._delete_jobs(connection, expired_ids)
+                deleted += len(expired_ids)
+
+            while True:
+                overflow = connection.execute(
+                    select(_jobs.c.updated_at, _jobs.c.id)
+                    .where(terminal)
+                    .order_by(_jobs.c.updated_at.desc(), _jobs.c.id.desc())
+                    .offset(max_rows)
+                    .limit(1)
+                ).first()
+                if overflow is None:
+                    break
+                older_than_limit = or_(
+                    _jobs.c.updated_at < overflow.updated_at,
+                    and_(
+                        _jobs.c.updated_at == overflow.updated_at,
+                        _jobs.c.id <= overflow.id,
+                    ),
+                )
+                overflow_ids = connection.execute(
+                    select(_jobs.c.id)
+                    .where(terminal, older_than_limit)
+                    .order_by(_jobs.c.updated_at, _jobs.c.id)
+                    .limit(batch_size)
+                ).scalars().all()
+                if not overflow_ids:
+                    break
+                self._delete_jobs(connection, overflow_ids)
+                deleted += len(overflow_ids)
+        return deleted
+
+    @staticmethod
+    def _delete_jobs(connection: Connection, job_ids: list[int]) -> None:
+        for job_id in job_ids:
+            connection.execute(
+                delete(_effects).where(
+                    _effects.c.idempotency_key.like(f"workflow-job:{job_id}:%")
+                )
+            )
+            connection.execute(delete(_jobs).where(_jobs.c.id == job_id))
+
+    def list_jobs(self, *, limit: int = 50) -> list[dict[str, Any]]:
+        if not 1 <= limit <= 100:
+            raise ValueError("Nieprawidłowy limit kolejki workflow.")
+        with self.engine.connect() as connection:
+            rows = connection.execute(
+                select(
+                    _jobs.c.id,
+                    _jobs.c.workflow_ids,
+                    _jobs.c.event,
+                    _jobs.c.entity,
+                    _jobs.c.event_depth,
+                    _jobs.c.status,
+                    _jobs.c.attempts,
+                    _jobs.c.max_attempts,
+                    _jobs.c.available_at,
+                    _jobs.c.heartbeat_at,
+                    _jobs.c.created_at,
+                    _jobs.c.completed_at,
+                    _jobs.c.dead_lettered_at,
+                    _jobs.c.last_error,
+                )
+                .order_by(_jobs.c.id.desc())
+                .limit(limit)
+            ).mappings()
+            return [
+                {
+                    **dict(row),
+                    "workflow_ids": decode_json(row["workflow_ids"], default=[]),
+                }
+                for row in rows
+            ]

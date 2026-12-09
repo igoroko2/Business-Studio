@@ -24,6 +24,55 @@ Kroki:
 - `try_catch` — obsługa błędu kolejnych kroków;
 - `integration_call` — wywołanie integracji zarejestrowanej przez hosta Runtime.
 
+## Trwała kolejka (Etap 10.1)
+
+Zdarzenia `record.created`, `record.updated` i `record.deleted` trafiają do
+`business_studio_workflow_jobs` w tej samej transakcji co zmiana rekordu. Zapis
+CRUD może się nie udać, jeżeli trwałego zdarzenia nie da się bezpiecznie zapisać;
+nie powstaje wtedy rekord bez odpowiadającego mu wpisu outbox. Worker przetwarza
+zdarzenia asynchronicznie. Uruchomienie `manual` pozostaje synchroniczne, aby
+zwrócić wynik żądania; jego zmiany danych zapisują powstałe zdarzenia do kolejki.
+
+Joby mają stany `pending`, `running`, `completed` i `failed`. Worker przejmuje
+job przez dzierżawę na 120 sekund i odnawia ją co około 40 sekund. Po awarii
+procesu wygasła dzierżawa pozwala innemu workerowi odzyskać job. Limit to pięć
+prób, z wykładniczym opóźnieniem i losowym odchyleniem: od około 5 sekund do
+maksymalnie godziny. Błędy konfiguracji i uprawnień nie są automatycznie
+ponawiane. Po wyczerpaniu prób lub błędzie trwałym job przechodzi do `failed`
+z `dead_lettered_at` i ostatnim bezpiecznym komunikatem błędu.
+
+Każde zdarzenie potomne zapisuje głębokość łańcucha w jobie. Maksymalna głębokość
+wynosi 100; zapis rekordu, który wygenerowałby zdarzenie ponad limit, zostaje
+wycofany, a bieżący workflow trafia do `failed`. Ogranicza to cykle, w których
+workflow ponownie generuje zdarzenie, które samo go uruchamia.
+
+Przegapione uruchomienia harmonogramu są scalane do jednego jobu dla
+najnowszego należnego terminu. Nie odtwarzają całej zaległej serii. `schedule`
+ma klucz idempotentności związany z ID workflow i terminem.
+
+Efekty zapisu danych w workflow są idempotentne względem ID jobu, workflow i
+kroku; ponowienie zwraca zapisany wynik zamiast tworzyć kolejny rekord. Provider
+integracji wykonywany przez kolejkę musi przyjmować stabilny `idempotency_key`
+oraz pozostały `timeout_seconds`, respektować klucz dla efektów zewnętrznych i
+egzekwować przekazany timeout w kliencie sieciowym. Runtime nie deklaruje
+„exactly once” dla zewnętrznych systemów. Limit workflow 300 sekund jest
+dodatkowo sprawdzany przed każdym krokiem; dowolnego zaufanego synchronicznego
+callable Pythona nie da się bezpiecznie przerwać po przekroczeniu deadline.
+
+Kolejka i wyniki idempotentnych zapisów znajdują się w bazie danego Runtime.
+Oczekujące oraz nieudane joby przechowują niezbędny payload zdarzenia w tej
+bazie. Po sukcesie payload rekordu, parametrów i `user_id` jest czyszczony.
+Terminalne joby są czyszczone po 30 dniach lub po przekroczeniu limitu 10 000
+wierszy terminalnych. Aktywne i oczekujące joby nie podlegają temu czyszczeniu.
+To nie zastępuje kopii zapasowej ani polityki retencji danych klienta.
+
+API statusu kolejki (`GET /api/runtime/workflows/jobs?limit=50`) jest dostępne
+wyłącznie dla administratora. Administrator może ponowić terminalny job przez
+`POST /api/runtime/workflows/jobs/{job_id}/retry`, jeśli job ma status `failed`
+i pochodzi z bieżącego Blueprintu. Ponowienie resetuje licznik prób i ustawia
+job jako natychmiast dostępny; nieudany retry wraca do standardowej polityki
+backoffu. Żądanie dla innego statusu lub Blueprintu zwraca konflikt.
+
 `integration_call` przyjmuje identyfikator integracji i dane wejściowe. Nie
 przyjmuje URL, sekretu ani nagłówków z Blueprintu. Host przekazuje mapę
 dozwolonych providerów przez `RuntimeConfig.integrations`; dzięki temu aplikacja
@@ -41,7 +90,7 @@ hostująca kontroluje egress, sekrety, timeouty i dostępne usługi.
   `business_studio_workflow_schedules` i używa warunkowego przejęcia terminu,
   aby ograniczyć podwójne wykonania przy wielu procesach Runtime.
 
-Uruchomienia harmonogramu są sprawdzane co 10 sekund przez lifespan aplikacji
+Uruchomienia harmonogramu są sprawdzane co sekundę przez lifespan aplikacji
 Runtime. W środowisku testowym można wywołać `WorkflowExecutor.run_due_schedules`
 bez czekania na interwał.
 
@@ -51,6 +100,8 @@ bez czekania na interwał.
   `manual`, wyłącznie dla administratora;
 - `GET /api/runtime/workflows/runs?limit=50` — historia uruchomień, wyłącznie dla
   administratora.
+- `GET /api/runtime/workflows/jobs?limit=50` — bezpieczny przegląd stanów
+  kolejki, wyłącznie dla administratora.
 
 ## Przykład
 

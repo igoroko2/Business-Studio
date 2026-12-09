@@ -1422,16 +1422,407 @@ def test_scheduled_workflow_claims_due_run_and_records_log(blueprint, engine):
     apply_schema(engine, blueprint)
     executor = WorkflowExecutor(blueprint, engine)
     now = datetime.now(UTC)
+    overdue = now - timedelta(seconds=5 * 60 + 1)
     with engine.begin() as connection:
         connection.execute(
-            update(_workflow_schedules).values(next_run_at=now - timedelta(seconds=1))
+            update(_workflow_schedules).values(next_run_at=overdue)
         )
 
     results = executor.run_due_schedules(now=now)
 
     assert results[0]["workflow_id"] == "hourly_check"
-    assert results[0]["status"] == "success"
+    assert len(executor.queue.list_jobs()) == 1
+    assert executor.list_runs() == []
+    execution = executor.run_next_job(now=now)
+    assert execution["status"] == "completed"
+    assert execution["runs"][0]["workflow_id"] == "hourly_check"
+    assert execution["runs"][0]["status"] == "success"
     assert executor.run_due_schedules(now=now) == []
+
+
+def test_workflow_queue_reclaims_expired_lease_and_rejects_old_worker(blueprint, engine):
+    from datetime import UTC, datetime, timedelta
+
+    apply_schema(engine, blueprint)
+    executor = WorkflowExecutor(blueprint, engine)
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    with engine.begin() as connection:
+        executor.queue.enqueue(
+            connection,
+            event="record.created",
+            entity="customer",
+            record={"name": "Synthetic"},
+            role="admin",
+            user_id="u-1",
+            workflow_ids=["customer_created"],
+            blueprint_fingerprint=executor.fingerprint,
+            now=start,
+        )
+
+    first = executor.queue.claim(worker_id="worker-a", now=start)
+    assert first["attempts"] == 1
+    second = executor.queue.claim(
+        worker_id="worker-b",
+        now=start + timedelta(seconds=executor.queue.lease_seconds + 1),
+    )
+
+    assert second["id"] == first["id"]
+    assert second["attempts"] == 2
+    assert second["lease_owner"] == "worker-b"
+    assert not executor.queue.heartbeat(first["id"], "worker-a", now=start)
+    assert not executor.queue.complete(first["id"], "worker-a", now=start)
+
+
+def test_workflow_queue_retries_with_backoff_then_moves_to_dead_letter(blueprint, engine):
+    from datetime import UTC, datetime, timedelta
+
+    apply_schema(engine, blueprint)
+    executor = WorkflowExecutor(blueprint, engine)
+    executor.queue.max_attempts = 2
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    with engine.begin() as connection:
+        executor.queue.enqueue(
+            connection,
+            event="record.created",
+            entity="customer",
+            record={"name": "Synthetic"},
+            role="admin",
+            user_id="u-1",
+            workflow_ids=["customer_created"],
+            blueprint_fingerprint=executor.fingerprint,
+            now=start,
+        )
+
+    first = executor.queue.claim(worker_id="worker-a", now=start)
+    assert executor.queue.fail_or_retry(
+        first, "worker-a", "temporary", retryable=True, now=start, jitter=1.0
+    ) == "pending"
+    assert executor.queue.claim(
+        worker_id="worker-b", now=start + timedelta(seconds=4)
+    ) is None
+    second = executor.queue.claim(
+        worker_id="worker-b", now=start + timedelta(seconds=5)
+    )
+    assert second["attempts"] == 2
+    assert executor.queue.fail_or_retry(
+        second, "worker-b", "still failing", retryable=True,
+        now=start + timedelta(seconds=5), jitter=1.0
+    ) == "failed"
+    job = executor.queue.list_jobs()[0]
+    assert job["status"] == "failed"
+    assert job["dead_lettered_at"] is not None
+    assert "record" not in job
+
+
+def test_workflow_queue_dead_letters_expired_job_after_last_lease(blueprint, engine):
+    from datetime import UTC, datetime, timedelta
+
+    apply_schema(engine, blueprint)
+    executor = WorkflowExecutor(blueprint, engine)
+    executor.queue.max_attempts = 1
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    with engine.begin() as connection:
+        executor.queue.enqueue(
+            connection,
+            event="record.created",
+            entity="customer",
+            record={"name": "Synthetic"},
+            role="admin",
+            user_id="u-1",
+            workflow_ids=["customer_created"],
+            blueprint_fingerprint=executor.fingerprint,
+            now=start,
+        )
+
+    claimed = executor.queue.claim(worker_id="worker-a", now=start)
+    assert claimed["attempts"] == 1
+    assert executor.queue.claim(
+        worker_id="worker-b", now=start + timedelta(seconds=121)
+    ) is None
+    job = executor.queue.list_jobs()[0]
+    assert job["status"] == "failed"
+    assert job["attempts"] == 1
+    assert job["dead_lettered_at"] is not None
+    assert "utracił dzierżawę" in job["last_error"]
+
+
+def test_workflow_queue_scrubs_completed_payload_and_prunes_terminal_rows(blueprint, engine):
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import select
+
+    from runtime.workflow_queue import _jobs
+
+    apply_schema(engine, blueprint)
+    executor = WorkflowExecutor(blueprint, engine)
+    queue = executor.queue
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    old_ids = []
+    for index in range(3):
+        with engine.begin() as connection:
+            old_ids.append(
+                queue.enqueue(
+                    connection,
+                    event="record.created",
+                    entity="customer",
+                    record={"name": f"Synthetic {index}"},
+                    role="admin",
+                    user_id=f"u-{index}",
+                    workflow_ids=["customer_created"],
+                    blueprint_fingerprint=executor.fingerprint,
+                    now=start + timedelta(minutes=index),
+                )
+            )
+        job = queue.claim(worker_id="worker-a", now=start + timedelta(minutes=index))
+        assert job is not None
+        assert queue.complete(
+            job["id"], "worker-a", now=start + timedelta(minutes=index, seconds=1)
+        )
+
+    with engine.begin() as connection:
+        queue.enqueue(
+            connection,
+            event="record.created",
+            entity="customer",
+            record={"name": "Still pending"},
+            role="admin",
+            user_id="u-pending",
+            workflow_ids=["customer_created"],
+            blueprint_fingerprint=executor.fingerprint,
+            now=start + timedelta(days=100),
+        )
+        payload = connection.execute(
+            select(_jobs.c.record, _jobs.c.trigger_params, _jobs.c.principal_user_id).where(
+                _jobs.c.id == old_ids[0]
+            )
+        ).one()
+    assert payload == (None, "{}", None)
+
+    assert queue.prune_terminal_jobs(now=start + timedelta(days=40)) == 3
+    assert [job["status"] for job in queue.list_jobs()] == ["pending"]
+
+    recent_ids = []
+    current = start + timedelta(days=40)
+    for index in range(3):
+        with engine.begin() as connection:
+            recent_ids.append(
+                queue.enqueue(
+                    connection,
+                    event="record.created",
+                    entity="customer",
+                    record={"name": f"Recent {index}"},
+                    role="admin",
+                    user_id=f"recent-{index}",
+                    workflow_ids=["customer_created"],
+                    blueprint_fingerprint=executor.fingerprint,
+                    now=current + timedelta(minutes=index),
+                )
+            )
+        job = queue.claim(worker_id="worker-a", now=current + timedelta(minutes=index))
+        assert job is not None
+        assert queue.complete(
+            job["id"],
+            "worker-a",
+            now=current + timedelta(minutes=index, seconds=1),
+        )
+
+    assert queue.prune_terminal_jobs(now=current + timedelta(minutes=5), max_rows=1) == 2
+    remaining = queue.list_jobs()
+    assert sum(job["status"] == "completed" for job in remaining) == 1
+    assert sum(job["status"] == "pending" for job in remaining) == 1
+
+
+def test_workflow_worker_persists_nested_record_events(blueprint, engine):
+    from core.blueprint import CreateRecordStep, SetVariableStep, WorkflowValueReference
+
+    blueprint.workflows = [
+        Workflow(
+            id="customer_created",
+            name="Utwórz zadanie",
+            trigger=WorkflowTrigger(event="record.created", entity="customer"),
+            steps=[
+                CreateRecordStep(
+                    type="create_record",
+                    entity="task",
+                    values={
+                        "title": "Kontakt",
+                        "customer_id": WorkflowValueReference(ref="trigger.record.id"),
+                    },
+                )
+            ],
+        ),
+        Workflow(
+            id="task_created",
+            name="Zadanie utworzone",
+            trigger=WorkflowTrigger(event="record.created", entity="task"),
+            steps=[SetVariableStep(type="set_variable", name="seen", value=True)],
+        ),
+    ]
+    apply_schema(engine, blueprint)
+    executor = WorkflowExecutor(blueprint, engine)
+    principal = RuntimePrincipal(role="admin", user_id="u-1")
+    customer = executor.records.create("customer", {"name": "Synthetic"}, principal)
+    first = executor.run_next_job()
+
+    assert first["status"] == "completed"
+    jobs = executor.queue.list_jobs()
+    assert [job["status"] for job in jobs] == ["pending", "completed"]
+    assert jobs[0]["event"] == "record.created"
+    assert jobs[0]["entity"] == "task"
+    assert executor.records.list("task", principal, Scope.ALL)[0]["customer_id"] == customer["id"]
+
+    second = executor.run_next_job()
+    assert second["status"] == "completed"
+    assert executor.queue.list_jobs()[0]["status"] == "completed"
+
+
+def test_record_workflow_effect_is_idempotent_and_outbox_is_atomic(blueprint, engine):
+    from core.blueprint import SetVariableStep
+
+    blueprint.workflows = [
+        Workflow(
+            id="customer_created",
+            name="Klient utworzony",
+            trigger=WorkflowTrigger(event="record.created", entity="customer"),
+            steps=[SetVariableStep(type="set_variable", name="seen", value=True)],
+        )
+    ]
+    apply_schema(engine, blueprint)
+    executor = WorkflowExecutor(blueprint, engine)
+    principal = RuntimePrincipal(role="admin", user_id="u-1")
+    first = executor.records.create(
+        "customer", {"name": "Synthetic"}, principal, idempotency_key="job-1:flow:1"
+    )
+    replay = executor.records.create(
+        "customer", {"name": "Synthetic"}, principal, idempotency_key="job-1:flow:1"
+    )
+
+    assert first["id"] == replay["id"]
+    jobs = executor.queue.list_jobs()
+    assert len(jobs) == 1
+    assert jobs[0]["event"] == "record.created"
+
+
+def test_oversized_workflow_outbox_rolls_back_record_and_audit(blueprint, engine):
+    from core.blueprint import EntityField
+    from runtime.workflow_queue import MAX_JOB_PAYLOAD_BYTES, WorkflowQueueError
+
+    blueprint.entity("customer").fields.append(
+        EntityField(name="notes", label="Notatki", type=FieldType.LONG_TEXT)
+    )
+    blueprint.workflows = [
+        Workflow(
+            id="customer_created",
+            name="Klient utworzony",
+            trigger=WorkflowTrigger(event="record.created", entity="customer"),
+            steps=[{"type": "set_variable", "name": "seen", "value": True}],
+        )
+    ]
+    apply_schema(engine, blueprint)
+    executor = WorkflowExecutor(blueprint, engine)
+    principal = RuntimePrincipal(role="admin", user_id="u-1")
+
+    with pytest.raises(WorkflowQueueError):
+        executor.records.create(
+            "customer",
+            {"name": "Synthetic", "notes": "x" * (MAX_JOB_PAYLOAD_BYTES + 1)},
+            principal,
+        )
+
+    assert executor.records.list("customer", principal, Scope.ALL) == []
+    assert executor.queue.list_jobs() == []
+
+
+def test_workflow_job_retries_transient_provider_with_stable_idempotency_key(blueprint, engine):
+    from datetime import UTC, datetime, timedelta
+
+    from core.blueprint import IntegrationCallStep
+
+    calls = []
+
+    def provider(payload, principal, *, idempotency_key, timeout_seconds):
+        calls.append((idempotency_key, timeout_seconds))
+        if len(calls) == 1:
+            raise TimeoutError("provider timeout")
+        return {"accepted": True}
+
+    blueprint.workflows = [
+        Workflow(
+            id="customer_created",
+            name="Powiadomienie klienta",
+            trigger=WorkflowTrigger(event="record.created", entity="customer"),
+            steps=[
+                IntegrationCallStep(
+                    type="integration_call",
+                    integration="notify",
+                    payload={"name": "synthetic"},
+                )
+            ],
+        )
+    ]
+    apply_schema(engine, blueprint)
+    executor = WorkflowExecutor(blueprint, engine, integrations={"notify": provider})
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    with engine.begin() as connection:
+        executor.queue.enqueue(
+            connection,
+            event="record.created",
+            entity="customer",
+            record={"name": "Synthetic"},
+            role="admin",
+            user_id="u-1",
+            workflow_ids=["customer_created"],
+            blueprint_fingerprint=executor.fingerprint,
+            now=start,
+        )
+
+    first = executor.run_next_job(now=start)
+    assert first["status"] == "pending"
+    pending = executor.queue.list_jobs()[0]
+    assert pending["status"] == "pending"
+    available_at = pending["available_at"]
+    if available_at.tzinfo is None:
+        available_at = available_at.replace(tzinfo=UTC)
+    assert available_at <= start + timedelta(seconds=10)
+    second = executor.run_next_job(now=start + timedelta(seconds=10))
+
+    assert second["status"] == "completed"
+    assert calls[0][0] == calls[1][0]
+    assert calls[0][0].startswith(f"workflow-job:{second['job_id']}:customer_created:")
+    assert 0 < calls[0][1] <= 300
+    assert 0 < calls[1][1] <= 300
+
+
+def test_durable_workflow_cycle_stops_at_event_chain_limit(blueprint, engine, monkeypatch):
+    import runtime.workflows as workflow_module
+    from core.blueprint import CreateRecordStep
+
+    monkeypatch.setattr(workflow_module, "MAX_JOB_EVENT_DEPTH", 2)
+    blueprint.workflows = [
+        Workflow(
+            id="create_cycle",
+            name="Test pętli tworzenia",
+            trigger=WorkflowTrigger(event="record.created", entity="customer"),
+            steps=[
+                CreateRecordStep(
+                    type="create_record", entity="customer", values={"name": "Loop"}
+                )
+            ],
+        )
+    ]
+    apply_schema(engine, blueprint)
+    executor = WorkflowExecutor(blueprint, engine)
+    principal = RuntimePrincipal("admin", "u-admin")
+    executor.records.create("customer", {"name": "Initial"}, principal)
+
+    results = [executor.run_next_job() for _ in range(3)]
+
+    assert [item["status"] for item in results] == ["completed", "completed", "failed"]
+    jobs = {job["event_depth"]: job for job in executor.queue.list_jobs(limit=10)}
+    assert set(jobs) == {0, 1, 2}
+    assert "limit 2 zdarzeń" in jobs[2]["last_error"]
+    records = executor.records.list("customer", principal, Scope.ALL)
+    assert len(records) == 3
 
 
 def test_runtime_crud_dispatches_matching_workflow(blueprint, engine):
@@ -1444,6 +1835,7 @@ def test_runtime_crud_dispatches_matching_workflow(blueprint, engine):
         )
     ]
     apply_schema(engine, blueprint)
+    executor = WorkflowExecutor(blueprint, engine)
     client = TestClient(
         create_app(
             RuntimeConfig(
@@ -1458,9 +1850,130 @@ def test_runtime_crud_dispatches_matching_workflow(blueprint, engine):
     created = client.post("/api/runtime/customer", json={"name": "Ola"})
 
     assert created.status_code == 201
+    assert client.get("/api/runtime/workflows/runs").json() == []
+    jobs = client.get("/api/runtime/workflows/jobs").json()
+    assert len(jobs) == 1
+    assert jobs[0]["status"] == "pending"
+    assert "record" not in jobs[0]
+    assert executor.run_next_job()["status"] == "completed"
     runs = client.get("/api/runtime/workflows/runs").json()
     assert runs[0]["workflow_id"] == "customer_created"
     assert runs[0]["event"] == "record.created"
+    assert runs[0]["detail"]["job_id"] == jobs[0]["id"]
+
+
+def test_admin_can_retry_failed_workflow_job_for_current_blueprint(blueprint, engine):
+    from runtime.workflows import WorkflowExecutor
+
+    apply_schema(engine, blueprint)
+    executor = WorkflowExecutor(blueprint, engine)
+    with engine.begin() as connection:
+        job_id = executor.queue.enqueue(
+            connection,
+            event="record.created",
+            entity="customer",
+            record={"id": 1, "name": "Ola"},
+            role="admin",
+            user_id="u-admin",
+            workflow_ids=["customer_created"],
+            blueprint_fingerprint=executor.fingerprint,
+        )
+    claimed = executor.queue.claim(worker_id="worker-a")
+    assert claimed is not None
+    assert executor.queue.fail_or_retry(
+        claimed, "worker-a", "trwale nieudane", retryable=False
+    ) == "failed"
+
+    client = TestClient(
+        create_app(
+            RuntimeConfig(
+                blueprint,
+                engine,
+                principal_dependency=lambda: RuntimePrincipal("admin", "u-admin"),
+                migrate_on_startup=False,
+            )
+        )
+    )
+    response = client.post(f"/api/runtime/workflows/jobs/{job_id}/retry")
+
+    assert response.status_code == 200
+    assert response.json() == {"job_id": job_id, "status": "pending"}
+    retried = executor.queue.list_jobs()[0]
+    assert retried["status"] == "pending"
+    assert retried["attempts"] == 0
+    assert retried["last_error"] is None
+    assert retried["dead_lettered_at"] is None
+    assert client.post(f"/api/runtime/workflows/jobs/{job_id}/retry").status_code == 409
+
+
+def test_non_admin_cannot_retry_workflow_jobs(blueprint, engine):
+    from runtime.workflows import WorkflowExecutor
+
+    apply_schema(engine, blueprint)
+    executor = WorkflowExecutor(blueprint, engine)
+    with engine.begin() as connection:
+        job_id = executor.queue.enqueue(
+            connection,
+            event="record.created",
+            entity="customer",
+            record={"id": 1, "name": "Ola"},
+            role="admin",
+            user_id="u-admin",
+            workflow_ids=["customer_created"],
+            blueprint_fingerprint=executor.fingerprint,
+        )
+    claimed = executor.queue.claim(worker_id="worker-a")
+    assert claimed is not None
+    executor.queue.fail_or_retry(claimed, "worker-a", "błąd", retryable=False)
+    client = TestClient(
+        create_app(
+            RuntimeConfig(
+                blueprint,
+                engine,
+                principal_dependency=lambda: RuntimePrincipal("reader", "u-reader"),
+                migrate_on_startup=False,
+            )
+        )
+    )
+
+    response = client.post(f"/api/runtime/workflows/jobs/{job_id}/retry")
+
+    assert response.status_code == 403
+    assert executor.queue.list_jobs()[0]["status"] == "failed"
+
+
+def test_admin_cannot_retry_workflow_job_from_another_blueprint(blueprint, engine):
+    apply_schema(engine, blueprint)
+    executor = WorkflowExecutor(blueprint, engine)
+    with engine.begin() as connection:
+        job_id = executor.queue.enqueue(
+            connection,
+            event="record.created",
+            entity="customer",
+            record={"id": 1, "name": "Ola"},
+            role="admin",
+            user_id="u-admin",
+            workflow_ids=["customer_created"],
+            blueprint_fingerprint="0" * 64,
+        )
+    claimed = executor.queue.claim(worker_id="worker-a")
+    assert claimed is not None
+    executor.queue.fail_or_retry(claimed, "worker-a", "błąd", retryable=False)
+    client = TestClient(
+        create_app(
+            RuntimeConfig(
+                blueprint,
+                engine,
+                principal_dependency=lambda: RuntimePrincipal("admin", "u-admin"),
+                migrate_on_startup=False,
+            )
+        )
+    )
+
+    response = client.post(f"/api/runtime/workflows/jobs/{job_id}/retry")
+
+    assert response.status_code == 409
+    assert executor.queue.list_jobs()[0]["status"] == "failed"
 
 
 def test_scheduled_runtime_starts_and_stops_poller(blueprint, engine):

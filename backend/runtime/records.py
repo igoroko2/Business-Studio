@@ -6,11 +6,11 @@ import json
 import re
 from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
-from typing import Any
+from typing import Any, Protocol
 
 from sqlalchemy import String, cast, delete, func, insert, or_, select, update
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Connection, Engine
 
 from core.blueprint import Action, Blueprint, Entity, EntityField, FieldType, Scope
 from core.tags import normalize_tags
@@ -21,6 +21,7 @@ from runtime.permissions import (
     authorize,
 )
 from runtime.schema import RECORD_AUDIT_TABLE, build_metadata
+from runtime.workflow_queue import claim_workflow_effect, complete_workflow_effect
 
 
 class RecordValidationError(ValueError):
@@ -33,6 +34,20 @@ class RelationTargetUnavailable(RecordValidationError):
 
 class RecordNotFound(LookupError):
     """Record does not exist in the caller's visible scope."""
+
+
+class WorkflowEventEnqueuer(Protocol):
+    def enqueue_event(
+        self,
+        connection: Connection,
+        event: str,
+        entity: str,
+        record: dict[str, Any],
+        principal: RuntimePrincipal,
+        *,
+        idempotency_key: str | None = None,
+        event_depth: int = 0,
+    ) -> int | None: ...
 
 
 # Limity kolumn w bazie (muszą zgadzać się z runtime/schema.py).
@@ -220,10 +235,17 @@ def validate_record(
 class RecordStore:
     """CRUD storage for one immutable Blueprint snapshot and database engine."""
 
-    def __init__(self, blueprint: Blueprint, engine: Engine) -> None:
+    def __init__(
+        self,
+        blueprint: Blueprint,
+        engine: Engine,
+        *,
+        workflow_enqueuer: WorkflowEventEnqueuer | None = None,
+    ) -> None:
         self.blueprint = blueprint
         self.engine = engine
         self.metadata = build_metadata(blueprint)
+        self.workflow_enqueuer = workflow_enqueuer
 
     def _entity(self, entity_name: str) -> Entity:
         entity = self.blueprint.entity(entity_name)
@@ -271,7 +293,12 @@ class RecordStore:
         )
 
     def _relation_target_visible(
-        self, target: str, record_id: int, principal: RuntimePrincipal
+        self,
+        target: str,
+        record_id: int,
+        principal: RuntimePrincipal,
+        *,
+        connection: Connection | None = None,
     ) -> bool:
         try:
             scope = authorize(self.blueprint, principal, target, Action.READ)
@@ -283,8 +310,10 @@ class RecordStore:
             if principal.user_id is None:
                 return False
             statement = statement.where(table.c.created_by == principal.user_id)
-        with self.engine.connect() as connection:
+        if connection is not None:
             return connection.execute(statement).first() is not None
+        with self.engine.connect() as read_connection:
+            return read_connection.execute(statement).first() is not None
 
     def assert_relation_targets(
         self,
@@ -293,6 +322,7 @@ class RecordStore:
         principal: RuntimePrincipal,
         *,
         partial: bool = False,
+        connection: Connection | None = None,
     ) -> dict[str, Any]:
         """Odrzuca relacje do rekordów, których użytkownik nie może odczytać.
 
@@ -305,7 +335,9 @@ class RecordStore:
             value = values.get(field.name)
             if field.type is not FieldType.RELATION or not field.target or value is None:
                 continue
-            if not self._relation_target_visible(field.target, value, principal):
+            if not self._relation_target_visible(
+                field.target, value, principal, connection=connection
+            ):
                 raise RelationTargetUnavailable(
                     f"Pole {field.name!r} wskazuje rekord, który nie istnieje "
                     "lub jest niedostępny."
@@ -486,12 +518,23 @@ class RecordStore:
         entity_name: str,
         payload: dict[str, Any],
         principal: RuntimePrincipal,
+        *,
+        idempotency_key: str | None = None,
+        enqueue_workflow_events: bool = True,
+        event_depth: int = 0,
     ) -> dict[str, Any]:
-        values = self.assert_relation_targets(entity_name, payload, principal)
         now = datetime.now(UTC)
-        values.update(created_at=now, updated_at=now, created_by=principal.user_id)
         table = self.metadata.tables[entity_name]
         with self.engine.begin() as connection:
+            claimed, cached = claim_workflow_effect(
+                connection, idempotency_key=idempotency_key, operation="create"
+            )
+            if not claimed:
+                return cached
+            values = self.assert_relation_targets(
+                entity_name, payload, principal, connection=connection
+            )
+            values.update(created_at=now, updated_at=now, created_by=principal.user_id)
             result = connection.execute(insert(table).values(**values))
             record_id = result.inserted_primary_key[0]
             row = connection.execute(select(table).where(table.c.id == record_id)).mappings().one()
@@ -509,6 +552,21 @@ class RecordStore:
                 changed_fields=sorted(after_values),
                 before_values={},
                 after_values=after_values,
+            )
+            if enqueue_workflow_events and self.workflow_enqueuer is not None:
+                self.workflow_enqueuer.enqueue_event(
+                    connection,
+                    "record.created",
+                    entity_name,
+                    record,
+                    principal,
+                    idempotency_key=(
+                        f"{idempotency_key}:event" if idempotency_key is not None else None
+                    ),
+                    event_depth=event_depth,
+                )
+            complete_workflow_effect(
+                connection, idempotency_key=idempotency_key, result=record
             )
         return record
 
@@ -562,10 +620,11 @@ class RecordStore:
         payload: dict[str, Any],
         principal: RuntimePrincipal,
         scope: Scope,
+        *,
+        idempotency_key: str | None = None,
+        enqueue_workflow_events: bool = True,
+        event_depth: int = 0,
     ) -> dict[str, Any]:
-        values = self.assert_relation_targets(entity_name, payload, principal, partial=True)
-        if not values:
-            return self.get(entity_name, record_id, principal, scope)
         table = self.metadata.tables[entity_name]
         statement = update(table).where(table.c.id == record_id)
         lookup = select(table).where(table.c.id == record_id)
@@ -573,16 +632,29 @@ class RecordStore:
             assert_record_owner(principal, scope, principal.user_id)
             statement = statement.where(table.c.created_by == principal.user_id)
             lookup = lookup.where(table.c.created_by == principal.user_id)
-        values["updated_at"] = datetime.now(UTC)
         with self.engine.begin() as connection:
+            claimed, cached = claim_workflow_effect(
+                connection, idempotency_key=idempotency_key, operation="update"
+            )
+            if not claimed:
+                return cached
             old_row = connection.execute(lookup.with_for_update()).mappings().first()
             if old_row is None:
                 raise RecordNotFound(record_id)
-            result = connection.execute(statement.values(**values))
-            if result.rowcount == 0:
-                raise RecordNotFound(record_id)
-            row = connection.execute(select(table).where(table.c.id == record_id)).mappings().one()
-            record = dict(row)
+            values = self.assert_relation_targets(
+                entity_name, payload, principal, partial=True, connection=connection
+            )
+            if values:
+                values["updated_at"] = datetime.now(UTC)
+                result = connection.execute(statement.values(**values))
+                if result.rowcount == 0:
+                    raise RecordNotFound(record_id)
+                row = connection.execute(
+                    select(table).where(table.c.id == record_id)
+                ).mappings().one()
+                record = dict(row)
+            else:
+                record = dict(old_row)
             entity = self._entity(entity_name)
             old_values = self._audit_values(entity, dict(old_row))
             new_values = self._audit_values(entity, record)
@@ -591,17 +663,33 @@ class RecordStore:
                 for field_name in old_values.keys() | new_values.keys()
                 if old_values.get(field_name) != new_values.get(field_name)
             )
-            self._write_audit(
-                connection,
-                entity_name=entity_name,
-                record_id=record_id,
-                event="updated",
-                principal=principal,
-                record_owner_id=record.get("created_by"),
-                occurred_at=record["updated_at"],
-                changed_fields=changed_fields,
-                before_values={name: old_values.get(name) for name in changed_fields},
-                after_values={name: new_values.get(name) for name in changed_fields},
+            if changed_fields:
+                self._write_audit(
+                    connection,
+                    entity_name=entity_name,
+                    record_id=record_id,
+                    event="updated",
+                    principal=principal,
+                    record_owner_id=record.get("created_by"),
+                    occurred_at=record["updated_at"],
+                    changed_fields=changed_fields,
+                    before_values={name: old_values.get(name) for name in changed_fields},
+                    after_values={name: new_values.get(name) for name in changed_fields},
+                )
+            if enqueue_workflow_events and self.workflow_enqueuer is not None:
+                self.workflow_enqueuer.enqueue_event(
+                    connection,
+                    "record.updated",
+                    entity_name,
+                    record,
+                    principal,
+                    idempotency_key=(
+                        f"{idempotency_key}:event" if idempotency_key is not None else None
+                    ),
+                    event_depth=event_depth,
+                )
+            complete_workflow_effect(
+                connection, idempotency_key=idempotency_key, result=record
             )
         return record
 
@@ -611,7 +699,11 @@ class RecordStore:
         record_id: int,
         principal: RuntimePrincipal,
         scope: Scope,
-    ) -> None:
+        *,
+        idempotency_key: str | None = None,
+        enqueue_workflow_events: bool = True,
+        event_depth: int = 0,
+    ) -> dict[str, Any] | None:
         self._entity(entity_name)
         table = self.metadata.tables[entity_name]
         statement = delete(table).where(table.c.id == record_id)
@@ -621,6 +713,11 @@ class RecordStore:
             statement = statement.where(table.c.created_by == principal.user_id)
             lookup = lookup.where(table.c.created_by == principal.user_id)
         with self.engine.begin() as connection:
+            claimed, cached = claim_workflow_effect(
+                connection, idempotency_key=idempotency_key, operation="delete"
+            )
+            if not claimed:
+                return cached
             row = connection.execute(lookup.with_for_update()).mappings().first()
             if row is None:
                 raise RecordNotFound(record_id)
@@ -642,6 +739,22 @@ class RecordStore:
                 before_values=before_values,
                 after_values={},
             )
+            if enqueue_workflow_events and self.workflow_enqueuer is not None:
+                self.workflow_enqueuer.enqueue_event(
+                    connection,
+                    "record.deleted",
+                    entity_name,
+                    record,
+                    principal,
+                    idempotency_key=(
+                        f"{idempotency_key}:event" if idempotency_key is not None else None
+                    ),
+                    event_depth=event_depth,
+                )
+            complete_workflow_effect(
+                connection, idempotency_key=idempotency_key, result=record
+            )
+        return record
 
     def history(
         self,

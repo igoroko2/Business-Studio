@@ -44,7 +44,7 @@ Test E2E: nietechniczny użytkownik tworzy projekt, menu, encję klientów, tabe
 
 # ETAP 9 – BUSINESS MODULES & TEMPLATE LIBRARY
 
-> **Postęp:** prace rozpoczęto od 9.1 — kontrakt manifestu i rejestr JSON-only. Aktualny stan, ograniczenia i następne podetapy są prowadzone w [STAGE_09.md](stages/STAGE_09.md). Moduły, instalacja oraz szablony nie są jeszcze gotowe.
+> **Postęp:** Etap 9.7–9.8 (aktywacja Runtime, poprawka stanu panelu Moduły i CRM/audyt) został scalony do `main` przez PR #59–#61. Etap 9 oczekuje na ręczny odbiór i potwierdzenie PostgreSQL/CI. Bieżące prace są w Etapie 10.1 — trwała kolejka workflow i niezawodność ENG-04; szczegóły w [STAGE_10.md](stages/STAGE_10.md). Etap 8 nadal oczekuje na pełny odbiór Buildera, Live Preview i wdrożenia testowego.
 
 ## Rejestr i cykl życia
 Module Registry z manifestem: ID, nazwa, opis, kategoria, wersja, kompatybilność Runtime, zależności, modele, migracje, API, UI, uprawnienia, workflow, zdarzenia, konfiguracja i wymagania środowiskowe. Moduły są kompletnymi pakietami logiki, nie tylko UI. Rejestracja, instalacja, konfiguracja, aktywacja, dezaktywacja, aktualizacja, usuwanie i migracje. Sprawdzaj zależności i kompatybilność. Dezaktywacja nie usuwa danych. Bez niezweryfikowanego kodu.
