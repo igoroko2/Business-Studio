@@ -325,3 +325,9 @@ Po całym etapie integrator może bez edycji JSON:
 - Analiza workflow sprawdza wyzwalacze, kroki CRUD/query, warunki, referencje rekordów i przenoszenie zmiennych przez kroki zagnieżdżone. Dialog nie odczytuje ani nie modyfikuje bazy danych; wdrożenie Blueprintu nadal podlega walidacji migracji Runtime.
 - Usunięcie pola wyświetlania wybiera prawidłowe pole zastępcze, a usunięcie jedynego pola encji jest zablokowane.
 - Oryginalna `codex/stage-8-schema-deletion-guard` pozostała zachowana; ta gałąź (`codex/stage-8-schema-deletion-guard-pr`) opiera się na aktualnym `origin/main`. Weryfikacja: Vitest **197 passed**, TypeScript czterech projektów, buildy Vite obu UI, `git diff --check` — zaliczone. Nie było zmian backendu. PR/CI i odbiór interfejsu pozostają do wykonania.
+
+### Ograniczenia zakresu uprawnienia `own`
+
+- Edytor ról wyjaśnia, że zakres `own` filtruje rekordy po `created_by`, ale aktualny model wdrożenia przypisuje `user_id` do tokenu, a nie do indywidualnego konta. Nie należy traktować tego jako identyfikacji poszczególnych osób.
+- Pełne konta użytkowników, sesje i indywidualna autoryzacja pozostają zaplanowane dla Etapu 12 zgodnie z `docs/audit/CODEX_HANDOFF.md`; ta zmiana ogranicza ryzyko nieporozumienia w Builderze i nie implementuje modelu użytkowników.
+- Weryfikacja: Vitest **199 passed** w 27 plikach, TypeScript Buildera, build Vite Buildera i `git diff --check` — zaliczone. Backend bez zmian. Nie wykonano przeglądarkowego odbioru.
