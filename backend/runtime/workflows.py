@@ -328,6 +328,8 @@ class WorkflowExecutor:
             )[:1000]
         finished = datetime.now(UTC)
         detail = {"steps": trace, "error": error_message}
+        if job_id is not None:
+            detail["job_id"] = job_id
         with self.engine.begin() as connection:
             result = connection.execute(
                 insert(_workflow_runs).values(

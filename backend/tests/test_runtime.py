@@ -1859,6 +1859,7 @@ def test_runtime_crud_dispatches_matching_workflow(blueprint, engine):
     runs = client.get("/api/runtime/workflows/runs").json()
     assert runs[0]["workflow_id"] == "customer_created"
     assert runs[0]["event"] == "record.created"
+    assert runs[0]["detail"]["job_id"] == jobs[0]["id"]
 
 
 def test_admin_can_retry_failed_workflow_job_for_current_blueprint(blueprint, engine):
