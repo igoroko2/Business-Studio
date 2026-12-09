@@ -108,6 +108,152 @@ body {
   z-index: 2;
 }
 
+.bs-command-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 5px 9px;
+  color: var(--muted);
+  background: var(--panel-muted);
+  border-color: var(--border);
+  white-space: nowrap;
+}
+
+.bs-command-trigger kbd,
+.bs-command-dialog kbd {
+  padding: 1px 5px;
+  color: var(--muted);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font: 11px/1.5 ui-monospace, monospace;
+}
+
+.bs-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.bs-command-backdrop {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: grid;
+  align-items: start;
+  justify-items: center;
+  padding: min(14vh, 120px) 16px 24px;
+  background: rgb(15 23 42 / 52%);
+}
+
+.bs-command-dialog {
+  display: grid;
+  width: min(600px, 100%);
+  max-height: min(70vh, 640px);
+  overflow: hidden;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 24px 80px rgb(15 23 42 / 28%);
+}
+
+.bs-command-dialog h2 {
+  margin: 0;
+  padding: 18px 20px 8px;
+  font-size: 15px;
+}
+
+.bs-command-search {
+  display: block;
+  padding: 8px 16px 14px;
+}
+
+.bs-command-search input {
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 12px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  font: inherit;
+}
+
+.bs-command-search input:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.bs-command-results {
+  display: grid;
+  gap: 3px;
+  max-height: min(48vh, 430px);
+  overflow-y: auto;
+  margin: 0;
+  padding: 0 8px 10px;
+  list-style: none;
+}
+
+.bs-command-results li button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 42px;
+  padding: 8px 12px;
+  text-align: left;
+  background: transparent;
+  border-color: transparent;
+}
+
+.bs-command-results li button.is-active {
+  color: var(--text);
+  background: var(--accent-soft);
+  border-color: var(--border);
+}
+
+.bs-command-results li button small {
+  color: var(--muted);
+  text-align: right;
+}
+
+.bs-command-results li button:disabled {
+  opacity: 0.55;
+}
+
+.bs-command-empty {
+  padding: 18px 12px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.bs-command-dialog footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 14px;
+  padding: 10px 16px;
+  color: var(--muted);
+  background: var(--panel-muted);
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+}
+
+.bs-command-dialog footer span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .bs-preview-key-input {
   width: 164px;
   min-width: 112px;
@@ -2854,6 +3000,10 @@ fieldset.bs-prop {
 
   .bs-app-name {
     width: min(100%, 220px);
+  }
+
+  .bs-command-trigger kbd {
+    display: none;
   }
 
   .bs-layout {

@@ -1,6 +1,6 @@
 # Etap 8 — Professional Builder & UI/UX
 
-**Status:** PR #28–#44 są scalone do `main`. PR #42 dodaje typowane daty ISO jako wyniki workflow/formularzy, PR #43 agregacje wykresów i renderery słupkowy, liniowy i kołowy, a PR #44 ochronę przed usuwaniem używanych encji/pól. `origin/main` wskazuje merge PR #44 `13ac34c`. Bieżąca gałąź `codex/stage-8-form-workflow-bindings` dodaje wiązanie parametrów manualnego workflow z typowanymi polami formularza z tej samej strony. Weryfikacja lokalna: backend **237 passed, 5 skipped**, Vitest **201 passed** w 26 plikach, TypeScript czterech projektów, buildy obu UI, Ruff i `git diff --check` — zaliczone. Pięć testów PostgreSQL wymaga `TEST_DATABASE_URL`; pozostały dwa ostrzeżenia deprecacyjne. Gałąź wymaga push i CI. 8.8, odbiór 8.7 i cały Etap 8 pozostają otwarte.
+**Status:** PR #28–#44 są scalone do `main`. PR #42 dodaje typowane daty ISO jako wyniki workflow/formularzy, PR #43 agregacje wykresów i renderery słupkowy, liniowy i kołowy, a PR #44 ochronę przed usuwaniem używanych encji/pól. `origin/main` wskazuje merge PR #44 `13ac34c`. Gałąź `codex/stage-8-form-workflow-bindings` dodaje typowane parametry manualnego workflow z bieżącego formularza; lokalnie: backend **237 passed, 5 skipped**, Vitest **201 passed** w 26 plikach, TypeScript czterech projektów, buildy obu UI, Ruff i `git diff --check` — zaliczone. Gałąź została wypchnięta, ale draft PR nie powstał z powodu 403 GitHub connector oraz nieprawidłowego tokena lokalnego `gh`. Bieżąca stacked gałąź `codex/stage-8-command-palette` dodaje globalne wyszukiwanie Buildera; Vitest **204 passed**, cztery projekty TypeScript, build Buildera i `git diff --check` — zaliczone. 8.8, odbiór 8.7 i cały Etap 8 pozostają otwarte.
 
 ## 1. Cel i granice
 
@@ -334,3 +334,11 @@ Po całym etapie integrator może bez edycji JSON:
 - Ochrona zmian schematu uwzględnia teraz także pole użyte przez `workflow_bindings`, nawet jeśli nie jest już zaznaczone w definicji formularza.
 - Weryfikacja lokalna: backend **237 passed, 5 skipped**; Vitest **201 passed** w 26 plikach; Ruff; TypeScript czterech projektów; buildy produkcyjne Vite Buildera i Runtime UI; `git diff --check` — zaliczone. Pięć testów PostgreSQL pominięto bez `TEST_DATABASE_URL`; pozostały ostrzeżenia deprecacyjne OpenTelemetry i Starlette/httpx.
 - Nie uruchomiono GitHub Actions dla tej gałęzi; PR wymaga push. Nie wykonano ręcznego odbioru w przeglądarce ani testu na Raspberry Pi. 8.8 pozostaje częściowy: inne źródła/typy danych i akcje przycisków wymagają dalszej pracy, a odbiór 8.7 obejmuje pełny proces CRM, Preview i testowe wdrożenie.
+
+### Kontynuacja 8.14 — globalna wyszukiwarka Buildera
+
+- Stacked gałąź `codex/stage-8-command-palette` dodaje przycisk w pasku narzędzi i skrót `Ctrl+K`/`⌘K`.
+- Paleta indeksuje nazwy i ścieżki stron, istniejące projekty, pięć działających obszarów roboczych oraz dostępne polecenia: utworzenie strony/projektu, historia, sprawdzenie Blueprintu, Live Preview, Undo/Redo i motyw. Niedostępne akcje są wyłączone i opisane.
+- Obsługuje polskie wyszukiwanie bez znaków diakrytycznych, nawigację klawiaturą, ARIA combobox/listbox i ograniczenie fokusu do dialogu.
+- Lokalnie: Vitest **204 passed** w 27 plikach, TypeScript czterech projektów, produkcyjny build Buildera oraz `git diff --check` — zaliczone. Zmiany backendu nie występują.
+- Nie wykonano wizualnego odbioru w przeglądarce zgodnie z instrukcją użytkownika. Gałąź jest stacked na `codex/stage-8-form-workflow-bindings`; PR powinien użyć tej bazy, aby zachować mały zakres, albo poczekać na scalony PR bazowy.
