@@ -51,6 +51,10 @@ def create_app(
 ) -> FastAPI:
     """Fabryka aplikacji FastAPI (wzorzec create_app ze Smart Home Registry)."""
 
+    integration_registry = integration_registry or IntegrationRegistry(
+        root=Path(__file__).resolve().parent / "integration_manifests",
+    )
+
     if preview_manager is None:
         access_key = os.environ.get("BUSINESS_STUDIO_PREVIEW_KEY")
         if access_key:
@@ -86,7 +90,10 @@ def create_app(
             license_trust_store=load_trust_store_from_env(),
             bind_host=os.environ.get("BUSINESS_STUDIO_DEPLOY_BIND_HOST", "127.0.0.1"),
             public_host=os.environ.get("BUSINESS_STUDIO_DEPLOY_PUBLIC_HOST"),
+            integration_registry=integration_registry,
         )
+    elif deployment_manager is not None:
+        deployment_manager.integration_registry = integration_registry
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -102,6 +109,7 @@ def create_app(
                 runtime.engine,
                 runtime.integrations,
                 runtime.integration_actions,
+                runtime.integration_registry or integration_registry,
             )
             scheduler = asyncio.create_task(
                 _workflow_scheduler_loop(
@@ -127,9 +135,6 @@ def create_app(
     module_registry = module_registry or ModuleRegistry(
         root=Path(__file__).resolve().parent / "module_manifests",
         runtime_version=VERSION,
-    )
-    integration_registry = integration_registry or IntegrationRegistry(
-        root=Path(__file__).resolve().parent / "integration_manifests",
     )
     template_registry = TemplateRegistry(
         root=Path(__file__).resolve().parent / "template_manifests",
@@ -169,7 +174,9 @@ def create_app(
             return await call_next(request)
 
     if runtime is not None:
-        app.include_router(create_runtime_router(runtime))
+        app.include_router(
+            create_runtime_router(runtime, integration_registry=integration_registry)
+        )
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:

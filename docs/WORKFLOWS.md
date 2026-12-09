@@ -99,6 +99,18 @@ wyłącznie nazwy wymaganych pól poświadczeń; wartości sekretów, adresy URL
 nagłówki nie trafiają do Blueprintu. Manifest nie oznacza, że istnieje kod
 providera — Runtime odrzuca akcję, której host nie zarejestrował.
 
+Deployment Manager sprawdza przypięte manifesty przy tworzeniu i publikowaniu
+wydania. Preview oraz wdrożony Runtime weryfikują ponownie identyfikator,
+wersję, SHA-256 i istnienie akcji bezpośrednio przed wywołaniem providera.
+Brak manifestu lub zmieniona treść zatrzymują krok workflow. Host musi dostarczyć
+do każdego Runtime zgodny, niezmienny katalog manifestów.
+
+`required_permissions` w manifeście i akcji jest na tym etapie metadanymi
+kontraktu, a nie samodzielnie egzekwowanym wpisem RBAC. Zaufany provider dostaje
+`RuntimePrincipal` i odpowiada za autoryzację działania. Nie wolno uznawać
+deklaracji w manifeście za kontrolę dostępu; jej mapowanie do uprawnień użytkownika
+pozostaje do zaprojektowania.
+
 ## Ograniczenia wykonania
 
 - maksymalnie 500 kroków na jedno uruchomienie;

@@ -54,6 +54,7 @@ from core.blueprint import (
     WorkflowStep,
     WorkflowValueReference,
 )
+from core.integrations import IntegrationRegistry
 from runtime.permissions import PermissionDenied, RuntimePrincipal, authorize
 from runtime.records import (
     RecordNotFound,
@@ -125,6 +126,7 @@ class WorkflowExecutor:
         integration_actions: Mapping[
             str, Callable[[dict[str, Any], RuntimePrincipal], Any]
         ] | None = None,
+        integration_registry: IntegrationRegistry | None = None,
     ) -> None:
         self.blueprint = blueprint
         self.engine = engine
@@ -133,6 +135,7 @@ class WorkflowExecutor:
         self.records = RecordStore(blueprint, engine, workflow_enqueuer=self)
         self.integrations = integrations or {}
         self.integration_actions = integration_actions or {}
+        self.integration_registry = integration_registry
         self._last_prune: datetime | None = None
         self._worker_id = str(uuid4())
         ensure_workflow_log_table(engine)
@@ -655,6 +658,7 @@ class WorkflowExecutor:
                 trace.append({"type": step.type, "status": "success"})
             elif isinstance(step, IntegrationCallStep):
                 if step.action is not None and step.integration_version is not None:
+                    self._validate_integration_pin(step)
                     executor_key = (
                         f"{step.integration}@{step.integration_version}:{step.action}"
                     )
@@ -730,6 +734,21 @@ class WorkflowExecutor:
                 )
             else:  # pragma: no cover - model validation makes this unreachable
                 raise WorkflowExecutionError("Nieobsługiwany typ kroku workflow.")
+
+    def _validate_integration_pin(self, step: IntegrationCallStep) -> None:
+        """Fail closed if a versioned action no longer matches its pinned contract."""
+        registry = self.integration_registry
+        if registry is None:
+            raise WorkflowExecutionError(
+                "Runtime nie ma skonfigurowanego rejestru przypiętych manifestów integracji."
+            )
+        manifest = registry.get(step.integration, step.integration_version or "")
+        if manifest is None:
+            raise WorkflowExecutionError("Nie znaleziono przypiętego manifestu integracji.")
+        if registry.fingerprint(manifest) != step.integration_sha256:
+            raise WorkflowExecutionError("Skrót przypiętego manifestu integracji jest niezgodny.")
+        if not any(action.id == step.action for action in manifest.actions):
+            raise WorkflowExecutionError("Akcja nie istnieje w przypiętym manifeście integracji.")
 
     @classmethod
     def _resolve_mapping(

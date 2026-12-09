@@ -1,6 +1,6 @@
 # Etap 10 — Integrations Hub & Automation
 
-**Stan:** etap w toku. Najnowszy `origin/main` to `c84d1e2` po PR #62 (CSV/JSON). Gałąź 10.1 kolejki jest scalona z tą bazą i zweryfikowana; bieżąca gałąź 10.2 rebase'uje rejestr integracji na kolejce. PR-y tworzy użytkownik; automatyczny merge nie jest wykonywany.
+**Stan:** etap w toku. `origin/main` to `c84d1e2` po PR #62 (CSV/JSON). Gałąź 10.1 kolejki jest zweryfikowana na tej bazie, ale czeka na PR użytkownika. Gałąź 10.2 jest gotowa jako stos na 10.1; po scaleniu 10.1 będzie można utworzyć PR 10.2 do `main`. PR-y tworzy i scala użytkownik.
 
 ## 10.1 — trwała kolejka workflow
 
@@ -23,9 +23,11 @@ Ograniczenia: brak UI monitorowania kolejki. Retry API nie rejestruje oddzielneg
 
 Gałąź `codex/stage-10-integration-registry` dodaje deklaratywne manifesty oraz katalog API. Manifest opisuje identyfikator, wersję, kompatybilność, limity, metody uwierzytelniania, metadane poświadczeń, triggery, akcje i typowane wejścia/wyjścia. Rejestr odrzuca zduplikowane klucze JSON/wersje, nieznane pola i deklaracje punktów wejścia; nie importuje ani nie uruchamia kodu.
 
-Builder zapisuje pin manifestu SHA-256, wersję i akcję w Blueprint. Walidator sprawdza dokładny pin, dostępność akcji, wymagane i nieznane pola, typy wartości oraz referencje. Wersjonowane akcje są wykonywane wyłącznie przez zaufaną mapę `RuntimeConfig.integration_actions` hosta. Stare akcje zachowują `RuntimeConfig.integrations`. Sekrety i ich wartości nie trafiają do Blueprintu. Katalog obecnie nie zawiera dostarczonych providerów; manifest sam w sobie nie zapewnia połączenia.
+Builder zapisuje pin manifestu SHA-256, wersję i akcję w Blueprint. Walidator sprawdza dokładny pin, dostępność akcji, wymagane i nieznane pola, typy wartości oraz referencje. Deployment Manager ponawia walidację podczas tworzenia i publikacji wydania. Runtime porównuje pin z lokalnym rejestrem bezpośrednio przed wywołaniem wersjonowanej akcji i odrzuca brakujący albo zmieniony kontrakt. Wersjonowane akcje są wykonywane wyłącznie przez zaufaną mapę `RuntimeConfig.integration_actions` hosta. Stare, nieprzypięte akcje zachowują `RuntimeConfig.integrations`. Sekrety i ich wartości nie trafiają do Blueprintu. Katalog obecnie nie zawiera dostarczonych providerów; manifest sam w sobie nie zapewnia połączenia.
 
-Zmiany 10.2 pokrywają się z kolejką w API Runtime, executorze workflow i dokumentacji. Rebase 10.2 jest w toku na `codex/stage-10-workflow-queue`; po rozwiązaniu konfliktów pełna regresja jest do uruchomienia. Poprzedni wynik dla samej gałęzi rejestru (przed kolejką): backend **339 passed, 6 skipped**, Vitest **257 passed**, TypeScript czterech projektów, buildy obu UI, Ruff i diff check zaliczone. Nie traktować tego jako wyniku po integracji.
+Pole `required_permissions` w manifeście jest obecnie deklaracją dla providera, a nie egzekwowanym uprawnieniem Runtime. Provider musi samodzielnie sprawdzić `RuntimePrincipal`; spójne mapowanie tych deklaracji do RBAC pozostaje otwarte. Nie należy traktować tego rejestru jako działającego konektora: w obrazie wdrożeniowym nie ma jeszcze providerów ani Connection Managera.
+
+Rejestr został przebazowany na kolejkę 10.1; rebase połączył zmiany kodu i wymagał ręcznego uzgodnienia dokumentacji. Po zmianach kontroli pinów pełny backend: **364 passed, 6 skipped** (pominięte testy wymagają PostgreSQL). Ruff i `git diff --check` zaliczone. Vitest (**262 passed**), cztery projekty TypeScript, oba buildy produkcyjne UI i `pip check` zaliczyły się po rebase przed tą zmianą backendu; frontend i zależności nie były zmieniane później. Pozostały dwa ostrzeżenia deprecacyjne: OpenTelemetry i Starlette/httpx. Nie wykonano GitHub CI, odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.
 
 ## 10.3–10.6 — konektory
 
@@ -53,8 +55,8 @@ Kolejka 10.1 stanowi podstawę do schedulerów. Pozostaje obsłużyć strefy cza
 
 ## Kolejność dalszej pracy
 
-1. Dokończyć rebase 10.2 na gałęzi 10.1, rozwiązać konflikty kodu i dokumentacji, powtórzyć backend/frontend/Ruff/buildy.
-2. Udostępnić 10.2 do osobnego draft PR po tym, jak użytkownik rozpatrzy PR kolejki 10.1.
+1. Użytkownik tworzy i scala PR kolejki 10.1; gałąź rejestru pozostaje na niej oparta.
+2. Po scaleniu 10.1 zgłosić 10.2 jako osobny draft PR do `main`.
 3. Przechodzić kolejno przez Connection Manager, REST, webhooki i e-mail, uruchamiając testy i CI dla każdego PR.
 4. Dodać scheduler/monitoring oraz testy odporności i PostgreSQL.
 5. Zweryfikować przepływy w syntetycznym Preview i ręcznie w interfejsie.

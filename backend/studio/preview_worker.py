@@ -12,6 +12,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import create_engine, event
 
+from core.integrations import IntegrationRegistry
 from core.loader import load_document
 from runtime.api import RuntimeConfig
 from runtime.modules import active_runtime_blueprint
@@ -74,6 +75,9 @@ def create_preview_app():
             engine=engine,
             principal_dependency=preview_principal,
             migrate_on_startup=True,
+            integration_registry=IntegrationRegistry(
+                root=Path(__file__).resolve().parent / "integration_manifests"
+            ),
         ),
         serve_builder_ui=False,
     )
