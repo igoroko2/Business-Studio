@@ -1325,21 +1325,60 @@ body {
 .bs-workflow-run-history summary {
   cursor: pointer;
   font-weight: 600;
+  padding: 8px 0;
 }
 
 .bs-workflow-run-history ol,
 .bs-workflow-run-history ul {
   display: grid;
   gap: 8px;
-  padding-left: 22px;
+  padding: 0;
+  list-style: none;
 }
 
 .bs-workflow-run-history ol > li {
   display: grid;
-  gap: 4px;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--panel);
 }
 
-.bs-workflow-run-history time {
+.bs-workflow-run-heading,
+.bs-workflow-run-metadata {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.bs-workflow-run-status {
+  color: var(--muted);
+}
+
+.bs-workflow-run-status[data-status="success"] {
+  color: var(--ok);
+}
+
+.bs-workflow-run-status[data-status="failed"] {
+  color: var(--danger);
+}
+
+.bs-workflow-run-heading time,
+.bs-workflow-run-metadata {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.bs-workflow-run-history ul {
+  margin: 0;
+  padding-left: 18px;
+  list-style: disc;
+}
+
+.bs-workflow-run-history ul li {
   color: var(--muted);
   font-size: 0.875rem;
 }
