@@ -817,6 +817,21 @@ class DeploymentManager:
             app_root.mkdir(parents=True, exist_ok=True)
             if os.name != "nt":
                 app_root.chmod(0o700)
+            webhook_secrets = app_root / "webhook-secrets.json"
+            if webhook_secrets.is_symlink():
+                raise DeploymentError("Prywatny plik sekretów webhooków jest nieprawidłowy.")
+            if not webhook_secrets.exists():
+                self._write_group_private(webhook_secrets, "{}\n")
+            if webhook_secrets.is_symlink() or not webhook_secrets.is_file():
+                raise DeploymentError("Prywatny plik sekretów webhooków jest nieprawidłowy.")
+            webhook_secret_gid = None
+            if os.name != "nt":
+                webhook_secrets.chmod(0o640)
+                webhook_secret_gid = webhook_secrets.stat().st_gid
+                if webhook_secret_gid == 0:
+                    raise DeploymentError(
+                        "Plik sekretów webhooków musi należeć do prywatnej grupy innej niż root."
+                    )
             env_path = app_root / ".env"
             self._ensure_environment(env_path)
             supplied_license = license_document is not None
@@ -898,6 +913,7 @@ class DeploymentManager:
                 port,
                 integration_secrets_path,
                 integration_secrets_gid,
+                webhook_secret_gid,
             )
             deployment = {
                 "deployment_id": deployment_id,
@@ -1334,6 +1350,7 @@ class DeploymentManager:
         port: int,
         integration_secrets_path: Path | None = None,
         integration_secrets_gid: int | None = None,
+        webhook_secret_gid: int | None = None,
     ) -> None:
         def quote(value: Any) -> str:
             return json.dumps(str(value).replace("\\", "/"))
@@ -1341,6 +1358,13 @@ class DeploymentManager:
         trust_store_digest = hashlib.sha256(
             (version_root / "license-trust-store.json").read_bytes()
         ).hexdigest()
+        secret_group_ids = list(
+            dict.fromkeys(
+                gid
+                for gid in (integration_secrets_gid, webhook_secret_gid)
+                if gid is not None
+            )
+        )
 
         path.write_text(
             "\n".join(
@@ -1368,6 +1392,7 @@ class DeploymentManager:
                     "    environment:",
                     "      BUSINESS_STUDIO_RUNTIME_CONFIG: /config/runtime.json",
                     "      BUSINESS_STUDIO_DB_URL: postgresql+psycopg://studio:${DB_PASSWORD}@db:5432/business_studio",
+                    "      BUSINESS_STUDIO_WEBHOOK_SECRETS_FILE: /config/webhook-secrets.json",
                     "      BUSINESS_STUDIO_LICENSE_TRUST_STORE: /config/license-trust-store.json",
                     f"      BUSINESS_STUDIO_LICENSE_TRUST_STORE_SHA256: {trust_store_digest}",
                     "      BUSINESS_STUDIO_LICENSE_STATE: /state/license-store.json",
@@ -1397,10 +1422,12 @@ class DeploymentManager:
                         if integration_secrets_path is not None
                         else []
                     ),
+                    f"      - {quote(app_root / 'webhook-secrets.json')}"
+                    ":/config/webhook-secrets.json:ro",
                     "      - license-state:/state",
                     *(
-                        ["    group_add:", f"      - {integration_secrets_gid}"]
-                        if integration_secrets_gid is not None
+                        ["    group_add:", *[f"      - {gid}" for gid in secret_group_ids]]
+                        if secret_group_ids
                         else []
                     ),
                     "    ports:",

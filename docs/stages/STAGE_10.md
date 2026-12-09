@@ -1,6 +1,6 @@
 # Etap 10 — Integrations Hub & Automation
 
-**Stan:** etap 10 w toku. `origin/main` to `155c0e9` po PR #73 (monitoring Preview); PR #63, #64, #70 i #72 również są w `main`. PR #65–#69 zostały scalone kolejno w gałęziach stosu, a teraz są promowane do `main` osobnymi PR-ami w tej samej kolejności. PR #74 promuje Connection Manager, #75 REST Connector bazuje na #74, a #76 REST Runtime bazuje na #75.
+**Stan:** etap 10 w toku. `origin/main` to `155c0e9` po PR #73 (monitoring Preview); PR #63, #64, #70 i #72 również są w `main`. PR #65–#69 zostały scalone kolejno w gałęziach stosu, a teraz są promowane do `main` osobnymi PR-ami w tej samej kolejności. PR #74 promuje Connection Manager, #75 REST Connector bazuje na #74, #76 REST Runtime bazuje na #75, a #77 Webhooks bazuje na #76.
 
 ## 10.1 — trwała kolejka workflow
 
@@ -35,11 +35,11 @@ PR #64 włączył rejestr do `main` (`e893b19`). Nie zawiera on jeszcze dostarcz
 
 Gałęzie są stosowane kolejno i modyfikują część tych samych plików Runtime/Workflow. PR #65 Connection Manager scalono do gałęzi rejestru, a #66 REST Connector do gałęzi Connection Manager; PR #67 REST Runtime scalono do gałęzi REST Connector. PR #68 Webhooks scalono do Runtime, a PR #69 email do Webhooks. Te scalenia nie włączyły zmian do `main`. PR #74 promuje Connection Manager; PR #75 promuje REST Connector na bazie #74, a PR #76 REST Runtime na bazie #75. Kolejne PR-y będą bazować na gałęzi poprzedniego PR.
 
-Po aktualizacji PR #74 do `main` lokalna weryfikacja: pełny backend **382 passed, 6 skipped**, Vitest **267 passed**, TypeScript wszystkich czterech projektów, Ruff i `git diff --check` zaliczone; GitHub Actions **5/5**. Po aktualizacji PR #75 do #74: testy connection/REST/integration **41 passed**, Builder **14 passed**, TypeScript czterech projektów, Ruff i `git diff --check` zaliczone; GitHub Actions oczekują. Po aktualizacji PR #76 do #75: connection/REST/runtime **118 passed**, Vitest **267 passed**, TypeScript czterech projektów, Ruff i `git diff --check` zaliczone; GitHub Actions oczekują na push. Ostrzeżenia deprecacyjne: OpenTelemetry, Starlette/httpx i Vite CJS API.
+Po aktualizacji PR #74 do `main` lokalna weryfikacja: pełny backend **382 passed, 6 skipped**, Vitest **267 passed**, TypeScript wszystkich czterech projektów, Ruff i `git diff --check` zaliczone; GitHub Actions **5/5**. PR #75 na bazie #74: testy connection/REST/integration **41 passed**, Builder **14 passed**, TypeScript czterech projektów, Ruff, diff check oraz GitHub Actions **5/5** zaliczone. PR #76 na bazie #75: testy connection/REST/runtime **118 passed**, Vitest **267 passed**, TypeScript czterech projektów, Ruff, diff check oraz GitHub Actions **5/5** zaliczone; PR gotowy do przeglądu. PR #77 na bazie #76: pełny backend **415 passed, 6 skipped**, Vitest **268 passed**, TypeScript czterech projektów, oba buildy UI, Ruff, `pip check` i diff check zaliczone. CI #77 zostanie uruchomione po wypchnięciu rozwiązanych konfliktów. Ostrzeżenia: deprecacje OpenTelemetry, Starlette/httpx i Vite CJS API.
 
 - **10.3 Connection Manager:** oddzielne połączenia testowe/produkcyjne, bezpieczne przechowywanie i rotacja sekretów, testowanie połączeń oraz audyt.
 - **10.4 REST:** lista dozwolonych hostów, ochrona SSRF, timeouty, limity, paginacja i maskowanie sekretów.
-- **10.5 Webhooki:** podpisy, ochrona przed replay, idempotencja, retry i historia.
+- **10.5 Webhooki:** Blueprint i Builder definiują trigger webhooka z unikalnym `webhook_id`, typowanymi parametrami i rolą `run_as_role`; sekrety pozostają poza Blueprintem i są ładowane z hostowego pliku konfiguracyjnego. Runtime przyjmuje `POST /api/runtime/webhooks/{webhook_id}` jako jedyny publiczny endpoint Runtime. Podpis HMAC-SHA256 obejmuje timestamp, `Idempotency-Key` i surowe bajty JSON; dopuszczalne odchylenie czasu jest konfigurowalne w zakresie 30–3600 s. Treść jest ograniczona do 1 MiB; odrzucane są zduplikowane klucze JSON, niepoprawne parametry i nieprawidłowe podpisy. Klucz dostarczenia jest haszowany: ten sam klucz z tym samym body zwraca poprzedni job, a użycie klucza z innym body zwraca konflikt. Receipt i job kolejki powstają atomowo. Limity per webhook i historia dostarczeń administratora są przechowywane w Runtime DB; historia nie ujawnia body, sekretu ani surowego klucza. Ograniczanie ruchu według IP należy skonfigurować na reverse proxy. Runtime wdrożeniowy ładuje sekrety tylko z regularnego pliku `0640` o prywatnej grupie; loader odrzuca symlink, plik poza `/config` i konfigurację większą niż 64 KiB. Docker montuje plik read-only i przekazuje wyłącznie wymagane GID-y. Workflow jest odrzucany, gdy licencja jest read-only albo workflow są wyłączone. Wywołanie działa jako skonfigurowana rola systemowa, bez `user_id`; pełna identyfikacja i audyt osoby wywołującej czekają na SEC-02. Nie ma jeszcze interfejsu do rotacji sekretów ani webhooków wychodzących.
 - **10.6 Email:** testowy sink; żadne testy nie mogą wysyłać prawdziwych wiadomości.
 - Kalendarze nie są rozpoczęte; wymagają bezpiecznego środowiska testowego i uzasadnionego priorytetu.
 
@@ -74,8 +74,8 @@ PR #71 jest scalony do `codex/stage-10-scheduler` (`f1620c7`), nie bezpośrednio
 
 ## Kolejność dalszej pracy
 
-1. Zakończyć lokalną i zdalną weryfikację PR #75 i #76.
-2. Otworzyć zależne PR-y #77–#78; użytkownik scali je w kolejności stosu.
+1. Wypchnąć rozwiązane konflikty PR #77, sprawdzić GitHub CI i oznaczyć PR gotowy po zaliczeniu.
+2. Otworzyć zależny PR #78 (Email) na bazie #77; użytkownik scali #74–#78 w kolejności stosu.
 3. Zweryfikować przepływy w syntetycznym Preview, ręcznie w UI i na PostgreSQL; nie deklarować testu fizycznego Raspberry Pi bez wykonania.
 
 Żadna z tych prac nie modyfikuje CCRM, Smart Home Registry, produkcyjnych środowisk ani danych klientów.

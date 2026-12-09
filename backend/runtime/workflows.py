@@ -259,6 +259,7 @@ class WorkflowExecutor:
         if event not in {
             "manual",
             "scheduled",
+            "webhook",
             "record.created",
             "record.updated",
             "record.deleted",
@@ -312,7 +313,7 @@ class WorkflowExecutor:
                         durable=durable,
                         event_depth=event_depth,
                         trigger_params=(trigger_params or {})
-                        if current_event == "manual"
+                        if current_event in {"manual", "webhook"}
                         else None,
                     )
                 )
@@ -320,9 +321,13 @@ class WorkflowExecutor:
 
     @staticmethod
     def _matches(workflow: Workflow, event: str, entity: str | None) -> bool:
-        return workflow.trigger.event == event and (
-            workflow.trigger.event == "manual" or workflow.trigger.entity == entity
-        )
+        if workflow.trigger.event != event:
+            return False
+        if event == "manual":
+            return True
+        if event == "webhook":
+            return workflow.trigger.webhook_id == entity
+        return workflow.trigger.entity == entity
 
     def _run_one(
         self,
@@ -341,9 +346,9 @@ class WorkflowExecutor:
         started = datetime.now(UTC)
         context = {
             "event": event,
-            "entity": entity,
+            "entity": None if event == "webhook" else entity,
             "record": record or {},
-            "params": dict(trigger_params or {}) if event == "manual" else {},
+            "params": dict(trigger_params or {}) if event in {"manual", "webhook"} else {},
         }
         variables: dict[str, Any] = {}
         trace: list[dict[str, Any]] = []
@@ -383,7 +388,7 @@ class WorkflowExecutor:
             )
             if isinstance(error, safe_errors):
                 message = str(error)
-            elif event == "manual" and trigger_params:
+            elif event in {"manual", "webhook"} and trigger_params:
                 message = self._redact_parameters(str(error), trigger_params)
             else:
                 logger.error(
@@ -393,7 +398,7 @@ class WorkflowExecutor:
                 )
                 message = f"Operacja workflow nie powiodła się ({type(error).__name__})."
             error_message = self._redact_parameters(
-                message, trigger_params if event == "manual" else None
+                message, trigger_params if event in {"manual", "webhook"} else None
             )[:1000]
         finished = datetime.now(UTC)
         detail = {"steps": trace, "error": error_message}
