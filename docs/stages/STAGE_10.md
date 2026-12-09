@@ -1,6 +1,6 @@
 # Etap 10 — Integrations Hub & Automation
 
-**Stan:** etap w toku. `origin/main` to `c84d1e2` po PR #62 (CSV/JSON). Gałąź 10.1 kolejki jest zweryfikowana na tej bazie, ale czeka na PR użytkownika. Gałąź 10.2 z walidacją dokładnych pinów jest wypchnięta jako baza 10.3; Connection Manager jest przebazowany i wypchnięty. REST 10.4 jest przebazowany i wypchnięty na 10.3. Wdrożeniowe rozszerzenie REST jest wypchnięte na `codex/stage-10-rest-runtime` (commit `98c991a`); webhooki 10.5 są przebazowane lokalnie na tej gałęzi. Użytkownik tworzy i scala PR-y.
+**Stan:** etap w toku. `origin/main` to `c84d1e2` po PR #62 (CSV/JSON). Gałąź 10.1 kolejki jest zweryfikowana na tej bazie, ale nadal oczekuje na PR użytkownika. Gałęzie 10.2–10.5 są ułożone kolejno; webhooki 10.5 są wypchnięte na `codex/stage-10-rest-runtime` (HEAD `ae5df8d`). Gałąź 10.6 e-mail jest przebazowana na webhooki, przetestowana lokalnie i wypchnięta. Użytkownik tworzy i scala PR-y.
 
 PR 10.4 należy utworzyć ręcznie z bazą `codex/stage-10-connection-manager`: [porównaj 10.3 → 10.4](https://github.com/igoroko2/Business-Studio/compare/codex/stage-10-connection-manager...codex/stage-10-rest-connector?expand=1).
 
@@ -45,11 +45,11 @@ Po przebazowaniu na zaktualizowaną 10.2 dodano limit 64 KiB dla żądań konfig
 
 ## 10.4–10.6 — konektory
 
-Istnieją osobne gałęzie `codex/stage-10-connection-manager`, `codex/stage-10-rest-connector`, `codex/stage-10-rest-runtime`, `codex/stage-10-webhooks` i `codex/stage-10-email-connector`. Są stosowane kolejno i modyfikują część tych samych plików Runtime/Workflow. Przebazowywać po zatwierdzeniu poprzedniego podetapu.
+Gałęzie `codex/stage-10-connection-manager`, `codex/stage-10-rest-connector`, `codex/stage-10-rest-runtime`, `codex/stage-10-webhooks` i `codex/stage-10-email-connector` tworzą stos, bo zmieniają część tych samych plików Runtime/Workflow. Porównanie i PR każdego podetapu należy robić do bezpośredniej gałęzi bazowej wskazanej w kroku powyżej, a po scaleniu bazowego PR-a aktualizować kolejną gałąź.
 
 - **10.4 REST:** lista dozwolonych hostów, ochrona SSRF, timeouty, limity, paginacja i maskowanie sekretów.
 - **10.5 Webhooki:** podpisy, ochrona przed replay, idempotencja, retry i historia.
-- **10.6 Email:** testowy sink; żadne testy nie mogą wysyłać prawdziwych wiadomości.
+- **10.6 Email:** bieżąca implementacja to wyłącznie testowy sink Live Preview; żadne testy ani podgląd nie mogą wysyłać prawdziwych wiadomości. Wysłanie SMTP poza sinkiem pozostaje niewdrożone.
 - Kalendarze nie są rozpoczęte; wymagają bezpiecznego środowiska testowego i uzasadnionego priorytetu.
 
 ### REST 10.4 — granice wykonania
@@ -77,6 +77,15 @@ Istnieją osobne gałęzie `codex/stage-10-connection-manager`, `codex/stage-10-
 - Workflow jest odrzucany, gdy licencja jest read-only albo workflow są wyłączone. Wywołanie działa jako skonfigurowana rola systemowa, bez `user_id`; pełna identyfikacja i audyt osoby wywołującej czekają na SEC-02. Nie ma jeszcze interfejsu do rotacji sekretów ani webhooków wychodzących.
 - Lokalna regresja po integracji stosu: backend **408 passed, 6 skipped**, Vitest **267 passed**, TypeScript czterech projektów, buildy Buildera i Runtime UI, Ruff, `pip check` i `git diff --check` zaliczone. Sześć testów PostgreSQL pominięto bez `TEST_DATABASE_URL`; GitHub CI, fizyczne Raspberry Pi i ręczny odbiór wdrożonego Runtime pozostają niewykonane.
 
+### E-mail 10.6 — bezpieczny sink Live Preview
+
+- Manifest `business-studio.email-preview` deklaruje akcję wyłącznie dla Preview. Rejestr odrzuca tę akcję przy publikacji wydania/instalacji produkcyjnej.
+- Provider wymaga jawnie wybranego, aktywnego połączenia testowego bieżącego projektu. Sprawdza odbiorcę, temat, treść, długości i niedozwolone znaki; odrzuca nieznane pola.
+- Sink nie otwiera połączeń sieciowych, nie odczytuje poświadczeń i nie zapisuje treści. Zwraca wyłącznie `accepted`, syntetyczny identyfikator testowy oraz `delivery_mode=test_sink`.
+- Workflow Engine zapisuje w historii tylko typ i status kroku integracji, nie payload ani wynik providera. Test Live Preview używa znacznika syntetycznej treści i potwierdza, że nie trafia on do odpowiedzi ani historii.
+- Lokalna regresja zintegrowanego stosu: backend **417 passed, 6 skipped**; Vitest **268 passed**; TypeScript czterech projektów; buildy produkcyjne Buildera i Runtime UI; Ruff; `pip check`; `git diff --check` — zaliczone. Dwa ostrzeżenia deprecacyjne dotyczą OpenTelemetry i Starlette/httpx. Sześć pominiętych testów wymaga PostgreSQL przez `TEST_DATABASE_URL`.
+- Nie uruchomiono GitHub CI, testów SMTP, odbioru w przeglądarce, builda/startu Docker ani fizycznego Raspberry Pi. Brak rzeczywistej dostawy wiadomości oznacza, że 10.6 nie jest kompletnym konektorem e-mail.
+
 ## 10.7 — Import/Export Center
 
 CSV/JSON zostało scalone przez PR #62 (`c84d1e2`). Runtime wymaga uprawnień, filtruje zakres `own`, pokazuje mapowanie i walidację, wiąże podgląd ze skrótem pliku, wykonuje zapis i audyt atomowo oraz ogranicza rozmiar i liczbę rekordów. Eksport jest strumieniowany i pomija wewnętrzne pola. CSV zabezpiecza przed formułami arkusza.
@@ -94,10 +103,11 @@ Kolejka 10.1 stanowi podstawę do schedulerów. Pozostaje obsłużyć strefy cza
 ## Kolejność dalszej pracy
 
 1. Użytkownik tworzy i scala kolejkę 10.1 do `main`.
-2. Utworzyć PR 10.2 z bazą 10.1, następnie 10.3 z bazą 10.2.
-3. Utworzyć PR REST 10.4 z bazą 10.3, a następnie jego rozszerzenie wdrożeniowe z bazą REST 10.4.
-4. Po scaleniu wdrożeniowego Runtime utworzyć PR webhooków 10.5 z bazą `codex/stage-10-rest-runtime`: [porównaj 10.4 → 10.5](https://github.com/igoroko2/Business-Studio/compare/codex/stage-10-rest-runtime...codex/stage-10-webhooks?expand=1).
-5. Dla każdej gałęzi poczekać na CI i sprawdzać scalony stos w PostgreSQL oraz w Runtime. Potem rozwijać e-mail 10.6, XLSX 10.7, scheduler i monitoring.
-6. Zweryfikować przepływy w syntetycznym Preview i ręcznie w interfejsie.
+2. Utworzyć PR 10.2 z bazą 10.1, następnie po kolei PR 10.3 z bazą 10.2 i REST 10.4 z bazą 10.3.
+3. Utworzyć wdrożeniowy Runtime z bazą REST 10.4, a następnie webhooki 10.5 z bazą `codex/stage-10-rest-runtime`: [porównaj Runtime 10.4 → webhooki 10.5](https://github.com/igoroko2/Business-Studio/compare/codex/stage-10-rest-runtime...codex/stage-10-webhooks?expand=1).
+4. E-mail 10.6 jest gotowy do ręcznego PR z bazą `codex/stage-10-webhooks`: [porównaj webhooki 10.5 → e-mail 10.6](https://github.com/igoroko2/Business-Studio/compare/codex/stage-10-webhooks...codex/stage-10-email-connector?expand=1). Utrzymaj kolejność stosu i poczekaj na CI dla każdego PR.
+5. Osobno zaktualizować i zweryfikować gałąź XLSX na bieżącej bazie import/eksport po ustabilizowaniu kolejki 10.1.
+6. Potem rozwijać trwały scheduler, monitoring i rzeczywisty konektor e-mail wyłącznie z bezpiecznym środowiskiem testowym oraz jawnie kontrolowanym wysyłaniem.
+7. Zweryfikować syntetyczne scenariusze Preview i ręczny odbiór interfejsu; testy lokalne nie zastępują CI, PostgreSQL ani Raspberry Pi.
 
 Żadna z tych prac nie modyfikuje CCRM, Smart Home Registry, produkcyjnych środowisk ani danych klientów.
