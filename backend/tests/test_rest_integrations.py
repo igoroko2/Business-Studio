@@ -560,6 +560,8 @@ def test_runtime_rest_config_loads_only_private_same_directory_secrets(tmp_path)
         json.dumps({"example.api@1.0.0:crm-api": {"token": "production-only"}}),
         encoding="utf-8",
     )
+    # Match the private group-readable mode used by DeploymentManager on Linux.
+    secrets_path.chmod(0o640)
 
     actions = load_rest_integration_actions(
         [manifest.model_dump(mode="json")],
