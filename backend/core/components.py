@@ -22,7 +22,7 @@ CATALOG_PATH = REPO_ROOT / "blueprint" / "schema" / "v1" / "components.json"
 PROP_TYPES = frozenset(
     {
         "string", "number", "boolean", "enum", "entity", "field", "field_list",
-        "workflow", "workflow_defaults",
+        "workflow", "workflow_defaults", "workflow_bindings",
     }
 )
 FIELD_TYPES = frozenset(

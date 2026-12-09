@@ -368,6 +368,120 @@ def test_button_workflow_action_requires_workflow_id(doc):
     assert any("wymaga wskazania workflow_id" in message for message in messages(doc))
 
 
+def test_button_can_bind_manual_parameters_to_selected_fields_on_the_same_page(doc):
+    doc["workflows"] = [{
+        "id": "create_followup",
+        "name": "Utwórz zadanie",
+        "trigger": {
+            "event": "manual",
+            "parameters": [{"name": "customer_name", "label": "Klient", "type": "text"}],
+        },
+        "steps": [{"type": "set_variable", "name": "result", "value": "ok"}],
+    }]
+    doc["pages"][0]["root"]["children"].extend([
+        {
+            "id": "customer-form",
+            "type": "form",
+            "props": {"entity": "klient", "fields": ["nazwa"]},
+        },
+        {
+            "id": "create-followup-button",
+            "type": "button",
+            "props": {
+                "action": "run_workflow",
+                "workflow_id": "create_followup",
+                "workflow_bindings": {
+                    "customer_name": {"form_id": "customer-form", "field": "nazwa"},
+                },
+            },
+        },
+    ])
+
+    assert messages(doc) == []
+
+
+def test_button_workflow_binding_rejects_mismatched_form_field_type(doc):
+    doc["entities"][0]["fields"].append({"name": "kwota", "label": "Kwota", "type": "decimal"})
+    doc["workflows"] = [{
+        "id": "create_followup",
+        "name": "Utwórz zadanie",
+        "trigger": {
+            "event": "manual",
+            "parameters": [{"name": "customer_name", "label": "Klient", "type": "text"}],
+        },
+        "steps": [{"type": "set_variable", "name": "result", "value": "ok"}],
+    }]
+    doc["pages"][0]["root"]["children"].extend([
+        {"id": "customer-form", "type": "form", "props": {"entity": "klient", "fields": ["kwota"]}},
+        {
+            "id": "create-followup-button",
+            "type": "button",
+            "props": {
+                "action": "run_workflow",
+                "workflow_id": "create_followup",
+                "workflow_bindings": {
+                    "customer_name": {"form_id": "customer-form", "field": "kwota"},
+                },
+            },
+        },
+    ])
+
+    assert any("nie pasuje do parametru typu text" in message for message in messages(doc))
+
+
+def test_button_workflow_binding_cannot_reference_form_from_another_page(doc):
+    doc["workflows"] = [{
+        "id": "create_followup",
+        "name": "Utwórz zadanie",
+        "trigger": {
+            "event": "manual",
+            "parameters": [{"name": "customer_name", "label": "Klient", "type": "text"}],
+        },
+        "steps": [{"type": "set_variable", "name": "result", "value": "ok"}],
+    }]
+    doc["pages"][1]["root"]["children"].append(
+        {"id": "customer-form", "type": "form", "props": {"entity": "klient", "fields": ["nazwa"]}},
+    )
+    doc["pages"][0]["root"]["children"].append({
+        "id": "create-followup-button",
+        "type": "button",
+        "props": {
+            "action": "run_workflow",
+            "workflow_id": "create_followup",
+            "workflow_bindings": {"customer_name": {"form_id": "customer-form", "field": "nazwa"}},
+        },
+    })
+
+    assert any("formularz z tej samej strony" in message for message in messages(doc))
+
+
+def test_button_workflow_binding_requires_workflow_action(doc):
+    doc["workflows"] = [{
+        "id": "create_followup",
+        "name": "Utwórz zadanie",
+        "trigger": {
+            "event": "manual",
+            "parameters": [{"name": "customer_name", "label": "Klient", "type": "text"}],
+        },
+        "steps": [{"type": "set_variable", "name": "result", "value": "ok"}],
+    }]
+    doc["pages"][0]["root"]["children"].extend([
+        {"id": "customer-form", "type": "form", "props": {"entity": "klient", "fields": ["nazwa"]}},
+        {
+            "id": "create-followup-button",
+            "type": "button",
+            "props": {
+                "workflow_id": "create_followup",
+                "workflow_bindings": {
+                    "customer_name": {"form_id": "customer-form", "field": "nazwa"},
+                },
+            },
+        },
+    ])
+
+    assert any("wymagają akcji uruchomienia workflow" in message for message in messages(doc))
+
+
 def test_text_can_bind_a_declared_manual_workflow_output(doc):
     doc["workflows"] = [{
         "id": "set_status",
@@ -481,6 +595,27 @@ def test_form_can_bind_a_declared_date_workflow_output(doc):
     assert messages(doc) == []
 
 
+def test_form_can_bind_a_text_workflow_output_to_enum_field(doc):
+    doc["workflows"] = [{
+        "id": "status_default",
+        "name": "Ustaw status",
+        "trigger": {"event": "manual"},
+        "steps": [{"type": "set_variable", "name": "status", "value": "aktywny"}],
+        "outputs": [{"name": "status", "label": "Status", "value_type": "text"}],
+    }]
+    doc["pages"][0]["root"]["children"].append({
+        "id": "status-form",
+        "type": "form",
+        "props": {
+            "entity": "klient",
+            "fields": ["status"],
+            "workflow_defaults": {"status": {"workflow_id": "status_default", "output": "status"}},
+        },
+    })
+
+    assert messages(doc) == []
+
+
 def test_form_rejects_a_non_date_workflow_output_for_date_field(doc):
     doc["entities"][0]["fields"].append({"name": "data", "label": "Data", "type": "date"})
     doc["workflows"] = [{
@@ -505,7 +640,7 @@ def test_form_rejects_a_non_date_workflow_output_for_date_field(doc):
 
 @pytest.mark.parametrize(
     ("field_name", "output_type"),
-    [("status", "text"), ("nazwa", "number"), ("nazwa", "boolean")],
+    [("status", "number"), ("status", "boolean"), ("nazwa", "number"), ("nazwa", "boolean")],
 )
 def test_form_rejects_incompatible_workflow_output_types(doc, field_name, output_type):
     doc["workflows"] = [{
@@ -595,7 +730,7 @@ def test_workflow_output_must_be_guaranteed_and_unique(doc):
     assert any("zadeklarowany dwa razy" in problem.message for problem in problems)
 
 
-def test_workflow_output_rejects_record_collection(doc):
+def test_workflow_output_allows_explicit_query_record_collection(doc):
     doc["workflows"] = [{
         "id": "load_customers",
         "name": "Pobierz klientów",
@@ -611,14 +746,105 @@ def test_workflow_output_rejects_record_collection(doc):
             "value": {"ref": "variables.customers"},
         }],
         "outputs": [
-            {"name": "customers", "label": "Klienci"},
+            {
+                "name": "customers",
+                "label": "Klienci",
+                "value_type": "records",
+                "entity": "klient",
+                "fields": ["nazwa", "status"],
+            },
             {"name": "customers_copy", "label": "Kopia klientów"},
         ],
     }]
 
     result = load_document(doc)
 
-    assert any("może zawierać kolekcję" in problem.message for problem in errors(result.problems))
+    problems = errors(result.problems)
+    assert not any("query_records dla tej samej encji" in problem.message for problem in problems)
+    assert any("może zawierać kolekcję" in problem.message for problem in problems)
+
+
+def test_workflow_record_output_requires_matching_query_entity_and_declared_fields(doc):
+    doc["workflows"] = [{
+        "id": "load_customers",
+        "name": "Pobierz klientów",
+        "trigger": {"event": "manual"},
+        "steps": [{
+            "type": "query_records",
+            "entity": "klient",
+            "variable": "customers",
+            "limit": 10,
+        }],
+        "outputs": [{
+            "name": "customers",
+            "label": "Klienci",
+            "value_type": "records",
+            "entity": "other_entity",
+            "fields": ["missing", "missing"],
+        }],
+    }]
+
+    problems = errors(load_document(doc).problems)
+
+    assert any("Encja wyniku" in problem.message for problem in problems)
+    assert any("query_records dla tej samej encji" in problem.message for problem in problems)
+
+
+def test_table_and_chart_can_bind_only_declared_workflow_record_fields(doc):
+    doc["workflows"] = [{
+        "id": "load_offers",
+        "name": "Pobierz oferty",
+        "trigger": {"event": "manual"},
+        "steps": [{"type": "query_records", "entity": "oferta", "variable": "offers", "limit": 20}],
+        "outputs": [{
+            "name": "offers",
+            "label": "Oferty",
+            "value_type": "records",
+            "entity": "oferta",
+            "fields": ["numer", "wartosc", "stan"],
+        }],
+    }]
+    doc["pages"][0]["root"]["children"].extend([
+        {
+            "id": "workflow_offers_table",
+            "type": "table",
+            "props": {
+                "entity": "oferta",
+                "data_source": "workflow_output",
+                "workflow_id": "load_offers",
+                "workflow_output": "offers",
+                "columns": ["numer", "wartosc", "stan"],
+            },
+        },
+        {
+            "id": "workflow_offers_chart",
+            "type": "chart",
+            "props": {
+                "entity": "oferta",
+                "data_source": "workflow_output",
+                "workflow_id": "load_offers",
+                "workflow_output": "offers",
+                "group_by": "stan",
+                "value_field": "wartosc",
+                "aggregate": "sum",
+            },
+        },
+    ])
+
+    assert messages(doc) == []
+
+    doc["pages"][0]["root"]["children"][-2]["props"]["columns"] = ["wazna_do"]
+    doc["pages"][0]["root"]["children"][-1]["props"]["group_by"] = "wazna_do"
+    result = load_document(doc)
+    problems = errors(result.problems)
+    assert any(
+        "columns" in problem.where and "nie jest udostępnione" in problem.message
+        for problem in problems
+    )
+    assert any(
+        "group_by" in problem.where and "udostępnione" in problem.message
+        for problem in problems
+    )
 
 
 def test_duplicate_page_path(doc):

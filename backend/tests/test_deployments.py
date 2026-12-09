@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -21,7 +22,7 @@ from runtime.licensing import (
     signing_input,
 )
 from studio.app import create_app
-from studio.deployments import BackupManager, DeploymentError, DeploymentManager
+from studio.deployments import BackupManager, DeploymentError, DeploymentManager, ReleaseStore
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "blueprint" / "examples" / "mini-crm.json"
 LICENSE_KEY_ID = "bs-test-a"
@@ -262,6 +263,28 @@ def test_backup_listing_checks_encrypted_file_checksum(tmp_path):
     assert BackupManager.list_verified(directory) == []
 
 
+def test_release_store_adds_project_link_to_existing_registry(tmp_path):
+    database = tmp_path / "deployment-registry.sqlite3"
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            "CREATE TABLE release_apps ("
+            "app_id TEXT PRIMARY KEY, name TEXT NOT NULL, "
+            "installation_id TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL)"
+        )
+        connection.execute(
+            "INSERT INTO release_apps VALUES ('legacy-app', 'Legacy', 'install-1', '2025-01-01')"
+        )
+
+    store = ReleaseStore(database)
+    assert store.get_app_by_project_id("project-1") is None
+    store.create_app("new-app", "New app", "install-2", "project-1")
+    assert store.get_app_by_project_id("project-1")["app_id"] == "new-app"
+    assert store.get_app("legacy-app")["source_project_id"] is None
+
+    with pytest.raises(DeploymentError, match="już przypisany"):
+        store.create_app("duplicate-app", "Duplicate", "install-3", "project-1")
+
+
 def test_deployment_api_requires_management_key(deployment_manager):
     manager, document, _private_key, _payload, _commands = deployment_manager
     client = TestClient(create_app(deployment_manager=manager))
@@ -272,7 +295,26 @@ def test_deployment_api_requires_management_key(deployment_manager):
     created = client.post(
         "/api/deployment/apps",
         headers={"X-Deployment-Key": manager.access_key},
-        json={"blueprint": document, "change_note": "First version"},
+        json={"blueprint": document, "change_note": "First version", "project_id": "project-1"},
     )
     assert created.status_code == 201
     assert created.json()["version"]["status"] == "draft"
+
+    linked = client.get(
+        "/api/deployment/projects/project-1/app",
+        headers={"X-Deployment-Key": manager.access_key},
+    )
+    assert linked.status_code == 200
+    assert linked.json() == {
+        "app_id": created.json()["app_id"],
+        "name": document["meta"]["name"],
+        "created_at": linked.json()["created_at"],
+        "source_project_id": "project-1",
+    }
+    assert "installation_id" not in linked.json()
+
+    missing = client.get(
+        "/api/deployment/projects/unregistered/app",
+        headers={"X-Deployment-Key": manager.access_key},
+    )
+    assert missing.status_code == 404

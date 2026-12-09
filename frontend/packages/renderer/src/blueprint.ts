@@ -151,10 +151,18 @@ export interface WorkflowParameter {
 export interface WorkflowOutput {
   name: string;
   label: string;
-  value_type?: "text" | "number" | "boolean" | "date";
+  value_type?: "text" | "number" | "boolean" | "date" | "records";
+  entity?: string;
+  fields?: string[];
 }
 
-export type WorkflowOutputValue = string | number | boolean | null;
+export interface WorkflowRecordCollectionValue {
+  records: Array<Record<string, string | number | boolean | null> & { id: number }>;
+  truncated: boolean;
+}
+
+export type WorkflowOutputScalar = string | number | boolean | null;
+export type WorkflowOutputValue = WorkflowOutputScalar | WorkflowRecordCollectionValue;
 
 export type WorkflowStep =
   | { type: "set_variable"; name: string; value: WorkflowValue }
