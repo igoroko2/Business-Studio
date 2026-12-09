@@ -7,9 +7,10 @@ export interface TransferCapabilities {
 
 export const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
 
-export function importFileFormat(name: string, size: number): "csv" | "json" {
+export function importFileFormat(name: string, size: number): "csv" | "json" | "xlsx" {
   if (size > MAX_IMPORT_BYTES) throw new Error("Plik importu przekracza limit 2 MiB.");
   const normalized = name.toLowerCase();
+  if (normalized.endsWith(".xlsx")) return "xlsx";
   if (normalized.endsWith(".json")) return "json";
   if (normalized.endsWith(".csv")) return "csv";
   throw new Error("Wybierz plik CSV lub JSON.");
