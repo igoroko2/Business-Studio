@@ -5,7 +5,8 @@
 - **Etap:** 8 — Professional Builder & UI/UX.
 - **Podetap:** 8.8 — Data Binding Designer, częściowo wdrożony. PR #28–#44 są scalone; odbiór 8.7 i cały Etap 8 pozostają otwarte.
 - **Baza audytu:** `origin/main` na `13ac34c2e7fe42e7ddeb7e2925f3d7ca1852a998` (merge PR #44).
-- **Bieżąca gałąź:** `codex/stage-8-workflow-history-ux` jest stacked na `codex/stage-8-command-palette`, które jest stacked na `codex/stage-8-form-workflow-bindings`. Dodaje czytelną historię wykonania workflow (polskie statusy, wyzwalacz, czas i opisy kroków); Vitest **207 passed**, Builder TypeScript i build — zaliczone.
+- **Bieżąca gałąź:** `codex/stage-8-workflow-collapse-all` jest stacked na `codex/stage-8-workflow-history-ux`, dalej na `codex/stage-8-command-palette` i `codex/stage-8-form-workflow-bindings`. Dodaje zbiorcze zwijanie/rozwijanie konfiguracji kroków. Vitest **207 passed**, Builder TypeScript i build — zaliczone.
+- **Gałąź `codex/stage-8-workflow-history-ux`:** poprawia prezentację historii uruchomień (status, wyzwalacz, czas i polskie nazwy kroków); Vitest **207 passed**, Builder TypeScript i build — zaliczone.
 - **Gałąź `codex/stage-8-command-palette`:** dodaje wyszukiwarkę stron, projektów, narzędzi i poleceń pod `Ctrl/⌘K`. Lokalnie: Vitest **204 passed**; TypeScript czterech projektów, build Buildera i `git diff --check` — zaliczone. Pełny backend **237 passed, 5 skipped** został zaliczony na poprzedniej gałęzi (kod backendu nie zmienił się).
 - **Gałąź `codex/stage-8-form-workflow-bindings`:** wypchnięta do `origin` z commitami `d61ef69` i `3b58a14`. GitHub connector odmówił otwarcia draft PR (403 `Resource not accessible by integration`); lokalny `gh` ma nieprawidłowy token. Wymaga ręcznego utworzenia PR oraz CI.
 - Draft PR-y dla gałęzi etapów 8.5/8.8 nie zostały utworzone: integracja GitHub zwraca 403, a lokalny `gh` ma nieprawidłowy token. CI tych zmian pozostaje niewykonane.
@@ -108,7 +109,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 - Tabela obsługuje konfigurowalne pole i warunek filtra (`contains`/`equals`), wyszukiwanie, sortowanie i stronicowanie na danych pobranych przez Runtime.
 - Przycisk może uruchomić aktywny workflow ręczny. Wybór workflow jest ograniczony do aktywnych wyzwalaczy ręcznych, walidowany przy publikacji i wykonywany przez Runtime API.
 - Endpoint ręcznego workflow już wymaga roli administratora; Runtime przekazuje rolę, pokazuje błąd HTTP i odświeża dane po wykonaniu.
-- Ograniczenia: wykonanie z przycisku jest admin-only i nie przekazuje parametrów. Pełny wizualny projektant źródeł danych i zdarzeń pozostaje do realizacji.
+- Ograniczenia: wykonanie z przycisku jest admin-only. Kandydat `codex/stage-8-form-workflow-bindings` dodaje wiązanie parametrów z pól formularza na tej samej stronie; niewiązane wartości nadal podaje się przy uruchomieniu. Funkcja wymaga PR/CI.
 - Weryfikacja kodu z tamtej zmiany: backend 109 testów, frontend 89 testów, Ruff, TypeScript i buildy Vite zaliczone.
 
 ## Postęp 8.5 — ERD i przegląd zmian modelu
@@ -141,7 +142,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 1. Canvas nie ma współrzędnego freeform. Ustawienia lock/hide są lokalne dla przeglądarki, nie synchronizują się między urządzeniami.
 2. Na gałęzi `codex/stage-8-form-workflow-bindings` parametry manualnego workflow można wiązać z kompatybilnymi polami formularzy na tej samej stronie; niewiązane parametry nadal są podawane przy uruchomieniu. Funkcja wymaga ręcznego PR/CI i pozostaje ograniczona do administratora. Inne akcje przycisku nie są jeszcze dostępne.
-3. Workflow Designer pokazuje wyzwalacz, sekwencję kroków i rozgałęzienia IF/ELSE w układzie zgodnym z drzewiastym Blueprintem; kroki można przesuwać góra/dół, a ich konfigurację zwijać. Nie ma dowolnego łączenia węzłów ani osobnego modelu krawędzi. `for_each` i `try_catch` mają formularze; integracje nadal wymagają zaawansowanego JSON. Test i historia w UI są ograniczone do aktywnych workflow ręcznych w bieżącym Preview.
+3. Workflow Designer pokazuje wyzwalacz, sekwencję kroków i rozgałęzienia IF/ELSE w układzie zgodnym z drzewiastym Blueprintem; kroki można przesuwać góra/dół, zwijać pojedynczo i zbiorczo. Nie ma dowolnego łączenia węzłów ani osobnego modelu krawędzi. `for_each` i `try_catch` mają formularze; integracje nadal wymagają zaawansowanego JSON. Kandydat `codex/stage-8-workflow-history-ux` dodaje czytelne statusy, wyzwalacze i czas wykonania. Test i historia w UI są ograniczone do aktywnych workflow ręcznych w bieżącym Preview.
 4. Motyw klienta i responsywne nadpisania są już dostępne; wymagają jeszcze ręcznego sprawdzenia wizualnego po stronie użytkownika.
 5. ERD jest podglądem relacji, a nie edytorem ich kierunku/kardynalności. Ostrzeżenia schematu są Blueprint diffem, nie planem względem konkretnej bazy wdrożenia.
 6. Brakuje rejestru modułów i biblioteki szablonów. To zakres Etapu 9, nie bieżącej implementacji Etapu 8.
@@ -185,7 +186,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Wypchnąć `codex/stage-8-form-workflow-bindings` i przygotować draft PR; po sprawdzeniu CI użytkownik wykonuje merge. Kontynuować pozostałe wiązania 8.8 i odbiór 8.7 na syntetycznym mini CRM. Przygotować checklistę publikacji/testowego wdrożenia. Deployment Manager nie jest włączony w Compose urządzenia testowego; nie montować Docker socketu jako obejścia. Ręczny odbiór w przeglądarce i test na fizycznym Raspberry Pi pozostają niewykonane.
+Gałęzie `codex/stage-8-form-workflow-bindings`, `codex/stage-8-command-palette`, `codex/stage-8-workflow-history-ux` i `codex/stage-8-workflow-collapse-all` wymagają odrębnych, stacked draft PR-ów i CI; integracja GitHub aktualnie odmawia utworzenia PR (403), a lokalny token `gh` jest nieważny. Kontynuować brakujące wiązania 8.8 oraz automatyczny odbiór 8.7 na danych syntetycznych. Przygotować checklistę publikacji i testowego wdrożenia. Deployment Manager nie jest włączony w Compose urządzenia testowego; nie montować Docker socketu jako obejścia. Ręczny odbiór w przeglądarce i test na fizycznym Raspberry Pi pozostają niewykonane.
 
 ## Postęp po scaleniu PR #39 — Inspector i spójność modelu
 
