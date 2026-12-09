@@ -215,7 +215,7 @@ Wypchnąć `codex/stage-8-form-workflow-bindings` i przygotować draft PR; po sp
 ## Kontynuacja 8.8 — parametry workflow z bieżącego formularza
 
 - Bieżąca gałąź `codex/stage-8-form-workflow-bindings` dodaje Inspector do wiązania parametrów aktywnego manualnego workflow z typowanymi polami formularza z tej samej strony.
-- Runtime zbiera wartości bieżącej sesji bez ich utrwalania. Brak wymaganej wartości blokuje uruchomienie; pozostałe niewiązane parametry nadal są podawane przy uruchomieniu. Backend nadal ogranicza wywołanie do administratora.
+- Runtime zbiera wartości bieżącej sesji bez ich utrwalania; stan resetuje się po zmianie strony albo testowanej roli, by nie przenosić wartości między formularzami Preview. Brak wymaganej wartości blokuje uruchomienie; pozostałe niewiązane parametry nadal są podawane przy uruchomieniu. Backend nadal ogranicza wywołanie do administratora.
 - Blueprint waliduje akcję, workflow, deklarację parametru, stronę i formularz, obecność pola w formularzu oraz zgodność typów. Ochrona zmian schematu uwzględnia referencje z tych powiązań.
 - Lokalnie: backend **237 passed, 5 skipped**; Vitest **201 passed** w 26 plikach; Ruff, cztery projekty TypeScript, produkcyjne buildy Vite obu UI i `git diff --check` — zaliczone. Pięć testów PostgreSQL pominięto bez `TEST_DATABASE_URL`; pozostały dwa ostrzeżenia deprecacyjne.
 - Push i GitHub Actions dla tej gałęzi pozostają do wykonania. Nie wykonano odbioru w przeglądarce ani testu fizycznego Raspberry Pi. Etap 8.8 jest częściowy; 8.7 i cały Etap 8 pozostają otwarte.

@@ -826,6 +826,7 @@ export function Builder({ initial }: { initial?: Blueprint }) {
                   >
                   <RenderView
                     root={editorRoot ?? page.root}
+                    scopeKey={page.id}
                     ctx={{
                   data,
                   entities: state.blueprint.entities,

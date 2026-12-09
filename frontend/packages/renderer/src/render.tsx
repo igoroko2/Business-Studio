@@ -1434,8 +1434,8 @@ export function RenderNode({ node, ctx }: { node: ViewNode; ctx: RenderContext }
 }
 
 /** Renderuje całą stronę (korzeń drzewa). */
-export function RenderView({ root, ctx }: { root: ViewNode; ctx: RenderContext }): ReactNode {
-  return <RenderViewPage key={root.id} root={root} ctx={ctx} />;
+export function RenderView({ root, ctx, scopeKey }: { root: ViewNode; ctx: RenderContext; scopeKey?: string }): ReactNode {
+  return <RenderViewPage key={scopeKey ?? root.id} root={root} ctx={ctx} />;
 }
 
 function RenderViewPage({ root, ctx }: { root: ViewNode; ctx: RenderContext }): ReactNode {

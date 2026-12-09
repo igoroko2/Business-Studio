@@ -329,7 +329,7 @@ Po całym etapie integrator może bez edycji JSON:
 ### Kontynuacja 8.8 — parametry workflow z bieżącego formularza
 
 - Bieżąca gałąź `codex/stage-8-form-workflow-bindings` dodaje edytor powiązań dla parametrów wejściowych aktywnego manualnego workflow na przycisku. Dostępne źródła to tylko zgodne typem pola formularzy na tej samej stronie.
-- Runtime zbiera bieżące wartości formularza w pamięci, przed uruchomieniem łączy je z parametrami. Puste wymagane powiązanie blokuje wykonanie z czytelnym komunikatem; niewiązane parametry nadal są podawane w istniejącym promptcie. Wartości nie są utrwalane w Blueprint ani historii.
+- Runtime zbiera bieżące wartości formularza w pamięci, przed uruchomieniem łączy je z parametrami. Stan resetuje się po zmianie strony lub testowanej roli Preview, aby nie przenosić wartości formularza do innego kontekstu. Puste wymagane powiązanie blokuje wykonanie z czytelnym komunikatem; niewiązane parametry nadal są podawane w istniejącym promptcie. Wartości nie są utrwalane w Blueprint ani historii.
 - Walidator Blueprint odrzuca brakujący/nieaktywny workflow, niezgodny typ, pole niewybrane w formularzu lub formularz na innej stronie. Ręczne workflow z przycisku pozostają ograniczone do istniejącej roli administratora.
 - Ochrona zmian schematu uwzględnia teraz także pole użyte przez `workflow_bindings`, nawet jeśli nie jest już zaznaczone w definicji formularza.
 - Weryfikacja lokalna: backend **237 passed, 5 skipped**; Vitest **201 passed** w 26 plikach; Ruff; TypeScript czterech projektów; buildy produkcyjne Vite Buildera i Runtime UI; `git diff --check` — zaliczone. Pięć testów PostgreSQL pominięto bez `TEST_DATABASE_URL`; pozostały ostrzeżenia deprecacyjne OpenTelemetry i Starlette/httpx.
