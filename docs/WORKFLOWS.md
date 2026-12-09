@@ -10,7 +10,8 @@ Wyzwalacze:
 
 - `record.created`, `record.updated`, `record.deleted` — po operacji Runtime CRUD;
 - `manual` — uruchamiany przez administratora;
-- `scheduled` — cykliczny interwał od 60 do 86 400 sekund. Harmonogram wskazuje
+- `scheduled` — cykliczny interwał od 60 do 86 400 sekund albo codzienna godzina
+  lokalna (`daily_time`) z jawną strefą IANA (`timezone`). Harmonogram wskazuje
   jawne `run_as_role`; operacje nadal sprawdzają uprawnienia tej roli.
 
 Kroki:
@@ -49,6 +50,16 @@ workflow ponownie generuje zdarzenie, które samo go uruchamia.
 Przegapione uruchomienia harmonogramu są scalane do jednego jobu dla
 najnowszego należnego terminu. Nie odtwarzają całej zaległej serii. `schedule`
 ma klucz idempotentności związany z ID workflow i terminem.
+
+Harmonogram `daily_time` liczy kolejne terminy według lokalnej daty i strefy
+IANA, a nie stałego przesunięcia UTC. W dniu rozpoczęcia czasu letniego, gdy
+podana godzina lokalna nie istnieje, termin tego dnia jest pomijany. W dniu
+zakończenia czasu letniego powtórzona godzina uruchamia się raz przy pierwszym
+wystąpieniu. Interwały pozostają czasem upływającym i nie zależą od strefy.
+Aktualizacja istniejącej tabeli harmonogramów dodaje wyłącznie nullable kolumny
+`daily_time` i `timezone`; wcześniejsze harmonogramy interwałowe zachowują swoje
+terminy i semantykę. Runtime wymaga pakietu Python `tzdata`, aby mieć bazę stref
+IANA również w środowiskach bez systemowej bazy stref czasowych.
 
 Efekty zapisu danych w workflow są idempotentne względem ID jobu, workflow i
 kroku; ponowienie zwraca zapisany wynik zamiast tworzyć kolejny rekord. Provider

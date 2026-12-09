@@ -1551,6 +1551,87 @@ def test_scheduled_workflow_claims_due_run_and_records_log(blueprint, engine):
     assert executor.run_due_schedules(now=now) == []
 
 
+def test_daily_schedule_coalesces_missed_local_runs_across_daylight_saving(blueprint, engine):
+    from datetime import UTC, date, datetime, time
+    from zoneinfo import ZoneInfo
+
+    from sqlalchemy import select, update
+
+    from core.blueprint import SetVariableStep
+    from runtime.workflows import (
+        _daily_instant,
+        _workflow_schedules,
+    )
+
+    blueprint.workflows = [
+        Workflow(
+            id="daily_check",
+            name="Codzienna kontrola",
+            trigger=WorkflowTrigger(
+                event="scheduled",
+                daily_time="09:30",
+                timezone="Europe/Warsaw",
+            ),
+            run_as_role="reader",
+            steps=[SetVariableStep(type="set_variable", name="checked", value=True)],
+        )
+    ]
+    apply_schema(engine, blueprint)
+    executor = WorkflowExecutor(blueprint, engine)
+
+    # 09:30 CET on March 27 becomes 09:30 CEST on March 30. Missed days
+    # are coalesced into one queue job at the latest valid wall-clock time.
+    due = datetime(2026, 3, 27, 8, 30, tzinfo=UTC)
+    now = datetime(2026, 3, 30, 7, 30, tzinfo=UTC)
+    with engine.begin() as connection:
+        connection.execute(update(_workflow_schedules).values(next_run_at=due))
+
+    scheduled = executor.run_due_schedules(now=now)
+
+    assert len(scheduled) == 1
+    assert scheduled[0]["workflow_id"] == "daily_check"
+    assert len(executor.queue.list_jobs()) == 1
+    with engine.connect() as connection:
+        row = connection.execute(
+            select(_workflow_schedules.c.next_run_at).where(
+                _workflow_schedules.c.workflow_id == "daily_check"
+            )
+        ).scalar_one()
+    normalized_row = row.replace(tzinfo=UTC) if row.tzinfo is None else row.astimezone(UTC)
+    assert normalized_row == datetime(2026, 3, 31, 7, 30, tzinfo=UTC)
+    assert executor.run_due_schedules(now=now) == []
+    assert len(executor.queue.list_jobs()) == 1
+
+    assert _daily_instant(date(2026, 3, 29), time(2, 30), ZoneInfo("Europe/Warsaw")) is None
+    repeated = _daily_instant(date(2026, 10, 25), time(2, 30), ZoneInfo("Europe/Warsaw"))
+    assert repeated == datetime(2026, 10, 25, 0, 30, tzinfo=UTC)
+
+
+def test_workflow_scheduler_migrates_existing_schedule_table(tmp_path):
+    from sqlalchemy import create_engine
+
+    from runtime.workflows import ensure_workflow_log_table
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'old-runtime.db'}", future=True)
+    try:
+        with engine.begin() as connection:
+            connection.exec_driver_sql(
+                "CREATE TABLE business_studio_workflow_schedules ("
+                "workflow_id VARCHAR(63) PRIMARY KEY, "
+                "interval_seconds INTEGER NOT NULL, "
+                "next_run_at DATETIME NOT NULL)"
+            )
+
+        ensure_workflow_log_table(engine)
+
+        columns = {column["name"] for column in inspect(engine).get_columns(
+            "business_studio_workflow_schedules"
+        )}
+        assert {"daily_time", "timezone"} <= columns
+    finally:
+        engine.dispose()
+
+
 def test_workflow_queue_reclaims_expired_lease_and_rejects_old_worker(blueprint, engine):
     from datetime import UTC, datetime, timedelta
 
@@ -2015,6 +2096,63 @@ def test_admin_can_retry_failed_workflow_job_for_current_blueprint(blueprint, en
     assert retried["last_error"] is None
     assert retried["dead_lettered_at"] is None
     assert client.post(f"/api/runtime/workflows/jobs/{job_id}/retry").status_code == 409
+
+
+def test_admin_workflow_job_list_redacts_common_secret_formats(blueprint, engine):
+    from runtime.workflows import WorkflowExecutor
+
+    apply_schema(engine, blueprint)
+    executor = WorkflowExecutor(blueprint, engine)
+    with engine.begin() as connection:
+        job_id = executor.queue.enqueue(
+            connection,
+            event="record.created",
+            entity="customer",
+            record={"id": 1, "name": "Ola"},
+            role="admin",
+            user_id="u-admin",
+            workflow_ids=["customer_created"],
+            blueprint_fingerprint=executor.fingerprint,
+        )
+    claimed = executor.queue.claim(worker_id="worker-a")
+    assert claimed is not None and claimed["id"] == job_id
+    sensitive_error = (
+        'Authorization: Bearer bearer-secret password="pass-secret" '
+        "api_key=key-secret token=plain-token sk-live-test-secret-value "
+        "https://user:uri-secret@example.test/path?token=query-secret"
+    )
+    assert executor.queue.fail_or_retry(
+        claimed, "worker-a", sensitive_error, retryable=False
+    ) == "failed"
+    client = TestClient(
+        create_app(
+            RuntimeConfig(
+                blueprint,
+                engine,
+                principal_dependency=lambda: RuntimePrincipal("admin", "u-admin"),
+                migrate_on_startup=False,
+            )
+        )
+    )
+
+    response = client.get("/api/runtime/workflows/jobs")
+
+    assert response.status_code == 200
+    assert response.json()[0]["last_error"] == (
+        "Authorization: [ukryto] password=[ukryto] api_key=[ukryto] "
+        "token=[ukryto] [ukryto] "
+        "https://[ukryto]@example.test/path?token=[ukryto]"
+    )
+    for secret in (
+        "bearer-secret",
+        "pass-secret",
+        "key-secret",
+        "plain-token",
+        "sk-live-test-secret-value",
+        "uri-secret",
+        "query-secret",
+    ):
+        assert secret not in response.text
 
 
 def test_non_admin_cannot_retry_workflow_jobs(blueprint, engine):

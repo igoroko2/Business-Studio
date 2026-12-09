@@ -25,6 +25,15 @@ interface ImportPreview {
   digest: string;
 }
 
+type DataTransferFormat = "csv" | "json" | "xlsx";
+
+const XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+function contentTypeForFormat(format: DataTransferFormat): string {
+  if (format === "xlsx") return XLSX_CONTENT_TYPE;
+  return format === "json" ? "application/json" : "text/csv";
+}
+
 interface DataTransferDialogProps {
   entities: Entity[];
   role: Role;
@@ -71,9 +80,9 @@ export function DataTransferDialog({
   const [entityName, setEntityName] = useState(allowedEntities[0]?.name ?? "");
   const entity = allowedEntities.find((item) => item.name === entityName);
   const capabilities = entity ? transferCapabilities(role, entity) : { canExport: false, canImport: false };
-  const [format, setFormat] = useState<"csv" | "json">("csv");
+  const [format, setFormat] = useState<DataTransferFormat>("csv");
   const [filename, setFilename] = useState("");
-  const [fileContent, setFileContent] = useState("");
+  const [fileContent, setFileContent] = useState<string | ArrayBuffer>("");
   const [columns, setColumns] = useState<string[]>([]);
   const [mapping, setMapping] = useState<Record<string, string>>({});
   const [preview, setPreview] = useState<ImportPreview | null>(null);
@@ -106,10 +115,29 @@ export function DataTransferDialog({
   async function selectFile(file?: File) {
     resetImport();
     if (!file) return;
+    setBusy(true);
     try {
       const nextFormat = importFileFormat(file.name, file.size);
-      const content = await file.text();
-      const sourceColumns = importColumns(content, nextFormat);
+      let content: string | ArrayBuffer;
+      let sourceColumns: string[];
+      if (nextFormat === "xlsx") {
+        content = await file.arrayBuffer();
+        const response = await fetch(
+          `/api/runtime/${encodeURIComponent(entity?.name ?? "")}/import/columns?format=xlsx`,
+          {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { ...getHeaders(), "Content-Type": XLSX_CONTENT_TYPE },
+            body: content,
+          },
+        );
+        if (!response.ok) throw await responseError(response);
+        const inspected = await response.json() as { columns: string[] };
+        sourceColumns = inspected.columns;
+      } else {
+        content = await file.text();
+        sourceColumns = importColumns(content, nextFormat);
+      }
       setFilename(file.name);
       setFormat(nextFormat);
       setFileContent(content);
@@ -117,10 +145,12 @@ export function DataTransferDialog({
       if (entity) setMapping(defaultImportMapping(sourceColumns, entity));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setBusy(false);
     }
   }
 
-  async function download(formatToDownload: "csv" | "json") {
+  async function download(formatToDownload: DataTransferFormat) {
     if (!entity) return;
     setBusy(true);
     setError(null);
@@ -165,7 +195,7 @@ export function DataTransferDialog({
         {
           method: "POST",
           credentials: "same-origin",
-          headers: { ...getHeaders(), "Content-Type": format === "csv" ? "text/csv" : "application/json" },
+          headers: { ...getHeaders(), "Content-Type": contentTypeForFormat(format) },
           body: fileContent,
         },
       );
@@ -191,7 +221,7 @@ export function DataTransferDialog({
         {
           method: "POST",
           credentials: "same-origin",
-          headers: { ...getHeaders(), "Content-Type": format === "csv" ? "text/csv" : "application/json" },
+          headers: { ...getHeaders(), "Content-Type": contentTypeForFormat(format) },
           body: fileContent,
         },
       );
@@ -250,6 +280,7 @@ export function DataTransferDialog({
                 <div className="bs-transfer-actions">
                   <button type="button" onClick={() => void download("csv")} disabled={busy}>Pobierz CSV</button>
                   <button type="button" onClick={() => void download("json")} disabled={busy}>Pobierz JSON</button>
+                  <button type="button" onClick={() => void download("xlsx")} disabled={busy}>Pobierz XLSX</button>
                 </div>
               </section>
             )}
@@ -261,12 +292,12 @@ export function DataTransferDialog({
                   <p>Import jest wyłączony, ponieważ licencja ustawiła aplikację w trybie tylko do odczytu.</p>
                 ) : (
                   <>
-                    <p>Obsługiwane pliki: CSV i JSON. XLSX będzie dostępny w kolejnym podetapie.</p>
+                    <p>Obsługiwane pliki: CSV, XLSX i JSON. XLSX importuje pierwszy arkusz, gdzie wiersz 1 zawiera nagłówki.</p>
                     <label className="bs-transfer-field">
-                      Plik CSV lub JSON
+                      Plik CSV, XLSX lub JSON
                       <input
                         type="file"
-                        accept=".csv,.json,text/csv,application/json"
+                        accept=".csv,.json,.xlsx,text/csv,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                         disabled={busy}
                         onChange={(event) => {
                           const input = event.currentTarget;

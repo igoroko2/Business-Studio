@@ -24,7 +24,9 @@ from runtime.data_transfer import (
     DataTransferError,
     export_csv,
     export_json,
+    export_xlsx,
     prepare_import,
+    source_columns,
 )
 from runtime.licensing import LicenseManager, LicenseVerificationError
 from runtime.modules import active_runtime_blueprint
@@ -95,6 +97,30 @@ MAX_MANUAL_WORKFLOW_BODY_BYTES = 32_768
 MAX_MANUAL_WORKFLOW_TEXT_LENGTH = 5_000
 MAX_IMPORT_BYTES = 2 * 1024 * 1024
 MAX_IMPORT_MAPPING_BYTES = 8 * 1024
+
+_WORKFLOW_ERROR_SECRET_PATTERNS = (
+    re.compile(r"(?i)\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/-]+=*"),
+    re.compile(r"\b(?:ghp_|github_pat_|gho_|ghu_|ghs_|ghr_|xox[baprs]-|sk-)[A-Za-z0-9_-]{8,}\b"),
+    re.compile(
+        r"(?i)(\b(?:password|passwd|secret|client[_-]?secret|secret[_-]?key|api[_-]?key|key|token|access[_-]?token|refresh[_-]?token|authorization)\b\s*[:=]\s*)(?:\"[^\"]*\"|'[^']*'|[^\s,;&]+)"
+    ),
+    re.compile(r"(?i)([?&](?:token|key|api_key|access_token|refresh_token|client_secret|password|secret)=)[^&\s]+"),
+    re.compile(r"(?i)(https?://)[^/@\s:]+:[^/@\s]+(@)"),
+)
+
+
+def _redact_workflow_job_error(value: str | None) -> str | None:
+    if value is None:
+        return None
+    result = value
+    for pattern in _WORKFLOW_ERROR_SECRET_PATTERNS:
+        def replace_secret(match: re.Match[str]) -> str:
+            prefix = match.group(1) if match.lastindex else ""
+            suffix = match.group(2) if match.lastindex and match.lastindex >= 2 else ""
+            return f"{prefix}[ukryto]{suffix}"
+
+        result = pattern.sub(replace_secret, result)
+    return result[:1_000]
 
 
 def _manual_workflow_parameters(raw: bytes, workflow: Workflow) -> dict[str, Any]:
@@ -258,7 +284,10 @@ def create_runtime_router(
             raise HTTPException(
                 status_code=403, detail="Kolejka workflow jest dostępna dla administratora."
             )
-        return workflows.queue.list_jobs(limit=limit)
+        return [
+            {**job, "last_error": _redact_workflow_job_error(job["last_error"])}
+            for job in workflows.queue.list_jobs(limit=limit)
+        ]
 
     @router.post("/workflows/jobs/{job_id}/retry")
     def retry_workflow_job(
@@ -333,7 +362,7 @@ def create_runtime_router(
     @router.get("/{entity}/export")
     def export_records(
         entity: str,
-        file_format: Literal["csv", "json"] = Query(default="csv", alias="format"),
+        file_format: Literal["csv", "json", "xlsx"] = Query(default="csv", alias="format"),
         active: RuntimePrincipal = principal,
     ) -> StreamingResponse:
         _entity_or_404(blueprint, entity)
@@ -375,9 +404,12 @@ def create_runtime_router(
         if file_format == "csv":
             content = export_csv(all_records(), entity_definition)
             media_type = "text/csv; charset=utf-8"
-        else:
+        elif file_format == "json":
             content = export_json(all_records(), entity_definition)
             media_type = "application/json"
+        else:
+            content = export_xlsx(all_records(), entity_definition)
+            media_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         return StreamingResponse(
             content,
             media_type=media_type,
@@ -420,7 +452,7 @@ def create_runtime_router(
     async def prepare_import_request(
         entity_name: str,
         request: Request,
-        file_format: Literal["csv", "json"],
+        file_format: Literal["csv", "json", "xlsx"],
         raw_mapping: str,
         active: RuntimePrincipal,
     ) -> dict[str, Any]:
@@ -436,7 +468,11 @@ def create_runtime_router(
         entity_definition = blueprint.entity(entity_name)
         assert entity_definition is not None
         content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-        expected_content_type = "text/csv" if file_format == "csv" else "application/json"
+        expected_content_type = {
+            "csv": "text/csv",
+            "json": "application/json",
+            "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        }[file_format]
         if content_type != expected_content_type:
             raise HTTPException(
                 status_code=415,
@@ -456,18 +492,44 @@ def create_runtime_router(
     async def preview_import(
         entity: str,
         request: Request,
-        file_format: Literal["csv", "json"] = Query(alias="format"),
+        file_format: Literal["csv", "json", "xlsx"] = Query(alias="format"),
         mapping: str = Query(min_length=2, max_length=MAX_IMPORT_MAPPING_BYTES),
         active: RuntimePrincipal = principal,
     ) -> dict[str, Any]:
         result = await prepare_import_request(entity, request, file_format, mapping, active)
         return {key: value for key, value in result.items() if key != "rows"}
 
+    @router.post("/{entity}/import/columns")
+    async def inspect_import_columns(
+        entity: str,
+        request: Request,
+        file_format: Literal["xlsx"] = Query(alias="format"),
+        active: RuntimePrincipal = principal,
+    ) -> dict[str, Any]:
+        _entity_or_404(blueprint, entity)
+        scope = _scope(blueprint, active, entity, Action.CREATE)
+        if scope is Scope.OWN and active.user_id is None:
+            raise HTTPException(
+                status_code=403,
+                detail="Uprawnienie own wymaga identyfikatora użytkownika.",
+            )
+        content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+        if content_type != "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":
+            raise HTTPException(
+                status_code=415,
+                detail="Dla XLSX wymagany jest poprawny Content-Type.",
+            )
+        try:
+            columns, rows = source_columns(await read_import_body(request), file_format)
+        except DataTransferError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        return {"columns": columns, "total_rows": len(rows)}
+
     @router.post("/{entity}/import/commit")
     async def commit_import(
         entity: str,
         request: Request,
-        file_format: Literal["csv", "json"] = Query(alias="format"),
+        file_format: Literal["csv", "json", "xlsx"] = Query(alias="format"),
         mapping: str = Query(min_length=2, max_length=MAX_IMPORT_MAPPING_BYTES),
         expected_digest: str = Query(min_length=64, max_length=64),
         trigger_workflows: bool = Query(default=False),
