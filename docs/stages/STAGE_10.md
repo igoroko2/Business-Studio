@@ -15,7 +15,7 @@ Gałąź `codex/stage-10-workflow-queue` dodaje kolejkę/outbox w bazie Runtime,
 - Payload jest przechowywany do wznowienia pracy, czyszczony po sukcesie; terminalne joby są usuwane po 30 dniach lub po przekroczeniu 10 000 wierszy. Aktywne joby nie są usuwane.
 - Admin API umożliwia odczyt ograniczonej listy jobów oraz jednorazowe ponowienie terminalnego `failed` zadania dla bieżącego Blueprintu. Historia wykonania workflow zawiera `job_id`.
 
-Rebase na `origin/main` po PR #62 automatycznie połączył zmiany kodu. Konflikty dokumentacji zostały ręcznie uzgodnione. Po rebase trzeba ponownie uruchomić pełną regresję. Wynik sprzed rebase: backend **342 passed, 6 skipped**, Ruff oraz diff check zaliczone; pominięte testy wymagają PostgreSQL przez `TEST_DATABASE_URL`.
+Rebase na `origin/main` po PR #62 automatycznie połączył zmiany kodu; konflikty dokumentacji zostały ręcznie uzgodnione. Pełna lokalna regresja po rebase: backend **353 passed, 6 skipped**, Ruff i `git diff --check` zaliczone. Pominięte testy wymagają PostgreSQL przez `TEST_DATABASE_URL`. GitHub CI jeszcze nie uruchomiono.
 
 Ograniczenia: brak UI monitorowania kolejki. Retry API nie rejestruje jeszcze oddzielnego audytu operatora; pełna tożsamość użytkownika zależy od SEC-02. Nie wykonano testów na fizycznym Raspberry Pi.
 
@@ -46,7 +46,7 @@ Kolejka 10.1 stanowi podstawę do schedulerów. Pozostaje obsłużyć strefy cza
 
 ## Kolejność dalszej pracy
 
-1. Dokończyć rebase 10.1, powtórzyć backend/Ruff i udostępnić gałąź do draft PR.
+1. Wypchnąć zaktualizowaną 10.1 i udostępnić gałąź do draft PR.
 2. Po aktualizacji 10.1 przebazować 10.2, zweryfikować i udostępnić do osobnego PR.
 3. Przechodzić kolejno przez Connection Manager, REST, webhooki i e-mail, uruchamiając testy i CI dla każdego PR.
 4. Dodać scheduler/monitoring oraz testy odporności i PostgreSQL.

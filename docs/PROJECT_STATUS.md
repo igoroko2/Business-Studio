@@ -4,7 +4,7 @@
 
 - **Stan na:** 2026-12-09.
 - **Etap:** 10 — Integrations Hub & Automation.
-- **Podetap:** 10.1 — trwała kolejka workflow. Gałąź jest przebazowywana na `origin/main` po PR #62; kod połączył się automatycznie, dokumentacja została uzgodniona, a końcowa regresja jest do powtórzenia.
+- **Podetap:** 10.1 — trwała kolejka workflow. Gałąź została przebazowana na `origin/main` po PR #62 i lokalna regresja po rebase przeszła: **353 passed, 6 skipped**, Ruff oraz diff check.
 - **`origin/main`:** `c84d1e2` (PR #62, import/eksport CSV/JSON). PR #59, #60, #61 i #62 są scalone.
 - **Etap 10.7:** CSV/JSON jest scalony. XLSX jest na osobnej gałęzi `codex/stage-10-xlsx-transfer`, jeden commit nad aktualnym `main`. Lokalna regresja: backend **344 passed, 6 skipped**, Vitest **260 passed**, wszystkie cztery kontrole TypeScript, oba buildy produkcyjne, Ruff i `pip check` zaliczone. GitHub CI jeszcze nie uruchomiono.
 - **Pozostałe gałęzie etapu 10:** rejestr integracji, Connection Manager, REST, webhooki i e-mail pozostają poza `main`; kolejność i nakładanie zmian opisuje `docs/stages/STAGE_10.md`.
