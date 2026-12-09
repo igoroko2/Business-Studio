@@ -36,17 +36,13 @@ import {
   type PortableTemplatePackage,
   type TemplatePackageExportResponse,
 } from "./templates";
-<<<<<<< codex/stage-9-module-lifecycle
 import {
   configureModule as configureModuleInProject,
   installModule as installModuleToProject,
   upgradeModule as upgradeModuleInProject,
   type ModuleInstallConfiguration,
 } from "./modules";
-=======
-import { installModule as installModuleToProject, type ModuleInstallConfiguration } from "./modules";
 import { ReleasePanel } from "./ReleasePanel";
->>>>>>> codex/stage-9-template-import-export
 import { PropertiesPanel } from "./PropertiesPanel";
 import { ProjectHistoryDialog } from "./ProjectHistoryDialog";
 import { CommandPalette } from "./CommandPalette";
