@@ -4,7 +4,7 @@
 
 - **Stan na:** 2026-12-10.
 - **Etap:** 11 — Business Intelligence & Reporting (w toku; bez deklarowania ukończenia Etapu 10).
-- **Podetap:** 11.4b — globalny zakres dat dla tabel Runtime. [PR #89](https://github.com/igoroko2/Business-Studio/pull/89) jest draftem ułożonym na PR #88; pierwsza runda CI przeszła 5/5 na commicie `48638d9`. Kolejność scalania: #88, następnie #89.
+- **Podetap:** 11.4b — globalny zakres dat dla tabel Runtime. [PR #89](https://github.com/igoroko2/Business-Studio/pull/89) jest gotowy do przeglądu, ułożony na PR #88; wszystkie **5/5** kontroli przeszły na najnowszym commicie `42a38a1`. Kolejność scalania: #88, następnie #89.
 - **`origin/main`:** `44335ad` po scaleniu PR #87; PR #84–#87 są scalone do `main`.
 - **PR #75–#78:** scalone kolejno do gałęzi bazowych stosu; później promowane do `main` przez PR #79–#82.
 - **PR #79–#82:** scalone kolejno do `main` (REST Connector, REST Runtime, Webhooks, Email), każdy z GitHub Actions **5/5**.
