@@ -2,22 +2,25 @@
 
 from __future__ import annotations
 
+import json
 import re
 from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from sqlalchemy import String, cast, delete, func, insert, or_, select, update
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import Engine
 
 from core.blueprint import Action, Blueprint, Entity, EntityField, FieldType, Scope
+from core.tags import normalize_tags
 from runtime.permissions import (
     PermissionDenied,
     RuntimePrincipal,
     assert_record_owner,
     authorize,
 )
-from runtime.schema import build_metadata
+from runtime.schema import RECORD_AUDIT_TABLE, build_metadata
 
 
 class RecordValidationError(ValueError):
@@ -39,6 +42,49 @@ INTEGER_MAX = 2**31 - 1
 DECIMAL_MAX_ABS = Decimal(10) ** 14  # Numeric(18, 4): 14 cyfr przed przecinkiem
 
 PATTERN_MATCH_MAX_LENGTH = 1000
+MAX_AUDIT_SNAPSHOT_BYTES = 64 * 1024
+
+
+def _json_default(value: Any) -> str:
+    if isinstance(value, date | datetime):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        return format(value, "f")
+    raise TypeError(f"Nieobsługiwany typ wartości audytu: {type(value).__name__}")
+
+
+def _json_values(values: dict[str, Any]) -> dict[str, Any]:
+    return json.loads(json.dumps(values, ensure_ascii=False, default=_json_default))
+
+
+def _bounded_snapshots(
+    before: dict[str, Any], after: dict[str, Any]
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None, bool]:
+    before_json = json.dumps(before, ensure_ascii=False, separators=(",", ":"))
+    after_json = json.dumps(after, ensure_ascii=False, separators=(",", ":"))
+    if len((before_json + after_json).encode("utf-8")) > MAX_AUDIT_SNAPSHOT_BYTES:
+        return None, None, False
+    return before, after, True
+
+
+def _tag_membership_condition(column: Any, tag: str, dialect_name: str) -> Any:
+    """Match one complete tag in a JSON array, using the active database dialect."""
+    if dialect_name == "sqlite":
+        values = func.json_each(column).table_valued("value").alias("tag_values")
+    elif dialect_name == "postgresql":
+        values = func.jsonb_array_elements_text(cast(column, JSONB)).table_valued(
+            "value"
+        ).alias("tag_values")
+    else:
+        raise RecordValidationError("Filtrowanie pól tagów nie jest obsługiwane przez tę bazę.")
+
+    return (
+        select(1)
+        .select_from(values)
+        .where(func.lower(values.c.value) == tag.lower())
+        .correlate(column.table)
+        .exists()
+    )
 
 
 def _validate_value(field: EntityField, value: Any) -> Any:
@@ -46,6 +92,12 @@ def _validate_value(field: EntityField, value: Any) -> Any:
         if field.required:
             raise RecordValidationError(f"Pole {field.name!r} jest wymagane.")
         return None
+
+    if field.type is FieldType.TAGS:
+        try:
+            return normalize_tags(value, required=field.required)
+        except ValueError as error:
+            raise RecordValidationError(f"Pole {field.name!r}: {error}.") from error
 
     match field.type:
         case FieldType.TEXT | FieldType.LONG_TEXT | FieldType.EMAIL | FieldType.PHONE:
@@ -179,6 +231,45 @@ class RecordStore:
             raise KeyError(entity_name)
         return entity
 
+    @staticmethod
+    def _audit_values(entity: Entity, row: dict[str, Any]) -> dict[str, Any]:
+        return _json_values(
+            {field.name: row.get(field.name) for field in entity.fields if field.name in row}
+        )
+
+    @staticmethod
+    def _write_audit(
+        connection: Any,
+        *,
+        entity_name: str,
+        record_id: int,
+        event: str,
+        principal: RuntimePrincipal,
+        record_owner_id: str | None,
+        occurred_at: datetime,
+        changed_fields: list[str],
+        before_values: dict[str, Any],
+        after_values: dict[str, Any],
+    ) -> None:
+        before_snapshot, after_snapshot, complete = _bounded_snapshots(
+            before_values, after_values
+        )
+        connection.execute(
+            insert(RECORD_AUDIT_TABLE).values(
+                entity_name=entity_name,
+                record_id=record_id,
+                event=event,
+                actor_user_id=principal.user_id,
+                actor_role=principal.role,
+                record_owner_id=record_owner_id,
+                occurred_at=occurred_at,
+                changed_fields=changed_fields,
+                before_values=before_snapshot,
+                after_values=after_snapshot,
+                snapshot_complete=complete,
+            )
+        )
+
     def _relation_target_visible(
         self, target: str, record_id: int, principal: RuntimePrincipal
     ) -> bool:
@@ -301,7 +392,19 @@ class RecordStore:
             if field is None:
                 raise RecordValidationError("Filtr zawiera niedozwolone pole.")
             column = table.c[filter_field]
-            if filter_operator == "contains":
+            if field.type is FieldType.TAGS:
+                if filter_operator != "contains":
+                    raise RecordValidationError(
+                        "Filtrowanie tagów wymaga warunku „Zawiera dokładny tag”."
+                    )
+                try:
+                    tag = normalize_tags([filter_value.strip()])[0]
+                except ValueError as error:
+                    raise RecordValidationError(f"Nieprawidłowy tag filtra: {error}.") from error
+                conditions.append(
+                    _tag_membership_condition(column, tag, self.engine.dialect.name)
+                )
+            elif filter_operator == "contains":
                 conditions.append(
                     cast(column, String).ilike(_like_pattern(filter_value.strip()), escape="\\")
                 )
@@ -323,8 +426,13 @@ class RecordStore:
                     conditions.append(func.lower(column) == filter_value.strip().lower())
                     value = None
                 else:
+                    raw_value: Any = filter_value.strip()
+                    if field.type in {FieldType.INTEGER, FieldType.RELATION} and re.fullmatch(
+                        r"[+-]?[0-9]+", raw_value
+                    ):
+                        raw_value = int(raw_value)
                     value = validate_record(
-                        entity, {filter_field: filter_value.strip()}, partial=True
+                        entity, {filter_field: raw_value}, partial=True
                     )[filter_field]
                 if value is not None:
                     conditions.append(column == value)
@@ -333,7 +441,9 @@ class RecordStore:
 
         if sort_order not in {"asc", "desc"}:
             raise RecordValidationError("Niedozwolony kierunek sortowania.")
-        if sort_field is not None and sort_field not in fields:
+        if sort_field is not None and (
+            sort_field not in fields or fields[sort_field].type is FieldType.TAGS
+        ):
             raise RecordValidationError("Sortowanie zawiera niedozwolone pole.")
 
         ordering = table.c[sort_field] if sort_field else table.c.id
@@ -385,7 +495,22 @@ class RecordStore:
             result = connection.execute(insert(table).values(**values))
             record_id = result.inserted_primary_key[0]
             row = connection.execute(select(table).where(table.c.id == record_id)).mappings().one()
-        return dict(row)
+            record = dict(row)
+            entity = self._entity(entity_name)
+            after_values = self._audit_values(entity, record)
+            self._write_audit(
+                connection,
+                entity_name=entity_name,
+                record_id=record_id,
+                event="created",
+                principal=principal,
+                record_owner_id=record.get("created_by"),
+                occurred_at=now,
+                changed_fields=sorted(after_values),
+                before_values={},
+                after_values=after_values,
+            )
+        return record
 
     def update(
         self,
@@ -400,16 +525,42 @@ class RecordStore:
             return self.get(entity_name, record_id, principal, scope)
         table = self.metadata.tables[entity_name]
         statement = update(table).where(table.c.id == record_id)
+        lookup = select(table).where(table.c.id == record_id)
         if scope is Scope.OWN:
             assert_record_owner(principal, scope, principal.user_id)
             statement = statement.where(table.c.created_by == principal.user_id)
+            lookup = lookup.where(table.c.created_by == principal.user_id)
         values["updated_at"] = datetime.now(UTC)
         with self.engine.begin() as connection:
+            old_row = connection.execute(lookup.with_for_update()).mappings().first()
+            if old_row is None:
+                raise RecordNotFound(record_id)
             result = connection.execute(statement.values(**values))
             if result.rowcount == 0:
                 raise RecordNotFound(record_id)
             row = connection.execute(select(table).where(table.c.id == record_id)).mappings().one()
-        return dict(row)
+            record = dict(row)
+            entity = self._entity(entity_name)
+            old_values = self._audit_values(entity, dict(old_row))
+            new_values = self._audit_values(entity, record)
+            changed_fields = sorted(
+                field_name
+                for field_name in old_values.keys() | new_values.keys()
+                if old_values.get(field_name) != new_values.get(field_name)
+            )
+            self._write_audit(
+                connection,
+                entity_name=entity_name,
+                record_id=record_id,
+                event="updated",
+                principal=principal,
+                record_owner_id=record.get("created_by"),
+                occurred_at=record["updated_at"],
+                changed_fields=changed_fields,
+                before_values={name: old_values.get(name) for name in changed_fields},
+                after_values={name: new_values.get(name) for name in changed_fields},
+            )
+        return record
 
     def delete(
         self,
@@ -421,13 +572,72 @@ class RecordStore:
         self._entity(entity_name)
         table = self.metadata.tables[entity_name]
         statement = delete(table).where(table.c.id == record_id)
+        lookup = select(table).where(table.c.id == record_id)
         if scope is Scope.OWN:
             assert_record_owner(principal, scope, principal.user_id)
             statement = statement.where(table.c.created_by == principal.user_id)
+            lookup = lookup.where(table.c.created_by == principal.user_id)
         with self.engine.begin() as connection:
+            row = connection.execute(lookup.with_for_update()).mappings().first()
+            if row is None:
+                raise RecordNotFound(record_id)
             result = connection.execute(statement)
-        if result.rowcount == 0:
-            raise RecordNotFound(record_id)
+            if result.rowcount == 0:
+                raise RecordNotFound(record_id)
+            record = dict(row)
+            entity = self._entity(entity_name)
+            before_values = self._audit_values(entity, record)
+            self._write_audit(
+                connection,
+                entity_name=entity_name,
+                record_id=record_id,
+                event="deleted",
+                principal=principal,
+                record_owner_id=record.get("created_by"),
+                occurred_at=datetime.now(UTC),
+                changed_fields=sorted(before_values),
+                before_values=before_values,
+                after_values={},
+            )
+
+    def history(
+        self,
+        entity_name: str,
+        record_id: int,
+        principal: RuntimePrincipal,
+        scope: Scope,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[list[dict[str, Any]], int]:
+        """Returns a bounded, permission-scoped history, including deleted records."""
+        self._entity(entity_name)
+        if not 1 <= limit <= 100 or not 0 <= offset <= 5000:
+            raise RecordValidationError("Zakres historii zmian jest nieprawidłowy.")
+        conditions = [
+            RECORD_AUDIT_TABLE.c.entity_name == entity_name,
+            RECORD_AUDIT_TABLE.c.record_id == record_id,
+        ]
+        if scope is Scope.OWN:
+            assert_record_owner(principal, scope, principal.user_id)
+            conditions.append(RECORD_AUDIT_TABLE.c.record_owner_id == principal.user_id)
+        statement = (
+            select(RECORD_AUDIT_TABLE)
+            .where(*conditions)
+            .order_by(RECORD_AUDIT_TABLE.c.occurred_at.desc(), RECORD_AUDIT_TABLE.c.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        count_statement = (
+            select(func.count()).select_from(RECORD_AUDIT_TABLE).where(*conditions)
+        )
+        with self.engine.connect() as connection:
+            total = connection.execute(count_statement).scalar_one()
+            rows = connection.execute(statement).mappings().all()
+        return [
+            {key: value for key, value in row.items() if key != "record_owner_id"}
+            for row in rows
+        ], total
 
 
 def _like_pattern(value: str) -> str:

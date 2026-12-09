@@ -93,8 +93,33 @@ button:disabled { opacity: .6; cursor: default; }
 .bs-table-row-editor-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; }
 .bs-table-row-editor-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 12px; }
 .bs-table-row-editor-actions button[type="submit"] { color: var(--app-primary-foreground, #fff); background: var(--app-primary, #4f46e5); border-color: var(--app-primary, #4f46e5); }
+.bs-record-history { margin-top: 16px; padding: 14px; color: var(--app-text, #172033); background: var(--app-surface, #fff); border: 1px solid var(--app-border, #dbe3ee); border-radius: var(--app-radius, 8px); }
+.bs-record-history > header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.bs-record-history h3, .bs-record-history p { margin: 0 0 6px; }
+.bs-record-history > header p, .bs-record-history-list > li > p { color: var(--app-muted, #64748b); font-size: 13px; }
+.bs-record-history-list { display: grid; gap: 10px; margin: 12px 0; padding-left: 22px; }
+.bs-record-history-list > li { padding: 10px; border: 1px solid var(--app-border, #dbe3ee); border-radius: 6px; }
+.bs-record-history-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+.bs-record-history-heading time { color: var(--app-muted, #64748b); font-size: 12px; }
+.bs-record-history details { margin-top: 8px; }
+.bs-record-history dl { display: grid; gap: 8px; margin: 8px 0 0; }
+.bs-record-history dl > div { display: grid; grid-template-columns: minmax(100px, 180px) minmax(0, 1fr); gap: 8px; }
+.bs-record-history dt { font-weight: 600; }
+.bs-record-history dd { min-width: 0; margin: 0; }
+.bs-record-history pre { max-height: 160px; overflow: auto; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.bs-record-history-pagination { display: flex; justify-content: flex-end; align-items: center; gap: 10px; }
+.bs-record-history-pagination span { color: var(--app-muted, #64748b); font-size: 12px; }
+.runtime-app .bs-record-history button { color: var(--app-text, #172033); background: var(--app-surface, #fff); border-color: var(--app-border, #cbd5e1); }
 .bs-form { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; max-width: 640px; }
 .bs-field { display: flex; flex-direction: column; gap: 4px; width: 100%; }
+.bs-tags-field > span { font-weight: 500; }
+.bs-tags-control { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.bs-tags-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.bs-tags-list li { display: inline-flex; align-items: center; gap: 6px; padding: 3px 6px 3px 10px; border: 1px solid var(--app-border, #cbd5e1); border-radius: 999px; background: var(--app-surface, #fff); }
+.bs-tags-list button, .bs-tags-add button { min-height: 32px; }
+.bs-tags-empty { margin: 0; color: var(--app-muted, #64748b); }
+.bs-tags-add { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }
+.bs-tags-add input { min-height: 36px; min-width: 180px; padding: 6px 9px; color: var(--app-text, #172033); background: var(--app-surface, #fff); border: 1px solid var(--app-border, #cbd5e1); border-radius: var(--app-radius, 8px); }
 .bs-field input, .bs-field textarea, .bs-field select { min-height: 36px; padding: 6px 9px; color: var(--app-text, #172033); background: var(--app-surface, #fff); border: 1px solid var(--app-border, #cbd5e1); border-radius: var(--app-radius, 8px); }
 .bs-field textarea { min-height: 90px; }
 .bs-workflow-parameters { display: grid; gap: 10px; max-width: 480px; margin-top: 10px; padding: 14px; background: var(--app-surface, #fff); border: 1px solid var(--app-border, #dbe3ee); border-radius: var(--app-radius, 8px); }
@@ -132,6 +157,8 @@ button:disabled { opacity: .6; cursor: default; }
 .bs-chart-legend-swatch { width: 10px; height: 10px; border-radius: 50%; }
 .bs-chart-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 @media (max-width: 480px) {
+  .bs-record-history > header { flex-direction: column; }
+  .bs-record-history dl > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .bs-chart-pie-layout { grid-template-columns: minmax(0, 1fr); }
   .bs-chart-pie-svg { width: min(100%, 180px); margin: 0 auto; }
 }

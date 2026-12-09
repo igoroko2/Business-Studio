@@ -19,7 +19,8 @@ export type FieldType =
   | "email"
   | "phone"
   | "enum"
-  | "relation";
+  | "relation"
+  | "tags";
 
 export interface EntityField {
   name: string;
@@ -27,7 +28,7 @@ export interface EntityField {
   type: FieldType;
   required?: boolean;
   unique?: boolean;
-  default?: string | number | boolean | null;
+  default?: string | number | boolean | string[] | null;
   max_length?: number | null;
   min?: number | null;
   max?: number | null;

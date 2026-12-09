@@ -32,6 +32,16 @@ export function tableFilterConfig(
   return { filterOperator: operator, filterValue: String(configuredValue ?? "") };
 }
 
+/** A required interactive relation filter must never fall back to an unfiltered list. */
+export function requiredRelationFilterIsMissing(
+  field: EntityField | undefined,
+  interactive: boolean,
+  required: boolean,
+  selectedValue: string,
+): boolean {
+  return required && interactive && field?.type === "relation" && !selectedValue.trim();
+}
+
 export interface TableQuery extends TableQueryConfig {
   search: string;
   limit: number;
@@ -40,6 +50,23 @@ export interface TableQuery extends TableQueryConfig {
 
 export interface DataPage {
   records: DataRecord[];
+  total: number;
+}
+
+export interface RecordHistoryEntry {
+  id: number;
+  event: "created" | "updated" | "deleted";
+  actor_user_id: string | null;
+  actor_role: string;
+  occurred_at: string;
+  changed_fields: string[];
+  before_values: Record<string, unknown> | null;
+  after_values: Record<string, unknown> | null;
+  snapshot_complete: boolean;
+}
+
+export interface RecordHistoryPage {
+  entries: RecordHistoryEntry[];
   total: number;
 }
 
@@ -178,6 +205,8 @@ function sampleValue(field: EntityField, row: number): unknown {
       return `+48 600 000 00${row + 1}`;
     case "enum":
       return field.options?.[row % (field.options.length || 1)] ?? "";
+    case "tags":
+      return row === 0 ? ["Nowy klient"] : ["Aktywny", `Segment ${row}`];
     case "relation":
       return row + 1;
     case "long_text":

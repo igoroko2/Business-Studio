@@ -4,7 +4,7 @@
 dla Codex. Ten dokument opisuje wymagania docelowe, a nie stan obecny. Stan ustaleń:
 `docs/audit/FINDINGS_REGISTER.md`.
 
-Żadne z poniższych wymagań nie zostało jeszcze zaimplementowane ani zweryfikowane testami.
+Poniższe wymagania SEC-02 nie są zaimplementowane ani zweryfikowane jako kompletna funkcja. Runtime ma bazową historię CRUD z Etapu 9.8, lecz nie zapewnia indywidualnej identyfikacji osób, odporności dziennika na modyfikację ani pełnego modelu sesji/tokenów opisanego poniżej.
 
 ## SEC-02 — uwierzytelnianie i autoryzacja użytkowników Runtime
 

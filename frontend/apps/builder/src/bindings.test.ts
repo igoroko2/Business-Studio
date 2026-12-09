@@ -13,6 +13,7 @@ const entity: Entity = {
     { name: "opiekun", label: "Opiekun", type: "relation", target: "uzytkownik" },
     { name: "notatki", label: "Notatki", type: "long_text" },
     { name: "aktywny", label: "Aktywny", type: "boolean" },
+    { name: "tagi", label: "Tagi", type: "tags" },
   ],
 };
 
@@ -90,6 +91,12 @@ describe("powiązania danych", () => {
       filter_value: "",
       filter_interactive: true,
     });
+    expect(tableFilterFieldDefaults(entity.fields[6])).toEqual({
+      filter_field: "tagi",
+      filter_operator: "contains",
+      filter_value: "",
+      filter_interactive: false,
+    });
     expect(tableFilterFieldDefaults(undefined)).toEqual({
       filter_field: undefined,
       filter_operator: "contains",
@@ -101,6 +108,7 @@ describe("powiązania danych", () => {
   it("pozwala używać contains dla pól tekstowych", () => {
     expect(tableFilterSupportsContains(entity.fields[0])).toBe(true);
     expect(tableFilterSupportsContains(entity.fields[2])).toBe(false);
+    expect(tableFilterSupportsContains(entity.fields[6])).toBe(true);
     expect(tableFilterSupportsContains(undefined)).toBe(true);
   });
 });

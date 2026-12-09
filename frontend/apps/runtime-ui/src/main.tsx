@@ -310,6 +310,7 @@ function RuntimeApp() {
                 onSubmit: submit,
                 onUpdate: updateRecord,
                 onDelete: deleteRecord,
+                onHistory: data.history,
                 onAction: runManualWorkflow,
               }}
             />

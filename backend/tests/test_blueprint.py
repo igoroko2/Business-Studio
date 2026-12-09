@@ -139,6 +139,53 @@ def test_catalog_contains_core_components():
         assert catalog.get(ctype) is not None, ctype
 
 
+def test_tags_are_allowed_as_table_filter_but_not_sort_fields(doc):
+    entity = doc["entities"][0]
+    entity["fields"].append({"name": "tags", "label": "Tagi", "type": "tags"})
+    table = next(
+        node
+        for page in doc["pages"]
+        for node in _walk_nodes(page["root"])
+        if node["type"] == "table" and node["props"].get("entity") == entity["name"]
+    )
+
+    table["props"]["filter_field"] = "tags"
+    table["props"]["filter_operator"] = "contains"
+    assert not errors(load_document(doc).problems)
+
+    table["props"]["filter_operator"] = "equals"
+    result = load_document(doc)
+    assert any(
+        problem.where.endswith(".filter_operator") and "tagów" in problem.message
+        for problem in errors(result.problems)
+    )
+
+    table["props"].pop("filter_operator")
+    table["props"]["sort_field"] = "tags"
+    result = load_document(doc)
+    assert any(
+        problem.where.endswith(".sort_field") and "tagów" in problem.message
+        for problem in errors(result.problems)
+    )
+
+
+def test_tags_defaults_and_uniqueness_are_validated(doc):
+    field = {"name": "tags", "label": "Tagi", "type": "tags"}
+    doc["entities"][0]["fields"].append({**field, "default": [" VIP ", "vip"]})
+    result = load_document(doc)
+    assert any("powtórzony tag" in problem.message for problem in errors(result.problems))
+
+    doc["entities"][0]["fields"][-1] = {**field, "unique": True}
+    result = load_document(doc)
+    assert any("unique" in problem.message for problem in errors(result.problems))
+
+
+def _walk_nodes(node: dict):
+    yield node
+    for child in node.get("children", []):
+        yield from _walk_nodes(child)
+
+
 def test_catalog_rejects_duplicate_component():
     raw = {
         "catalog_version": 1,
@@ -318,6 +365,21 @@ def test_interactive_table_filter_rejects_non_relation_fields(doc):
     table = doc["pages"][1]["root"]["children"][0]
     table["props"].update({"filter_field": "nazwa", "filter_interactive": True})
     assert any("Interaktywny filtr wymaga pola relacji" in message for message in messages(doc))
+
+
+def test_required_interactive_relation_filter_is_valid(doc):
+    table = doc["pages"][2]["root"]["children"][0]
+    table["props"].update(
+        {"filter_field": "klient", "filter_interactive": True, "filter_required": True}
+    )
+    result = load_document(doc)
+    assert result.ok, errors(result.problems)
+
+
+def test_required_table_filter_requires_interactive_relation_filter(doc):
+    table = doc["pages"][1]["root"]["children"][0]
+    table["props"]["filter_required"] = True
+    assert any("Wymagany wybór rekordu wymaga" in message for message in messages(doc))
 
 
 def test_enum_prop_out_of_range(doc):

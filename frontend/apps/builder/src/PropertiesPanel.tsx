@@ -347,6 +347,14 @@ function PropEditor({
 
   if (node.type === "table" && name === "filter_value") {
     const field = componentFieldOptions(blueprint, node).find((candidate) => candidate.name === node.props?.filter_field);
+    if (field?.type === "tags") {
+      return (
+        <div className="bs-prop" role="status">
+          <span>{def.label}</span>
+          <small>Filtrowanie po liście tagów nie jest jeszcze obsługiwane.</small>
+        </div>
+      );
+    }
     if (field?.type === "relation" && node.props?.filter_interactive === true) {
       return (
         <div className="bs-prop" role="status">
@@ -381,18 +389,23 @@ function PropEditor({
   if (node.type === "table" && name === "filter_operator") {
     const field = componentFieldOptions(blueprint, node).find((candidate) => candidate.name === node.props?.filter_field);
     const supportsContains = tableFilterSupportsContains(field);
+    const tagMembershipFilter = field?.type === "tags";
     const current = String(shownValue ?? "contains");
-    const invalidForField = !supportsContains && current === "contains";
+    const invalidForField = tagMembershipFilter
+      ? current !== "contains"
+      : !supportsContains && current === "contains";
     return (
       <label htmlFor={id} className="bs-prop">
         <span>{def.label}</span>
         <select id={id} value={current} onChange={(event) => onChange(name, event.target.value)}>
           {supportsContains
-            ? <option value="contains">Zawiera</option>
+            ? <option value="contains">{tagMembershipFilter ? "Zawiera dokładny tag" : "Zawiera"}</option>
             : invalidForField && <option value="contains" disabled>Zawiera · nieobsługiwane dla tego pola</option>}
-          <option value="equals">Równa się</option>
+          {!tagMembershipFilter && <option value="equals">Równa się</option>}
         </select>
-        {invalidForField && <small role="status">To pole wymaga warunku „Równa się”. Zmień warunek, aby filtr działał zgodnie z typem danych.</small>}
+        {invalidForField && <small role="status">{tagMembershipFilter
+          ? "Pole tagów wymaga warunku „Zawiera dokładny tag”."
+          : "To pole wymaga warunku „Równa się”. Zmień warunek, aby filtr działał zgodnie z typem danych."}</small>}
       </label>
     );
   }
@@ -928,6 +941,7 @@ export function PropertiesPanel({
           field.name === node.props?.filter_field && field.type === "relation",
         )
       )) &&
+      (name !== "filter_required" || (node.type === "table" && node.props?.filter_interactive === true)) &&
       !(node.type === "stat" && workflowOutputBinding && (name === "aggregate" || name === "value_field")) &&
       !(node.type === "stat" && name === "value_field" && (node.props?.aggregate ?? "count") === "count"),
   );

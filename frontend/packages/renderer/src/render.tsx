@@ -9,11 +9,12 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 import type { Entity, EntityField, ResponsiveLayout, ViewNode, Workflow, WorkflowOutputValue, WorkflowParameter, WorkflowRecordCollectionValue } from "./blueprint";
-import { aggregate, buildRelationLookupRequests, groupAggregate, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, tableFilterConfig, type Aggregate, type DataPage, type DataRecord, type DataSource } from "./data";
-import { mergeUntouchedFormValues, resolveFormWorkflowDefaults, resolveWorkflowFormInputs, type WorkflowInputBindings } from "./formBindings";
+import { aggregate, buildRelationLookupRequests, groupAggregate, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, tableFilterConfig, type Aggregate, type DataPage, type DataRecord, type DataSource, type RecordHistoryPage } from "./data";
+import { initialFormFieldValue, mergeUntouchedFormValues, resolveFormWorkflowDefaults, resolveWorkflowFormInputs, type WorkflowInputBindings } from "./formBindings";
 
 const EMPTY_COLUMNS: string[] = [];
 const EMPTY_RECORDS: DataRecord[] = [];
+const EMPTY_TAGS: string[] = [];
 
 export interface RenderContext {
   data: DataSource;
@@ -30,6 +31,7 @@ export interface RenderContext {
   mode?: "builder" | "runtime";
   onUpdate?: (entity: string, recordId: number | string, values: Record<string, unknown>) => void | Promise<void>;
   onDelete?: (entity: string, recordId: number | string) => void | Promise<void>;
+  onHistory?: (entity: string, recordId: number | string, limit: number, offset: number, signal?: AbortSignal) => Promise<RecordHistoryPage>;
   selectedId?: string;
   selectedIds?: string[];
   snapToGrid?: boolean;
@@ -242,12 +244,18 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   const [serverError, setServerError] = useState<string | null>(null);
   const [sortOverride, setSortOverride] = useState<{ field: string; order: "asc" | "desc" } | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [historyRecord, setHistoryRecord] = useState<DataRecord | null>(null);
+  const [historyPage, setHistoryPage] = useState<RecordHistoryPage | null>(null);
+  const [historyOffset, setHistoryOffset] = useState(0);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
   const [debouncedSearch, setDebouncedSearch] = useState(search);
   const searchable = prop(node, "searchable", true);
   const filterField = prop<string | undefined>(node, "filter_field", undefined);
   const filterOperator = prop<"contains" | "equals">(node, "filter_operator", "contains");
   const filterValue = prop(node, "filter_value", "");
   const filterInteractive = prop<boolean>(node, "filter_interactive", false);
+  const filterRequired = prop<boolean>(node, "filter_required", false);
   const entityDefinition = ctx.entities.find((item) => item.name === entity);
   const filterFieldDefinition = entityDefinition?.fields.find((field) => field.name === filterField);
   const relationFilterField = filterInteractive && filterFieldDefinition?.type === "relation" && filterFieldDefinition.target
@@ -287,6 +295,12 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
     Boolean(relationFilterField),
     relationFilterValue,
   );
+  const requiredFilterMissing = requiredRelationFilterIsMissing(
+    filterFieldDefinition,
+    Boolean(relationFilterField),
+    filterRequired,
+    relationFilterValue,
+  );
   const configuredSortField = prop<string | undefined>(node, "sort_field", undefined);
   const configuredSortOrder = prop<"asc" | "desc">(node, "sort_order", "asc");
   const sortField = sortOverride?.field ?? configuredSortField;
@@ -309,6 +323,12 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   useEffect(() => {
     if (!queryPage) {
       setServerPage(null);
+      setServerLoading(false);
+      setServerError(null);
+      return;
+    }
+    if (requiredFilterMissing) {
+      setServerPage({ records: [], total: 0 });
       setServerLoading(false);
       setServerError(null);
       return;
@@ -346,6 +366,7 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
     entity,
     columns,
     filterField,
+    requiredFilterMissing,
     activeFilter.filterOperator,
     activeFilter.filterValue,
     sortField,
@@ -356,18 +377,18 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
     pageSize,
   ]);
 
-  const filtered = queryPage ? [] : queryTableRecords(sourceRecords, {
+  const filtered = queryPage || requiredFilterMissing ? [] : queryTableRecords(sourceRecords, {
     columns,
     filterField,
     ...activeFilter,
     sortField,
     sortOrder,
   }, searchable ? search : "");
-  const total = queryPage ? (serverPage?.total ?? 0) : filtered.length;
+  const total = requiredFilterMissing ? 0 : queryPage ? (serverPage?.total ?? 0) : filtered.length;
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const activePage = Math.min(page, pageCount - 1);
   const rows = queryPage ? (serverPage?.records ?? EMPTY_RECORDS) : filtered.slice(activePage * pageSize, (activePage + 1) * pageSize);
-  const hasRowActions = !workflowOutputSource && ctx.mode === "runtime" && Boolean(ctx.onUpdate || ctx.onDelete);
+  const hasRowActions = !workflowOutputSource && ctx.mode === "runtime" && Boolean(ctx.onUpdate || ctx.onDelete || ctx.onHistory);
   const relationColumns = columns.filter((column) =>
     entityDefinition?.fields.some((field) => field.name === column && field.type === "relation"),
   );
@@ -427,6 +448,36 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
     : undefined;
   const firstResult = total === 0 ? 0 : activePage * pageSize + 1;
   const lastResult = Math.min((activePage + 1) * pageSize, total);
+  const historyPageSize = 20;
+
+  useEffect(() => {
+    if (!historyRecord || !ctx.onHistory) {
+      setHistoryPage(null);
+      setHistoryLoading(false);
+      setHistoryError(null);
+      return;
+    }
+    let active = true;
+    const controller = new AbortController();
+    setHistoryLoading(true);
+    setHistoryPage(null);
+    setHistoryError(null);
+    void ctx.onHistory(entity, historyRecord.id, historyPageSize, historyOffset, controller.signal)
+      .then((result) => {
+        if (active) setHistoryPage(result);
+      })
+      .catch((reason: unknown) => {
+        if (active) setHistoryError(reason instanceof Error ? reason.message : String(reason));
+      })
+      .finally(() => {
+        if (active) setHistoryLoading(false);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [ctx.onHistory, entity, historyRecord?.id, historyOffset]);
+
   const resultSummary = queryPage && serverLoading && !serverPage
     ? "Ładowanie wyników…"
     : workflowOutputSource && !workflowCollection
@@ -440,7 +491,9 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
     setEditingId(null);
     setPage(0);
   }
-  const emptyMessage = serverError
+  const emptyMessage = requiredFilterMissing
+    ? `Wybierz ${relationFilterField?.label.toLocaleLowerCase("pl-PL") ?? "powiązany rekord"}, aby zobaczyć wyniki.`
+    : serverError
     ? "Nie udało się wczytać rekordów."
     : queryPage && serverLoading && !serverPage
       ? "Ładowanie rekordów…"
@@ -472,7 +525,7 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
             records={ctx.mode === "runtime" ? EMPTY_RECORDS : ctx.data.list(relationFilterTarget)}
             queryPage={queryPage}
             displayField={relationDisplayField}
-            emptyLabel="Wszystkie rekordy"
+            emptyLabel={filterRequired ? "Wybierz rekord" : "Wszystkie rekordy"}
             onChange={(value) => {
               setRelationFilterValue(String(value ?? ""));
               setPage(0);
@@ -488,10 +541,11 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
             {columns.map((col) => {
               const label = fieldLabel(ctx, entity, col);
               const selected = sortField === col;
+              const sortable = entityDefinition?.fields.find((field) => field.name === col)?.type !== "tags";
               const ariaSort = selected ? (sortOrder === "asc" ? "ascending" : "descending") : "none";
               return (
                 <th key={col} aria-sort={queryPage || workflowOutputSource ? ariaSort : undefined}>
-                  {queryPage || workflowOutputSource ? (
+                  { (queryPage || workflowOutputSource) && sortable ? (
                     <button className="bs-table-sort" type="button" onClick={() => sortByColumn(col)}>
                       {label}<span aria-hidden="true">{selected ? (sortOrder === "asc" ? " ↑" : " ↓") : " ↕"}</span>
                     </button>
@@ -528,6 +582,10 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
                       record={row}
                       onEdit={ctx.onUpdate && entityDefinition ? () => setEditingId(String(row.id)) : undefined}
                       onDelete={ctx.onDelete ? () => ctx.onDelete!(entity, row.id) : undefined}
+                      onHistory={ctx.onHistory ? () => {
+                        setHistoryOffset(0);
+                        setHistoryRecord(row);
+                      } : undefined}
                     />
                   </td>
                 )}
@@ -547,6 +605,74 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
           <button type="button" disabled={activePage + 1 === pageCount} onClick={() => { setEditingId(null); setPage(activePage + 1); }}>Następna</button>
         </nav>
       )}
+      {historyRecord && ctx.onHistory && (
+        <section className="bs-record-history" aria-labelledby={`record-history-${node.id}`}>
+          <header>
+            <div>
+              <h3 id={`record-history-${node.id}`}>Historia rekordu {historyRecord.id}</h3>
+              <p>{entityLabel(ctx, entity)}</p>
+            </div>
+            <button type="button" onClick={() => { setHistoryRecord(null); setHistoryOffset(0); }}>Zamknij historię</button>
+          </header>
+          {historyLoading && <p role="status">Wczytuję historię…</p>}
+          {historyError && <p className="bs-error" role="alert">{historyError}</p>}
+          {!historyLoading && !historyError && historyPage?.total === 0 && (
+            <p role="status">Brak zapisanej historii dla tego rekordu.</p>
+          )}
+          {historyPage && historyPage.entries.length > 0 && (
+            <ol className="bs-record-history-list">
+              {historyPage.entries.map((entry) => (
+                <li key={entry.id}>
+                  <div className="bs-record-history-heading">
+                    <strong>{historyEventLabel(entry.event)}</strong>
+                    <time dateTime={entry.occurred_at}>{new Date(entry.occurred_at).toLocaleString("pl-PL")}</time>
+                  </div>
+                  <p>
+                    {entry.actor_user_id ? `Id aktora: ${entry.actor_user_id}` : "Proces systemowy"}
+                    {` · rola ${entry.actor_role}`}
+                  </p>
+                  {entry.changed_fields.length > 0 && (
+                    <p>Pola: {entry.changed_fields.map((field) => fieldLabel(ctx, entity, field)).join(", ")}</p>
+                  )}
+                  {entry.snapshot_complete ? (
+                    <details>
+                      <summary>Wartości przed i po</summary>
+                      <dl>
+                        {entry.changed_fields.map((field) => (
+                          <div key={field}>
+                            <dt>{fieldLabel(ctx, entity, field)}</dt>
+                            <dd><pre>{formatHistoryValue(entry.before_values?.[field])} → {formatHistoryValue(entry.after_values?.[field])}</pre></dd>
+                          </div>
+                        ))}
+                      </dl>
+                    </details>
+                  ) : (
+                    <p>Pełna migawka wartości przekracza limit zapisu; zachowano listę zmienionych pól.</p>
+                  )}
+                </li>
+              ))}
+            </ol>
+          )}
+          {historyPage && historyPage.total > historyPageSize && (
+            <nav className="bs-record-history-pagination" aria-label="Stronicowanie historii rekordu">
+              <button
+                type="button"
+                disabled={historyLoading || historyOffset === 0}
+                onClick={() => setHistoryOffset(Math.max(0, historyOffset - historyPageSize))}
+              >Poprzednie</button>
+              <span>{historyOffset + 1}–{Math.min(historyOffset + historyPageSize, historyPage.total)} z {historyPage.total}</span>
+              <button
+                type="button"
+                disabled={historyLoading || historyOffset >= 5000 || historyOffset + historyPageSize >= historyPage.total}
+                onClick={() => setHistoryOffset(historyOffset + historyPageSize)}
+              >Następne</button>
+            </nav>
+          )}
+          {historyPage && historyPage.total > 5020 && historyOffset >= 5000 && (
+            <p role="status">Starsze wpisy wymagają dalszej paginacji, której ten ekran jeszcze nie obsługuje.</p>
+          )}
+        </section>
+      )}
     </div>
   );
 }
@@ -561,7 +687,25 @@ function tableCellValue(
   if (field?.type === "relation" && field.target) {
     return relationLabels.get(`${entity?.name}.${field.name}`)?.get(String(value ?? "")) ?? String(value ?? "");
   }
+  if (field?.type === "tags") {
+    return Array.isArray(value) ? value.filter((tag): tag is string => typeof tag === "string").join(", ") : "";
+  }
   return String(value ?? "");
+}
+
+function historyEventLabel(event: string): string {
+  if (event === "created") return "Utworzono rekord";
+  if (event === "updated") return "Zmieniono rekord";
+  if (event === "deleted") return "Usunięto rekord";
+  return "Zdarzenie rekordu";
+}
+
+function formatHistoryValue(value: unknown): string {
+  if (value === undefined) return "—";
+  if (value === null) return "∅";
+  if (typeof value === "string") return value || "(pusty tekst)";
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  return JSON.stringify(value) ?? String(value);
 }
 
 function TableRowEditor({
@@ -585,6 +729,11 @@ function TableRowEditor({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const missingTag = requiredTagsError(entity.fields, values);
+    if (missingTag) {
+      setError(missingTag);
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -608,9 +757,8 @@ function TableRowEditor({
   return (
     <form className="bs-table-row-editor" onSubmit={submit}>
       <div className="bs-table-row-editor-fields">
-        {entity.fields.map((field) => (
-          <label key={field.name} className="bs-field">
-            <span>{field.label || field.name}</span>
+        {entity.fields.map((field) => {
+          const input = (
             <FieldInput
               field={field}
               value={values[field.name]}
@@ -623,8 +771,19 @@ function TableRowEditor({
                 : undefined}
               onChange={(value) => setValues((current) => ({ ...current, [field.name]: value }))}
             />
-          </label>
-        ))}
+          );
+          return field.type === "tags" ? (
+            <div key={field.name} className="bs-field bs-tags-field">
+              <span>{field.label || field.name}</span>
+              {input}
+            </div>
+          ) : (
+            <label key={field.name} className="bs-field">
+              <span>{field.label || field.name}</span>
+              {input}
+            </label>
+          );
+        })}
       </div>
       {error && <p className="bs-error" role="alert">{error}</p>}
       <div className="bs-table-row-editor-actions">
@@ -636,7 +795,7 @@ function TableRowEditor({
 }
 
 function editorFieldValue(field: EntityField, value: unknown): unknown {
-  if (value === null || value === undefined) return field.type === "boolean" ? false : "";
+  if (value === null || value === undefined) return field.type === "boolean" ? false : initialFormFieldValue(field);
   if (field.type === "datetime" && typeof value === "string") {
     // Runtime persists naive input values as UTC; make that explicit before
     // translating the instant to the browser's local datetime-local value.
@@ -654,10 +813,12 @@ function RuntimeTableActions({
   record,
   onEdit,
   onDelete,
+  onHistory,
 }: {
   record: DataRecord;
   onEdit?: () => void;
   onDelete?: () => void | Promise<void>;
+  onHistory?: () => void;
 }): ReactNode {
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -681,6 +842,9 @@ function RuntimeTableActions({
     <div className="bs-table-actions" role="group" aria-label={`Akcje rekordu ${record.id}`}>
       {onEdit && (
         <button type="button" aria-label={`Edytuj rekord ${record.id}`} onClick={onEdit}>Edytuj</button>
+      )}
+      {onHistory && (
+        <button type="button" aria-label={`Historia rekordu ${record.id}`} onClick={onHistory}>Historia</button>
       )}
       {onDelete && (confirming ? (
         <span className="bs-table-delete-confirm">
@@ -710,7 +874,7 @@ function FormView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
     Object.fromEntries(
       fields.map((name) => {
         const field = definition?.fields.find((item) => item.name === name);
-        return [name, workflowDefaults[name] ?? field?.default ?? ""];
+        return [name, workflowDefaults[name] ?? initialFormFieldValue(field)];
       }),
     ),
   );
@@ -730,13 +894,19 @@ function FormView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!runtime || !ctx.onSubmit) return;
+    const selected = definition?.fields.filter((field) => fields.includes(field.name)) ?? [];
+    const missingTag = requiredTagsError(selected, values);
+    if (missingTag) {
+      setError(missingTag);
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
       await ctx.onSubmit(entity, values);
       const resetValues = Object.fromEntries(fields.map((name) => {
         const field = definition?.fields.find((item) => item.name === name);
-        return [name, workflowDefaults[name] ?? field?.default ?? ""];
+        return [name, workflowDefaults[name] ?? initialFormFieldValue(field)];
       }));
       setValues(resetValues);
       ctx.onFormValuesChange?.(node.id, resetValues);
@@ -753,7 +923,22 @@ function FormView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
       {fields.map((name) => {
         const field = definition?.fields.find((item) => item.name === name);
         if (!field) return null;
-        return (
+        return field.type === "tags" ? (
+          <div key={name} className="bs-field bs-tags-field">
+            <span>{field.label || fieldLabel(ctx, entity, name)}</span>
+            <FieldInput
+              field={field}
+              value={values[name]}
+              disabled={!runtime || saving}
+              relationRecords={EMPTY_RECORDS}
+              relationQueryPage={ctx.data.queryPage}
+              onChange={(value) => {
+                setTouchedFields((current) => new Set(current).add(name));
+                setValues((current) => ({ ...current, [name]: value }));
+              }}
+            />
+          </div>
+        ) : (
           <label key={name} className="bs-field">
             <span>{field.label || fieldLabel(ctx, entity, name)}</span>
             <FieldInput
@@ -803,6 +988,9 @@ function FieldInput({
   relationDisplayField?: string;
   onChange: (value: unknown) => void;
 }): ReactNode {
+  if (field.type === "tags") {
+    return <TagListInput key={field.name} field={field} value={value} disabled={disabled} onChange={onChange} />;
+  }
   if (field.type === "long_text") {
     return (
       <textarea
@@ -885,6 +1073,106 @@ function FieldInput({
         else onChange(input);
       }}
     />
+  );
+}
+
+const MAX_TAGS_PER_FIELD = 50;
+const MAX_TAG_LENGTH = 64;
+
+function requiredTagsError(fields: EntityField[], values: Record<string, unknown>): string | null {
+  const missing = fields.find((field) => {
+    const value = values[field.name];
+    return field.type === "tags" && field.required && (!Array.isArray(value) || value.length === 0);
+  });
+  return missing ? `Pole „${missing.label}” wymaga co najmniej jednego tagu.` : null;
+}
+
+function TagListInput({
+  field,
+  value,
+  disabled,
+  onChange,
+}: {
+  field: EntityField;
+  value: unknown;
+  disabled: boolean;
+  onChange: (value: string[]) => void;
+}): ReactNode {
+  const [draft, setDraft] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const tags = Array.isArray(value)
+    ? value.filter((tag): tag is string => typeof tag === "string")
+    : EMPTY_TAGS;
+
+  function addTag() {
+    const tag = draft.trim();
+    if (!tag) {
+      setError("Wpisz nazwę tagu.");
+      return;
+    }
+    if ([...tag].length > MAX_TAG_LENGTH) {
+      setError(`Tag może mieć najwyżej ${MAX_TAG_LENGTH} znaków.`);
+      return;
+    }
+    if ([...tag].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)) {
+      setError("Tag zawiera niedozwolony znak.");
+      return;
+    }
+    if (tags.length >= MAX_TAGS_PER_FIELD) {
+      setError(`Możesz dodać najwyżej ${MAX_TAGS_PER_FIELD} tagów.`);
+      return;
+    }
+    if (tags.some((current) => current.toLowerCase() === tag.toLowerCase())) {
+      setError("Taki tag już istnieje.");
+      return;
+    }
+    onChange([...tags, tag]);
+    setDraft("");
+    setError(null);
+  }
+
+  return (
+      <div className="bs-tags-control" role="group" aria-label={`Tagi: ${field.label}`}>
+      {tags.length > 0 ? (
+        <ul className="bs-tags-list" aria-label={`Wybrane tagi: ${field.label}`}>
+          {tags.map((tag, index) => (
+            <li key={`${tag.toLowerCase()}-${index}`}>
+              <span>{tag}</span>
+              <button
+                type="button"
+                aria-label={`Usuń tag ${tag}`}
+                disabled={disabled}
+                onClick={() => {
+                  onChange(tags.filter((_, tagIndex) => tagIndex !== index));
+                  setError(null);
+                }}
+              >Usuń</button>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="bs-tags-empty">Brak tagów.</p>}
+      <div className="bs-tags-add">
+        <input
+          type="text"
+          aria-label={`Nowy tag: ${field.label}`}
+          required={field.required && tags.length === 0}
+          maxLength={MAX_TAG_LENGTH * 2}
+          value={draft}
+          disabled={disabled || tags.length >= MAX_TAGS_PER_FIELD}
+          placeholder="Wpisz tag"
+          onChange={(event) => { setDraft(event.target.value); setError(null); }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              addTag();
+            }
+          }}
+        />
+        <button type="button" disabled={disabled || tags.length >= MAX_TAGS_PER_FIELD} onClick={addTag}>Dodaj tag</button>
+      </div>
+      {error && <small className="bs-error" role="alert">{error}</small>}
+      <small>{tags.length}/{MAX_TAGS_PER_FIELD} tagów</small>
+    </div>
   );
 }
 

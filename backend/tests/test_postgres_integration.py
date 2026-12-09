@@ -14,7 +14,7 @@ from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import URL, Engine
 from sqlalchemy.exc import IntegrityError
 
-from core.blueprint import Blueprint, BlueprintMeta, Entity, EntityField, FieldType, Role
+from core.blueprint import Blueprint, BlueprintMeta, Entity, EntityField, FieldType, Role, Scope
 from runtime.api import RuntimeConfig
 from runtime.permissions import RuntimePrincipal
 from runtime.records import RecordStore
@@ -220,6 +220,46 @@ def test_postgres_concurrent_record_creates_keep_unique_ids(postgres_engine: Eng
     assert len(set(ids)) == 32
     with postgres_engine.connect() as connection:
         assert connection.execute(text("SELECT count(*) FROM customer")).scalar_one() == 32
+
+
+def test_postgres_runtime_filter_matches_an_exact_json_tag(postgres_engine: Engine) -> None:
+    blueprint = _blueprint()
+    blueprint.entity("customer").fields.append(
+        EntityField(name="tags", label="Tagi", type=FieldType.TAGS)
+    )
+    apply_schema(postgres_engine, blueprint)
+    store = RecordStore(blueprint, postgres_engine)
+    principal = RuntimePrincipal(role="admin", user_id="postgres-tag-filter-test")
+    vip = store.create(
+        "customer",
+        {
+            "name": "VIP",
+            "email": "vip@example.test",
+            "quantity": 1,
+            "balance": "1",
+            "tags": ["VIP", "Aktywny"],
+        },
+        principal,
+    )
+    partner = store.create(
+        "customer",
+        {
+            "name": "Partner",
+            "email": "partner@example.test",
+            "quantity": 1,
+            "balance": "1",
+            "tags": ["VIP Partner"],
+        },
+        principal,
+    )
+
+    rows, total = store.query(
+        "customer", principal, Scope.ALL, filter_field="tags", filter_value="vip"
+    )
+
+    assert [row["id"] for row in rows] == [vip["id"]]
+    assert partner["id"] not in [row["id"] for row in rows]
+    assert total == 1
 
 
 def test_postgres_tenant_databases_do_not_share_records(postgres_url: URL) -> None:
