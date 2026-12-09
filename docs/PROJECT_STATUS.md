@@ -4,14 +4,15 @@
 
 - **Stan na:** 2026-12-09.
 - **Etap:** 11 — Business Intelligence & Reporting (w toku; bez deklarowania ukończenia Etapu 10).
-- **Podetap:** 11.2 — wizualny Data Source Designer. PR #83 (agregacje) ma zielone CI; PR #84 (typowany kontrakt filtrów) ma zielone CI 5/5; bieżąca gałąź realizuje Inspector filtrów jako kolejny stosowy PR.
-- **`origin/main`:** `ff6a77f` po PR #82 (promocja Email). PR #63–#74 oraz promocje #79–#82 są w `main`.
+- **Podetap:** 11.3a — porównania okresów w Runtime. PR #83 jest scalony; PR #84 i #85 są otwarte, gotowe do przeglądu i wymagają scalania w tej kolejności. Bieżąca gałąź `codex/stage-11-comparison-metrics` dodaje serwerowy kontrakt metryk porównawczych.
+- **`origin/main`:** `bca609a` po scaleniu PR #83 (agregacje Runtime). PR #63–#74 oraz promocje #79–#83 są w `main`.
 - **PR #75–#78:** scalone kolejno do gałęzi bazowych stosu; później promowane do `main` przez PR #79–#82.
 - **PR #79–#82:** scalone kolejno do `main` (REST Connector, REST Runtime, Webhooks, Email), każdy z GitHub Actions **5/5**.
-- **PR #83:** otwarty do przeglądu, mergeable, CI **5/5**; agregacje server-side, autoryzacja `own`, poprawne KPI/wykresy i ograniczenie pobieranych danych.
-- **PR #84:** draft 11.2a na bazie PR #83; wielokrotne typowane filtry analityczne bez SQL w Blueprint/API. Lokalnie backend **427 passed, 6 skipped**, Vitest **271 passed**, cztery projekty TypeScript, buildy Buildera/Runtime, Ruff i `pip check` zaliczone; GitHub CI **5/5**.
-- **Etap 11.2b:** gałąź `codex/stage-11-analytics-filter-inspector` gotowa lokalnie do PR: wizualny Inspector filtrów dla KPI/wykresów, walidacja Blueprint, lokalne filtrowanie Canvas. Backend **437 passed, 6 skipped**, Vitest **276 passed**, TypeScript czterech projektów, oba buildy UI, Ruff, `pip check`, JSON katalogu i `git diff --check` zaliczone; CI uruchomi się po publikacji PR.
-- **Weryfikacja 11.1 (lokalna, po aktualizacji do `main` przez PR #82):** backend **427 passed, 6 skipped**, Vitest **271 passed**, TypeScript wszystkich czterech projektów, buildy Buildera i Runtime UI, Ruff, `pip check` i `git diff --check` zaliczone. PostgreSQL CI dla PR #83 przeszło; ostrzeżenia: OpenTelemetry i Starlette/httpx.
+- **PR #83:** scalony do `main`; agregacje server-side, autoryzacja `own`, poprawne KPI/wykresy i ograniczenie pobieranych danych. GitHub CI **5/5**.
+- **PR #84:** otwarty i gotowy do przeglądu, 11.2a; wielokrotne typowane filtry analityczne bez SQL w Blueprint/API. GitHub CI **5/5**.
+- **PR #85:** otwarty i gotowy do przeglądu, 11.2b; wizualny Inspector filtrów dla KPI/wykresów, walidacja Blueprint, filtrowanie Canvas. Lokalnie backend **437 passed, 6 skipped**, Vitest **276 passed**, TypeScript czterech projektów, oba buildy UI, Ruff, `pip check`, JSON katalogu i `git diff --check`; GitHub CI **5/5**. Scalanie po #84.
+- **PR #86 / 11.3a:** draft otwarty z gałęzi `codex/stage-11-comparison-metrics`; porównuje metryki w jednym zapytaniu SQL z filtrami, `own`, strefą IANA i dokładnym wynikiem dziesiętnym. Pełny backend **447 passed, 6 skipped**, Ruff oraz `git diff --check` zaliczone lokalnie. GitHub CI i PostgreSQL CI są w toku; UI formatowania i ustawień porównania pozostaje do późniejszej części 11.3.
+- **Weryfikacja 11.1 (lokalna, po aktualizacji z `main` przez PR #82):** backend **427 passed, 6 skipped**, Vitest **271 passed**, TypeScript wszystkich czterech projektów, buildy Buildera i Runtime UI, Ruff, `pip check` i `git diff --check` zaliczone. PostgreSQL CI dla PR #83 przeszło; ostrzeżenia: OpenTelemetry i Starlette/httpx.
 - **PR #71:** został scalony do gałęzi harmonogramu; monitoring trafił do `main` przez PR #73.
 - **PR #72:** scalony do `main` merge commitem `c859345`; lokalnie backend XLSX **14 passed**, Runtime UI **5 passed**, TypeScript Runtime UI, Ruff i `pip check` zaliczone.
 - **PR #73:** monitoring #71 scalony do `main` (merge commit `155c0e9`); pełny backend **371 passed, 6 skipped**, Vitest **263 passed**, TypeScript czterech projektów, Ruff i GitHub Actions **5/5** zaliczone.

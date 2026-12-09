@@ -8,7 +8,7 @@ import math
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -18,8 +18,9 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 from starlette.concurrency import run_in_threadpool
 
-from core.blueprint import Action, Blueprint, Scope, Workflow
+from core.blueprint import Action, Blueprint, FieldType, Scope, Workflow
 from core.integrations import IntegrationRegistry
+from runtime.analytics import AnalyticsWindowError, comparison_change, comparison_windows
 from runtime.data_transfer import (
     MAX_EXPORT_ROWS,
     DataTransferError,
@@ -201,6 +202,11 @@ def _manual_workflow_parameters(raw: bytes, workflow: Workflow) -> dict[str, Any
                 detail=f"Wartość parametru {name!r} ma niezgodny typ lub format.",
             )
     return values
+
+
+def _analytics_now_utc() -> datetime:
+    """One clock read per comparison request makes both ranges consistent."""
+    return datetime.now(UTC)
 
 
 def create_runtime_router(
@@ -439,6 +445,80 @@ def create_runtime_router(
                 **result,
             }
         except RecordValidationError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        except PermissionDenied as error:
+            raise HTTPException(status_code=403, detail=str(error)) from error
+
+    @router.get("/analytics/{entity}/comparison")
+    def compare_aggregate_periods(
+        entity: str,
+        response: Response,
+        active: RuntimePrincipal = principal,
+        aggregate_name: Literal["count", "sum", "avg", "min", "max"] = Query(
+            default="count", alias="aggregate"
+        ),
+        value_field: str | None = Query(default=None, max_length=63),
+        date_field: str = Query(min_length=1, max_length=63),
+        window_days: int = Query(default=30, ge=1, le=366),
+        timezone_name: str = Query(default="UTC", alias="timezone", min_length=1, max_length=64),
+        filter_values: Annotated[list[str] | None, Query(alias="filter")] = None,
+    ) -> dict[str, Any]:
+        """Compare adjacent, equal local-time windows in one SQL statement."""
+        _entity_or_404(blueprint, entity)
+        definition = blueprint.entity(entity)
+        assert definition is not None
+        scope = _scope(blueprint, active, entity, Action.READ)
+        field = next((item for item in definition.fields if item.name == date_field), None)
+        if field is None or field.type not in {FieldType.DATE, FieldType.DATETIME}:
+            raise HTTPException(
+                status_code=422, detail="Porównanie wymaga pola daty lub daty i czasu."
+            )
+        date_only = field.type is FieldType.DATE
+        try:
+            filters = parse_analytics_filters(filter_values)
+            windows = comparison_windows(
+                now=_analytics_now_utc(),
+                days=window_days,
+                timezone_name=timezone_name,
+                date_only=date_only,
+            )
+            values = store.aggregate_comparison(
+                entity,
+                active,
+                scope,
+                aggregate=aggregate_name,
+                value_field=value_field,
+                date_field=date_field,
+                current_start=windows.current_start,
+                current_end=windows.current_end,
+                previous_start=windows.previous_start,
+                previous_end=windows.previous_end,
+                filters=filters,
+            )
+            change, change_percent = comparison_change(
+                values["current"], values["previous"]
+            )
+            response.headers["Cache-Control"] = "no-store"
+            return {
+                "entity": entity,
+                "aggregate": aggregate_name,
+                "value_field": value_field,
+                "date_field": date_field,
+                "window_days": window_days,
+                "timezone": windows.timezone,
+                "current_period": {
+                    "start": windows.current_start.isoformat(),
+                    "end_exclusive": windows.current_end.isoformat(),
+                },
+                "previous_period": {
+                    "start": windows.previous_start.isoformat(),
+                    "end_exclusive": windows.previous_end.isoformat(),
+                },
+                **values,
+                "change": change,
+                "change_percent": change_percent,
+            }
+        except (AnalyticsWindowError, RecordValidationError) as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
         except PermissionDenied as error:
             raise HTTPException(status_code=403, detail=str(error)) from error

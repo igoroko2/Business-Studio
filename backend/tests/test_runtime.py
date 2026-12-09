@@ -888,6 +888,193 @@ def test_runtime_analytics_enforces_entity_and_field_scope(blueprint, engine):
     assert reader_client.get("/api/runtime/analytics/customer").status_code == 403
 
 
+def test_runtime_analytics_compares_date_windows_and_reports_exact_changes(
+    blueprint, engine, monkeypatch
+):
+    from datetime import UTC, datetime
+
+    analytics_blueprint = blueprint.model_copy(deep=True)
+    task = next(entity for entity in analytics_blueprint.entities if entity.name == "task")
+    task.fields.extend(
+        [
+            EntityField(name="amount", label="Kwota", type=FieldType.DECIMAL),
+            EntityField(name="due_on", label="Termin", type=FieldType.DATE),
+            EntityField(name="occurred_at", label="Wykonano", type=FieldType.DATETIME),
+        ]
+    )
+    apply_schema(engine, analytics_blueprint)
+    admin = RuntimePrincipal(role="admin", user_id="u-admin")
+    store = RecordStore(analytics_blueprint, engine)
+    fixtures = [
+        ("Poprzedni początek", "open", "10.0000", "2026-03-17", "2026-03-16T11:00:00+00:00"),
+        ("Poprzedni koniec", "done", "10.0000", "2026-03-23", "2026-03-23T10:59:00+00:00"),
+        ("Obecny początek", "open", "20.0000", "2026-03-24", "2026-03-23T11:00:00+00:00"),
+        ("Obecny środek", "open", "20.0000", "2026-03-30", "2026-03-30T09:00:00+00:00"),
+        ("Poza oknem", "open", "100.0000", "2026-03-31", "2026-03-30T10:00:00+00:00"),
+    ]
+    for title, status, amount, due_on, occurred_at in fixtures:
+        store.create(
+            "task",
+            {
+                "title": title,
+                "status": status,
+                "amount": amount,
+                "due_on": due_on,
+                "occurred_at": occurred_at,
+            },
+            admin,
+        )
+    monkeypatch.setattr(
+        "runtime.api._analytics_now_utc",
+        lambda: datetime(2026, 3, 30, 10, 0, tzinfo=UTC),
+    )
+    client = TestClient(
+        create_app(
+            RuntimeConfig(
+                analytics_blueprint,
+                engine,
+                principal_dependency=lambda: admin,
+                migrate_on_startup=False,
+            )
+        )
+    )
+
+    date_response = client.get(
+        "/api/runtime/analytics/task/comparison",
+        params={
+            "aggregate": "sum",
+            "value_field": "amount",
+            "date_field": "due_on",
+            "window_days": 7,
+            "timezone": "Europe/Warsaw",
+        },
+    )
+    assert date_response.status_code == 200
+    assert date_response.headers["Cache-Control"] == "no-store"
+    assert date_response.json() == {
+        "entity": "task",
+        "aggregate": "sum",
+        "value_field": "amount",
+        "date_field": "due_on",
+        "window_days": 7,
+        "timezone": "Europe/Warsaw",
+        "current_period": {"start": "2026-03-24", "end_exclusive": "2026-03-31"},
+        "previous_period": {"start": "2026-03-17", "end_exclusive": "2026-03-24"},
+        "current": "40.0000",
+        "previous": "20.0000",
+        "change": "20.0000",
+        "change_percent": "100.00",
+    }
+
+    datetime_response = client.get(
+        "/api/runtime/analytics/task/comparison",
+        params={
+            "aggregate": "sum",
+            "value_field": "amount",
+            "date_field": "occurred_at",
+            "window_days": 7,
+            "timezone": "Europe/Warsaw",
+            "filter": json.dumps({"field": "status", "operator": "equals", "value": "open"}),
+        },
+    )
+    assert datetime_response.status_code == 200
+    assert datetime_response.json()["current"] == "40.0000"
+    assert datetime_response.json()["previous"] == "10.0000"
+    assert datetime_response.json()["change_percent"] == "300.00"
+    assert datetime_response.json()["current_period"] == {
+        "start": "2026-03-23T11:00:00+00:00",
+        "end_exclusive": "2026-03-30T10:00:00+00:00",
+    }
+
+
+def test_runtime_analytics_comparison_validates_input_and_own_scope(
+    blueprint, engine, monkeypatch
+):
+    from datetime import UTC, datetime
+
+    _grant_customer_read(blueprint, Scope.OWN)
+    owner_role = next(role for role in blueprint.roles if role.name == "owner")
+    owner_role.permissions.append(
+        Permission(entity="customer", actions=[Action.CREATE], scope=Scope.OWN)
+    )
+    customer = next(entity for entity in blueprint.entities if entity.name == "customer")
+    customer.fields.extend(
+        [
+            EntityField(name="amount", label="Kwota", type=FieldType.DECIMAL),
+            EntityField(name="created_on", label="Utworzono", type=FieldType.DATE),
+        ]
+    )
+    apply_schema(engine, blueprint)
+    store = RecordStore(blueprint, engine)
+    owner = RuntimePrincipal(role="owner", user_id="u-owner")
+    admin = RuntimePrincipal(role="admin", user_id="u-admin")
+    store.create(
+        "customer",
+        {"name": "Mój rekord", "amount": "12.0000", "created_on": "2026-03-30"},
+        owner,
+    )
+    store.create(
+        "customer",
+        {"name": "Cudzy rekord", "amount": "999.0000", "created_on": "2026-03-30"},
+        admin,
+    )
+    monkeypatch.setattr(
+        "runtime.api._analytics_now_utc",
+        lambda: datetime(2026, 3, 30, 10, 0, tzinfo=UTC),
+    )
+    client = TestClient(
+        create_app(
+            RuntimeConfig(
+                blueprint,
+                engine,
+                principal_dependency=lambda: owner,
+                migrate_on_startup=False,
+            )
+        )
+    )
+    base_params = {"aggregate": "sum", "value_field": "amount", "date_field": "created_on"}
+
+    own = client.get("/api/runtime/analytics/customer/comparison", params=base_params)
+    assert own.status_code == 200
+    assert own.json()["current"] == "12.0000"
+    assert own.json()["previous"] == 0
+    assert own.json()["change_percent"] is None
+
+    assert client.get(
+        "/api/runtime/analytics/customer/comparison",
+        params={**base_params, "date_field": "name"},
+    ).status_code == 422
+    assert client.get(
+        "/api/runtime/analytics/customer/comparison",
+        params={**base_params, "timezone": "Not/A-Timezone"},
+    ).status_code == 422
+    assert client.get(
+        "/api/runtime/analytics/customer/comparison",
+        params=[
+            *base_params.items(),
+            (
+                "filter",
+                json.dumps(
+                    {"field": "created_on", "operator": "gte", "value": "2026-03-01"}
+                ),
+            ),
+        ],
+    ).status_code == 422
+    too_many_filters = [
+        *base_params.items(),
+        *[
+            (
+                "filter",
+                json.dumps({"field": "name", "operator": "equals", "value": "Mój rekord"}),
+            )
+            for _ in range(13)
+        ],
+    ]
+    assert client.get(
+        "/api/runtime/analytics/customer/comparison", params=too_many_filters
+    ).status_code == 422
+
+
 def test_runtime_rejects_forbidden_and_out_of_scope_records(blueprint, engine):
     apply_schema(engine, blueprint)
     admin = RuntimePrincipal(role="admin", user_id="u-admin")

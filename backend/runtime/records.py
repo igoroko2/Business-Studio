@@ -10,7 +10,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Literal, Protocol
 
 from pydantic import Field, ValidationError
-from sqlalchemy import String, cast, delete, func, insert, or_, select, update
+from sqlalchemy import String, case, cast, delete, func, insert, or_, select, update
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import Connection, Engine
 
@@ -117,6 +117,112 @@ _ANALYTICS_GROUP_TYPES = frozenset(
     }
 )
 _ANALYTICS_NUMERIC_TYPES = frozenset({FieldType.INTEGER, FieldType.DECIMAL})
+
+
+def _analytics_filter_conditions(
+    entity: Entity,
+    table: Any,
+    principal: RuntimePrincipal,
+    scope: Scope,
+    filters: list[AnalyticsFilter],
+) -> list[Any]:
+    """Validate typed analytics filters and translate them to SQLAlchemy predicates."""
+    if len(filters) > MAX_ANALYTICS_FILTERS:
+        raise RecordValidationError(
+            f"Zapytanie może zawierać najwyżej {MAX_ANALYTICS_FILTERS} filtrów."
+        )
+
+    fields = {field.name: field for field in entity.fields}
+    conditions: list[Any] = []
+    if scope is Scope.OWN:
+        assert_record_owner(principal, scope, principal.user_id)
+        conditions.append(table.c.created_by == principal.user_id)
+
+    text_types = {
+        FieldType.TEXT,
+        FieldType.LONG_TEXT,
+        FieldType.EMAIL,
+        FieldType.PHONE,
+        FieldType.ENUM,
+    }
+    comparable_types = {
+        FieldType.INTEGER,
+        FieldType.DECIMAL,
+        FieldType.DATE,
+        FieldType.DATETIME,
+    }
+    for rule in filters:
+        definition = fields.get(rule.field)
+        if definition is None or definition.type is FieldType.TAGS:
+            raise RecordValidationError("Filtr zawiera niedozwolone pole encji.")
+        column = table.c[rule.field]
+        if rule.operator == "contains":
+            if definition.type not in text_types or not rule.value.strip():
+                raise RecordValidationError(
+                    "Operator contains wymaga niepustej wartości tekstowej "
+                    f"i zgodnego pola ({rule.field!r})."
+                )
+            conditions.append(
+                cast(column, String).ilike(_like_pattern(rule.value.strip()), escape="\\")
+            )
+            continue
+        if (
+            rule.operator in {"gt", "gte", "lt", "lte"}
+            and definition.type not in comparable_types
+        ):
+            raise RecordValidationError(
+                f"Porównanie {rule.operator} nie jest obsługiwane dla pola {rule.field!r}."
+            )
+        if rule.operator == "equals" and definition.type is FieldType.BOOLEAN:
+            normalized = rule.value.strip().lower()
+            if normalized not in {"true", "false"}:
+                raise RecordValidationError(
+                    f"Filtr pola {rule.field!r} musi mieć wartość true albo false."
+                )
+            value: Any = normalized == "true"
+        elif definition.type in text_types:
+            if rule.operator != "equals":
+                raise RecordValidationError(
+                    f"Operator {rule.operator} nie jest obsługiwany dla pola {rule.field!r}."
+                )
+            conditions.append(func.lower(column) == rule.value.strip().lower())
+            continue
+        else:
+            raw_value: Any = rule.value.strip()
+            if definition.type in {FieldType.INTEGER, FieldType.RELATION}:
+                if re.fullmatch(r"[+-]?[0-9]+", raw_value) is None:
+                    raise RecordValidationError(
+                        f"Filtr pola {rule.field!r} wymaga liczby całkowitej."
+                    )
+                raw_value = int(raw_value)
+            value = validate_record(entity, {rule.field: raw_value}, partial=True)[rule.field]
+        if rule.operator == "equals":
+            conditions.append(column == value)
+        elif rule.operator == "gt":
+            conditions.append(column > value)
+        elif rule.operator == "gte":
+            conditions.append(column >= value)
+        elif rule.operator == "lt":
+            conditions.append(column < value)
+        elif rule.operator == "lte":
+            conditions.append(column <= value)
+    return conditions
+
+
+def _safe_analytics_value(value: Any) -> int | str:
+    if value is None:
+        return 0
+    if isinstance(value, Decimal):
+        return format(value, "f")
+    if isinstance(value, bool):
+        return int(value)
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise RecordValidationError("Wynik agregacji nie jest skończoną liczbą.")
+        return format(Decimal(str(value)), "f")
+    raise RecordValidationError("Baza zwróciła nieobsługiwany typ agregacji.")
 
 
 def _json_default(value: Any) -> str:
@@ -577,93 +683,13 @@ class RecordStore:
             raise RecordValidationError("Limit grup analitycznych jest nieprawidłowy.")
         if filters is None:
             filters = []
-        if len(filters) > MAX_ANALYTICS_FILTERS:
-            raise RecordValidationError(
-                f"Zapytanie może zawierać najwyżej {MAX_ANALYTICS_FILTERS} filtrów."
-            )
 
         entity = self._entity(entity_name)
         fields = {field.name: field for field in entity.fields}
         table = self.metadata.tables[entity_name]
-        conditions = []
-        if scope is Scope.OWN:
-            assert_record_owner(principal, scope, principal.user_id)
-            conditions.append(table.c.created_by == principal.user_id)
-
-        text_types = {
-            FieldType.TEXT,
-            FieldType.LONG_TEXT,
-            FieldType.EMAIL,
-            FieldType.PHONE,
-            FieldType.ENUM,
-        }
-        comparable_types = {
-            FieldType.INTEGER,
-            FieldType.DECIMAL,
-            FieldType.DATE,
-            FieldType.DATETIME,
-        }
-        for rule in filters:
-            definition = fields.get(rule.field)
-            if definition is None or definition.type is FieldType.TAGS:
-                raise RecordValidationError("Filtr zawiera niedozwolone pole encji.")
-            column = table.c[rule.field]
-            if rule.operator == "contains":
-                if definition.type not in text_types or not rule.value.strip():
-                    raise RecordValidationError(
-                        "Operator contains wymaga niepustej wartości tekstowej "
-                        f"i zgodnego pola ({rule.field!r})."
-                    )
-                conditions.append(
-                    cast(column, String).ilike(_like_pattern(rule.value.strip()), escape="\\")
-                )
-                continue
-            if (
-                rule.operator in {"gt", "gte", "lt", "lte"}
-                and definition.type not in comparable_types
-            ):
-                raise RecordValidationError(
-                    f"Porównanie {rule.operator} nie jest obsługiwane dla pola {rule.field!r}."
-                )
-            if rule.operator == "equals" and definition.type is FieldType.BOOLEAN:
-                normalized = rule.value.strip().lower()
-                if normalized not in {"true", "false"}:
-                    raise RecordValidationError(
-                        f"Filtr pola {rule.field!r} musi mieć wartość true albo false."
-                    )
-                value: Any = normalized == "true"
-            elif definition.type in {
-                FieldType.TEXT,
-                FieldType.LONG_TEXT,
-                FieldType.EMAIL,
-                FieldType.PHONE,
-                FieldType.ENUM,
-            }:
-                if rule.operator != "equals":
-                    raise RecordValidationError(
-                        f"Operator {rule.operator} nie jest obsługiwany dla pola {rule.field!r}."
-                    )
-                conditions.append(func.lower(column) == rule.value.strip().lower())
-                continue
-            else:
-                raw_value: Any = rule.value.strip()
-                if definition.type in {FieldType.INTEGER, FieldType.RELATION}:
-                    if re.fullmatch(r"[+-]?[0-9]+", raw_value) is None:
-                        raise RecordValidationError(
-                            f"Filtr pola {rule.field!r} wymaga liczby całkowitej."
-                        )
-                    raw_value = int(raw_value)
-                value = validate_record(entity, {rule.field: raw_value}, partial=True)[rule.field]
-            if rule.operator == "equals":
-                conditions.append(column == value)
-            elif rule.operator == "gt":
-                conditions.append(column > value)
-            elif rule.operator == "gte":
-                conditions.append(column >= value)
-            elif rule.operator == "lt":
-                conditions.append(column < value)
-            elif rule.operator == "lte":
-                conditions.append(column <= value)
+        conditions = _analytics_filter_conditions(
+            entity, table, principal, scope, filters
+        )
 
         if aggregate == "count":
             value_expression = func.count(table.c.id)
@@ -713,24 +739,9 @@ class RecordStore:
             else:
                 rows = execute(connection)
 
-        def safe_value(value: Any) -> int | str:
-            if value is None:
-                return 0
-            if isinstance(value, Decimal):
-                return format(value, "f")
-            if isinstance(value, bool):
-                return int(value)
-            if isinstance(value, int):
-                return value
-            if isinstance(value, float):
-                if not math.isfinite(value):
-                    raise RecordValidationError("Wynik agregacji nie jest skończoną liczbą.")
-                return format(Decimal(str(value)), "f")
-            raise RecordValidationError("Baza zwróciła nieobsługiwany typ agregacji.")
-
         if group_column is None:
             return {
-                "value": safe_value(rows[0][0] if rows else None),
+                "value": _safe_analytics_value(rows[0][0] if rows else None),
                 "groups": [],
                 "truncated": False,
             }
@@ -747,8 +758,97 @@ class RecordStore:
                 label = key.isoformat()
             else:
                 label = str(key)
-            groups.append({"key": label, "value": safe_value(row[1])})
+            groups.append({"key": label, "value": _safe_analytics_value(row[1])})
         return {"value": None, "groups": groups, "truncated": truncated}
+
+    def aggregate_comparison(
+        self,
+        entity_name: str,
+        principal: RuntimePrincipal,
+        scope: Scope,
+        *,
+        aggregate: str,
+        value_field: str | None,
+        date_field: str,
+        current_start: date | datetime,
+        current_end: date | datetime,
+        previous_start: date | datetime,
+        previous_end: date | datetime,
+        filters: list[AnalyticsFilter] | None = None,
+    ) -> dict[str, int | str]:
+        """Aggregate two adjacent periods in one bounded, permission-scoped query."""
+        if aggregate not in {"count", "sum", "avg", "min", "max"}:
+            raise RecordValidationError("Wybrano niedozwoloną agregację.")
+        filters = filters or []
+        if len(filters) > MAX_ANALYTICS_FILTERS:
+            raise RecordValidationError(
+                f"Zapytanie może zawierać najwyżej {MAX_ANALYTICS_FILTERS} filtrów."
+            )
+        if any(rule.field == date_field for rule in filters):
+            raise RecordValidationError(
+                "Pole daty porównania nie może być równocześnie filtrem ręcznym."
+            )
+
+        entity = self._entity(entity_name)
+        fields = {field.name: field for field in entity.fields}
+        date_definition = fields.get(date_field)
+        if date_definition is None or date_definition.type not in {
+            FieldType.DATE,
+            FieldType.DATETIME,
+        }:
+            raise RecordValidationError("Porównanie wymaga pola daty lub daty i czasu.")
+        date_only = date_definition.type is FieldType.DATE
+        boundaries = (current_start, current_end, previous_start, previous_end)
+        invalid_boundaries = (
+            any(
+                isinstance(boundary, datetime) or not isinstance(boundary, date)
+                for boundary in boundaries
+            )
+            if date_only
+            else any(not isinstance(boundary, datetime) for boundary in boundaries)
+        )
+        if invalid_boundaries:
+            raise RecordValidationError("Granice okresu nie pasują do typu pola daty.")
+
+        table = self.metadata.tables[entity_name]
+        conditions = _analytics_filter_conditions(
+            entity, table, principal, scope, filters
+        )
+        date_column = table.c[date_field]
+        current_window = (date_column >= current_start) & (date_column < current_end)
+        previous_window = (date_column >= previous_start) & (date_column < previous_end)
+        if aggregate == "count":
+            current_value = func.count(case((current_window, table.c.id)))
+            previous_value = func.count(case((previous_window, table.c.id)))
+        else:
+            value_definition = fields.get(value_field or "")
+            if value_definition is None or value_definition.type not in _ANALYTICS_NUMERIC_TYPES:
+                raise RecordValidationError(
+                    "Agregacja liczbowa wymaga liczbowego pola encji."
+                )
+            value_column = table.c[value_definition.name]
+            operation = {"sum": func.sum, "avg": func.avg, "min": func.min, "max": func.max}[
+                aggregate
+            ]
+            current_value = operation(case((current_window, value_column)))
+            previous_value = operation(case((previous_window, value_column)))
+
+        statement = (
+            select(current_value.label("current"), previous_value.label("previous"))
+            .select_from(table)
+            .where(*conditions, current_window | previous_window)
+        )
+        with self.engine.connect() as connection:
+            if self.engine.dialect.name == "postgresql":
+                with connection.begin():
+                    connection.exec_driver_sql("SET LOCAL statement_timeout = '5000ms'")
+                    row = connection.execute(statement).one()
+            else:
+                row = connection.execute(statement).one()
+        return {
+            "current": _safe_analytics_value(row.current),
+            "previous": _safe_analytics_value(row.previous),
+        }
 
     def get(
         self,
