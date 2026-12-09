@@ -69,6 +69,8 @@ describe("WorkflowPanel visual configuration", () => {
     expect(markup).toContain("Początek workflow: Utworzenie rekordu · Klient");
     expect(markup).toContain("Przepływ automatyzacji");
     expect(markup).toContain("Koniec workflow");
+    expect(markup).toContain("Zwiń wszystkie");
+    expect(markup).toContain('aria-label="Zwiń konfigurację wszystkich kroków"');
     expect(markup).toContain('aria-label="Przenieś krok 1 w dół"');
     expect(markup).not.toContain("Konfiguracja kroku");
   });
