@@ -139,6 +139,8 @@ export interface WorkflowTrigger {
   event: "manual" | "scheduled" | "record.created" | "record.updated" | "record.deleted";
   entity?: string | null;
   interval_seconds?: number | null;
+  daily_time?: string | null;
+  timezone?: string | null;
   parameters?: WorkflowParameter[];
 }
 

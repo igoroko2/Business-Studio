@@ -14,6 +14,32 @@ const entities = [{
 }];
 
 describe("WorkflowPanel visual configuration", () => {
+  it("shows local daily schedules with an explicit IANA time zone", () => {
+    const markup = renderToStaticMarkup(
+      <WorkflowPanel
+        workflows={[{
+          id: "daily_report",
+          name: "Raport dzienny",
+          trigger: { event: "scheduled", daily_time: "09:30", timezone: "Europe/Warsaw" },
+          run_as_role: "admin",
+          steps: [],
+        }]}
+        entities={entities}
+        roles={[{ name: "admin", label: "Administrator" }]}
+        previewId={null}
+        previewKey=""
+        previewCurrent={false}
+        onChange={() => undefined}
+      />,
+    );
+
+    expect(markup).toContain('aria-label="Typ harmonogramu"');
+    expect(markup).toContain('aria-label="Godzina lokalna harmonogramu"');
+    expect(markup).toContain('aria-label="Strefa czasowa harmonogramu"');
+    expect(markup).toContain("Europe/Warsaw");
+    expect(markup).toContain("pierwszym wystąpieniu");
+  });
+
   it("lets administrators declare final workflow outputs without editing JSON", () => {
     const markup = renderToStaticMarkup(
       <WorkflowPanel

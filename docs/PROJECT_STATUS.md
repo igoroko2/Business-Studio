@@ -4,12 +4,14 @@
 
 - **Stan na:** 2026-12-09.
 - **Etap:** 10 — Integrations Hub & Automation.
-- **Podetap:** 10.2 — wersjonowany rejestr integracji. Gałąź `codex/stage-10-integration-registry` jest zweryfikowana jako stos na kolejce 10.1; użytkownik tworzy i scala PR-y ręcznie.
-- **10.1:** trwała kolejka workflow jest przebazowana na `origin/main` po PR #62, lokalnie zweryfikowana (**353 passed, 6 skipped**, Ruff i diff check). Jej PR nadal wymaga utworzenia/rozpatrzenia przez użytkownika przed scaleniem stosu 10.2.
-- **10.2 weryfikacja:** backend **364 passed, 6 skipped**; Ruff, diff check i `pip check` zaliczone. Vitest **262 passed**, TypeScript i buildy UI zaliczone po rebase przed ostatnią zmianą backendu. Required permissions pozostają metadanymi; providerzy i Connection Manager jeszcze nie istnieją.
-- **`origin/main`:** `c84d1e2` (PR #62, import/eksport CSV/JSON). PR #59, #60, #61 i #62 są scalone.
-- **Etap 10.7:** CSV/JSON jest scalony. XLSX jest na osobnej gałęzi `codex/stage-10-xlsx-transfer`, jeden commit nad aktualnym `main`. Lokalna regresja: backend **344 passed, 6 skipped**, Vitest **260 passed**, wszystkie cztery kontrole TypeScript, oba buildy produkcyjne, Ruff i `pip check` zaliczone. GitHub CI jeszcze nie uruchomiono.
-- **Pozostałe gałęzie etapu 10:** rejestr integracji, Connection Manager, REST, webhooki i e-mail pozostają poza `main`; kolejność i nakładanie zmian opisuje `docs/stages/STAGE_10.md`.
+- **Podetap:** 10.5–10.9 — PR-y integracji, webhooków, harmonogramu, monitoringu i XLSX są w trakcie weryfikacji.
+- **`origin/main`:** `e893b19` po PR #64. Kolejka z PR #63 i rejestr z PR #64 są w `main`; PR #65 i #66 zostały scalone do gałęzi poprzedzających w stosie, nie do `main`.
+- **PR #67:** scalony do gałęzi REST Connector; poprawka testu pliku sekretów ustawia fixture na `0640`. PR #68 i #69 pozostają otwarte; CI obu wymaga potwierdzenia po tej poprawce.
+- **PR #70:** przebazowany na `e893b19`; lokalnie po rebase backend **184 passed**, Builder **11 passed**, TypeScript czterech projektów i Ruff zaliczone. Wypchnięcie uruchomi ponowne CI.
+- **PR #72:** otwarty i nadal wymaga przebazowania dokumentacji na `e893b19`.
+- **PR #71:** jego dotychczasowe CI przeszło, ale PR bazuje na #70. Scal #70 najpierw; potem odświeżę bazę i testy #71.
+- **Weryfikacja lokalna stosu 10:** rejestr **12 backend + 10 Builder**, Connection Manager **11 backend + 12 Builder**, REST Connector **36 backend + 12 Builder**, REST Runtime **47 backend**, webhooki **19 backend + 15 Builder**, e-mail **10 backend + 12 Builder**, scheduler **4 testy harmonogramu + 9 Builder**; Ruff zaliczony na każdej gałęzi.
+- **Etap 10.7:** lokalne testy XLSX przed zmianą `main`: backend **14 passed**, Runtime UI **5 passed**, Ruff zaliczony. Po rozwiązaniu konfliktu trzeba powtórzyć je i poczekać na CI PR #72.
 - **Etap 9:** kod do PR #61 jest w `main`. Pozostają ręczny odbiór Buildera/Runtime Preview i sprawdzenie urządzeń docelowych. SEC-02 nadal wymaga indywidualnych kont, `user_id`, cyklu życia sesji/tokenów i audytu per użytkownik przed produkcją.
 - **Etap 8:** PR #28–#52 są scalone. Odbiór formalny pozostaje otwarty: syntetyczny scenariusz mini-CRM, Runtime Preview, kontrolowane wydanie/wdrożenie/rollback, odbiór UI i test na fizycznym Raspberry Pi.
 - **Gałąź 9.5:** `codex/stage-9-template-library`, wypchnięta do `origin`; commit implementacji `330b1f2`.
