@@ -37,6 +37,34 @@ def test_example_is_publishable():
     assert result.ok
 
 
+def test_daily_scheduled_workflow_requires_one_valid_wall_clock_schedule(doc):
+    doc["workflows"] = [
+        {
+            "id": "daily_report",
+            "name": "Raport dzienny",
+            "trigger": {
+                "event": "scheduled",
+                "daily_time": "09:30",
+                "timezone": "Europe/Warsaw",
+            },
+            "run_as_role": "admin",
+            "steps": [{"type": "set_variable", "name": "ready", "value": True}],
+        }
+    ]
+    assert messages(doc) == []
+
+    doc["workflows"][0]["trigger"]["timezone"] = "Invalid/Zone"
+    assert any("strefę czasową IANA" in message for message in messages(doc))
+
+    doc["workflows"][0]["trigger"] = {
+        "event": "scheduled",
+        "daily_time": "09:30",
+        "timezone": "Europe/Warsaw",
+        "interval_seconds": 3600,
+    }
+    assert any("wymaga jednego ustawienia" in message for message in messages(doc))
+
+
 def test_container_layout_values_are_range_checked(doc):
     doc["pages"][0]["root"]["children"][0]["props"].update({"layout": "grid", "columns": 13})
     result = load_document(doc)

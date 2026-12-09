@@ -417,17 +417,73 @@ export function WorkflowPanel({
             {workflow.trigger.event === "scheduled" && (
               <>
                 <label>
-                  Interwał (sekundy, min. 60)
-                  <input
-                    type="number"
-                    min={60}
-                    max={86400}
-                    value={workflow.trigger.interval_seconds ?? 3600}
+                  Typ harmonogramu
+                  <select
+                    aria-label="Typ harmonogramu"
+                    value={workflow.trigger.daily_time ? "daily" : "interval"}
                     onChange={(event) => update(index, {
-                      trigger: { ...workflow.trigger, interval_seconds: Number(event.target.value) },
+                      trigger: event.target.value === "daily"
+                        ? {
+                            ...workflow.trigger,
+                            interval_seconds: null,
+                            daily_time: workflow.trigger.daily_time ?? "09:00",
+                            timezone: workflow.trigger.timezone ?? "Europe/Warsaw",
+                          }
+                        : {
+                            ...workflow.trigger,
+                            interval_seconds: workflow.trigger.interval_seconds ?? 3600,
+                            daily_time: null,
+                            timezone: null,
+                          },
                     })}
-                  />
+                  >
+                    <option value="interval">Co określony interwał</option>
+                    <option value="daily">Codziennie o wybranej godzinie</option>
+                  </select>
                 </label>
+                {workflow.trigger.daily_time ? (
+                  <>
+                    <label>
+                      Godzina lokalna
+                      <input
+                        type="time"
+                        aria-label="Godzina lokalna harmonogramu"
+                        value={workflow.trigger.daily_time}
+                        onChange={(event) => update(index, {
+                          trigger: { ...workflow.trigger, daily_time: event.target.value },
+                        })}
+                      />
+                    </label>
+                    <label>
+                      Strefa czasowa IANA
+                      <input
+                        type="text"
+                        aria-label="Strefa czasowa harmonogramu"
+                        placeholder="Europe/Warsaw"
+                        value={workflow.trigger.timezone ?? "Europe/Warsaw"}
+                        onChange={(event) => update(index, {
+                          trigger: { ...workflow.trigger, timezone: event.target.value },
+                        })}
+                      />
+                    </label>
+                    <p className="bs-workflow-help">
+                      Zmiana czasu: pominięta nieistniejąca godzina; przy powtórzonej godzinie uruchomienie nastąpi raz, przy pierwszym wystąpieniu.
+                    </p>
+                  </>
+                ) : (
+                  <label>
+                    Interwał (sekundy, min. 60)
+                    <input
+                      type="number"
+                      min={60}
+                      max={86400}
+                      value={workflow.trigger.interval_seconds ?? 3600}
+                      onChange={(event) => update(index, {
+                        trigger: { ...workflow.trigger, interval_seconds: Number(event.target.value) },
+                      })}
+                    />
+                  </label>
+                )}
                 <label>
                   Uruchom jako rola
                   <select
@@ -1352,7 +1408,11 @@ function WorkflowStepEditor({
 
 function workflowTriggerLabel(trigger: WorkflowTrigger, entities: Entity[]): string {
   if (trigger.event === "manual") return "Ręczne uruchomienie";
-  if (trigger.event === "scheduled") return `Harmonogram · co ${trigger.interval_seconds ?? 3600} s`;
+  if (trigger.event === "scheduled") {
+    return trigger.daily_time
+      ? `Harmonogram · codziennie ${trigger.daily_time} (${trigger.timezone ?? "brak strefy"})`
+      : `Harmonogram · co ${trigger.interval_seconds ?? 3600} s`;
+  }
   const eventLabel = trigger.event === "record.created" ? "Utworzenie rekordu"
     : trigger.event === "record.updated" ? "Zmiana rekordu" : "Usunięcie rekordu";
   const entity = entities.find((item) => item.name === trigger.entity);
