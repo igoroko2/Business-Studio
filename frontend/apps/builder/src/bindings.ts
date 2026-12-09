@@ -12,6 +12,7 @@ const FIELD_TYPE_LABELS: Record<EntityField["type"], string> = {
   phone: "Telefon",
   enum: "Wybór",
   relation: "Relacja",
+  tags: "Tagi",
 };
 
 export function fieldOptionLabel(field: EntityField): string {

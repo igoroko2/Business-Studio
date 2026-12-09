@@ -125,6 +125,8 @@ def _column_type(field: EntityField) -> Any:
                 create_constraint=True,
                 validate_strings=True,
             )
+        case FieldType.TAGS:
+            return JSON()
 
 
 def _index_name(table_name: str, column_name: str) -> str:

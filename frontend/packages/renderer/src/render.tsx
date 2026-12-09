@@ -10,10 +10,11 @@ import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, typ
 
 import type { Entity, EntityField, ResponsiveLayout, ViewNode, Workflow, WorkflowOutputValue, WorkflowParameter } from "./blueprint";
 import { aggregate, buildRelationLookupRequests, groupAggregate, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, tableFilterConfig, type Aggregate, type DataPage, type DataRecord, type DataSource, type RecordHistoryPage } from "./data";
-import { mergeUntouchedFormValues, resolveFormWorkflowDefaults } from "./formBindings";
+import { initialFormFieldValue, mergeUntouchedFormValues, resolveFormWorkflowDefaults } from "./formBindings";
 
 const EMPTY_COLUMNS: string[] = [];
 const EMPTY_RECORDS: DataRecord[] = [];
+const EMPTY_TAGS: string[] = [];
 
 export interface RenderContext {
   data: DataSource;
@@ -481,10 +482,11 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
             {columns.map((col) => {
               const label = fieldLabel(ctx, entity, col);
               const selected = sortField === col;
+              const sortable = entityDefinition?.fields.find((field) => field.name === col)?.type !== "tags";
               const ariaSort = selected ? (sortOrder === "asc" ? "ascending" : "descending") : "none";
               return (
                 <th key={col} aria-sort={queryPage ? ariaSort : undefined}>
-                  {queryPage ? (
+                  {queryPage && sortable ? (
                     <button className="bs-table-sort" type="button" onClick={() => sortByColumn(col)}>
                       {label}<span aria-hidden="true">{selected ? (sortOrder === "asc" ? " ↑" : " ↓") : " ↕"}</span>
                     </button>
@@ -625,6 +627,9 @@ function tableCellValue(
   if (field?.type === "relation" && field.target) {
     return relationLabels.get(`${entity?.name}.${field.name}`)?.get(String(value ?? "")) ?? String(value ?? "");
   }
+  if (field?.type === "tags") {
+    return Array.isArray(value) ? value.filter((tag): tag is string => typeof tag === "string").join(", ") : "";
+  }
   return String(value ?? "");
 }
 
@@ -664,6 +669,11 @@ function TableRowEditor({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const missingTag = requiredTagsError(entity.fields, values);
+    if (missingTag) {
+      setError(missingTag);
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -687,9 +697,8 @@ function TableRowEditor({
   return (
     <form className="bs-table-row-editor" onSubmit={submit}>
       <div className="bs-table-row-editor-fields">
-        {entity.fields.map((field) => (
-          <label key={field.name} className="bs-field">
-            <span>{field.label || field.name}</span>
+        {entity.fields.map((field) => {
+          const input = (
             <FieldInput
               field={field}
               value={values[field.name]}
@@ -702,8 +711,19 @@ function TableRowEditor({
                 : undefined}
               onChange={(value) => setValues((current) => ({ ...current, [field.name]: value }))}
             />
-          </label>
-        ))}
+          );
+          return field.type === "tags" ? (
+            <div key={field.name} className="bs-field bs-tags-field">
+              <span>{field.label || field.name}</span>
+              {input}
+            </div>
+          ) : (
+            <label key={field.name} className="bs-field">
+              <span>{field.label || field.name}</span>
+              {input}
+            </label>
+          );
+        })}
       </div>
       {error && <p className="bs-error" role="alert">{error}</p>}
       <div className="bs-table-row-editor-actions">
@@ -715,7 +735,7 @@ function TableRowEditor({
 }
 
 function editorFieldValue(field: EntityField, value: unknown): unknown {
-  if (value === null || value === undefined) return field.type === "boolean" ? false : "";
+  if (value === null || value === undefined) return field.type === "boolean" ? false : initialFormFieldValue(field);
   if (field.type === "datetime" && typeof value === "string") {
     // Runtime persists naive input values as UTC; make that explicit before
     // translating the instant to the browser's local datetime-local value.
@@ -794,7 +814,7 @@ function FormView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
     Object.fromEntries(
       fields.map((name) => {
         const field = definition?.fields.find((item) => item.name === name);
-        return [name, workflowDefaults[name] ?? field?.default ?? ""];
+        return [name, workflowDefaults[name] ?? initialFormFieldValue(field)];
       }),
     ),
   );
@@ -810,13 +830,19 @@ function FormView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!runtime || !ctx.onSubmit) return;
+    const selected = definition?.fields.filter((field) => fields.includes(field.name)) ?? [];
+    const missingTag = requiredTagsError(selected, values);
+    if (missingTag) {
+      setError(missingTag);
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
       await ctx.onSubmit(entity, values);
       setValues(Object.fromEntries(fields.map((name) => {
         const field = definition?.fields.find((item) => item.name === name);
-        return [name, workflowDefaults[name] ?? field?.default ?? ""];
+        return [name, workflowDefaults[name] ?? initialFormFieldValue(field)];
       })));
       setTouchedFields(new Set());
     } catch (reason) {
@@ -831,7 +857,22 @@ function FormView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
       {fields.map((name) => {
         const field = definition?.fields.find((item) => item.name === name);
         if (!field) return null;
-        return (
+        return field.type === "tags" ? (
+          <div key={name} className="bs-field bs-tags-field">
+            <span>{field.label || fieldLabel(ctx, entity, name)}</span>
+            <FieldInput
+              field={field}
+              value={values[name]}
+              disabled={!runtime || saving}
+              relationRecords={EMPTY_RECORDS}
+              relationQueryPage={ctx.data.queryPage}
+              onChange={(value) => {
+                setTouchedFields((current) => new Set(current).add(name));
+                setValues((current) => ({ ...current, [name]: value }));
+              }}
+            />
+          </div>
+        ) : (
           <label key={name} className="bs-field">
             <span>{field.label || fieldLabel(ctx, entity, name)}</span>
             <FieldInput
@@ -879,6 +920,9 @@ function FieldInput({
   relationDisplayField?: string;
   onChange: (value: unknown) => void;
 }): ReactNode {
+  if (field.type === "tags") {
+    return <TagListInput key={field.name} field={field} value={value} disabled={disabled} onChange={onChange} />;
+  }
   if (field.type === "long_text") {
     return (
       <textarea
@@ -961,6 +1005,106 @@ function FieldInput({
         else onChange(input);
       }}
     />
+  );
+}
+
+const MAX_TAGS_PER_FIELD = 50;
+const MAX_TAG_LENGTH = 64;
+
+function requiredTagsError(fields: EntityField[], values: Record<string, unknown>): string | null {
+  const missing = fields.find((field) => {
+    const value = values[field.name];
+    return field.type === "tags" && field.required && (!Array.isArray(value) || value.length === 0);
+  });
+  return missing ? `Pole „${missing.label}” wymaga co najmniej jednego tagu.` : null;
+}
+
+function TagListInput({
+  field,
+  value,
+  disabled,
+  onChange,
+}: {
+  field: EntityField;
+  value: unknown;
+  disabled: boolean;
+  onChange: (value: string[]) => void;
+}): ReactNode {
+  const [draft, setDraft] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const tags = Array.isArray(value)
+    ? value.filter((tag): tag is string => typeof tag === "string")
+    : EMPTY_TAGS;
+
+  function addTag() {
+    const tag = draft.trim();
+    if (!tag) {
+      setError("Wpisz nazwę tagu.");
+      return;
+    }
+    if ([...tag].length > MAX_TAG_LENGTH) {
+      setError(`Tag może mieć najwyżej ${MAX_TAG_LENGTH} znaków.`);
+      return;
+    }
+    if ([...tag].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)) {
+      setError("Tag zawiera niedozwolony znak.");
+      return;
+    }
+    if (tags.length >= MAX_TAGS_PER_FIELD) {
+      setError(`Możesz dodać najwyżej ${MAX_TAGS_PER_FIELD} tagów.`);
+      return;
+    }
+    if (tags.some((current) => current.toLowerCase() === tag.toLowerCase())) {
+      setError("Taki tag już istnieje.");
+      return;
+    }
+    onChange([...tags, tag]);
+    setDraft("");
+    setError(null);
+  }
+
+  return (
+      <div className="bs-tags-control" role="group" aria-label={`Tagi: ${field.label}`}>
+      {tags.length > 0 ? (
+        <ul className="bs-tags-list" aria-label={`Wybrane tagi: ${field.label}`}>
+          {tags.map((tag, index) => (
+            <li key={`${tag.toLowerCase()}-${index}`}>
+              <span>{tag}</span>
+              <button
+                type="button"
+                aria-label={`Usuń tag ${tag}`}
+                disabled={disabled}
+                onClick={() => {
+                  onChange(tags.filter((_, tagIndex) => tagIndex !== index));
+                  setError(null);
+                }}
+              >Usuń</button>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="bs-tags-empty">Brak tagów.</p>}
+      <div className="bs-tags-add">
+        <input
+          type="text"
+          aria-label={`Nowy tag: ${field.label}`}
+          required={field.required && tags.length === 0}
+          maxLength={MAX_TAG_LENGTH * 2}
+          value={draft}
+          disabled={disabled || tags.length >= MAX_TAGS_PER_FIELD}
+          placeholder="Wpisz tag"
+          onChange={(event) => { setDraft(event.target.value); setError(null); }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              addTag();
+            }
+          }}
+        />
+        <button type="button" disabled={disabled || tags.length >= MAX_TAGS_PER_FIELD} onClick={addTag}>Dodaj tag</button>
+      </div>
+      {error && <small className="bs-error" role="alert">{error}</small>}
+      <small>{tags.length}/{MAX_TAGS_PER_FIELD} tagów</small>
+    </div>
   );
 }
 

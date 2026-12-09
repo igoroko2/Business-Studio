@@ -51,7 +51,7 @@ export interface PropDefinition {
 
 const FIELD_TYPES = new Set([
   "text", "long_text", "integer", "decimal", "boolean", "date", "datetime",
-  "email", "phone", "enum", "relation",
+  "email", "phone", "enum", "relation", "tags",
 ]);
 
 export interface ComponentDefinition {

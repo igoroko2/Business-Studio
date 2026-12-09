@@ -142,6 +142,14 @@ function PropEditor({
 
   if (node.type === "table" && name === "filter_value") {
     const field = fieldOptions(blueprint, node.props?.entity).find((candidate) => candidate.name === node.props?.filter_field);
+    if (field?.type === "tags") {
+      return (
+        <div className="bs-prop" role="status">
+          <span>{def.label}</span>
+          <small>Filtrowanie po liście tagów nie jest jeszcze obsługiwane.</small>
+        </div>
+      );
+    }
     if (field?.type === "relation" && node.props?.filter_interactive === true) {
       return (
         <div className="bs-prop" role="status">

@@ -32,7 +32,7 @@ from core.blueprint import (
 from runtime.api import RuntimeConfig, prepare_runtime
 from runtime.modules import active_runtime_blueprint
 from runtime.permissions import RuntimePrincipal
-from runtime.records import RecordStore
+from runtime.records import RecordStore, RecordValidationError
 from runtime.schema import (
     MIGRATION_TABLE,
     RECORD_AUDIT_TABLE,
@@ -270,6 +270,68 @@ def test_record_validation_checks_required_enum_and_email(blueprint):
     task = blueprint.entity("task")
     with pytest.raises(RecordValidationError, match="spoza listy"):
         validate_record(task, {"title": "A", "status": "blocked"})
+
+
+def test_tags_field_normalizes_values_and_rejects_invalid_lists():
+    from runtime.records import RecordValidationError, validate_record
+
+    entity = Entity(
+        name="contact",
+        label="Kontakt",
+        fields=[EntityField(name="tags", label="Tagi", type=FieldType.TAGS)],
+    )
+    assert validate_record(entity, {"tags": [" VIP ", "Nowy"]}) == {
+        "tags": ["VIP", "Nowy"]
+    }
+    assert validate_record(entity, {"tags": []}) == {"tags": []}
+    required_entity = entity.model_copy(deep=True)
+    required_entity.fields[0].required = True
+    with pytest.raises(RecordValidationError, match="co najmniej jednego tagu"):
+        validate_record(required_entity, {"tags": []})
+
+    invalid_values = [
+        "VIP",
+        [1],
+        [""],
+        [" VIP ", "vip"],
+        ["x" * 65],
+        ["a\x00b"],
+        [f"tag-{index}" for index in range(51)],
+    ]
+    for value in invalid_values:
+        with pytest.raises(RecordValidationError):
+            validate_record(entity, {"tags": value})
+
+
+def test_tags_are_additive_json_columns_and_audited(blueprint, engine):
+    apply_schema(engine, blueprint)
+    admin = RuntimePrincipal(role="admin", user_id="u-admin")
+    initial_store = RecordStore(blueprint, engine)
+    old_record = initial_store.create("customer", {"name": "Przed migracją"}, admin)
+
+    updated = blueprint.model_copy(deep=True)
+    updated.entity("customer").fields.append(
+        EntityField(name="tags", label="Tagi", type=FieldType.TAGS)
+    )
+    migration = apply_schema(engine, updated)
+    assert migration.add_columns == (("customer", "tags"),)
+
+    store = RecordStore(updated, engine)
+    created = store.create("customer", {"name": "Ala", "tags": [" VIP ", "Nowy"]}, admin)
+    assert created["tags"] == ["VIP", "Nowy"]
+    assert store.get("customer", old_record["id"], admin, Scope.ALL)["tags"] is None
+
+    changed = store.update("customer", created["id"], {"tags": ["Aktywny"]}, admin, Scope.ALL)
+    assert changed["tags"] == ["Aktywny"]
+    history, total = store.history("customer", created["id"], admin, Scope.ALL)
+    assert total == 2
+    assert history[0]["after_values"] == {"tags": ["Aktywny"]}
+    assert history[0]["before_values"] == {"tags": ["VIP", "Nowy"]}
+
+    with pytest.raises(RecordValidationError, match="niedozwolone pole"):
+        store.query("customer", admin, Scope.ALL, filter_field="tags", filter_value="VIP")
+    with pytest.raises(RecordValidationError, match="niedozwolone pole"):
+        store.query("customer", admin, Scope.ALL, sort_field="tags")
 
 
 def test_record_validation_matches_database_column_limits():

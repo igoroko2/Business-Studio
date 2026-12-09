@@ -19,6 +19,7 @@ const FIELD_TYPES: { value: FieldType; label: string }[] = [
   { value: "phone", label: "Telefon" },
   { value: "enum", label: "Lista wyboru" },
   { value: "relation", label: "Relacja" },
+  { value: "tags", label: "Tagi" },
 ];
 
 const TEXT_TYPES = new Set<FieldType>(["text", "long_text", "email", "phone"]);
@@ -69,6 +70,7 @@ function newField(entity: Entity): EntityField {
 }
 
 function FieldDefault({ field, onChange }: { field: EntityField; onChange: (value: EntityField["default"]) => void }) {
+  if (field.type === "tags") return <small>Wartość początkowa: pusta lista tagów.</small>;
   if (field.type === "boolean") {
     return (
       <label className="bs-model-check">
@@ -351,6 +353,8 @@ export function DataModelPanel({ blueprint, baselineEntities, onChange }: Props)
                         const updated: EntityField = { ...field, type };
                         if (type !== "enum") delete updated.options;
                         if (type !== "relation") { delete updated.target; delete updated.on_delete; }
+                        if (type === "tags") { updated.unique = false; delete updated.default; }
+                        if (type !== "tags" && Array.isArray(updated.default)) delete updated.default;
                         if (!TEXT_TYPES.has(type)) { delete updated.max_length; delete updated.pattern; }
                         if (!NUMBER_TYPES.has(type)) { delete updated.min; delete updated.max; }
                         updateField(index, updated);
@@ -372,6 +376,7 @@ export function DataModelPanel({ blueprint, baselineEntities, onChange }: Props)
                     <input
                       type="checkbox"
                       checked={Boolean(field.unique)}
+                      disabled={field.type === "tags"}
                       onChange={(event) => updateField(index, { ...field, unique: event.target.checked })}
                     />
                     Wartość unikalna

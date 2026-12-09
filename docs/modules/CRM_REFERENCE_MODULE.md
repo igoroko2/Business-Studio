@@ -3,8 +3,9 @@
 ## Wersja i instalacja
 
 - Identyfikator: `business.crm`.
-- Wersja manifestu: `1.0.0`; zgodność minimalna: Runtime `0.2.0`.
+- Wersje manifestu: `1.0.0`, `1.1.0` i `1.2.0`; zgodność minimalna: Runtime `0.2.0`.
 - Manifest znajduje się w `backend/studio/module_manifests/business-crm.json` i jest ładowany przez zaufany katalog Studio.
+- Wersja `1.2.0` dodaje opcjonalne, typowane listy tagów do firm, kontaktów, aktywności i szans sprzedaży. Aktualizacja dodaje wyłącznie nullable kolumny JSON, zachowuje dotychczasowe rekordy i nie usuwa wkładów ani konfiguracji.
 - Instalacja przez Builder dodaje encje, strony, role i dokładny pin manifestu do nowej rewizji szkicu. Moduł nie wykonuje kodu, poleceń SQL ani migracji.
 - Blueprint aplikacji i testowy Runtime są walidowane istniejącym rejestrem komponentów, walidatorem Blueprintu i API Runtime.
 
@@ -17,6 +18,7 @@
 - Pięć stron Runtime: pulpit, firmy, kontakty, aktywności/zadania i szanse sprzedaży. Strony zawierają działające tabele, wyszukiwanie i formularze zapisu; Runtime umożliwia edycję i usuwanie zgodnie z uprawnieniami.
 - Role deklaratywne: `crm_manager` ma CRUD, `crm_sales` może odczytywać/tworzyć/edytować, a `crm_viewer` ma tylko odczyt. API backendowe egzekwuje uprawnienia.
 - Relacje oraz ograniczenia unikalności i wartości są sprawdzane przez Runtime i bazę danych.
+- Tagi mają ograniczenie 50 unikalnych (bez rozróżniania wielkości liter) etykiet na pole, po 64 znaki każda. Runtime sprawdza typ i zawartość po stronie serwera; formularze Buildera i Runtime pozwalają je dodawać oraz usuwać. Tagi można pokazywać w tabelach, ale obecnie nie można po nich sortować ani ustawiać filtra tabeli.
 
 ## Bezpieczeństwo i zakres danych
 
@@ -26,7 +28,7 @@ Wszystkie rekordy tego modułu używają zakresu `all` w granicach przypisanej r
 
 ## Funkcje, których moduł obecnie nie zapewnia
 
-- tagi i osobny typ pola własnego CRM (dodatkowe pola można obecnie dodać przez ogólny edytor modelu danych);
+- wyspecjalizowane zarządzanie słownikami tagów i filtrowanie rekordów według tagów;
 - automatyczna oś kontaktów łącząca historię CRM z aktywnościami;
 - import/eksport CSV, XLSX i JSON;
 - przypisanie opiekuna do rekordu i zakres danych `own`;

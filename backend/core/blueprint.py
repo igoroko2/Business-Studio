@@ -78,6 +78,7 @@ class FieldType(StrEnum):
     PHONE = "phone"
     ENUM = "enum"
     RELATION = "relation"
+    TAGS = "tags"
 
 
 class OnDelete(StrEnum):
@@ -94,7 +95,7 @@ class EntityField(StrictModel):
     type: FieldType
     required: bool = False
     unique: bool = False
-    default: str | int | float | bool | None = None
+    default: str | int | float | bool | list[str] | None = None
 
     # walidacje zależne od typu
     max_length: int | None = Field(default=None, ge=1, le=10_000)

@@ -81,7 +81,11 @@ def test_bundled_crm_module_is_discoverable_and_installable_into_preview(tmp_pat
             for item in catalog_response.json()["modules"]
             if item["manifest"]["id"] == CRM_ID
         ]
-        assert {item["manifest"]["version"] for item in crm_entries} == {"1.0.0", "1.1.0"}
+        assert {item["manifest"]["version"] for item in crm_entries} == {
+            "1.0.0",
+            "1.1.0",
+            "1.2.0",
+        }
         crm_entry = next(item for item in crm_entries if item["manifest"]["version"] == CRM_VERSION)
         assert crm_entry["installable"] is True
 

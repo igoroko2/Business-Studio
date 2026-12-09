@@ -7,6 +7,12 @@ export interface WorkflowFieldBinding {
 
 export type WorkflowFieldBindings = Record<string, WorkflowFieldBinding>;
 
+const EMPTY_TAGS: string[] = [];
+
+export function initialFormFieldValue(field: EntityField | undefined): unknown {
+  return field?.default ?? (field?.type === "tags" ? EMPTY_TAGS : "");
+}
+
 export function outputTypeForFormField(field: EntityField): "text" | "number" | "boolean" | "date" | null {
   if (["text", "long_text", "email", "phone"].includes(field.type)) return "text";
   if (["integer", "decimal"].includes(field.type)) return "number";
@@ -99,7 +105,7 @@ export function mergeUntouchedFormValues(
   for (const fieldName of fieldNames) {
     if (touchedFields.has(fieldName)) continue;
     const field = entity?.fields.find((item) => item.name === fieldName);
-    const value = workflowDefaults[fieldName] ?? field?.default ?? "";
+    const value = workflowDefaults[fieldName] ?? initialFormFieldValue(field);
     if (!Object.is(currentValues[fieldName], value)) {
       next[fieldName] = value;
       changed = true;

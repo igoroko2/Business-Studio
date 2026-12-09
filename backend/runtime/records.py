@@ -12,6 +12,7 @@ from sqlalchemy import String, cast, delete, func, insert, or_, select, update
 from sqlalchemy.engine import Engine
 
 from core.blueprint import Action, Blueprint, Entity, EntityField, FieldType, Scope
+from core.tags import normalize_tags
 from runtime.permissions import (
     PermissionDenied,
     RuntimePrincipal,
@@ -70,6 +71,12 @@ def _validate_value(field: EntityField, value: Any) -> Any:
         if field.required:
             raise RecordValidationError(f"Pole {field.name!r} jest wymagane.")
         return None
+
+    if field.type is FieldType.TAGS:
+        try:
+            return normalize_tags(value, required=field.required)
+        except ValueError as error:
+            raise RecordValidationError(f"Pole {field.name!r}: {error}.") from error
 
     match field.type:
         case FieldType.TEXT | FieldType.LONG_TEXT | FieldType.EMAIL | FieldType.PHONE:
@@ -361,7 +368,7 @@ class RecordStore:
 
         if filter_field and filter_value is not None and filter_value.strip():
             field = fields.get(filter_field)
-            if field is None:
+            if field is None or field.type is FieldType.TAGS:
                 raise RecordValidationError("Filtr zawiera niedozwolone pole.")
             column = table.c[filter_field]
             if filter_operator == "contains":
@@ -396,7 +403,9 @@ class RecordStore:
 
         if sort_order not in {"asc", "desc"}:
             raise RecordValidationError("Niedozwolony kierunek sortowania.")
-        if sort_field is not None and sort_field not in fields:
+        if sort_field is not None and (
+            sort_field not in fields or fields[sort_field].type is FieldType.TAGS
+        ):
             raise RecordValidationError("Sortowanie zawiera niedozwolone pole.")
 
         ordering = table.c[sort_field] if sort_field else table.c.id

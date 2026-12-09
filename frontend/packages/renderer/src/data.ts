@@ -195,6 +195,8 @@ function sampleValue(field: EntityField, row: number): unknown {
       return `+48 600 000 00${row + 1}`;
     case "enum":
       return field.options?.[row % (field.options.length || 1)] ?? "";
+    case "tags":
+      return row === 0 ? ["Nowy klient"] : ["Aktywny", `Segment ${row}`];
     case "relation":
       return row + 1;
     case "long_text":

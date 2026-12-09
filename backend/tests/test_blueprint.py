@@ -139,6 +139,43 @@ def test_catalog_contains_core_components():
         assert catalog.get(ctype) is not None, ctype
 
 
+def test_tags_are_not_allowed_as_table_filter_or_sort_fields(doc):
+    entity = doc["entities"][0]
+    entity["fields"].append({"name": "tags", "label": "Tagi", "type": "tags"})
+    table = next(
+        node
+        for page in doc["pages"]
+        for node in _walk_nodes(page["root"])
+        if node["type"] == "table" and node["props"].get("entity") == entity["name"]
+    )
+
+    for prop_name in ("filter_field", "sort_field"):
+        table["props"][prop_name] = "tags"
+        result = load_document(doc)
+        assert any(
+            problem.where.endswith(f".{prop_name}") and "tagów" in problem.message
+            for problem in errors(result.problems)
+        )
+        table["props"].pop(prop_name)
+
+
+def test_tags_defaults_and_uniqueness_are_validated(doc):
+    field = {"name": "tags", "label": "Tagi", "type": "tags"}
+    doc["entities"][0]["fields"].append({**field, "default": [" VIP ", "vip"]})
+    result = load_document(doc)
+    assert any("powtórzony tag" in problem.message for problem in errors(result.problems))
+
+    doc["entities"][0]["fields"][-1] = {**field, "unique": True}
+    result = load_document(doc)
+    assert any("unique" in problem.message for problem in errors(result.problems))
+
+
+def _walk_nodes(node: dict):
+    yield node
+    for child in node.get("children", []):
+        yield from _walk_nodes(child)
+
+
 def test_catalog_rejects_duplicate_component():
     raw = {
         "catalog_version": 1,

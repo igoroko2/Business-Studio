@@ -40,6 +40,7 @@ from core.blueprint import (
     WorkflowValueReference,
 )
 from core.components import ComponentCatalog, load_catalog
+from core.tags import normalize_tags
 
 _REPEAT_OPS = {"MAX_REPEAT", "MIN_REPEAT", "POSSESSIVE_REPEAT"}
 
@@ -228,6 +229,16 @@ class Validator:
                 elif len(set(f.options)) != len(f.options):
                     self._error(field_where, "Lista options zawiera powtórzone wartości.")
 
+            if f.type is FieldType.TAGS and f.unique:
+                self._error(field_where, "Pole tagów nie obsługuje ograniczenia unique.")
+            if f.type is FieldType.TAGS and f.options is not None:
+                self._error(field_where, "Lista options jest dostępna tylko dla pól enum.")
+            if f.type is FieldType.TAGS and f.default is not None:
+                try:
+                    normalize_tags(f.default, required=f.required)
+                except ValueError as error:
+                    self._error(field_where, f"Wartość domyślna tagów jest nieprawidłowa: {error}.")
+
             if f.type is FieldType.RELATION:
                 if not f.target:
                     self._error(field_where, "Relacja wymaga pola target (nazwa encji).")
@@ -287,6 +298,14 @@ class Validator:
             self._error(
                 where,
                 f"display_field {entity.display_field!r} nie jest polem tej encji.",
+            )
+        elif (
+            next(f for f in entity.fields if f.name == entity.display_field).type
+            is FieldType.TAGS
+        ):
+            self._error(
+                where,
+                "display_field musi wskazywać pojedynczą wartość, a nie listę tagów.",
             )
 
     # ------------------------------------------------------------- strony
@@ -621,6 +640,18 @@ class Validator:
                     f"{where}.filter_interactive",
                     "Interaktywny filtr wymaga pola relacji z encją docelową.",
                 )
+
+        if node.type == "table" and entity is not None:
+            for prop_name in ("filter_field", "sort_field"):
+                field_name = node.props.get(prop_name)
+                field = next(
+                    (item for item in entity.fields if item.name == field_name), None
+                ) if isinstance(field_name, str) else None
+                if field is not None and field.type is FieldType.TAGS:
+                    self._error(
+                        f"{where}.{prop_name}",
+                        "Pola tagów nie można użyć jako filtra ani pola sortowania tabeli.",
+                    )
 
         if node.type == "stat":
             aggregate = node.props.get("aggregate", "count")

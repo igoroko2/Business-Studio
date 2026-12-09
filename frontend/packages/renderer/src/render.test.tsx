@@ -6,6 +6,28 @@ import { RenderView, snapCanvasDimension } from "./render";
 import type { ViewNode } from "./blueprint";
 
 describe("layout rendered from Blueprint", () => {
+  it("renders tag lists as bounded, accessible form controls", () => {
+    const entity = {
+      name: "customer",
+      label: "Klient",
+      fields: [{ name: "tags", label: "Tagi", type: "tags" as const, default: ["VIP"] }],
+    };
+    const root: ViewNode = {
+      id: "customer-form",
+      type: "form",
+      props: { entity: "customer", fields: ["tags"] },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView root={root} ctx={{ data: new SampleDataSource([entity]), entities: [entity], mode: "runtime" }} />,
+    );
+
+    expect(html).toContain('role="group" aria-label="Tagi: Tagi"');
+    expect(html).toContain('aria-label="Nowy tag: Tagi"');
+    expect(html).toContain('aria-label="Usuń tag VIP"');
+    expect(html).toContain("50 tagów");
+  });
+
   it("shows record history actions only when Runtime provides the history endpoint", () => {
     const entity = {
       name: "customer",
