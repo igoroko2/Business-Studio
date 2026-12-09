@@ -3,9 +3,9 @@
 ## Aktualny etap
 
 - **Etap:** 8 — Professional Builder & UI/UX.
-- **Podetap:** 8.8 — Data Binding Designer, częściowo wdrożony. PR #28–#44 są scalone; odbiór 8.7 i cały Etap 8 pozostają otwarte.
-- **Baza audytu:** `origin/main` na merge commicie PR #44 (`13ac34c2e7fe42e7ddeb7e2925f3d7ca1852a998`).
-- **Bieżąca gałąź:** `codex/stage-8-binding-completion`, na bazie PR #44. Zawiera obsługę wartości workflow dla pól enum, syntetyczny test CRM w izolowanym Runtime Preview, wspólne ikony SVG oraz ograniczone kolekcje `query_records` jako wyniki workflow ręcznego z wiązaniem tabeli/wykresu przez wspólny Renderer. Test akceptacyjny Preview sprawdza teraz również odpowiedź kolekcji z projekcją wybranych pól. Backend **240 passed, 5 skipped**; Vitest **206 passed**; TypeScript czterech projektów, buildy Vite Buildera i Runtime UI, Ruff i `git diff --check` — zaliczone. Pięć pominiętych testów wymaga PostgreSQL przez `TEST_DATABASE_URL`; pozostały dwa ostrzeżenia deprecacyjne. Nie wykonano testu na fizycznym Raspberry Pi ani odbioru w przeglądarce. Push zakończony. Draft PR nie został utworzony, bo integracja GitHub zwraca 403; link do ręcznego utworzenia: https://github.com/igoroko2/Business-Studio/pull/new/codex/stage-8-binding-completion. Po utworzeniu sprawdzić GitHub CI; nie wykonywać automatycznego merge.
+- **Podetap:** 8.8 — Data Binding Designer, częściowo wdrożony. PR #28–#45 są scalone; odbiór 8.7 i cały Etap 8 pozostają otwarte.
+- **Baza audytu:** `main` po scaleniu PR #45 (`68bfc52`).
+- **PR #45:** na `main` są domyślne wartości workflow dla pól enum, test syntetycznego CRM w izolowanym Runtime Preview, wspólne ikony SVG oraz kolekcje wyników workflow dla tabel i wykresów.
 - **PR #43:** scalony do `main` merge commitem `11008df`; dodaje agregacje wykresów i renderowanie liniowe/kołowe we wspólnym rendererze.
 - **PR #42:** scalony do `main` merge commitem `e4bbff1`; obsługuje daty ISO jako wyniki workflow i wartości początkowe pól formularza.
 - **PR #41:** scalony do `main`; GitHub Actions CI `48168099603` oraz PostgreSQL integration `48168099650` zakończyły się sukcesem.
@@ -15,8 +15,6 @@
 - **PR #39:** scalony 2026-12-08 do `c6dbc59`. CI run `48112753427` oraz PostgreSQL integration run `48112753418` przeszły; 5/5 kontroli zakończonych sukcesem.
 - **PR #40:** scalony do `origin/main` commitem `99b3d61`. CI run `48163369265` (backend, frontend, runtime-image, security-scan) oraz PostgreSQL 16 run `48163369258` zakończyły się powodzeniem.
 - **PR #44:** scalony do `main` merge commitem `13ac34c`; 5 kontroli GitHub zakończyło się powodzeniem. Dodaje ochronę przed usuwaniem encji i pól używanych przez Blueprint.
-- **PR — bieżąca zmiana:** gałąź z obsługą wartości workflow i kolekcji dla tabel/wykresów została wypchnięta. Draft PR nie został utworzony przez integrację GitHub (403); użytkownik może utworzyć go z linku podanego powyżej.
-- **PR — bieżąca zmiana:** wiązanie kolekcji wyników workflow z tabelą i wykresem jest przygotowane lokalnie; PR jeszcze nie istnieje.
 - **PR #36:** zamknięty przez użytkownika 2026-12-08; SEC-08 jest już w scalonym PR #35. PR #36 zawierał wyłącznie nieaktualne dokumenty i miał konflikt w `docs/PROJECT_STATUS.md`; nie scalać.
 - **Roadmap źródłowy:** [MASTER_ROADMAP.md](MASTER_ROADMAP.md) — śledzona w repozytorium kopia zatwierdzonego planu etapów 8–15.
 - **Zakres zatwierdzony przez użytkownika:** realizacja etapów 8–15 etapami.
@@ -175,6 +173,10 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 - Kandydat UI: Vitest **129 passed**; TypeScript wszystkich czterech projektów, buildy Vite obu aplikacji, Ruff i `git diff --check` — zaliczone po zmianie podsumowania tabeli. Push nie wyzwolił CI; wymagany jest draft PR.
 - Nie wykonano testu wizualnego w przeglądarce ani na Raspberry Pi. Użytkownik wykonuje ręczny odbiór UI.
 
+## 8.13 — Wydania w Builderze
+
+- PR #46 dodaje powiązanie zapisanego projektu z Deployment Managerem i obsługę szkiców oraz publikacji niezmiennych wydań w narzędziu Wydania. Publikacja nie uruchamia wdrożenia Runtime.
+
 ## Ryzyka i ograniczenia
 
 - Backup rejestru projektów Studio nie jest jeszcze automatyzowany; zostanie pokryty w audycie backupu Etapu 12.
@@ -185,7 +187,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Po utworzeniu draft PR z linku powyżej sprawdzić GitHub CI. Syntetyczny scenariusz CRM przechodzi lokalnie przez API Buildera i prawdziwy proces Runtime Preview; nie zastępuje testu UI w przeglądarce ani wdrożenia Dockera. Do odbioru 8.7 pozostają ręczne sprawdzenie interfejsu, publikacja/testowe wdrożenie z health check i rollback. Przeglądarki nie używam zgodnie z instrukcją użytkownika. Deployment Manager nie jest włączony do Compose Preview; nie montować Docker socketu jako obejścia. Test na fizycznym Raspberry Pi pozostaje niewykonany.
+Odbiór 8.7 nadal wymaga ręcznego sprawdzenia interfejsu oraz publikacji i testowego wdrożenia z health check i rollback. Test syntetycznego CRM przez API nie zastępuje tych kontroli. Compose Preview nie uruchamia Deployment Managera; nie montować Docker socketu jako obejścia.
 
 ## Postęp po scaleniu PR #39 — Inspector i spójność modelu
 

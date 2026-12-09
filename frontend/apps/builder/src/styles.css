@@ -1214,6 +1214,235 @@ body {
   color: var(--muted);
 }
 
+.bs-release-panel {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: clamp(18px, 3vw, 36px);
+  background: var(--bg);
+}
+
+.bs-release-header,
+.bs-release-list-heading,
+.bs-release-connect-row,
+.bs-release-version-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.bs-release-header {
+  max-width: 1040px;
+  margin: 0 auto 20px;
+}
+
+.bs-release-header h1,
+.bs-release-card h2 {
+  margin: 0 0 6px;
+  color: var(--text);
+}
+
+.bs-release-header p,
+.bs-release-card p {
+  color: var(--muted);
+}
+
+.bs-release-header p {
+  margin: 4px 0;
+}
+
+.bs-release-header .bs-eyebrow {
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.bs-release-app-id {
+  max-width: 40%;
+  overflow: hidden;
+  padding: 5px 9px;
+  color: var(--muted);
+  background: var(--panel-muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font: 12px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace;
+  text-overflow: ellipsis;
+}
+
+.bs-release-card {
+  max-width: 1040px;
+  margin: 0 auto 16px;
+  padding: 20px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-panel);
+}
+
+.bs-release-card h2 {
+  font-size: 16px;
+}
+
+.bs-release-card > p {
+  margin: 6px 0 16px;
+}
+
+.bs-release-card label {
+  display: block;
+  margin: 14px 0 6px;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.bs-release-connect-row input,
+.bs-release-card textarea {
+  min-width: 0;
+  padding: 9px 11px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  font: inherit;
+}
+
+.bs-release-connect-row input {
+  flex: 1;
+}
+
+.bs-release-card textarea {
+  display: block;
+  width: 100%;
+  resize: vertical;
+}
+
+.bs-release-connect-row input:focus-visible,
+.bs-release-card textarea:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.bs-release-project {
+  margin-bottom: 0 !important;
+}
+
+.bs-release-card .bs-release-note,
+.bs-release-card .bs-release-warning {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  background: var(--panel-muted);
+  border-radius: var(--radius-md);
+  font-size: 13px;
+}
+
+.bs-release-card .bs-release-warning {
+  color: var(--warning);
+}
+
+.bs-release-list-heading {
+  margin-bottom: 10px;
+}
+
+.bs-release-list-heading p {
+  margin: 0;
+}
+
+.bs-release-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bs-release-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 16px;
+  padding: 14px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.bs-release-version-title {
+  justify-content: flex-start;
+}
+
+.bs-release-list li p,
+.bs-release-list li time,
+.bs-release-list li code {
+  grid-column: 1;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.bs-release-list li code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bs-release-list li > button {
+  grid-column: 2;
+  grid-row: 1 / span 4;
+}
+
+.bs-release-status {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.bs-release-status.is-draft {
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 12%, var(--panel));
+}
+
+.bs-release-status.is-published {
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 12%, var(--panel));
+}
+
+.bs-success-message {
+  color: var(--ok) !important;
+}
+
+@media (max-width: 720px) {
+  .bs-release-panel {
+    padding: 14px;
+  }
+
+  .bs-release-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .bs-release-app-id {
+    max-width: 100%;
+  }
+
+  .bs-release-connect-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .bs-release-list li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .bs-release-list li > button {
+    grid-column: 1;
+    grid-row: auto;
+    justify-self: start;
+    margin-top: 8px;
+  }
+}
+
 .bs-data-model {
   display: grid;
   grid-template-columns: 220px minmax(0, 1fr);
