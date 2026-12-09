@@ -1,4 +1,4 @@
-"""Prepare project-scoped REST connections for an isolated Runtime instance."""
+"""Prepare safe, project-scoped integrations for isolated Runtime instances."""
 
 from __future__ import annotations
 
@@ -68,6 +68,7 @@ def prepare_runtime_integrations(
         )
 
     rest_steps: list[tuple[IntegrationCallStep, IntegrationManifest]] = []
+    email_preview_steps: list[tuple[IntegrationCallStep, IntegrationManifest]] = []
     manifests: dict[tuple[str, str], IntegrationManifest] = {}
     for step in steps:
         if step.action is None or step.integration_version is None:
@@ -82,16 +83,23 @@ def prepare_runtime_integrations(
         )
         if manifest is None or action is None:
             raise RuntimeIntegrationConfigError("Nie znaleziono przypiętej akcji integracji.")
-        if action.rest is None:
+        if action.preview_only and environment != "test":
             raise RuntimeIntegrationConfigError(
-                "Ta akcja integracji nie ma jeszcze adaptera Runtime dla wdrożeń."
+                "Akcja dostępna wyłącznie w Live Preview nie może być wdrożona."
             )
-        rest_steps.append((step, manifest))
+        if action.rest is not None:
+            rest_steps.append((step, manifest))
+        elif action.email is not None and environment == "test" and action.preview_only:
+            email_preview_steps.append((step, manifest))
+        else:
+            raise RuntimeIntegrationConfigError(
+                "Ta akcja integracji nie ma bezpiecznego adaptera dla tego środowiska."
+            )
         manifests[(manifest.id, manifest.version)] = manifest
 
     if not project_id or connections is None:
         raise RuntimeIntegrationConfigError(
-            "Akcje REST wymagają zapisanego projektu i skonfigurowanych połączeń."
+            "Akcje integracji wymagają zapisanego projektu i skonfigurowanych połączeń."
         )
 
     try:
@@ -101,14 +109,10 @@ def prepare_runtime_integrations(
 
     credentials_by_connection: dict[str, dict[str, str]] = {}
     origin_map: dict[str, str] = {}
+    email_test_connections: set[str] = set()
     for step, manifest in rest_steps:
-        origin = origins.get(manifest.id, manifest.version)
-        if origin is None:
-            raise RuntimeIntegrationConfigError(
-                "Origin tej wersji integracji nie znajduje się na allowliście serwera."
-            )
         if not step.connection_name:
-            raise RuntimeIntegrationConfigError("Wybierz połączenie dla każdej akcji REST.")
+            raise RuntimeIntegrationConfigError("Wybierz połączenie dla każdej akcji integracji.")
         candidate = next(
             (
                 item
@@ -124,9 +128,14 @@ def prepare_runtime_integrations(
         if candidate is None:
             environment_label = "testowego" if environment == "test" else "produkcyjnego"
             raise RuntimeIntegrationConfigError(
-                f"Nie znaleziono aktywnego połączenia {environment_label} dla akcji REST."
+                f"Nie znaleziono aktywnego połączenia {environment_label} dla akcji integracji."
             )
         key = f"{manifest.id}@{manifest.version}:{step.connection_name}"
+        origin = origins.get(manifest.id, manifest.version)
+        if origin is None:
+            raise RuntimeIntegrationConfigError(
+                "Origin tej wersji integracji nie znajduje się na allowliście serwera."
+            )
         if key not in credentials_by_connection:
             try:
                 credentials_by_connection[key] = connections.run_with_credentials(
@@ -143,8 +152,33 @@ def prepare_runtime_integrations(
                 ) from error
         origin_map[f"{manifest.id}@{manifest.version}"] = origin.rendered
 
-    return {
+    for step, manifest in email_preview_steps:
+        if not step.connection_name:
+            raise RuntimeIntegrationConfigError("Wybierz połączenie testowe email.")
+        key = f"{manifest.id}@{manifest.version}:{step.connection_name}"
+        candidate = next(
+            (
+                item
+                for item in available_connections
+                if item["integration_id"] == manifest.id
+                and item["integration_version"] == manifest.version
+                and item["name"] == step.connection_name
+                and item["enabled"]
+                and item["manifest_status"] == "current"
+            ),
+            None,
+        )
+        if candidate is None:
+            raise RuntimeIntegrationConfigError(
+                "Nie znaleziono aktywnego testowego połączenia email."
+            )
+        email_test_connections.add(key)
+
+    prepared = {
         "credentials_by_connection": credentials_by_connection,
         "manifests": [item.model_dump(mode="json") for item in manifests.values()],
         "origins": origin_map,
     }
+    if email_test_connections:
+        prepared["email_test_connections"] = sorted(email_test_connections)
+    return prepared

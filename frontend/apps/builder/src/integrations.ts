@@ -13,6 +13,15 @@ export interface IntegrationAction {
   inputs: IntegrationField[];
   outputs: IntegrationField[];
   required_permissions: string[];
+  preview_only?: boolean;
+  email?: {
+    recipient_field: string;
+    subject_field: string;
+    text_body_field: string;
+    accepted_output: string;
+    message_id_output: string;
+    delivery_mode_output: string;
+  } | null;
   rest?: {
     method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
     path: string;
