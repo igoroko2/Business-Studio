@@ -118,6 +118,10 @@ describe("RuntimeDataSource.queryAggregate", () => {
       valueField: "amount",
       groupBy: "status",
       limit: 50,
+      filters: [
+        { field: "status", operator: "equals", value: "open" },
+        { field: "amount", operator: "gte", value: "15.00" },
+      ],
     }, controller.signal)).resolves.toEqual({
       value: null,
       groups: [{ key: "open", value: "30.5000" }],
@@ -130,6 +134,10 @@ describe("RuntimeDataSource.queryAggregate", () => {
     expect(url.searchParams.get("value_field")).toBe("amount");
     expect(url.searchParams.get("group_by")).toBe("status");
     expect(url.searchParams.get("limit")).toBe("50");
+    expect(url.searchParams.getAll("filter")).toEqual([
+      JSON.stringify({ field: "status", operator: "equals", value: "open" }),
+      JSON.stringify({ field: "amount", operator: "gte", value: "15.00" }),
+    ]);
     expect(requestedHeaders).toEqual({ "X-Preview-Role": "owner" });
     expect(requestedSignal).toBe(controller.signal);
   });

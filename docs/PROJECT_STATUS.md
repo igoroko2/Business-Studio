@@ -4,12 +4,13 @@
 
 - **Stan na:** 2026-12-09.
 - **Etap:** 11 — Business Intelligence & Reporting (w toku; bez deklarowania ukończenia Etapu 10).
-- **Podetap:** 11.1 — bezpieczne agregacje Runtime i poprawne, pełne KPI/wykresy. PR #83 bazuje teraz na najnowszym `main` po scaleniu PR #79–#82.
+- **Podetap:** 11.2 — wizualny Data Source Designer. PR #83 (agregacje) ma zielone CI; bieżący PR #84 dodaje typowany kontrakt filtrów analitycznych na bazie PR #83.
 - **`origin/main`:** `ff6a77f` po PR #82 (promocja Email). PR #63–#74 oraz promocje #79–#82 są w `main`.
 - **PR #75–#78:** scalone kolejno do gałęzi bazowych stosu; później promowane do `main` przez PR #79–#82.
 - **PR #79–#82:** scalone kolejno do `main` (REST Connector, REST Runtime, Webhooks, Email), każdy z GitHub Actions **5/5**.
-- **PR #83:** draft pierwszego podetapu Etapu 11; agregacje server-side, autoryzacja `own`, poprawne KPI/wykresy i ograniczenie pobieranych danych.
-- **Weryfikacja 11.1 (lokalna, po aktualizacji do `main` przez PR #82):** backend **427 passed, 6 skipped**, Vitest **271 passed**, TypeScript wszystkich czterech projektów, buildy Buildera i Runtime UI, Ruff, `pip check` i `git diff --check` zaliczone. Sześć pominiętych testów wymaga PostgreSQL; PostgreSQL CI dla PR #83 pozostaje wymagane. Ostrzeżenia: OpenTelemetry i Starlette/httpx.
+- **PR #83:** otwarty do przeglądu, mergeable, CI **5/5**; agregacje server-side, autoryzacja `own`, poprawne KPI/wykresy i ograniczenie pobieranych danych.
+- **PR #84:** bieżący draft 11.2a na bazie PR #83; wielokrotne typowane filtry analityczne bez SQL w Blueprint/API. Lokalna regresja: backend **427 passed, 6 skipped**, Vitest **271 passed**, cztery projekty TypeScript, buildy Buildera/Runtime, Ruff i `pip check` zaliczone; CI po utworzeniu PR.
+- **Weryfikacja 11.1 (lokalna, po aktualizacji do `main` przez PR #82):** backend **427 passed, 6 skipped**, Vitest **271 passed**, TypeScript wszystkich czterech projektów, buildy Buildera i Runtime UI, Ruff, `pip check` i `git diff --check` zaliczone. PostgreSQL CI dla PR #83 przeszło; ostrzeżenia: OpenTelemetry i Starlette/httpx.
 - **PR #71:** został scalony do gałęzi harmonogramu; monitoring trafił do `main` przez PR #73.
 - **PR #72:** scalony do `main` merge commitem `c859345`; lokalnie backend XLSX **14 passed**, Runtime UI **5 passed**, TypeScript Runtime UI, Ruff i `pip check` zaliczone.
 - **PR #73:** monitoring #71 scalony do `main` (merge commit `155c0e9`); pełny backend **371 passed, 6 skipped**, Vitest **263 passed**, TypeScript czterech projektów, Ruff i GitHub Actions **5/5** zaliczone.
@@ -219,7 +220,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Monitorować GitHub Actions i PostgreSQL CI dla PR #83, naprawić ewentualne błędy, a następnie kontynuować Etap 11 małymi PR-ami (Data Source Designer, metryki, dashboardy i raporty). Pełny odbiór etapów 8–10, SEC-02, test na fizycznym Raspberry Pi oraz wdrożenie pilota pozostają otwarte.
+Monitorować GitHub Actions i PostgreSQL CI dla PR #84, poprawiać wykryte błędy, a po ich przejściu dokończyć widoczny edytor filtrów w Inspectorze. Kolejne części Etapu 11: metryki, dashboardy, raporty i eksport. Pełny odbiór etapów 8–10, SEC-02, test na fizycznym Raspberry Pi oraz wdrożenie pilota pozostają otwarte.
 
 ## Postęp 9.1 — deklaratywny Module Registry (2026-12-09)
 

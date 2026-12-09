@@ -37,7 +37,13 @@ from runtime.permissions import (
     authorize,
     can_access_page,
 )
-from runtime.records import MAX_ANALYTICS_GROUPS, RecordNotFound, RecordStore, RecordValidationError
+from runtime.records import (
+    MAX_ANALYTICS_GROUPS,
+    RecordNotFound,
+    RecordStore,
+    RecordValidationError,
+    parse_analytics_filters,
+)
 from runtime.schema import apply_schema
 from runtime.webhooks import (
     MAX_WEBHOOK_BODY_BYTES,
@@ -407,10 +413,12 @@ def create_runtime_router(
         value_field: str | None = Query(default=None, max_length=63),
         group_by: str | None = Query(default=None, max_length=63),
         limit: int = Query(default=50, ge=1, le=MAX_ANALYTICS_GROUPS),
+        filter_values: Annotated[list[str] | None, Query(alias="filter")] = None,
     ) -> dict[str, Any]:
         _entity_or_404(blueprint, entity)
         scope = _scope(blueprint, active, entity, Action.READ)
         try:
+            filters = parse_analytics_filters(filter_values)
             result = store.aggregate(
                 entity,
                 active,
@@ -419,6 +427,7 @@ def create_runtime_router(
                 value_field=value_field,
                 group_by=group_by,
                 limit=limit,
+                filters=filters,
             )
             response.headers["Cache-Control"] = "no-store"
             return {
@@ -426,6 +435,7 @@ def create_runtime_router(
                 "aggregate": aggregate_name,
                 "value_field": value_field,
                 "group_by": group_by,
+                "filter_count": len(filters),
                 **result,
             }
         except RecordValidationError as error:

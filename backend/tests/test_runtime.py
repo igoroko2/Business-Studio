@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from collections.abc import Iterator
 from decimal import Decimal
@@ -701,12 +702,25 @@ def test_runtime_analytics_aggregates_all_rows_and_caps_groups(blueprint, engine
     analytics_blueprint = blueprint.model_copy(deep=True)
     task = next(entity for entity in analytics_blueprint.entities if entity.name == "task")
     task.fields.append(EntityField(name="amount", label="Kwota", type=FieldType.DECIMAL))
+    task.fields.append(EntityField(name="due_on", label="Termin", type=FieldType.DATE))
     apply_schema(engine, analytics_blueprint)
     admin = RuntimePrincipal(role="admin", user_id="u-admin")
     store = RecordStore(analytics_blueprint, engine)
-    store.create("task", {"title": "Otwarte A", "status": "open", "amount": 10.25}, admin)
-    store.create("task", {"title": "Otwarte B", "status": "open", "amount": 20.25}, admin)
-    store.create("task", {"title": "Zamknięte", "status": "done", "amount": 4}, admin)
+    store.create(
+        "task",
+        {"title": "Otwarte A", "status": "open", "amount": 10.25, "due_on": "2026-03-01"},
+        admin,
+    )
+    store.create(
+        "task",
+        {"title": "Otwarte B", "status": "open", "amount": 20.25, "due_on": "2026-06-30"},
+        admin,
+    )
+    store.create(
+        "task",
+        {"title": "Zamknięte", "status": "done", "amount": 4, "due_on": "2026-07-01"},
+        admin,
+    )
     for index in range(120):
         store.create("customer", {"name": f"Klient {index}"}, admin)
 
@@ -735,6 +749,56 @@ def test_runtime_analytics_aggregates_all_rows_and_caps_groups(blueprint, engine
         "done": "4.0000",
         "open": "30.5000",
     }
+    filtered = client.get(
+        "/api/runtime/analytics/task",
+        params=[
+            ("aggregate", "sum"),
+            ("value_field", "amount"),
+            ("filter", json.dumps({"field": "status", "operator": "equals", "value": "OPEN"})),
+            ("filter", json.dumps({"field": "amount", "operator": "gte", "value": "15.00"})),
+            ("filter", json.dumps({"field": "amount", "operator": "lte", "value": "20.25"})),
+        ],
+    )
+    assert filtered.status_code == 200
+    assert filtered.json()["filter_count"] == 3
+    assert filtered.json()["value"] == "20.2500"
+    date_range = client.get(
+        "/api/runtime/analytics/task",
+        params=[
+            ("filter", json.dumps({"field": "status", "operator": "equals", "value": "open"})),
+            ("filter", json.dumps({"field": "due_on", "operator": "gte", "value": "2026-03-01"})),
+            ("filter", json.dumps({"field": "due_on", "operator": "lte", "value": "2026-06-30"})),
+        ],
+    )
+    assert date_range.status_code == 200
+    assert date_range.json()["value"] == 2
+
+    invalid_filters = [
+        "not-json",
+        json.dumps({"field": "missing", "operator": "equals", "value": "x"}),
+        json.dumps({"field": "status", "operator": "gt", "value": "x"}),
+        json.dumps({"field": "amount", "operator": "contains", "value": "10"}),
+        json.dumps({"field": "status", "operator": "equals", "value": "x", "sql": "DROP TABLE"}),
+    ]
+    for filter_value in invalid_filters:
+        response = client.get(
+            "/api/runtime/analytics/task", params={"filter": filter_value}
+        )
+        assert response.status_code == 422
+    too_many_filters = [
+        ("filter", json.dumps({"field": "status", "operator": "equals", "value": "open"}))
+        for _ in range(13)
+    ]
+    assert client.get("/api/runtime/analytics/task", params=too_many_filters).status_code == 422
+    oversized_filters = [
+        (
+            "filter",
+            json.dumps({"field": "title", "operator": "contains", "value": "x" * 1000}),
+        )
+        for _ in range(4)
+    ]
+    assert client.get("/api/runtime/analytics/task", params=oversized_filters).status_code == 422
+
     for aggregate_name, expected in {
         "avg": "15.25",
         "min": "10.25",
@@ -792,6 +856,18 @@ def test_runtime_analytics_enforces_entity_and_field_scope(blueprint, engine):
     response = client.get("/api/runtime/analytics/customer")
     assert response.status_code == 200
     assert response.json()["value"] == 1
+    owner_filter = client.get(
+        "/api/runtime/analytics/customer",
+        params={"filter": json.dumps({"field": "name", "operator": "contains", "value": "Mój"})},
+    )
+    assert owner_filter.status_code == 200
+    assert owner_filter.json()["value"] == 1
+    hidden_filter = client.get(
+        "/api/runtime/analytics/customer",
+        params={"filter": json.dumps({"field": "name", "operator": "contains", "value": "Cudzy"})},
+    )
+    assert hidden_filter.status_code == 200
+    assert hidden_filter.json()["value"] == 0
     assert client.get("/api/runtime/analytics/task").json()["value"] == 0
     assert client.get(
         "/api/runtime/analytics/customer", params={"group_by": "created_by"}

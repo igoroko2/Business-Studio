@@ -66,6 +66,9 @@ export class RuntimeDataSource implements DataSource {
     if (query.valueField) parameters.set("value_field", query.valueField);
     if (query.groupBy) parameters.set("group_by", query.groupBy);
     if (query.limit !== undefined) parameters.set("limit", String(query.limit));
+    for (const filter of query.filters ?? []) {
+      parameters.append("filter", JSON.stringify(filter));
+    }
     const response = await this.fetcher(
       `/api/runtime/analytics/${encodeURIComponent(entity)}?${parameters.toString()}`,
       { credentials: "same-origin", headers: this.getHeaders(), signal },

@@ -239,11 +239,21 @@ export class SampleDataSource implements DataSource {
 
 export type Aggregate = "count" | "sum" | "avg" | "min" | "max";
 
+export type AnalyticsFilterOperator = "equals" | "contains" | "gt" | "gte" | "lt" | "lte";
+
+export interface AnalyticsFilter {
+  field: string;
+  operator: AnalyticsFilterOperator;
+  /** Values are serialized as text and validated against the Blueprint field type by Runtime. */
+  value: string;
+}
+
 export interface AggregateQuery {
   aggregate: Aggregate;
   valueField?: string;
   groupBy?: string;
   limit?: number;
+  filters?: AnalyticsFilter[];
 }
 
 export interface AggregateGroup {

@@ -45,7 +45,7 @@ export {
 } from "./tree-ops";
 
 export { aggregate, buildRelationLookupRequests, groupAggregate, groupSum, nextTableSort, requiredRelationFilterIsMissing, SampleDataSource, tableFilterConfig } from "./data";
-export type { Aggregate, AggregateGroup, AggregateQuery, AggregateResult, DataPage, DataRecord, DataSource, RecordHistoryEntry, RecordHistoryPage, RelationLookupRequest, TableQuery, TableQueryConfig, TableSort } from "./data";
+export type { Aggregate, AggregateGroup, AggregateQuery, AggregateResult, AnalyticsFilter, AnalyticsFilterOperator, DataPage, DataRecord, DataSource, RecordHistoryEntry, RecordHistoryPage, RelationLookupRequest, TableQuery, TableQueryConfig, TableSort } from "./data";
 
 export { formFieldWorkflowOutputs, formWorkflowValueIsCompatible, mergeUntouchedFormValues, outputTypeForFormField, resolveFormWorkflowDefaults, retainFormWorkflowDefaults, resolveWorkflowFormInputs, workflowFormInputOptions } from "./formBindings";
 export type { WorkflowFieldBinding, WorkflowFieldBindings, WorkflowFormInputBinding, WorkflowFormInputOption, WorkflowInputBindings } from "./formBindings";
