@@ -254,6 +254,75 @@ describe("PropertiesPanel field picker", () => {
     expect(markup).not.toContain('id="prop-value_field-search"');
   });
 
+  it("edits typed analytics filters for a chart in the Data inspector", () => {
+    const blueprint = emptyBlueprint();
+    blueprint.entities = [entity];
+    const markup = renderToStaticMarkup(
+      <PropertiesPanel
+        registry={createBuiltinRegistry()}
+        blueprint={blueprint}
+        node={{
+          id: "chart-klientow",
+          type: "chart",
+          props: {
+            entity: "klient",
+            group_by: "nazwa",
+            analytics_filters: [{ field: "wartosc", operator: "gte", value: "100.5" }],
+          },
+          children: [],
+        }}
+        responsiveViewport="desktop"
+        onResponsiveChange={() => undefined}
+        onChange={() => undefined}
+        onChangeMany={() => undefined}
+      />,
+    );
+
+    expect(markup).toContain("Filtry danych");
+    expect(markup).toContain('id="prop-analytics_filters-0-field"');
+    expect(markup).toContain('<option value="wartosc" selected="">Wartość · wartosc · Liczba dziesiętna</option>');
+    expect(markup).toContain('<option value="gte" selected="">Większe lub równe</option>');
+    expect(markup).toContain('id="prop-analytics_filters-0-value" type="number"');
+    expect(markup).toContain('aria-label="Usuń filtr 1"');
+    expect(markup).toContain("Dodaj warunek");
+  });
+
+  it("hides entity analytics filters for a workflow-output stat", () => {
+    const blueprint = emptyBlueprint();
+    blueprint.entities = [entity];
+    blueprint.workflows = [{
+      id: "monthly_total",
+      name: "Suma miesięczna",
+      trigger: { event: "manual" },
+      steps: [{ type: "set_variable", name: "total", value: 100 }],
+      outputs: [{ name: "total", label: "Suma", value_type: "number" }],
+    }];
+    const markup = renderToStaticMarkup(
+      <PropertiesPanel
+        registry={createBuiltinRegistry()}
+        blueprint={blueprint}
+        node={{
+          id: "stat-total",
+          type: "stat",
+          props: {
+            value_source: "workflow_output",
+            workflow_id: "monthly_total",
+            workflow_output: "total",
+            analytics_filters: [{ field: "wartosc", operator: "gte", value: "100" }],
+          },
+          children: [],
+        }}
+        responsiveViewport="desktop"
+        onResponsiveChange={() => undefined}
+        onChange={() => undefined}
+        onChangeMany={() => undefined}
+      />,
+    );
+
+    expect(markup).not.toContain("Filtry danych");
+    expect(markup).toContain("Wynik liczbowy");
+  });
+
   it("presents the entity as a data source with a field and relation summary", () => {
     const blueprint = emptyBlueprint();
     blueprint.entities = [entity];

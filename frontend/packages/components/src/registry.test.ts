@@ -101,5 +101,7 @@ describe("wbudowany katalog", () => {
     expect(registry.get("table")?.props["filter_required"]?.type).toBe("boolean");
     expect(registry.get("chart")?.props["value_field"]?.field_types).toEqual(["integer", "decimal"]);
     expect(registry.get("chart")?.props["aggregate"]?.options).toEqual(["count", "sum", "avg", "min", "max"]);
+    expect(registry.get("chart")?.props["analytics_filters"]?.type).toBe("analytics_filters");
+    expect(registry.get("stat")?.props["analytics_filters"]?.type).toBe("analytics_filters");
   });
 });

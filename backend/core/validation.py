@@ -12,9 +12,12 @@ ryzykownych, nie niepoprawnych.
 
 from __future__ import annotations
 
+import json
 import math
 import re
 from dataclasses import dataclass
+from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -488,6 +491,8 @@ class Validator:
                     prop_where,
                     prop.field_types,
                 )
+            elif prop.type == "analytics_filters":
+                self._check_analytics_filters(value, node, entity, prop_where)
             elif prop.type == "workflow_defaults":
                 self._check_workflow_defaults(value, node, entity, prop_where)
             elif prop.type == "workflow_bindings":
@@ -907,6 +912,144 @@ class Validator:
                 f"{where}.{prop_name}",
                 f"Pole {name!r} ma typ {target.type.value} — potrzebne jest pole liczbowe.",
             )
+
+    def _check_analytics_filters(
+        self, value: object, node: ViewNode, entity: Entity | None, where: str
+    ) -> None:
+        """Validate the persisted form of the bounded Runtime analytics filters."""
+        if not isinstance(value, list):
+            self._error(where, "Filtry analityczne muszą być listą warunków.")
+            return
+        if len(value) > 12:
+            self._error(where, "Można dodać najwyżej 12 filtrów analitycznych.")
+            return
+        try:
+            total_length = sum(
+                len(json.dumps(rule, ensure_ascii=False, separators=(",", ":")))
+                for rule in value
+            )
+        except (TypeError, ValueError):
+            self._error(where, "Filtry analityczne mają nieprawidłowy format.")
+            return
+        if total_length > 4096:
+            self._error(where, "Łączny rozmiar filtrów analitycznych przekracza 4096 znaków.")
+            return
+        if value and (
+            (node.type == "chart" and node.props.get("data_source") == "workflow_output")
+            or (node.type == "stat" and node.props.get("value_source") == "workflow_output")
+        ):
+            self._error(where, "Filtry analityczne wymagają źródła danych wskazującego encję.")
+            return
+
+        fields = {field.name: field for field in entity.fields} if entity else {}
+        text_types = {FieldType.TEXT, FieldType.LONG_TEXT, FieldType.EMAIL, FieldType.PHONE}
+        ordered_types = {
+            FieldType.INTEGER,
+            FieldType.DECIMAL,
+            FieldType.DATE,
+            FieldType.DATETIME,
+        }
+        for index, rule in enumerate(value):
+            rule_where = f"{where}[{index}]"
+            if not isinstance(rule, dict) or set(rule) != {"field", "operator", "value"}:
+                self._error(rule_where, "Warunek musi zawierać tylko pola field, operator i value.")
+                continue
+            field_name = rule.get("field")
+            operator = rule.get("operator")
+            raw_value = rule.get("value")
+            if not isinstance(field_name, str) or not re.fullmatch(
+                r"[A-Za-z][A-Za-z0-9_]{0,62}", field_name
+            ):
+                self._error(f"{rule_where}.field", "Wskaż prawidłowe pole encji.")
+                continue
+            if not isinstance(operator, str) or operator not in {
+                "equals", "contains", "gt", "gte", "lt", "lte"
+            }:
+                self._error(f"{rule_where}.operator", "Wybrano nieobsługiwany operator filtra.")
+                continue
+            if not isinstance(raw_value, str) or not raw_value.strip() or len(raw_value) > 1000:
+                self._error(
+                    f"{rule_where}.value",
+                    "Wartość filtra musi zawierać od 1 do 1000 znaków.",
+                )
+                continue
+            try:
+                encoded_length = len(json.dumps(rule, ensure_ascii=False, separators=(",", ":")))
+            except (TypeError, ValueError):
+                encoded_length = 1401
+            if encoded_length > 1400:
+                self._error(rule_where, "Definicja pojedynczego filtra przekracza 1400 znaków.")
+                continue
+            if entity is None:
+                continue
+            field = fields.get(field_name)
+            if field is None or field.type in {FieldType.RELATION, FieldType.TAGS}:
+                self._error(f"{rule_where}.field", "Filtr wskazuje na nieobsługiwane pole encji.")
+                continue
+
+            allowed_operators = {"equals"}
+            if field.type in text_types:
+                allowed_operators.add("contains")
+            if field.type in ordered_types:
+                allowed_operators.update({"gt", "gte", "lt", "lte"})
+            if operator not in allowed_operators:
+                self._error(
+                    f"{rule_where}.operator",
+                    f"Operator {operator!r} nie jest obsługiwany dla pola typu {field.type.value}.",
+                )
+                continue
+
+            normalized = raw_value.strip()
+            try:
+                if field.type is FieldType.INTEGER:
+                    if re.fullmatch(r"[+-]?[0-9]+", normalized) is None:
+                        raise ValueError
+                    number = int(normalized)
+                    if not -(2**31) <= number <= 2**31 - 1:
+                        raise ValueError
+                    if (
+                        (field.min is not None and number < Decimal(str(field.min)))
+                        or (field.max is not None and number > Decimal(str(field.max)))
+                    ):
+                        raise ValueError
+                elif field.type is FieldType.DECIMAL:
+                    number = Decimal(normalized)
+                    if not number.is_finite() or abs(number) >= Decimal(10) ** 14:
+                        raise ValueError
+                    if field.min is not None and number < Decimal(str(field.min)):
+                        raise ValueError
+                    if field.max is not None and number > Decimal(str(field.max)):
+                        raise ValueError
+                elif (
+                    field.type is FieldType.BOOLEAN
+                    and normalized.lower() not in {"true", "false"}
+                ):
+                    raise ValueError
+                elif field.type is FieldType.ENUM and normalized not in (field.options or []):
+                    raise ValueError
+                elif field.type is FieldType.DATE:
+                    date.fromisoformat(normalized)
+                elif field.type is FieldType.DATETIME:
+                    datetime.fromisoformat(normalized.replace("Z", "+00:00"))
+                elif field.type in text_types:
+                    limit = field.max_length
+                    if limit is None and field.type in {
+                        FieldType.TEXT,
+                        FieldType.EMAIL,
+                        FieldType.PHONE,
+                    }:
+                        limit = 255
+                    if limit is not None and len(normalized) > limit:
+                        raise ValueError
+                    if field.type is FieldType.EMAIL and operator == "equals" and not re.fullmatch(
+                        r"[^@\s]+@[^@\s]+\.[^@\s]+", normalized
+                    ):
+                        raise ValueError
+            except (ValueError, InvalidOperation, OverflowError):
+                self._error(
+                    f"{rule_where}.value",
+                    f"Wartość nie pasuje do pola {field.label!r} typu {field.type.value}.",
+                )
 
     # ------------------------------------------------------------- role
 

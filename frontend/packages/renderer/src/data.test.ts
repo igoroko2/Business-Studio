@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Entity } from "./blueprint";
-import { aggregate, buildRelationLookupRequests, groupAggregate, groupSum, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, SampleDataSource, tableFilterConfig } from "./data";
+import { aggregate, buildRelationLookupRequests, filterAnalyticsRecords, groupAggregate, groupSum, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, SampleDataSource, tableFilterConfig } from "./data";
 
 const entities: Entity[] = [
   {
@@ -175,6 +175,43 @@ describe("groupAggregate", () => {
   it("returns zero when a numeric aggregation has no finite values", () => {
     expect(groupAggregate([{ id: 1, status: "open", amount: Number.POSITIVE_INFINITY }], "status", "sum", "amount"))
       .toEqual([{ key: "open", value: 0 }]);
+  });
+});
+
+describe("filterAnalyticsRecords", () => {
+  const rows = [
+    { id: 1, status: "Open", amount: 10.25, due_on: "2026-03-01" },
+    { id: 2, status: "open", amount: 20.25, due_on: "2026-06-30" },
+    { id: 3, status: "Closed", amount: 4, due_on: "2026-07-01" },
+  ];
+
+  it("combines case-insensitive, numeric and ISO date filters without mutating records", () => {
+    expect(filterAnalyticsRecords(rows, [
+      { field: "status", operator: "equals", value: "OPEN" },
+      { field: "amount", operator: "gte", value: "15.00" },
+      { field: "due_on", operator: "lte", value: "2026-06-30" },
+    ])).toEqual([rows[1]]);
+    expect(rows).toHaveLength(3);
+  });
+
+  it("matches text contains filters and treats blank criteria as non-matching", () => {
+    expect(filterAnalyticsRecords(rows, [{ field: "status", operator: "contains", value: "pen" }]))
+      .toEqual([rows[0], rows[1]]);
+    expect(filterAnalyticsRecords(rows, [{ field: "status", operator: "contains", value: " " }]))
+      .toEqual([]);
+  });
+
+  it("compares datetime values by instant when ISO offsets differ", () => {
+    const records = [
+      { id: 1, occurred_at: "2026-03-01T10:00:00+02:00" },
+      { id: 2, occurred_at: "2026-03-01T09:30:00Z" },
+    ];
+    expect(filterAnalyticsRecords(records, [
+      { field: "occurred_at", operator: "gte", value: "2026-03-01T08:30:00Z" },
+    ])).toEqual([records[1]]);
+    expect(filterAnalyticsRecords(records, [
+      { field: "occurred_at", operator: "lt", value: "2026-03-01T08:30:00Z" },
+    ])).toEqual([records[0]]);
   });
 });
 

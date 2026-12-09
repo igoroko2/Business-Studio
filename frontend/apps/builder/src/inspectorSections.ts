@@ -46,7 +46,7 @@ export function nextInspectorSection(
 const DATA_PROP_NAMES = new Set([
   "entity", "field", "field_list", "columns", "filter_field", "filter_operator",
   "filter_value", "sort_field", "sort_order", "page_size", "searchable", "group_by",
-  "value_field", "aggregate", "fields", "workflow_defaults",
+  "value_field", "aggregate", "analytics_filters", "fields", "workflow_defaults",
 ]);
 
 export function inspectorSectionForProperty(name: string, definition: PropDefinition): InspectorSectionId {

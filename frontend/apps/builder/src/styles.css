@@ -3816,6 +3816,56 @@ fieldset.bs-prop {
   font-size: 12px;
 }
 
+.bs-analytics-filters {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0 0 10px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.bs-analytics-filters > small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.bs-analytics-filter-list {
+  display: grid;
+  gap: 8px;
+  max-height: 360px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.bs-analytics-filter-row {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px;
+  background: var(--panel-muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.bs-analytics-filter-row .bs-prop {
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.bs-analytics-filter-row select,
+.bs-analytics-filter-row input {
+  width: 100%;
+  min-width: 0;
+}
+
+.bs-analytics-filter-row > button {
+  justify-self: end;
+}
+
 .bs-field-list-warning {
   margin: 0;
   padding: 6px 8px;

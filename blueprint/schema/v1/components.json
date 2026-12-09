@@ -152,7 +152,8 @@
           "label": "Grupuj po",
           "field_types": ["text", "integer", "decimal", "boolean", "date", "datetime", "email", "phone", "enum", "relation"]
         },
-        "value_field": { "type": "field", "label": "Pole wartości", "field_types": ["integer", "decimal"] }
+        "value_field": { "type": "field", "label": "Pole wartości", "field_types": ["integer", "decimal"] },
+        "analytics_filters": { "type": "analytics_filters", "label": "Filtry danych", "group": "Dane" }
       }
     },
     {
@@ -177,7 +178,8 @@
           "default": "count",
           "options": ["count", "sum", "avg", "min", "max"]
         },
-        "value_field": { "type": "field", "label": "Pole wartości" }
+        "value_field": { "type": "field", "label": "Pole wartości" },
+        "analytics_filters": { "type": "analytics_filters", "label": "Filtry danych", "group": "Dane" }
       }
     }
   ]

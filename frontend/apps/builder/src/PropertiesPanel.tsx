@@ -5,7 +5,7 @@
  */
 
 import type { ComponentRegistry, PropDefinition } from "@business-studio/components";
-import type { Blueprint, EntityField, ResponsiveLayout, ResponsiveSettings, ViewNode, WorkflowOutput, WorkflowParameter } from "@business-studio/renderer";
+import type { AnalyticsFilter, AnalyticsFilterOperator, Blueprint, EntityField, ResponsiveLayout, ResponsiveSettings, ViewNode, WorkflowOutput, WorkflowParameter } from "@business-studio/renderer";
 import { formFieldWorkflowOutputs, retainFormWorkflowDefaults, workflowFormInputOptions, type WorkflowFieldBindings, type WorkflowFormInputOption, type WorkflowInputBindings } from "@business-studio/renderer";
 import { useId, useState } from "react";
 import { clearedEntityBindings, fieldOptionLabel, getEntityBindingDefaults, tableFilterFieldDefaults, tableFilterSupportsContains } from "./bindings";
@@ -93,6 +93,7 @@ function workflowRecordBindingProps(
       group_by: groupBy,
       value_field: valueField,
       aggregate: valueField ? "sum" : "count",
+      analytics_filters: [],
     };
   }
   return undefined;
@@ -110,6 +111,30 @@ function componentFieldOptions(
     return fields.filter((field) => exposed.has(field.name));
   }
   return fields;
+}
+
+const ANALYTICS_FILTER_FIELD_TYPES: readonly EntityField["type"][] = [
+  "text", "long_text", "integer", "decimal", "boolean", "date", "datetime", "email", "phone", "enum",
+];
+
+function analyticsFilterOperators(field: EntityField | undefined): AnalyticsFilterOperator[] {
+  if (!field) return ["equals"];
+  if (["text", "long_text", "email", "phone"].includes(field.type)) return ["equals", "contains"];
+  if (["integer", "decimal", "date"].includes(field.type)) {
+    return ["equals", "gt", "gte", "lt", "lte"];
+  }
+  return ["equals"];
+}
+
+function readAnalyticsFilters(value: unknown): AnalyticsFilter[] {
+  if (!Array.isArray(value)) return [];
+  const operators = new Set<AnalyticsFilterOperator>(["equals", "contains", "gt", "gte", "lt", "lte"]);
+  return value.filter((item): item is AnalyticsFilter =>
+    item !== null && typeof item === "object" &&
+    typeof (item as AnalyticsFilter).field === "string" &&
+    operators.has((item as AnalyticsFilter).operator) &&
+    typeof (item as AnalyticsFilter).value === "string",
+  );
 }
 
 function usesWorkflowOutput(node: ViewNode): boolean {
@@ -142,6 +167,16 @@ function PropEditor({
   onChangeMany: (values: Record<string, unknown>) => void;
 }) {
   const id = `prop-${name}`;
+  if (def.type === "analytics_filters") {
+    return (
+      <AnalyticsFiltersEditor
+        id={id}
+        fields={componentFieldOptions(blueprint, node, ANALYTICS_FILTER_FIELD_TYPES)}
+        filters={readAnalyticsFilters(value)}
+        onChange={(filters) => onChange(name, filters)}
+      />
+    );
+  }
   const chartAggregate = node.type === "chart"
     ? node.props?.aggregate ?? (node.props?.value_field ? "sum" : "count")
     : undefined;
@@ -517,6 +552,7 @@ function PropEditor({
                 const entity = blueprint.entities.find((candidate) => candidate.name === nextValue);
                 onChangeMany({
                   ...(entity ? getEntityBindingDefaults(node.type, entity) : clearedEntityBindings(node.type)),
+                  ...(node.type === "chart" ? { analytics_filters: [] } : {}),
                   ...(node.type === "form" ? { workflow_defaults: {} } : {}),
                 });
               } else if (node.type === "chart" && name === "aggregate") {
@@ -527,6 +563,13 @@ function PropEditor({
                   const currentField = numericFields.find((field) => field.name === node.props?.value_field);
                   onChangeMany({ aggregate: nextValue, ...(!currentField ? { value_field: numericFields[0]?.name } : {}) });
                 }
+              } else if (node.type === "chart" && name === "data_source") {
+                onChangeMany({
+                  data_source: nextValue,
+                  ...(nextValue === "workflow_output" ? { analytics_filters: [] } : {}),
+                });
+              } else if (node.type === "stat" && name === "value_source") {
+                onChangeMany({ value_source: nextValue, ...(nextValue === "workflow_output" ? { analytics_filters: [] } : {}) });
               } else if (node.type === "button" && name === "workflow_id") {
                 onChangeMany({ workflow_id: nextValue || undefined, workflow_bindings: {} });
               } else {
@@ -712,7 +755,9 @@ function TableFilterValueEditor({ id, field, value, onChange }: {
     );
   }
 
-  const inputType = field.type === "integer" || field.type === "decimal" ? "number" : field.type === "date" ? "date" : "text";
+  const inputType = field.type === "integer" || field.type === "decimal"
+    ? "number"
+    : field.type === "date" ? "date" : "text";
   return (
     <label htmlFor={id} className="bs-prop">
       <span>Wartość filtra · {field.label}</span>
@@ -723,12 +768,125 @@ function TableFilterValueEditor({ id, field, value, onChange }: {
         max={inputType === "number" ? field.max ?? undefined : undefined}
         step={field.type === "integer" ? 1 : field.type === "decimal" ? "any" : undefined}
         maxLength={inputType === "text" ? field.max_length ?? 2000 : undefined}
-        placeholder={field.type === "relation" ? "Identyfikator rekordu docelowego" : undefined}
+        placeholder={
+          field.type === "datetime" ? "2026-01-31T14:30:00Z"
+            : field.type === "relation" ? "Identyfikator rekordu docelowego"
+              : undefined
+        }
         value={current}
         onChange={(event) => onChange(event.target.value)}
       />
+      {field.type === "datetime" && <small>Wpisz datę i czas ISO. Bez podanej strefy Runtime przyjmuje UTC.</small>}
       {field.type === "relation" && <small>Filtr relacji porównuje identyfikator rekordu wskazanego przez encję docelową.</small>}
     </label>
+  );
+}
+
+function AnalyticsFiltersEditor({ id, fields, filters, onChange }: {
+  id: string;
+  fields: EntityField[];
+  filters: AnalyticsFilter[];
+  onChange: (filters: AnalyticsFilter[]) => void;
+}) {
+  const operatorLabels: Record<AnalyticsFilterOperator, string> = {
+    equals: "Równa się",
+    contains: "Zawiera",
+    gt: "Większe niż",
+    gte: "Większe lub równe",
+    lt: "Mniejsze niż",
+    lte: "Mniejsze lub równe",
+  };
+  const updateFilter = (index: number, patch: Partial<AnalyticsFilter>) => {
+    onChange(filters.map((filter, current) => current === index ? { ...filter, ...patch } : filter));
+  };
+  const addFilter = () => {
+    const field = fields[0];
+    if (!field || filters.length >= 12) return;
+    onChange([...filters, {
+      field: field.name,
+      operator: analyticsFilterOperators(field)[0] ?? "equals",
+      value: "",
+    }]);
+  };
+
+  return (
+    <fieldset className="bs-prop bs-analytics-filters" aria-labelledby={`${id}-legend`}>
+      <legend id={`${id}-legend`}>Filtry danych</legend>
+      <small>Warunki łączą się przez „i”. Wskaźnik lub wykres pokaże tylko pasujące rekordy.</small>
+      {filters.length === 0 ? (
+        <p className="bs-field-list-empty">Nie dodano filtrów.</p>
+      ) : (
+        <ol className="bs-analytics-filter-list">
+          {filters.map((filter, index) => {
+            const field = fields.find((candidate) => candidate.name === filter.field);
+            const operators = analyticsFilterOperators(field);
+            const operatorId = `${id}-${index}-operator`;
+            const fieldId = `${id}-${index}-field`;
+            return (
+              <li key={`${filter.field}:${index}`} className="bs-analytics-filter-row">
+                <label htmlFor={fieldId} className="bs-prop">
+                  <span>Pole</span>
+                  <select
+                    id={fieldId}
+                    value={filter.field}
+                    onChange={(event) => {
+                      const nextField = fields.find((candidate) => candidate.name === event.target.value);
+                      if (nextField) updateFilter(index, {
+                        field: nextField.name,
+                        operator: analyticsFilterOperators(nextField)[0] ?? "equals",
+                        value: "",
+                      });
+                    }}
+                  >
+                    {!field && <option value={filter.field} disabled>{filter.field} · nieobsługiwane pole</option>}
+                    {fields.map((candidate) => (
+                      <option key={candidate.name} value={candidate.name}>{fieldOptionLabel(candidate)}</option>
+                    ))}
+                  </select>
+                </label>
+                <label htmlFor={operatorId} className="bs-prop">
+                  <span>Warunek</span>
+                  <select
+                    id={operatorId}
+                    value={filter.operator}
+                    onChange={(event) => updateFilter(index, { operator: event.target.value as AnalyticsFilterOperator })}
+                  >
+                    {!operators.includes(filter.operator) && (
+                      <option value={filter.operator} disabled>{filter.operator} · niedostępny dla tego typu</option>
+                    )}
+                    {operators.map((operator) => (
+                      <option key={operator} value={operator}>{operatorLabels[operator]}</option>
+                    ))}
+                  </select>
+                </label>
+                <TableFilterValueEditor
+                  id={`${id}-${index}-value`}
+                  field={field}
+                  value={filter.value}
+                  onChange={(value) => updateFilter(index, { value })}
+                />
+                {!filter.value.trim() && (
+                  <small role="status">Wartość jest wymagana przed zapisaniem Blueprintu.</small>
+                )}
+                <button
+                  type="button"
+                  aria-label={`Usuń filtr ${index + 1}`}
+                  onClick={() => onChange(filters.filter((_, current) => current !== index))}
+                >
+                  Usuń filtr
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      <button type="button" disabled={fields.length === 0 || filters.length >= 12} onClick={addFilter}>
+        Dodaj warunek {filters.length >= 12 ? "(limit 12)" : ""}
+      </button>
+      {fields.length === 0 && (
+        <small>Wybierz encję z polem tekstowym, liczbowym, logicznym, datą lub datą i czasem.</small>
+      )}
+    </fieldset>
   );
 }
 
@@ -930,6 +1088,10 @@ export function PropertiesPanel({
       )) &&
       (name !== "workflow_output" || (
         workflowOutputBinding && (node.type === "text" || node.type === "stat" || node.type === "table" || node.type === "chart")
+      )) &&
+      (name !== "analytics_filters" || (
+        (node.type === "stat" && node.props?.value_source !== "workflow_output") ||
+        (node.type === "chart" && node.props?.data_source !== "workflow_output")
       )) &&
       (name !== "content" || (
         node.type !== "text" || node.props?.content_source !== "workflow_output"

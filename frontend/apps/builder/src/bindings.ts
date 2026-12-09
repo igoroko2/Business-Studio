@@ -54,12 +54,13 @@ export function getEntityBindingDefaults(nodeType: string, entity: Entity): Reco
     case "chart":
       return {
         entity: entity.name,
+        analytics_filters: [],
         group_by: fields.find((field) => field.type !== "long_text")?.name,
         value_field: numericField?.name,
         aggregate: numericField ? "sum" : "count",
       };
     case "stat":
-      return { entity: entity.name, value_field: numericField?.name };
+      return { entity: entity.name, value_field: numericField?.name, analytics_filters: [] };
     default:
       return { entity: entity.name };
   }
@@ -81,10 +82,10 @@ export function clearedEntityBindings(nodeType: ViewNode["type"]): Record<string
       cleared.fields = undefined;
       break;
     case "chart":
-      Object.assign(cleared, { group_by: undefined, value_field: undefined, aggregate: undefined });
+      Object.assign(cleared, { group_by: undefined, value_field: undefined, aggregate: undefined, analytics_filters: [] });
       break;
     case "stat":
-      cleared.value_field = undefined;
+      Object.assign(cleared, { value_field: undefined, analytics_filters: [] });
       break;
   }
   return cleared;
