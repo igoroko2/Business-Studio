@@ -331,3 +331,4 @@ Po całym etapie integrator może bez edycji JSON:
 - Edytor ról wyjaśnia, że zakres `own` filtruje rekordy po `created_by`, ale aktualny model wdrożenia przypisuje `user_id` do tokenu, a nie do indywidualnego konta. Nie należy traktować tego jako identyfikacji poszczególnych osób.
 - Pełne konta użytkowników, sesje i indywidualna autoryzacja pozostają zaplanowane dla Etapu 12 zgodnie z `docs/audit/CODEX_HANDOFF.md`; ta zmiana ogranicza ryzyko nieporozumienia w Builderze i nie implementuje modelu użytkowników.
 - Weryfikacja: Vitest **199 passed** w 27 plikach, TypeScript Buildera, build Vite Buildera i `git diff --check` — zaliczone. Backend bez zmian. Nie wykonano przeglądarkowego odbioru.
+- Gałąź `codex/stage-8-own-scope-warning` jest wypchnięta; GitHub integration odmówiła utworzenia draft PR (403). Link: https://github.com/igoroko2/Business-Studio/pull/new/codex/stage-8-own-scope-warning.

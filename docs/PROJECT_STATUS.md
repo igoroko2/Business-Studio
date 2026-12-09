@@ -13,7 +13,7 @@
 - **PR #37:** scalony 2026-12-08. CI #132 oraz PostgreSQL integration #27 przeszły.
 - **PR #38:** scalony 2026-12-08; commit `813c42d` jest przodkiem `origin/main`. CI run `48109534088` oraz PostgreSQL integration run `48109534147` przeszły.
 - **PR #39:** scalony 2026-12-08 do `c6dbc59`. CI run `48112753427` oraz PostgreSQL integration run `48112753418` przeszły; 5/5 kontroli zakończonych sukcesem.
-- **Bieżąca poprawka:** `codex/stage-8-own-scope-warning` dodaje w edytorze ról ostrzeżenie o ograniczeniu identyfikacji użytkowników przy zakresie `own`. Lokalnie: Vitest **199 passed** w 27 plikach, TypeScript Buildera, build Vite Buildera i `git diff --check` — zaliczone. Backend bez zmian. Gałąź nie została jeszcze wypchnięta.
+- **Bieżąca poprawka:** `codex/stage-8-own-scope-warning` dodaje w edytorze ról ostrzeżenie o ograniczeniu identyfikacji użytkowników przy zakresie `own`. Lokalnie: Vitest **199 passed** w 27 plikach, TypeScript Buildera, build Vite Buildera i `git diff --check` — zaliczone. Backend bez zmian. Gałąź została wypchnięta. Draft PR nie został utworzony, bo integracja GitHub zwraca 403; link do ręcznego utworzenia: https://github.com/igoroko2/Business-Studio/pull/new/codex/stage-8-own-scope-warning.
 - **PR #40:** scalony do `origin/main` commitem `99b3d61`. CI run `48163369265` (backend, frontend, runtime-image, security-scan) oraz PostgreSQL 16 run `48163369258` zakończyły się powodzeniem.
 - **PR #36:** zamknięty przez użytkownika 2026-12-08; SEC-08 jest już w scalonym PR #35. PR #36 zawierał wyłącznie nieaktualne dokumenty i miał konflikt w `docs/PROJECT_STATUS.md`; nie scalać.
 - **Roadmap źródłowy:** [MASTER_ROADMAP.md](MASTER_ROADMAP.md) — śledzona w repozytorium kopia zatwierdzonego planu etapów 8–15.
