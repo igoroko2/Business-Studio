@@ -11,6 +11,14 @@ import type {
 } from "@business-studio/renderer";
 import { useEffect, useState, type FormEvent } from "react";
 import {
+  formatWorkflowRunDate,
+  workflowRunDuration,
+  workflowRunEventLabel,
+  workflowRunStatusLabel,
+  workflowStepLabel,
+  workflowStepStatusLabel,
+} from "./workflowRunPresentation";
+import {
   collectWorkflowRecordOutputCandidates,
   collectWorkflowScalarOutputNames,
   variableNamesFromReferences,
@@ -480,7 +488,7 @@ export function WorkflowPanel({
   );
 }
 
-type WorkflowRunStep = { type?: string; status?: string };
+type WorkflowRunStep = { type?: string; name?: string; entity?: string; status?: string };
 type WorkflowRun = {
   id: number;
   workflow_id: string;
@@ -488,6 +496,7 @@ type WorkflowRun = {
   event?: string;
   started_at?: string;
   finished_at?: string;
+  entity?: string | null;
   steps?: WorkflowRunStep[];
   detail?: { steps?: WorkflowRunStep[]; error?: string | null };
   error?: string | null;
@@ -517,14 +526,30 @@ function WorkflowRunHistory({ runs }: { runs: WorkflowRun[] }) {
         {runs.map((run) => {
           const steps = run.steps ?? run.detail?.steps ?? [];
           const error = run.error ?? run.detail?.error;
+          const duration = workflowRunDuration(run.started_at, run.finished_at);
+          const startedLabel = run.started_at ? formatWorkflowRunDate(run.started_at) : null;
           return (
             <li key={run.id}>
-              <strong>{run.status === "success" ? "Sukces" : run.status === "failed" ? "Błąd" : run.status}</strong>
-              {run.started_at && <time dateTime={run.started_at}>{new Date(run.started_at).toLocaleString()}</time>}
-              <span>{steps.length} kroków</span>
+              <div className="bs-workflow-run-heading">
+                <strong className="bs-workflow-run-status" data-status={run.status}>{workflowRunStatusLabel(run.status)}</strong>
+                {run.started_at && startedLabel && <time dateTime={run.started_at}>{startedLabel}</time>}
+              </div>
+              <div className="bs-workflow-run-metadata">
+                {run.event && <span>{workflowRunEventLabel(run.event)}</span>}
+                {run.entity && <span>Encja: {run.entity}</span>}
+                {duration && <span>Czas: {duration}</span>}
+                <span>{steps.length} kroków</span>
+              </div>
               {error && <span className="bs-error">{error.slice(0, 500)}</span>}
               {steps.length > 0 && (
-                <ul>{steps.map((step, index) => <li key={`${run.id}-${index}`}>{step.type ?? "Krok"}: {step.status ?? "wykonano"}</li>)}</ul>
+                <ul>{steps.map((step, index) => (
+                  <li key={`${run.id}-${index}`}>
+                    {workflowStepLabel(step.type)}
+                    {step.entity && ` · ${step.entity}`}
+                    {step.name && ` · ${step.name}`}
+                    {`: ${workflowStepStatusLabel(step.status)}`}
+                  </li>
+                ))}</ul>
               )}
             </li>
           );
@@ -893,6 +918,7 @@ function WorkflowStepList({
   onChange,
   depth = 0,
   minSteps = 0,
+  expandedOverride,
 }: {
   steps: WorkflowStep[];
   entities: Entity[];
@@ -904,8 +930,13 @@ function WorkflowStepList({
   onChange: (steps: WorkflowStep[]) => void;
   depth?: number;
   minSteps?: number;
+  expandedOverride?: boolean;
 }) {
   const [newType, setNewType] = useState<StepType>(entities.length ? "create_record" : "set_variable");
+  const [allExpanded, setAllExpanded] = useState(expandedOverride ?? true);
+  useEffect(() => {
+    if (expandedOverride !== undefined) setAllExpanded(expandedOverride);
+  }, [expandedOverride]);
   function updateStep(index: number, step: WorkflowStep) {
     const updated = [...steps];
     updated[index] = step;
@@ -942,6 +973,15 @@ function WorkflowStepList({
               <option value="integration_call">Integracja (zaawansowane)</option>
             </select>
           </label>
+          <button
+            type="button"
+            className="bs-workflow-collapse-toggle"
+            aria-label={`${allExpanded ? "Zwiń" : "Rozwiń"} konfigurację wszystkich kroków`}
+            disabled={steps.length === 0}
+            onClick={() => setAllExpanded((expanded) => !expanded)}
+          >
+            {allExpanded ? "Zwiń wszystkie" : "Rozwiń wszystkie"}
+          </button>
           <button type="button" disabled={depth >= 8 || steps.length >= 50 || (newType !== "set_variable" && newType !== "branch" && entities.length === 0)} onClick={() => onChange([...steps, makeStep(newType, entities)])}>+ Dodaj</button>
         </div>
       </div>
@@ -971,6 +1011,7 @@ function WorkflowStepList({
             )}
             depth={depth}
             minSteps={minSteps}
+            expandedByDefault={allExpanded}
             canDelete={steps.length > minSteps}
             onChange={(updated) => updateStep(index, updated)}
             onMove={(offset) => moveStep(index, offset)}
@@ -1001,6 +1042,7 @@ function WorkflowStepEditor({
   references,
   depth,
   minSteps,
+  expandedByDefault,
   canDelete,
   onChange,
   onMove,
@@ -1016,12 +1058,14 @@ function WorkflowStepEditor({
   references: string[];
   depth: number;
   minSteps: number;
+  expandedByDefault: boolean;
   canDelete: boolean;
   onChange: (step: WorkflowStep) => void;
   onMove: (offset: -1 | 1) => void;
   onDelete: () => void;
 }) {
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(expandedByDefault);
+  useEffect(() => setExpanded(expandedByDefault), [expandedByDefault]);
   const entity = "entity" in step ? entities.find((item) => item.name === step.entity) : undefined;
   const editor = (() => {
     switch (step.type) {
@@ -1075,8 +1119,8 @@ function WorkflowStepEditor({
         return <>
           <ConditionEditor label="Warunek" value={step.condition} entityName={triggerEntity} triggerEvent={triggerEvent} entities={entities} references={references} required onChange={(condition) => condition && onChange({ ...step, condition })} />
           <div className="bs-workflow-branch">
-            <section><h4>Jeśli warunek jest spełniony</h4><WorkflowStepList steps={step.then_steps} entities={entities} triggerEntity={triggerEntity} triggerEvent={triggerEvent} triggerParameters={triggerParameters} inheritedVariables={variableNamesFromReferences(references)} depth={depth + 1} onChange={(then_steps) => onChange({ ...step, then_steps })} /></section>
-            <section><h4>W przeciwnym razie</h4><WorkflowStepList steps={step.else_steps} entities={entities} triggerEntity={triggerEntity} triggerEvent={triggerEvent} triggerParameters={triggerParameters} inheritedVariables={variableNamesFromReferences(references)} depth={depth + 1} onChange={(else_steps) => onChange({ ...step, else_steps })} /></section>
+            <section><h4>Jeśli warunek jest spełniony</h4><WorkflowStepList steps={step.then_steps} entities={entities} triggerEntity={triggerEntity} triggerEvent={triggerEvent} triggerParameters={triggerParameters} inheritedVariables={variableNamesFromReferences(references)} depth={depth + 1} expandedOverride={expandedByDefault} onChange={(then_steps) => onChange({ ...step, then_steps })} /></section>
+            <section><h4>W przeciwnym razie</h4><WorkflowStepList steps={step.else_steps} entities={entities} triggerEntity={triggerEntity} triggerEvent={triggerEvent} triggerParameters={triggerParameters} inheritedVariables={variableNamesFromReferences(references)} depth={depth + 1} expandedOverride={expandedByDefault} onChange={(else_steps) => onChange({ ...step, else_steps })} /></section>
           </div>
         </>;
       case "for_each":
@@ -1094,6 +1138,7 @@ function WorkflowStepEditor({
             inheritedVariables={[...variableNamesFromReferences(references), step.item_variable]}
             depth={depth + 1}
             minSteps={1}
+            expandedOverride={expandedByDefault}
             onChange={(steps) => onChange({ ...step, steps })}
           />
         </>;
@@ -1103,8 +1148,8 @@ function WorkflowStepEditor({
             <label>Zapisz błąd w zmiennej<input value={step.error_variable} onChange={(event) => onChange({ ...step, error_variable: event.target.value })} /></label>
           </div>
           <div className="bs-workflow-branch">
-            <section><h4>Spróbuj wykonać</h4><WorkflowStepList steps={step.try_steps} entities={entities} triggerEntity={triggerEntity} triggerEvent={triggerEvent} triggerParameters={triggerParameters} inheritedVariables={variableNamesFromReferences(references)} depth={depth + 1} minSteps={1} onChange={(try_steps) => onChange({ ...step, try_steps })} /></section>
-            <section><h4>Jeśli wystąpi błąd</h4><WorkflowStepList steps={step.catch_steps} entities={entities} triggerEntity={triggerEntity} triggerEvent={triggerEvent} triggerParameters={triggerParameters} inheritedVariables={[...variableNamesFromReferences(references), step.error_variable ?? ""]} depth={depth + 1} onChange={(catch_steps) => onChange({ ...step, catch_steps })} /></section>
+            <section><h4>Spróbuj wykonać</h4><WorkflowStepList steps={step.try_steps} entities={entities} triggerEntity={triggerEntity} triggerEvent={triggerEvent} triggerParameters={triggerParameters} inheritedVariables={variableNamesFromReferences(references)} depth={depth + 1} minSteps={1} expandedOverride={expandedByDefault} onChange={(try_steps) => onChange({ ...step, try_steps })} /></section>
+            <section><h4>Jeśli wystąpi błąd</h4><WorkflowStepList steps={step.catch_steps} entities={entities} triggerEntity={triggerEntity} triggerEvent={triggerEvent} triggerParameters={triggerParameters} inheritedVariables={[...variableNamesFromReferences(references), step.error_variable ?? ""]} depth={depth + 1} expandedOverride={expandedByDefault} onChange={(catch_steps) => onChange({ ...step, catch_steps })} /></section>
           </div>
         </>;
       default:
