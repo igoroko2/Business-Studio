@@ -9,6 +9,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from sqlalchemy import String, cast, delete, func, insert, or_, select, update
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import Engine
 
 from core.blueprint import Action, Blueprint, Entity, EntityField, FieldType, Scope
@@ -64,6 +65,26 @@ def _bounded_snapshots(
     if len((before_json + after_json).encode("utf-8")) > MAX_AUDIT_SNAPSHOT_BYTES:
         return None, None, False
     return before, after, True
+
+
+def _tag_membership_condition(column: Any, tag: str, dialect_name: str) -> Any:
+    """Match one complete tag in a JSON array, using the active database dialect."""
+    if dialect_name == "sqlite":
+        values = func.json_each(column).table_valued("value").alias("tag_values")
+    elif dialect_name == "postgresql":
+        values = func.jsonb_array_elements_text(cast(column, JSONB)).table_valued(
+            "value"
+        ).alias("tag_values")
+    else:
+        raise RecordValidationError("Filtrowanie pól tagów nie jest obsługiwane przez tę bazę.")
+
+    return (
+        select(1)
+        .select_from(values)
+        .where(func.lower(values.c.value) == tag.lower())
+        .correlate(column.table)
+        .exists()
+    )
 
 
 def _validate_value(field: EntityField, value: Any) -> Any:
@@ -368,10 +389,22 @@ class RecordStore:
 
         if filter_field and filter_value is not None and filter_value.strip():
             field = fields.get(filter_field)
-            if field is None or field.type is FieldType.TAGS:
+            if field is None:
                 raise RecordValidationError("Filtr zawiera niedozwolone pole.")
             column = table.c[filter_field]
-            if filter_operator == "contains":
+            if field.type is FieldType.TAGS:
+                if filter_operator != "contains":
+                    raise RecordValidationError(
+                        "Filtrowanie tagów wymaga warunku „Zawiera dokładny tag”."
+                    )
+                try:
+                    tag = normalize_tags([filter_value.strip()])[0]
+                except ValueError as error:
+                    raise RecordValidationError(f"Nieprawidłowy tag filtra: {error}.") from error
+                conditions.append(
+                    _tag_membership_condition(column, tag, self.engine.dialect.name)
+                )
+            elif filter_operator == "contains":
                 conditions.append(
                     cast(column, String).ilike(_like_pattern(filter_value.strip()), escape="\\")
                 )

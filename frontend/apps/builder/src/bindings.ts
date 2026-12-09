@@ -20,7 +20,7 @@ export function fieldOptionLabel(field: EntityField): string {
   return `${field.label} · ${field.name} · ${FIELD_TYPE_LABELS[field.type]}${relationTarget}`;
 }
 
-const CONTAINS_FIELD_TYPES = new Set<EntityField["type"]>(["text", "long_text", "email", "phone"]);
+const CONTAINS_FIELD_TYPES = new Set<EntityField["type"]>(["text", "long_text", "email", "phone", "tags"]);
 
 /** Reset a table filter when its source field changes, choosing a compatible operator. */
 export function tableFilterFieldDefaults(field: EntityField | undefined): Record<string, unknown> {

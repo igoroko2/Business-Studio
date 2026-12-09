@@ -855,16 +855,26 @@ class Validator:
                 )
 
         if node.type == "table" and entity is not None:
-            for prop_name in ("filter_field", "sort_field"):
-                field_name = node.props.get(prop_name)
-                field = next(
-                    (item for item in entity.fields if item.name == field_name), None
-                ) if isinstance(field_name, str) else None
-                if field is not None and field.type is FieldType.TAGS:
+            filter_field_name = node.props.get("filter_field")
+            filter_field = next(
+                (item for item in entity.fields if item.name == filter_field_name), None
+            ) if isinstance(filter_field_name, str) else None
+            if filter_field is not None and filter_field.type is FieldType.TAGS:
+                if node.props.get("filter_operator", "contains") != "contains":
                     self._error(
-                        f"{where}.{prop_name}",
-                        "Pola tagów nie można użyć jako filtra ani pola sortowania tabeli.",
+                        f"{where}.filter_operator",
+                        "Pole tagów wymaga warunku zawierającego dokładny tag.",
                     )
+
+            sort_field_name = node.props.get("sort_field")
+            sort_field = next(
+                (item for item in entity.fields if item.name == sort_field_name), None
+            ) if isinstance(sort_field_name, str) else None
+            if sort_field is not None and sort_field.type is FieldType.TAGS:
+                self._error(
+                    f"{where}.sort_field",
+                    "Pola tagów nie można użyć do sortowania tabeli.",
+                )
 
         if node.type == "stat":
             aggregate = node.props.get("aggregate", "count")

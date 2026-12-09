@@ -139,7 +139,7 @@ def test_catalog_contains_core_components():
         assert catalog.get(ctype) is not None, ctype
 
 
-def test_tags_are_not_allowed_as_table_filter_or_sort_fields(doc):
+def test_tags_are_allowed_as_table_filter_but_not_sort_fields(doc):
     entity = doc["entities"][0]
     entity["fields"].append({"name": "tags", "label": "Tagi", "type": "tags"})
     table = next(
@@ -149,14 +149,24 @@ def test_tags_are_not_allowed_as_table_filter_or_sort_fields(doc):
         if node["type"] == "table" and node["props"].get("entity") == entity["name"]
     )
 
-    for prop_name in ("filter_field", "sort_field"):
-        table["props"][prop_name] = "tags"
-        result = load_document(doc)
-        assert any(
-            problem.where.endswith(f".{prop_name}") and "tagów" in problem.message
-            for problem in errors(result.problems)
-        )
-        table["props"].pop(prop_name)
+    table["props"]["filter_field"] = "tags"
+    table["props"]["filter_operator"] = "contains"
+    assert not errors(load_document(doc).problems)
+
+    table["props"]["filter_operator"] = "equals"
+    result = load_document(doc)
+    assert any(
+        problem.where.endswith(".filter_operator") and "tagów" in problem.message
+        for problem in errors(result.problems)
+    )
+
+    table["props"].pop("filter_operator")
+    table["props"]["sort_field"] = "tags"
+    result = load_document(doc)
+    assert any(
+        problem.where.endswith(".sort_field") and "tagów" in problem.message
+        for problem in errors(result.problems)
+    )
 
 
 def test_tags_defaults_and_uniqueness_are_validated(doc):

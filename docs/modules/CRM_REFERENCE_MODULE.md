@@ -21,7 +21,7 @@
 - Role deklaratywne: `crm_manager` ma CRUD, `crm_sales` może odczytywać/tworzyć/edytować, a `crm_viewer` ma tylko odczyt. API backendowe egzekwuje uprawnienia.
 - Pola własne dodaje się do encji CRM w Modelu danych Buildera, a potem wybiera jako kolumny tabel i pola formularza. Zmiany trafiają do Blueprintu i kontrolowanego planu migracji Runtime; nie ma odrębnego typu pola własnego CRM. Test Live Preview pokrywa pole `industry_segment` od ponownego odczytu szkicu po utworzenie i odczyt rekordu.
 - Relacje oraz ograniczenia unikalności i wartości są sprawdzane przez Runtime i bazę danych.
-- Tagi mają ograniczenie 50 unikalnych (bez rozróżniania wielkości liter) etykiet na pole, po 64 znaki każda. Runtime sprawdza typ i zawartość po stronie serwera; formularze Buildera i Runtime pozwalają je dodawać oraz usuwać. Tagi można pokazywać w tabelach, ale obecnie nie można po nich sortować ani ustawiać filtra tabeli.
+- Tagi mają ograniczenie 50 unikalnych (bez rozróżniania wielkości liter) etykiet na pole, po 64 znaki każda. Runtime sprawdza typ i zawartość po stronie serwera; formularze Buildera i Runtime pozwalają je dodawać oraz usuwać. Tabela może filtrować po dokładnej wartości tagu bez rozróżniania wielkości liter (przynależności do listy); sortowanie po polu tagów pozostaje wyłączone.
 
 ## Bezpieczeństwo i zakres danych
 
@@ -31,7 +31,7 @@ Wszystkie rekordy tego modułu używają zakresu `all` w granicach przypisanej r
 
 ## Ograniczenia i brakujące funkcje
 
-- wyspecjalizowane zarządzanie słownikami tagów i filtrowanie rekordów według tagów;
+- osobny, zarządzany katalog/słownik tagów — obecnie listy tagów są wartościami wpisywanymi w rekordach;
 - połączenie osi aktywności z historią audytową zmian rekordu kontaktu. Historia CRUD pozostaje dostępna osobno z akcji „Historia” tabeli; oś na stronie kontaktów pokazuje wyłącznie wpisy `crm_activity`, sortowane po `due_at`;
 - import/eksport CSV, XLSX i JSON;
 - przypisanie opiekuna do rekordu i zakres danych `own`;

@@ -303,7 +303,7 @@ def test_tags_field_normalizes_values_and_rejects_invalid_lists():
             validate_record(entity, {"tags": value})
 
 
-def test_tags_are_additive_json_columns_and_audited(blueprint, engine):
+def test_tags_are_additive_json_columns_audited_and_filterable(blueprint, engine):
     apply_schema(engine, blueprint)
     admin = RuntimePrincipal(role="admin", user_id="u-admin")
     initial_store = RecordStore(blueprint, engine)
@@ -321,6 +321,21 @@ def test_tags_are_additive_json_columns_and_audited(blueprint, engine):
     assert created["tags"] == ["VIP", "Nowy"]
     assert store.get("customer", old_record["id"], admin, Scope.ALL)["tags"] is None
 
+    similar = store.create("customer", {"name": "Ala Partner", "tags": ["VIP Partner"]}, admin)
+    no_match = store.create("customer", {"name": "Basia", "tags": ["Nowy"]}, admin)
+    matches, total = store.query(
+        "customer", admin, Scope.ALL, filter_field="tags", filter_value=" vip "
+    )
+    assert [row["id"] for row in matches] == [created["id"]]
+    assert total == 1
+    assert similar["id"] not in [row["id"] for row in matches]
+    assert no_match["id"] not in [row["id"] for row in matches]
+    partial, partial_total = store.query(
+        "customer", admin, Scope.ALL, filter_field="tags", filter_value="VIP Part"
+    )
+    assert partial == []
+    assert partial_total == 0
+
     changed = store.update("customer", created["id"], {"tags": ["Aktywny"]}, admin, Scope.ALL)
     assert changed["tags"] == ["Aktywny"]
     history, total = store.history("customer", created["id"], admin, Scope.ALL)
@@ -328,10 +343,38 @@ def test_tags_are_additive_json_columns_and_audited(blueprint, engine):
     assert history[0]["after_values"] == {"tags": ["Aktywny"]}
     assert history[0]["before_values"] == {"tags": ["VIP", "Nowy"]}
 
-    with pytest.raises(RecordValidationError, match="niedozwolone pole"):
-        store.query("customer", admin, Scope.ALL, filter_field="tags", filter_value="VIP")
+    with pytest.raises(RecordValidationError, match="wymaga warunku"):
+        store.query(
+            "customer",
+            admin,
+            Scope.ALL,
+            filter_field="tags",
+            filter_operator="equals",
+            filter_value="VIP",
+        )
     with pytest.raises(RecordValidationError, match="niedozwolone pole"):
         store.query("customer", admin, Scope.ALL, sort_field="tags")
+
+
+def test_tag_membership_filter_compiles_for_sqlite_and_postgres():
+    from sqlalchemy import Column, MetaData, String, Table, select
+    from sqlalchemy.dialects import postgresql, sqlite
+
+    from runtime.records import _tag_membership_condition
+
+    table = Table("customer", MetaData(), Column("tags", String))
+    for dialect, expected_function in (
+        (sqlite.dialect(), "json_each"),
+        (postgresql.dialect(), "jsonb_array_elements_text"),
+    ):
+        statement = select(table.c.tags).where(
+            _tag_membership_condition(table.c.tags, "VIP", dialect.name)
+        )
+        compiled = statement.compile(dialect=dialect)
+
+        assert expected_function in str(compiled)
+        assert "lower" in str(compiled).lower()
+        assert "vip" in compiled.params.values()
 
 
 def test_record_validation_matches_database_column_limits():

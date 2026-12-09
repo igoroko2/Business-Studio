@@ -389,18 +389,23 @@ function PropEditor({
   if (node.type === "table" && name === "filter_operator") {
     const field = componentFieldOptions(blueprint, node).find((candidate) => candidate.name === node.props?.filter_field);
     const supportsContains = tableFilterSupportsContains(field);
+    const tagMembershipFilter = field?.type === "tags";
     const current = String(shownValue ?? "contains");
-    const invalidForField = !supportsContains && current === "contains";
+    const invalidForField = tagMembershipFilter
+      ? current !== "contains"
+      : !supportsContains && current === "contains";
     return (
       <label htmlFor={id} className="bs-prop">
         <span>{def.label}</span>
         <select id={id} value={current} onChange={(event) => onChange(name, event.target.value)}>
           {supportsContains
-            ? <option value="contains">Zawiera</option>
+            ? <option value="contains">{tagMembershipFilter ? "Zawiera dokładny tag" : "Zawiera"}</option>
             : invalidForField && <option value="contains" disabled>Zawiera · nieobsługiwane dla tego pola</option>}
-          <option value="equals">Równa się</option>
+          {!tagMembershipFilter && <option value="equals">Równa się</option>}
         </select>
-        {invalidForField && <small role="status">To pole wymaga warunku „Równa się”. Zmień warunek, aby filtr działał zgodnie z typem danych.</small>}
+        {invalidForField && <small role="status">{tagMembershipFilter
+          ? "Pole tagów wymaga warunku „Zawiera dokładny tag”."
+          : "To pole wymaga warunku „Równa się”. Zmień warunek, aby filtr działał zgodnie z typem danych."}</small>}
       </label>
     );
   }

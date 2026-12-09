@@ -1,6 +1,6 @@
 # Etap 9 — Business Modules & Template Library
 
-**Status:** w toku · **Bieżący podetap:** 9.8 — domknięcie modułu CRM. Typowane tagi, historia zmian CRUD, filtrowana oś aktywności i pola własne modelu są zaimplementowane lub objęte lokalną weryfikacją; PR/CI i odbiór końcowy pozostają otwarte.
+**Status:** w toku · **Bieżący podetap:** 9.8 — domknięcie modułu CRM. Typowane tagi z dokładnym filtrem członkostwa, historia zmian CRUD, filtrowana oś aktywności i pola własne modelu są zaimplementowane lub objęte lokalną weryfikacją; PR/CI i odbiór końcowy pozostają otwarte.
 
 ## Kolejność prac
 
@@ -164,6 +164,7 @@
 ## 9.8 — status bieżący: tagi, historia i aktywności kontaktu
 
 - CRM `1.2.0` dostarcza typowane tagi; CRM `1.3.0` dodaje tabelę aktywności kontaktu na stronie kontaktów. Wybór kontaktu jest obowiązkowy, filtr działa po stronie Runtime, a kolejność wynika z `due_at` malejąco. Poprawiono też filtrowanie równości w Runtime, aby identyfikatory relacji przekazywane w URL były konwertowane do bezpiecznego typu całkowitego.
+- Tabele obsługują filtr dokładnej przynależności do listy tagów, bez rozróżniania wielkości liter. Builder oferuje tylko operator „Zawiera dokładny tag”; Blueprint i Runtime odrzucają inne operatory dla tagów. SQLite używa `json_each`, a PostgreSQL — `jsonb_array_elements_text`; sortowanie po tagach nadal jest wyłączone.
 - Wspólny komponent tabeli otrzymuje opcję `filter_required`. Blueprint odrzuca tę opcję bez interaktywnego filtra relacji; Runtime nie wysyła zapytania bez wyboru relacji. Chroni to przed przypadkowym pokazaniem listy wszystkich aktywności.
 - Oś pokazuje rekordy `crm_activity`, nie historię CRUD kontaktu. Połączenie obu strumieni, ręczny odbiór UI, CI/PostgreSQL oraz pełne SEC-02 pozostają otwarte. Historia zmian nie zastępuje indywidualnych kont ani audytu produkcyjnego.
 - Pola własne CRM dodaje się do encji przez Data Model Builder i wybiera dla tabel/formularzy. Test syntetycznego Live Preview sprawdza pole `industry_segment` od zapisu i ponownego odczytu szkicu po utworzenie i odczyt rekordu Runtime. Aktualizacja modułu zachowująca pola klienta jest objęta osobnym testem cyklu życia.
