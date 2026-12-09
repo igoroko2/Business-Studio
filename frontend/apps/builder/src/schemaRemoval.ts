@@ -104,6 +104,7 @@ function nodeFieldReferences(
   entityName: string,
   fieldName: string,
   pageTitle: string,
+  pageRoot: ViewNode = node,
 ): string[] {
   const references: string[] = [];
   if (node.props?.entity === entityName) {
@@ -118,10 +119,33 @@ function nodeFieldReferences(
       }
     }
   }
+  const workflowBindings = node.props?.workflow_bindings;
+  if (node.type === "button" && isRecord(workflowBindings)) {
+    for (const [parameterName, rawBinding] of Object.entries(workflowBindings)) {
+      if (!isRecord(rawBinding) || rawBinding.field !== fieldName || typeof rawBinding.form_id !== "string") continue;
+      const sourceForm = findNodeById(pageRoot, rawBinding.form_id);
+      if (sourceForm?.type === "form" && sourceForm.props?.entity === entityName) {
+        references.push(`${pageTitle} · button (${node.id}) · workflow_bindings.${parameterName}`);
+      }
+    }
+  }
   for (const child of node.children ?? []) {
-    references.push(...nodeFieldReferences(child, entityName, fieldName, pageTitle));
+    references.push(...nodeFieldReferences(child, entityName, fieldName, pageTitle, pageRoot));
   }
   return references;
+}
+
+function findNodeById(root: ViewNode, id: string): ViewNode | undefined {
+  if (root.id === id) return root;
+  for (const child of root.children ?? []) {
+    const found = findNodeById(child, id);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 type RecordVariables = Map<string, Set<string>>;

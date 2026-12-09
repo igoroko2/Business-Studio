@@ -89,7 +89,8 @@
           "options": ["primary", "secondary", "danger"]
         },
         "action": { "type": "string", "label": "Akcja", "group": "Akcje", "default": "" },
-        "workflow_id": { "type": "workflow", "label": "Workflow ręczny", "group": "Akcje" }
+        "workflow_id": { "type": "workflow", "label": "Workflow ręczny", "group": "Akcje" },
+        "workflow_bindings": { "type": "workflow_bindings", "label": "Parametry z formularza", "group": "Akcje" }
       }
     },
     {

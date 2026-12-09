@@ -6,11 +6,11 @@
  * czy węzły są klikalne (tryb edycji).
  */
 
-import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 import type { Entity, EntityField, ResponsiveLayout, ViewNode, Workflow, WorkflowOutputValue, WorkflowParameter } from "./blueprint";
 import { aggregate, buildRelationLookupRequests, groupAggregate, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, tableFilterConfig, type Aggregate, type DataPage, type DataRecord, type DataSource } from "./data";
-import { mergeUntouchedFormValues, resolveFormWorkflowDefaults } from "./formBindings";
+import { mergeUntouchedFormValues, resolveFormWorkflowDefaults, resolveWorkflowFormInputs, type WorkflowInputBindings } from "./formBindings";
 
 const EMPTY_COLUMNS: string[] = [];
 const EMPTY_RECORDS: DataRecord[] = [];
@@ -21,6 +21,9 @@ export interface RenderContext {
   workflows?: Workflow[];
   /** Response-only values from explicit admin-run workflow outputs; never loaded from run history. */
   workflowOutputs?: Record<string, Record<string, WorkflowOutputValue>>;
+  /** Current unsaved values of forms on the rendered page, scoped to this RenderView. */
+  formValues?: Record<string, Record<string, unknown>>;
+  onFormValuesChange?: (formId: string, values: Record<string, unknown>) => void;
   /** Tryb edycji: węzły można zaznaczać (Canvas). W aplikacji klienta wyłączony. */
   editing?: boolean;
   /** Runtime udostępnia interakcje i zapis; Canvas pozostaje podglądem projektu. */
@@ -106,6 +109,11 @@ function ButtonView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
   const workflowId = node.props?.workflow_id;
   const workflow = ctx.workflows?.find((item) => item.id === workflowId && item.trigger.event === "manual");
   const parameters = workflow?.trigger.parameters ?? [];
+  const bindings = node.props?.workflow_bindings as WorkflowInputBindings | undefined;
+  const unboundParameters = parameters.filter((parameter) => {
+    const binding = bindings?.[parameter.name];
+    return !binding || typeof binding.form_id !== "string" || typeof binding.field !== "string";
+  });
   const hasConfiguredAction = node.props?.action === "run_workflow" &&
     typeof workflowId === "string" && workflowId.trim().length > 0 && Boolean(ctx.onAction);
   const enabled = ctx.mode === "runtime" && hasConfiguredAction;
@@ -117,8 +125,13 @@ function ButtonView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
       setError("Przycisk nie ma prawidłowo skonfigurowanego workflow.");
       return;
     }
-    if (parameters.length > 0 && values === undefined) {
-      setParameterValues(Object.fromEntries(parameters.map((parameter) => [
+    const boundInputs = resolveWorkflowFormInputs(parameters, bindings, ctx.formValues ?? {});
+    if (boundInputs.missingRequired.length > 0) {
+      setError(`Uzupełnij wymagane pola formularza powiązane z parametrami: ${boundInputs.missingRequired.join(", ")}.`);
+      return;
+    }
+    if (unboundParameters.length > 0 && values === undefined) {
+      setParameterValues(Object.fromEntries(unboundParameters.map((parameter) => [
         parameter.name,
         parameter.type === "boolean" ? false : "",
       ])));
@@ -128,7 +141,7 @@ function ButtonView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
     setBusy(true);
     setError(null);
     try {
-      await ctx.onAction(workflowId, values);
+      await ctx.onAction(workflowId, { ...boundInputs.values, ...values });
       setParametersOpen(false);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
@@ -157,7 +170,7 @@ function ButtonView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
           aria-label="Parametry uruchomienia workflow"
           onSubmit={(event) => void submitParameters(event)}
         >
-          {parameters.map((parameter) => (
+          {unboundParameters.map((parameter) => (
             <label key={parameter.name} className="bs-field">
               <span>{parameter.label}</span>
               {parameter.type === "boolean" ? (
@@ -676,6 +689,10 @@ function FormView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
   const runtime = ctx.mode === "runtime";
 
   useEffect(() => {
+    ctx.onFormValuesChange?.(node.id, values);
+  }, [ctx.onFormValuesChange, node.id, values]);
+
+  useEffect(() => {
     setValues((current) => mergeUntouchedFormValues(current, fields, touchedFields, definition, workflowDefaults));
   }, [fields, definition, workflowDefaults, touchedFields]);
 
@@ -686,10 +703,12 @@ function FormView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
     setError(null);
     try {
       await ctx.onSubmit(entity, values);
-      setValues(Object.fromEntries(fields.map((name) => {
+      const resetValues = Object.fromEntries(fields.map((name) => {
         const field = definition?.fields.find((item) => item.name === name);
         return [name, workflowDefaults[name] ?? field?.default ?? ""];
-      })));
+      }));
+      setValues(resetValues);
+      ctx.onFormValuesChange?.(node.id, resetValues);
       setTouchedFields(new Set());
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
@@ -718,7 +737,9 @@ function FormView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
                 : undefined}
               onChange={(value) => {
                 setTouchedFields((current) => new Set(current).add(name));
-                setValues((current) => ({ ...current, [name]: value }));
+                const nextValues = { ...values, [name]: value };
+                setValues(nextValues);
+                ctx.onFormValuesChange?.(node.id, nextValues);
               }}
             />
           </label>
@@ -1414,5 +1435,22 @@ export function RenderNode({ node, ctx }: { node: ViewNode; ctx: RenderContext }
 
 /** Renderuje całą stronę (korzeń drzewa). */
 export function RenderView({ root, ctx }: { root: ViewNode; ctx: RenderContext }): ReactNode {
-  return <RenderNode node={root} ctx={ctx} />;
+  return <RenderViewPage key={root.id} root={root} ctx={ctx} />;
+}
+
+function RenderViewPage({ root, ctx }: { root: ViewNode; ctx: RenderContext }): ReactNode {
+  const [formValues, setFormValues] = useState<Record<string, Record<string, unknown>>>({});
+  const onFormValuesChange = useCallback((formId: string, values: Record<string, unknown>) => {
+    setFormValues((current) => {
+      const previous = current[formId];
+      const same = previous && Object.keys(values).length === Object.keys(previous).length &&
+        Object.entries(values).every(([name, value]) => Object.is(previous[name], value));
+      return same ? current : { ...current, [formId]: values };
+    });
+  }, []);
+  const pageContext = useMemo(
+    () => ({ ...ctx, formValues, onFormValuesChange }),
+    [ctx, formValues, onFormValuesChange],
+  );
+  return <RenderNode node={root} ctx={pageContext} />;
 }

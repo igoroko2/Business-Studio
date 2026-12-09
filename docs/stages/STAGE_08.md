@@ -1,6 +1,6 @@
 # Etap 8 — Professional Builder & UI/UX
 
-**Status:** PR #28–#43 są scalone do `main`. PR #42 dodaje typowane daty ISO jako wyniki workflow/formularzy, PR #43 agregacje wykresów i osobne renderery słupkowy, liniowy i kołowy. `origin/main` wskazuje `568a1f4`; jego drzewo plików jest identyczne z merge #43 (`11008df`). Bieżąca gałąź `codex/stage-8-schema-deletion-guard-pr` przenosi na tę bazę dialog blokujący usunięcie używanych encji/pól. Po poprawce wykrywania wszystkich pól katalogu: Vitest **197 passed** w 26 plikach, TypeScript czterech projektów, buildy obu UI i `git diff --check` — zaliczone. Zmiana backendowa nie występuje; testy backendu, Ruff, CI i ręczny odbiór UI nie były wykonywane. Gałąź wymaga PR. 8.8 i odbiór 8.7 pozostają otwarte; Etap 8 nie jest ukończony.
+**Status:** PR #28–#44 są scalone do `main`. PR #42 dodaje typowane daty ISO jako wyniki workflow/formularzy, PR #43 agregacje wykresów i renderery słupkowy, liniowy i kołowy, a PR #44 ochronę przed usuwaniem używanych encji/pól. `origin/main` wskazuje merge PR #44 `13ac34c`. Bieżąca gałąź `codex/stage-8-form-workflow-bindings` dodaje wiązanie parametrów manualnego workflow z typowanymi polami formularza z tej samej strony. Weryfikacja lokalna: backend **237 passed, 5 skipped**, Vitest **201 passed** w 26 plikach, TypeScript czterech projektów, buildy obu UI, Ruff i `git diff --check` — zaliczone. Pięć testów PostgreSQL wymaga `TEST_DATABASE_URL`; pozostały dwa ostrzeżenia deprecacyjne. Gałąź wymaga push i CI. 8.8, odbiór 8.7 i cały Etap 8 pozostają otwarte.
 
 ## 1. Cel i granice
 
@@ -287,7 +287,7 @@ Po całym etapie integrator może bez edycji JSON:
 - Osadzone lub osobne okno Preview ma nadal uruchamiać rzeczywisty Runtime, nie imitację Canvas.
 - Makiety pokazują funkcje z kilku etapów. W Etapie 8 mogą być widoczne wyłącznie narzędzia działające lub jawnie oznaczone jako przyszłe.
 - Interaktywny browser pozostaje wyłączony na prośbę użytkownika; ręczne klikanie i odbiór UI wykonuje użytkownik.
-- Następny krok: wypchnąć `codex/stage-8-schema-deletion-guard-pr`, przygotować draft PR i przeanalizować CI; merge pozostaje ręczną decyzją użytkownika. Następnie kontynuować nieukończone wiązania danych 8.8 oraz formalny odbiór 8.7 na syntetycznym mini CRM. Test publikacji/deploymentu wymaga bezpiecznego dostępu do Deployment Managera; nie montować Docker socketu jako obejścia. Ręczny odbiór UI i test na fizycznym Raspberry Pi nie zostały wykonane.
+- Następny krok: wypchnąć `codex/stage-8-form-workflow-bindings`, przygotować draft PR i przeanalizować CI; merge pozostaje ręczną decyzją użytkownika. Następnie kontynuować nieukończone wiązania danych 8.8 oraz formalny odbiór 8.7 na syntetycznym mini CRM. Test publikacji/deploymentu wymaga bezpiecznego dostępu do Deployment Managera; nie montować Docker socketu jako obejścia. Ręczny odbiór UI i test na fizycznym Raspberry Pi nie zostały wykonane.
 
 ### Kontynuacja 8.8 po scaleniu PR #39 — filtr i etykiety relacji w tabelach
 
@@ -324,4 +324,13 @@ Po całym etapie integrator może bez edycji JSON:
 - Referencje właściwości komponentów są rozpoznawane z katalogu typów `field` i `field_list`; obejmuje to kolumny, filtry i sortowanie tabel oraz pola wykresów, formularzy i wskaźników.
 - Analiza workflow sprawdza wyzwalacze, kroki CRUD/query, warunki, referencje rekordów i przenoszenie zmiennych przez kroki zagnieżdżone. Dialog nie odczytuje ani nie modyfikuje bazy danych; wdrożenie Blueprintu nadal podlega walidacji migracji Runtime.
 - Usunięcie pola wyświetlania wybiera prawidłowe pole zastępcze, a usunięcie jedynego pola encji jest zablokowane.
-- Oryginalna `codex/stage-8-schema-deletion-guard` pozostała zachowana; ta gałąź (`codex/stage-8-schema-deletion-guard-pr`) opiera się na aktualnym `origin/main`. Weryfikacja: Vitest **197 passed**, TypeScript czterech projektów, buildy Vite obu UI, `git diff --check` — zaliczone. Nie było zmian backendu. PR/CI i odbiór interfejsu pozostają do wykonania.
+- PR #44 z gałęzi `codex/stage-8-schema-deletion-guard-pr` został scalony do `main` merge commitem `13ac34c`; PR miał 5 zaliczonych kontroli. Oryginalna gałąź `codex/stage-8-schema-deletion-guard` pozostała zachowana. Lokalny odbiór wizualny nadal nie został wykonany.
+
+### Kontynuacja 8.8 — parametry workflow z bieżącego formularza
+
+- Bieżąca gałąź `codex/stage-8-form-workflow-bindings` dodaje edytor powiązań dla parametrów wejściowych aktywnego manualnego workflow na przycisku. Dostępne źródła to tylko zgodne typem pola formularzy na tej samej stronie.
+- Runtime zbiera bieżące wartości formularza w pamięci, przed uruchomieniem łączy je z parametrami. Puste wymagane powiązanie blokuje wykonanie z czytelnym komunikatem; niewiązane parametry nadal są podawane w istniejącym promptcie. Wartości nie są utrwalane w Blueprint ani historii.
+- Walidator Blueprint odrzuca brakujący/nieaktywny workflow, niezgodny typ, pole niewybrane w formularzu lub formularz na innej stronie. Ręczne workflow z przycisku pozostają ograniczone do istniejącej roli administratora.
+- Ochrona zmian schematu uwzględnia teraz także pole użyte przez `workflow_bindings`, nawet jeśli nie jest już zaznaczone w definicji formularza.
+- Weryfikacja lokalna: backend **237 passed, 5 skipped**; Vitest **201 passed** w 26 plikach; Ruff; TypeScript czterech projektów; buildy produkcyjne Vite Buildera i Runtime UI; `git diff --check` — zaliczone. Pięć testów PostgreSQL pominięto bez `TEST_DATABASE_URL`; pozostały ostrzeżenia deprecacyjne OpenTelemetry i Starlette/httpx.
+- Nie uruchomiono GitHub Actions dla tej gałęzi; PR wymaga push. Nie wykonano ręcznego odbioru w przeglądarce ani testu na Raspberry Pi. 8.8 pozostaje częściowy: inne źródła/typy danych i akcje przycisków wymagają dalszej pracy, a odbiór 8.7 obejmuje pełny proces CRM, Preview i testowe wdrożenie.

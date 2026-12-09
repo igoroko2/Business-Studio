@@ -3,9 +3,10 @@
 ## Aktualny etap
 
 - **Etap:** 8 — Professional Builder & UI/UX.
-- **Podetap:** 8.8 — Data Binding Designer, częściowo wdrożony. PR #28–#43 są scalone; odbiór 8.7 i cały Etap 8 pozostają otwarte.
-- **Baza audytu:** `origin/main` na `568a1f4d6e3aa92ee2121f2140644f65f0e48179`. Drzewo plików jest identyczne z merge PR #43 (`11008dfd8dd523a2a2533f7bfa729fd630f2484c`); późniejszy commit nie wnosi zmian plików.
-- **Bieżąca gałąź:** `codex/stage-8-schema-deletion-guard-pr`, oparta na aktualnym `origin/main`. Dialog blokuje usuwanie encji/pól z referencjami w stronach, rolach, relacjach i workflow; rozpoznawanie pól komponentu korzysta z typów w rejestrze. Testy: Vitest **197 passed** w 26 plikach, TypeScript czterech projektów, buildy Vite obu UI i `git diff --check` — zaliczone. Backend i Ruff nie były uruchamiane, bo zmiana dotyczy Buildera. Gałąź wymaga wypchnięcia i PR/CI.
+- **Podetap:** 8.8 — Data Binding Designer, częściowo wdrożony. PR #28–#44 są scalone; odbiór 8.7 i cały Etap 8 pozostają otwarte.
+- **Baza audytu:** `origin/main` na `13ac34c2e7fe42e7ddeb7e2925f3d7ca1852a998` (merge PR #44).
+- **Bieżąca gałąź:** `codex/stage-8-form-workflow-bindings` dodaje wiązanie parametrów manualnego workflow z typowanymi polami formularzy na tej samej stronie i rozszerza ochronę przed usuwaniem używanych pól. Lokalnie: backend **237 passed, 5 skipped**, Vitest **201 passed**, TypeScript czterech projektów, buildy Vite Buildera/Runtime UI, Ruff i `git diff --check` — zaliczone. Pięć testów wymaga PostgreSQL przez `TEST_DATABASE_URL`. Gałąź wymaga push i PR/CI.
+- **PR #44:** scalony do `main` merge commitem `13ac34c`; blokuje usuwanie używanych encji i pól.
 - **PR #43:** scalony do `main` merge commitem `11008df`; dodaje agregacje wykresów i renderowanie liniowe/kołowe we wspólnym rendererze.
 - **PR #42:** scalony do `main` merge commitem `e4bbff1`; obsługuje daty ISO jako wyniki workflow i wartości początkowe pól formularza.
 - **PR #41:** scalony do `main`; GitHub Actions CI `48168099603` oraz PostgreSQL integration `48168099650` zakończyły się sukcesem.
@@ -137,7 +138,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 ## Pozostałe braki do Etapu 8
 
 1. Canvas nie ma współrzędnego freeform. Ustawienia lock/hide są lokalne dla przeglądarki, nie synchronizują się między urządzeniami.
-2. Przycisk uruchamia ręczne workflow tylko jako administrator. Workflow przyjmują teraz jawnie zadeklarowane parametry wejściowe; powiązanie z innymi zdarzeniami formularzy i pozostałe akcje pozostają do zaprojektowania.
+2. Na gałęzi `codex/stage-8-form-workflow-bindings` parametry manualnego workflow można wiązać z kompatybilnymi polami formularzy na tej samej stronie; niewiązane parametry nadal są podawane przy uruchomieniu. Funkcja wymaga ręcznego PR/CI i pozostaje ograniczona do administratora. Inne akcje przycisku nie są jeszcze dostępne.
 3. Workflow Designer pokazuje wyzwalacz, sekwencję kroków i rozgałęzienia IF/ELSE w układzie zgodnym z drzewiastym Blueprintem; kroki można przesuwać góra/dół, a ich konfigurację zwijać. Nie ma dowolnego łączenia węzłów ani osobnego modelu krawędzi. `for_each` i `try_catch` mają formularze; integracje nadal wymagają zaawansowanego JSON. Test i historia w UI są ograniczone do aktywnych workflow ręcznych w bieżącym Preview.
 4. Motyw klienta i responsywne nadpisania są już dostępne; wymagają jeszcze ręcznego sprawdzenia wizualnego po stronie użytkownika.
 5. ERD jest podglądem relacji, a nie edytorem ich kierunku/kardynalności. Ostrzeżenia schematu są Blueprint diffem, nie planem względem konkretnej bazy wdrożenia.
@@ -182,7 +183,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Wypchnąć `codex/stage-8-schema-deletion-guard-pr` i przygotować draft PR; po sprawdzeniu CI użytkownik wykonuje merge. Następnie kontynuować pozostałe wiązania danych w 8.8 i odbiór 8.7 na syntetycznym mini CRM. Przygotować checklistę publikacji/testowego wdrożenia. Deployment Manager nie jest włączony w Compose urządzenia testowego; nie montować Docker socketu jako obejścia. Ręczny odbiór w przeglądarce i test na fizycznym Raspberry Pi pozostają niewykonane.
+Wypchnąć `codex/stage-8-form-workflow-bindings` i przygotować draft PR; po sprawdzeniu CI użytkownik wykonuje merge. Kontynuować pozostałe wiązania 8.8 i odbiór 8.7 na syntetycznym mini CRM. Przygotować checklistę publikacji/testowego wdrożenia. Deployment Manager nie jest włączony w Compose urządzenia testowego; nie montować Docker socketu jako obejścia. Ręczny odbiór w przeglądarce i test na fizycznym Raspberry Pi pozostają niewykonane.
 
 ## Postęp po scaleniu PR #39 — Inspector i spójność modelu
 
@@ -210,3 +211,11 @@ Wypchnąć `codex/stage-8-schema-deletion-guard-pr` i przygotować draft PR; po 
 - Rozpoznaje pola filtrów i sortowania tabel. Analiza workflow śledzi referencje `trigger.record.*` i zmienne rekordów przekazywane przez `query_records`, `set_variable` oraz `for_each`; gałęzie i try/catch uwzględniają przepływ zmiennych.
 - Usunięcie definicji nie kasuje danych z bazy. Ostatniego pola nie można usunąć, a po usunięciu pola wyświetlania wybierane jest prawidłowe pole zastępcze. Migrację nadal waliduje Runtime.
 - Weryfikacja po poprawce: Vitest **197 passed** w 26 plikach, TypeScript czterech projektów, buildy Vite Buildera/Runtime UI i `git diff --check` zaliczone. Brak zmian backendu; nie uruchamiano testów backendowych ani Ruff. Push/PR/CI oraz odbiór wizualny pozostają do wykonania.
+
+## Kontynuacja 8.8 — parametry workflow z bieżącego formularza
+
+- Bieżąca gałąź `codex/stage-8-form-workflow-bindings` dodaje Inspector do wiązania parametrów aktywnego manualnego workflow z typowanymi polami formularza z tej samej strony.
+- Runtime zbiera wartości bieżącej sesji bez ich utrwalania. Brak wymaganej wartości blokuje uruchomienie; pozostałe niewiązane parametry nadal są podawane przy uruchomieniu. Backend nadal ogranicza wywołanie do administratora.
+- Blueprint waliduje akcję, workflow, deklarację parametru, stronę i formularz, obecność pola w formularzu oraz zgodność typów. Ochrona zmian schematu uwzględnia referencje z tych powiązań.
+- Lokalnie: backend **237 passed, 5 skipped**; Vitest **201 passed** w 26 plikach; Ruff, cztery projekty TypeScript, produkcyjne buildy Vite obu UI i `git diff --check` — zaliczone. Pięć testów PostgreSQL pominięto bez `TEST_DATABASE_URL`; pozostały dwa ostrzeżenia deprecacyjne.
+- Push i GitHub Actions dla tej gałęzi pozostają do wykonania. Nie wykonano odbioru w przeglądarce ani testu fizycznego Raspberry Pi. Etap 8.8 jest częściowy; 8.7 i cały Etap 8 pozostają otwarte.

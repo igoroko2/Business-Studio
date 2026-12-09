@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import type { EntityField, Workflow } from "./blueprint";
-import { formFieldWorkflowOutputs, formWorkflowValueIsCompatible, mergeUntouchedFormValues, retainFormWorkflowDefaults, resolveFormWorkflowDefaults } from "./formBindings";
+import type { Entity, EntityField, ViewNode, Workflow, WorkflowParameter } from "./blueprint";
+import { formFieldWorkflowOutputs, formWorkflowValueIsCompatible, mergeUntouchedFormValues, retainFormWorkflowDefaults, resolveFormWorkflowDefaults, resolveWorkflowFormInputs, workflowFormInputOptions } from "./formBindings";
 
 const workflows: Workflow[] = [
   {
@@ -113,5 +113,56 @@ describe("form workflow defaults", () => {
     };
     expect(retainFormWorkflowDefaults(bindings, ["name"])).toEqual({ name: bindings.name });
     expect(retainFormWorkflowDefaults({ invalid: true }, [])).toEqual({});
+  });
+});
+
+describe("workflow input bindings", () => {
+  const entity: Entity = {
+    name: "customer",
+    label: "Klient",
+    fields: [
+      { name: "name", label: "Nazwa", type: "text" },
+      { name: "amount", label: "Kwota", type: "decimal" },
+      { name: "active", label: "Aktywny", type: "boolean" },
+      { name: "start_date", label: "Data", type: "date" },
+    ],
+  };
+  const root: ViewNode = {
+    id: "page",
+    type: "page",
+    children: [{
+      id: "customer-form",
+      type: "form",
+      props: { entity: "customer", fields: ["name", "amount", "active", "start_date"] },
+    }],
+  };
+
+  it("offers only fields selected in same-page forms with a compatible type", () => {
+    expect(workflowFormInputOptions(root, [entity], "text").map(({ formId, field }) => [formId, field.name]))
+      .toEqual([["customer-form", "name"]]);
+    expect(workflowFormInputOptions(root, [entity], "number").map(({ field }) => field.name)).toEqual(["amount"]);
+    expect(workflowFormInputOptions(root, [entity], "boolean").map(({ field }) => field.name)).toEqual(["active"]);
+    expect(workflowFormInputOptions(root, [entity], "date").map(({ field }) => field.name)).toEqual(["start_date"]);
+    expect(workflowFormInputOptions(undefined, [entity], "text")).toEqual([]);
+  });
+
+  it("resolves bound inputs, preserves false values, and reports missing required values", () => {
+    const parameters: WorkflowParameter[] = [
+      { name: "customer_name", label: "Klient", type: "text" },
+      { name: "active", label: "Aktywny", type: "boolean" },
+      { name: "optional", label: "Notatka", type: "text", required: false },
+    ];
+    const bindings = {
+      customer_name: { form_id: "customer-form", field: "name" },
+      active: { form_id: "customer-form", field: "active" },
+      optional: { form_id: "customer-form", field: "note" },
+    };
+
+    expect(resolveWorkflowFormInputs(parameters, bindings, {
+      "customer-form": { name: "Acme", active: false, note: "" },
+    })).toEqual({ values: { customer_name: "Acme", active: false }, missingRequired: [] });
+    expect(resolveWorkflowFormInputs(parameters, bindings, {
+      "customer-form": { name: "", active: "false" },
+    })).toEqual({ values: {}, missingRequired: ["Klient", "Aktywny"] });
   });
 });

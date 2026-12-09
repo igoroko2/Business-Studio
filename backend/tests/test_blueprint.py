@@ -368,6 +368,120 @@ def test_button_workflow_action_requires_workflow_id(doc):
     assert any("wymaga wskazania workflow_id" in message for message in messages(doc))
 
 
+def test_button_can_bind_manual_parameters_to_selected_fields_on_the_same_page(doc):
+    doc["workflows"] = [{
+        "id": "create_followup",
+        "name": "Utwórz zadanie",
+        "trigger": {
+            "event": "manual",
+            "parameters": [{"name": "customer_name", "label": "Klient", "type": "text"}],
+        },
+        "steps": [{"type": "set_variable", "name": "result", "value": "ok"}],
+    }]
+    doc["pages"][0]["root"]["children"].extend([
+        {
+            "id": "customer-form",
+            "type": "form",
+            "props": {"entity": "klient", "fields": ["nazwa"]},
+        },
+        {
+            "id": "create-followup-button",
+            "type": "button",
+            "props": {
+                "action": "run_workflow",
+                "workflow_id": "create_followup",
+                "workflow_bindings": {
+                    "customer_name": {"form_id": "customer-form", "field": "nazwa"},
+                },
+            },
+        },
+    ])
+
+    assert messages(doc) == []
+
+
+def test_button_workflow_binding_rejects_mismatched_form_field_type(doc):
+    doc["entities"][0]["fields"].append({"name": "kwota", "label": "Kwota", "type": "decimal"})
+    doc["workflows"] = [{
+        "id": "create_followup",
+        "name": "Utwórz zadanie",
+        "trigger": {
+            "event": "manual",
+            "parameters": [{"name": "customer_name", "label": "Klient", "type": "text"}],
+        },
+        "steps": [{"type": "set_variable", "name": "result", "value": "ok"}],
+    }]
+    doc["pages"][0]["root"]["children"].extend([
+        {"id": "customer-form", "type": "form", "props": {"entity": "klient", "fields": ["kwota"]}},
+        {
+            "id": "create-followup-button",
+            "type": "button",
+            "props": {
+                "action": "run_workflow",
+                "workflow_id": "create_followup",
+                "workflow_bindings": {
+                    "customer_name": {"form_id": "customer-form", "field": "kwota"},
+                },
+            },
+        },
+    ])
+
+    assert any("nie pasuje do parametru typu text" in message for message in messages(doc))
+
+
+def test_button_workflow_binding_cannot_reference_form_from_another_page(doc):
+    doc["workflows"] = [{
+        "id": "create_followup",
+        "name": "Utwórz zadanie",
+        "trigger": {
+            "event": "manual",
+            "parameters": [{"name": "customer_name", "label": "Klient", "type": "text"}],
+        },
+        "steps": [{"type": "set_variable", "name": "result", "value": "ok"}],
+    }]
+    doc["pages"][1]["root"]["children"].append(
+        {"id": "customer-form", "type": "form", "props": {"entity": "klient", "fields": ["nazwa"]}},
+    )
+    doc["pages"][0]["root"]["children"].append({
+        "id": "create-followup-button",
+        "type": "button",
+        "props": {
+            "action": "run_workflow",
+            "workflow_id": "create_followup",
+            "workflow_bindings": {"customer_name": {"form_id": "customer-form", "field": "nazwa"}},
+        },
+    })
+
+    assert any("formularz z tej samej strony" in message for message in messages(doc))
+
+
+def test_button_workflow_binding_requires_workflow_action(doc):
+    doc["workflows"] = [{
+        "id": "create_followup",
+        "name": "Utwórz zadanie",
+        "trigger": {
+            "event": "manual",
+            "parameters": [{"name": "customer_name", "label": "Klient", "type": "text"}],
+        },
+        "steps": [{"type": "set_variable", "name": "result", "value": "ok"}],
+    }]
+    doc["pages"][0]["root"]["children"].extend([
+        {"id": "customer-form", "type": "form", "props": {"entity": "klient", "fields": ["nazwa"]}},
+        {
+            "id": "create-followup-button",
+            "type": "button",
+            "props": {
+                "workflow_id": "create_followup",
+                "workflow_bindings": {
+                    "customer_name": {"form_id": "customer-form", "field": "nazwa"},
+                },
+            },
+        },
+    ])
+
+    assert any("wymagają akcji uruchomienia workflow" in message for message in messages(doc))
+
+
 def test_text_can_bind_a_declared_manual_workflow_output(doc):
     doc["workflows"] = [{
         "id": "set_status",

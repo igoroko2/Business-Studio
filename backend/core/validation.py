@@ -310,7 +310,7 @@ class Validator:
                     where,
                     f"Ścieżka {page.path!r} jest zarezerwowana przez endpointy Studio/Runtime.",
                 )
-            self._check_node(page.root, f"{where}.root", seen_ids=set())
+            self._check_node(page.root, f"{where}.root", seen_ids=set(), page_root=page.root)
 
         pages_by_id = {page.id: page for page in self.bp.pages}
         for index, page in enumerate(self.bp.pages):
@@ -359,7 +359,13 @@ class Validator:
         if self.bp.entities and not self.bp.pages:
             self._warn("pages", "Aplikacja ma encje, ale nie ma żadnej strony.")
 
-    def _check_node(self, node: ViewNode, where: str, seen_ids: set[str]) -> None:
+    def _check_node(
+        self,
+        node: ViewNode,
+        where: str,
+        seen_ids: set[str],
+        page_root: ViewNode,
+    ) -> None:
         if node.id in seen_ids:
             self._error(where, f"Identyfikator węzła {node.id!r} powtarza się na tej stronie.")
         seen_ids.add(node.id)
@@ -381,12 +387,12 @@ class Validator:
                 f"Komponent {node.type!r} nie może zawierać innych komponentów.",
             )
 
-        self._check_props(node, definition, where)
+        self._check_props(node, definition, where, page_root)
 
         for i, child in enumerate(node.children):
-            self._check_node(child, f"{where}.children[{i}]:{child.id}", seen_ids)
+            self._check_node(child, f"{where}.children[{i}]:{child.id}", seen_ids, page_root)
 
-    def _check_props(self, node: ViewNode, definition, where: str) -> None:
+    def _check_props(self, node: ViewNode, definition, where: str, page_root: ViewNode) -> None:
         for name in node.props:
             if name not in definition.props:
                 self._error(where, f"Komponent {node.type!r} nie ma właściwości {name!r}.")
@@ -437,6 +443,8 @@ class Validator:
                 )
             elif prop.type == "workflow_defaults":
                 self._check_workflow_defaults(value, node, entity, prop_where)
+            elif prop.type == "workflow_bindings":
+                self._check_workflow_bindings(value, node, page_root, prop_where)
             elif prop.type == "workflow":
                 if not isinstance(value, str):
                     self._error(prop_where, "Identyfikator workflow musi być tekstem.")
@@ -447,6 +455,104 @@ class Validator:
                     self._error(prop_where, "Wskaż aktywny workflow z wyzwalaczem ręcznym.")
 
         self._check_component_rules(node, entity, where)
+
+    def _check_workflow_bindings(
+        self,
+        value: object,
+        node: ViewNode,
+        page_root: ViewNode,
+        where: str,
+    ) -> None:
+        """Validate manual workflow parameters bound to fields in forms on this page."""
+        if node.type != "button":
+            self._error(where, "Powiązania parametrów workflow dotyczą tylko przycisku.")
+            return
+        if not isinstance(value, dict):
+            self._error(
+                where,
+                "Powiązania parametrów muszą być mapą nazw parametrów na pola formularzy.",
+            )
+            return
+        if len(value) > 25:
+            self._error(where, "Przycisk może mieć najwyżej 25 powiązań parametrów.")
+            return
+        if node.props.get("action") != "run_workflow":
+            if value:
+                self._error(where, "Powiązania wymagają akcji uruchomienia workflow.")
+            return
+
+        workflow_id = node.props.get("workflow_id")
+        workflow = next(
+            (item for item in self.bp.workflows if item.id == workflow_id), None
+        ) if isinstance(workflow_id, str) else None
+        if workflow is None or not workflow.enabled or workflow.trigger.event != "manual":
+            if value:
+                self._error(
+                    where,
+                    "Powiązania wymagają aktywnego workflow ręcznego przypisanego do przycisku.",
+                )
+            return
+        parameters = {parameter.name: parameter for parameter in workflow.trigger.parameters}
+        forms: dict[str, ViewNode] = {}
+
+        def collect_forms(current: ViewNode) -> None:
+            if current.type == "form":
+                forms[current.id] = current
+            for child in current.children:
+                collect_forms(child)
+
+        collect_forms(page_root)
+        compatible_field_types = {
+            "text": {"text", "long_text", "email", "phone", "enum"},
+            "number": {"integer", "decimal"},
+            "boolean": {"boolean"},
+            "date": {"date"},
+        }
+        for parameter_name, raw_binding in value.items():
+            binding_where = f"{where}.{parameter_name}"
+            parameter = parameters.get(parameter_name) if isinstance(parameter_name, str) else None
+            if parameter is None:
+                self._error(
+                    binding_where,
+                    "Parametr nie jest zadeklarowany przez wybrany workflow.",
+                )
+                continue
+            if not isinstance(raw_binding, dict) or set(raw_binding) != {"form_id", "field"}:
+                self._error(binding_where, "Powiązanie wymaga tylko form_id i field.")
+                continue
+            form_id = raw_binding.get("form_id")
+            field_name = raw_binding.get("field")
+            if not isinstance(form_id, str) or not isinstance(field_name, str):
+                self._error(binding_where, "Wskaż formularz i jego pole.")
+                continue
+            form = forms.get(form_id)
+            if form is None:
+                self._error(binding_where, "Źródłem musi być formularz z tej samej strony.")
+                continue
+            form_entity_name = form.props.get("entity")
+            form_entity = (
+                self.bp.entity(form_entity_name)
+                if isinstance(form_entity_name, str)
+                else None
+            )
+            selected_fields = form.props.get("fields")
+            if not isinstance(selected_fields, list) or field_name not in selected_fields:
+                self._error(binding_where, "Pole musi być wybrane w formularzu źródłowym.")
+                continue
+            field = (
+                next((item for item in form_entity.fields if item.name == field_name), None)
+                if form_entity
+                else None
+            )
+            if field is None:
+                self._error(binding_where, "Powiązanie wskazuje nieistniejące pole formularza.")
+                continue
+            allowed = compatible_field_types.get(parameter.type, set())
+            if field.type.value not in allowed:
+                self._error(
+                    binding_where,
+                    f"Pole typu {field.type.value} nie pasuje do parametru typu {parameter.type}.",
+                )
 
     def _check_workflow_defaults(
         self,

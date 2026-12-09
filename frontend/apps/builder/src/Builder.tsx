@@ -932,6 +932,7 @@ export function Builder({ initial }: { initial?: Blueprint }) {
               registry={registry}
               blueprint={state.blueprint}
               node={selectedNode ?? null}
+              pageRoot={page?.root}
               responsiveViewport={preferences.viewport}
               readOnly={Boolean(selectedNode && isNodeLocked(selectedNode.id))}
               onChange={(name, value) =>

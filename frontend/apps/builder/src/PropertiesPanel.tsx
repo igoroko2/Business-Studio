@@ -5,8 +5,8 @@
  */
 
 import type { ComponentRegistry, PropDefinition } from "@business-studio/components";
-import type { Blueprint, EntityField, ResponsiveLayout, ResponsiveSettings, ViewNode } from "@business-studio/renderer";
-import { formFieldWorkflowOutputs, retainFormWorkflowDefaults, type WorkflowFieldBindings } from "@business-studio/renderer";
+import type { Blueprint, EntityField, ResponsiveLayout, ResponsiveSettings, ViewNode, WorkflowParameter } from "@business-studio/renderer";
+import { formFieldWorkflowOutputs, retainFormWorkflowDefaults, workflowFormInputOptions, type WorkflowFieldBindings, type WorkflowFormInputOption, type WorkflowInputBindings } from "@business-studio/renderer";
 import { useId, useState } from "react";
 import { clearedEntityBindings, fieldOptionLabel, getEntityBindingDefaults, tableFilterFieldDefaults, tableFilterSupportsContains } from "./bindings";
 import { findAvailableFields, moveSelectedField, searchEntityFields, toggleSelectedField } from "./fieldList";
@@ -17,6 +17,7 @@ interface Props {
   registry: ComponentRegistry;
   blueprint: Blueprint;
   node: ViewNode | null;
+  pageRoot?: ViewNode;
   responsiveViewport: BuilderViewport;
   onResponsiveChange: (responsive: ResponsiveSettings | undefined) => void;
   readOnly?: boolean;
@@ -53,6 +54,7 @@ function PropEditor({
   value,
   blueprint,
   node,
+  pageRoot,
   onChange,
   onChangeMany,
 }: {
@@ -61,6 +63,7 @@ function PropEditor({
   value: unknown;
   blueprint: Blueprint;
   node: ViewNode;
+  pageRoot?: ViewNode;
   onChange: (name: string, value: unknown) => void;
   onChangeMany: (values: Record<string, unknown>) => void;
 }) {
@@ -132,11 +135,50 @@ function PropEditor({
     return (
       <label htmlFor={id} className="bs-prop">
         <span>Akcja po kliknięciu</span>
-        <select id={id} value={shownValue === "run_workflow" ? "run_workflow" : "none"} onChange={(e) => onChange(name, e.target.value === "none" ? "" : e.target.value)}>
+        <select id={id} value={shownValue === "run_workflow" ? "run_workflow" : "none"} onChange={(e) => onChangeMany(e.target.value === "none"
+          ? { action: "", workflow_id: undefined, workflow_bindings: undefined }
+          : { action: e.target.value, workflow_bindings: {} })}>
           <option value="none">Brak akcji</option>
           <option value="run_workflow">Uruchom workflow ręczny</option>
         </select>
       </label>
+    );
+  }
+
+  if (def.type === "workflow_bindings") {
+    const workflow = blueprint.workflows?.find((candidate) =>
+      candidate.id === node.props?.workflow_id &&
+      candidate.enabled !== false &&
+      candidate.trigger.event === "manual",
+    );
+    const parameters = workflow?.trigger.parameters ?? [];
+    const bindings = value && typeof value === "object" && !Array.isArray(value)
+      ? value as WorkflowInputBindings
+      : {};
+    const updateBinding = (parameterName: string, binding: { form_id: string; field: string } | undefined) => {
+      const next = { ...bindings };
+      if (binding) next[parameterName] = binding;
+      else delete next[parameterName];
+      onChange(name, next);
+    };
+    return (
+      <fieldset className="bs-prop bs-form-workflow-defaults">
+        <legend>{def.label}</legend>
+        <small>Wartości z bieżącego formularza trafią do workflow. Pozostałe parametry wpiszesz przy uruchomieniu.</small>
+        {!workflow ? (
+          <p role="status">Wybierz aktywny workflow ręczny.</p>
+        ) : parameters.length === 0 ? (
+          <p role="status">Ten workflow nie deklaruje parametrów wejściowych.</p>
+        ) : parameters.map((parameter) => (
+          <WorkflowParameterBindingRow
+            key={parameter.name}
+            parameter={parameter}
+            options={workflowFormInputOptions(pageRoot, blueprint.entities, parameter.type)}
+            binding={bindings[parameter.name]}
+            onChange={(binding) => updateBinding(parameter.name, binding)}
+          />
+        ))}
+      </fieldset>
     );
   }
 
@@ -309,6 +351,8 @@ function PropEditor({
                   const currentField = numericFields.find((field) => field.name === node.props?.value_field);
                   onChangeMany({ aggregate: nextValue, ...(!currentField ? { value_field: numericFields[0]?.name } : {}) });
                 }
+              } else if (node.type === "button" && name === "workflow_id") {
+                onChangeMany({ workflow_id: nextValue || undefined, workflow_bindings: {} });
               } else {
                 onChange(name, nextValue || undefined);
               }
@@ -678,6 +722,7 @@ export function PropertiesPanel({
   registry,
   blueprint,
   node,
+  pageRoot,
   responsiveViewport,
   onResponsiveChange,
   onChange,
@@ -698,6 +743,9 @@ export function PropertiesPanel({
   const entries = Object.entries(definition.props).filter(
     ([name]) =>
       name !== "entity" &&
+      (name !== "workflow_bindings" || (
+        node.type === "button" && node.props?.action === "run_workflow" && Boolean(node.props?.workflow_id)
+      )) &&
       (name !== "workflow_id" || node.props?.action === "run_workflow" || (
         workflowOutputBinding && (node.type === "text" || node.type === "stat")
       )) &&
@@ -853,6 +901,7 @@ export function PropertiesPanel({
               value={node.props?.[name]}
               blueprint={blueprint}
               node={node}
+              pageRoot={pageRoot}
               onChange={onChange}
               onChangeMany={onChangeMany}
             />
@@ -861,6 +910,63 @@ export function PropertiesPanel({
         </>
       )}
       </div>
+    </div>
+  );
+}
+
+function WorkflowParameterBindingRow({ parameter, options, binding, onChange }: {
+  parameter: WorkflowParameter;
+  options: WorkflowFormInputOption[];
+  binding?: WorkflowInputBindings[string];
+  onChange: (binding: WorkflowInputBindings[string] | undefined) => void;
+}) {
+  const formOptions = [...new Map(options.map((option) => [option.formId, option.formLabel])).entries()];
+  const selectedFormId = formOptions.some(([formId]) => formId === binding?.form_id) ? binding?.form_id : "";
+  const fieldOptions = options.filter((option) => option.formId === selectedFormId);
+  const selectedField = fieldOptions.find((option) => option.field.name === binding?.field)?.field.name ?? "";
+  const rowId = `prop-workflow_bindings-${parameter.name}`;
+
+  return (
+    <div className="bs-form-workflow-default-row">
+      <strong>{parameter.label} · {parameter.type}{parameter.required === false ? " · opcjonalny" : " · wymagany"}</strong>
+      {options.length === 0 ? (
+        <>
+          <small role="status">Brak pól formularza zgodnych z typem {parameter.type}; parametr zostanie wpisany przy uruchomieniu.</small>
+          {binding && <button type="button" onClick={() => onChange(undefined)}>Usuń nieaktualne powiązanie</button>}
+        </>
+      ) : (
+        <>
+          <label htmlFor={`${rowId}-form`} className="bs-prop">
+            <span>Formularz</span>
+            <select
+              id={`${rowId}-form`}
+              value={selectedFormId}
+              onChange={(event) => {
+                const nextForm = event.target.value;
+                const firstField = options.find((option) => option.formId === nextForm)?.field.name;
+                onChange(nextForm && firstField ? { form_id: nextForm, field: firstField } : undefined);
+              }}
+            >
+              <option value="">— wpisz przy uruchomieniu —</option>
+              {formOptions.map(([formId, label]) => <option key={formId} value={formId}>{label}</option>)}
+            </select>
+          </label>
+          <label htmlFor={`${rowId}-field`} className="bs-prop">
+            <span>Pole formularza</span>
+            <select
+              id={`${rowId}-field`}
+              value={selectedField}
+              disabled={!selectedFormId}
+              onChange={(event) => onChange(selectedFormId && event.target.value
+                ? { form_id: selectedFormId, field: event.target.value }
+                : undefined)}
+            >
+              <option value="">— wybierz pole —</option>
+              {fieldOptions.map(({ field }) => <option key={field.name} value={field.name}>{field.label || field.name}</option>)}
+            </select>
+          </label>
+        </>
+      )}
     </div>
   );
 }

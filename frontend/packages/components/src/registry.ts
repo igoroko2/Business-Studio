@@ -22,7 +22,8 @@ export type PropType =
   | "field"
   | "field_list"
   | "workflow"
-  | "workflow_defaults";
+  | "workflow_defaults"
+  | "workflow_bindings";
 
 export const PROP_TYPES: readonly PropType[] = [
   "string",
@@ -34,6 +35,7 @@ export const PROP_TYPES: readonly PropType[] = [
   "field_list",
   "workflow",
   "workflow_defaults",
+  "workflow_bindings",
 ];
 
 export interface PropDefinition {
