@@ -4,14 +4,13 @@
 
 - **Stan na:** 2026-12-09.
 - **Etap:** 10 — Integrations Hub & Automation.
-- **Podetap:** 10.5–10.9 — PR-y integracji, webhooków, harmonogramu, monitoringu i XLSX są w trakcie weryfikacji.
-- **`origin/main`:** `e893b19` po PR #64. Kolejka z PR #63 i rejestr z PR #64 są w `main`; PR #65 i #66 zostały scalone do gałęzi poprzedzających w stosie, nie do `main`.
-- **PR #67:** scalony do gałęzi REST Connector; poprawka testu pliku sekretów ustawia fixture na `0640`. PR #68 i #69 pozostają otwarte; CI obu wymaga potwierdzenia po tej poprawce.
-- **PR #70:** przebazowany na `e893b19`; lokalnie po rebase backend **184 passed**, Builder **11 passed**, TypeScript czterech projektów i Ruff zaliczone. Wypchnięcie uruchomi ponowne CI.
-- **PR #72:** otwarty i nadal wymaga przebazowania dokumentacji na `e893b19`.
-- **PR #71:** jego dotychczasowe CI przeszło, ale PR bazuje na #70. Scal #70 najpierw; potem odświeżę bazę i testy #71.
+- **Podetap:** 10.7 — bezpieczny import/eksport XLSX. PR #72 jest przebazowywany na aktualny `main` (`43c6470`); po rebase wymagane są lokalne testy i CI.
+- **`origin/main`:** `43c6470` po PR #70. PR #63 (kolejka), #64 (rejestr) i #70 (scheduler) są w `main`.
+- **PR #68–#69:** scalone kolejno do gałęzi bazowych stosu, nie bezpośrednio do `main`.
+- **PR #71:** scalony do `codex/stage-10-scheduler` (`f1620c7`), nie do `main`; aktualny `main` nie zawiera jeszcze monitoringu.
+- **PR #72:** otwarty do `main`; konflikt z poprzednim SHA został rozwiązany lokalnym rebase na `43c6470`. Lokalne testy i nowe CI są do wykonania.
 - **Weryfikacja lokalna stosu 10:** rejestr **12 backend + 10 Builder**, Connection Manager **11 backend + 12 Builder**, REST Connector **36 backend + 12 Builder**, REST Runtime **47 backend**, webhooki **19 backend + 15 Builder**, e-mail **10 backend + 12 Builder**, scheduler **4 testy harmonogramu + 9 Builder**; Ruff zaliczony na każdej gałęzi.
-- **Etap 10.7:** lokalne testy XLSX przed zmianą `main`: backend **14 passed**, Runtime UI **5 passed**, Ruff zaliczony. Po rozwiązaniu konfliktu trzeba powtórzyć je i poczekać na CI PR #72.
+- **Etap 10.7:** przed aktualnym rebase lokalne testy XLSX: backend **14 passed**, Runtime UI **5 passed**, Ruff zaliczony. Ten wynik nie weryfikuje jeszcze kandydata opartego na `43c6470`.
 - **Etap 9:** kod do PR #61 jest w `main`. Pozostają ręczny odbiór Buildera/Runtime Preview i sprawdzenie urządzeń docelowych. SEC-02 nadal wymaga indywidualnych kont, `user_id`, cyklu życia sesji/tokenów i audytu per użytkownik przed produkcją.
 - **Etap 8:** PR #28–#52 są scalone. Odbiór formalny pozostaje otwarty: syntetyczny scenariusz mini-CRM, Runtime Preview, kontrolowane wydanie/wdrożenie/rollback, odbiór UI i test na fizycznym Raspberry Pi.
 - **Gałąź 9.5:** `codex/stage-9-template-library`, wypchnięta do `origin`; commit implementacji `330b1f2`.
@@ -211,7 +210,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Użytkownik powinien utworzyć i rozpatrzyć PR dla gałęzi kolejki 10.1; dopiero po jej scaleniu gałąź 10.2 stanie się prostym PR do `main`. Kontynuować 10.3 na stosie 10.2, przygotować PR dla XLSX po ustabilizowaniu bazy i uzupełniać testy PostgreSQL. Zmiany produkcyjne, pełny odbiór UI, test na fizycznym Raspberry Pi i SEC-02 pozostają otwarte. Nie modyfikować CCRM ani Smart Home Registry.
+Zakończyć rebase PR #72 na `43c6470`, ponowić lokalne testy XLSX i poczekać na CI przed scaleniem. Po tym sprawdzić, czy gałęzie stosu #65–#69 oraz monitoring #71 mają zostać przeniesione do `main`; ich dotychczasowe merge są do gałęzi bazowych, a nie do `main`. Pełny odbiór UI, test na fizycznym Raspberry Pi i SEC-02 pozostają otwarte. Nie modyfikować CCRM ani Smart Home Registry.
 
 ## Postęp 9.1 — deklaratywny Module Registry (2026-12-09)
 
