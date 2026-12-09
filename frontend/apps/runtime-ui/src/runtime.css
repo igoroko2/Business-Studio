@@ -42,6 +42,27 @@ button:disabled { opacity: .6; cursor: default; }
   background: var(--app-surface, #fff);
   border-bottom: 1px solid var(--app-border, #dbe3ee);
 }
+.runtime-header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.runtime-dialog-backdrop { position: fixed; z-index: 1000; inset: 0; display: grid; place-items: center; padding: 18px; background: rgb(15 23 42 / 52%); }
+.runtime-dialog { width: min(760px, 100%); max-height: min(90vh, 900px); overflow: auto; padding: 22px; color: var(--app-text, #172033); background: var(--app-surface, #fff); border: 1px solid var(--app-border, #dbe3ee); border-radius: var(--app-radius, 10px); box-shadow: 0 24px 70px rgb(15 23 42 / 25%); }
+.bs-transfer-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 16px; }
+.bs-transfer-header h2, .bs-transfer-header p, .bs-transfer-section h3, .bs-transfer-section p { margin: 0 0 8px; }
+.bs-transfer-header p, .bs-transfer-section > p, .bs-transfer-filename { color: var(--app-muted, #64748b); font-size: 13px; }
+.bs-transfer-section { display: grid; gap: 12px; margin-top: 16px; padding: 16px; border: 1px solid var(--app-border, #dbe3ee); border-radius: var(--app-radius, 8px); }
+.bs-transfer-field { display: grid; gap: 6px; max-width: 520px; font-weight: 600; }
+.bs-transfer-field select, .bs-transfer-field input { min-height: 36px; padding: 6px 9px; color: var(--app-text, #172033); background: var(--app-surface, #fff); border: 1px solid var(--app-border, #cbd5e1); border-radius: var(--app-radius, 8px); }
+.bs-transfer-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.bs-transfer-mapping { display: grid; gap: 8px; }
+.bs-transfer-map-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, 1fr); align-items: center; gap: 12px; }
+.bs-transfer-map-row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bs-transfer-map-row select { min-width: 0; min-height: 34px; padding: 5px 8px; color: var(--app-text, #172033); background: var(--app-surface, #fff); border: 1px solid var(--app-border, #cbd5e1); border-radius: var(--app-radius, 8px); }
+.bs-transfer-preview { display: grid; gap: 10px; padding-top: 10px; border-top: 1px solid var(--app-border, #dbe3ee); }
+.bs-transfer-preview h4, .bs-transfer-preview p { margin: 0; }
+.bs-transfer-preview pre { max-height: 220px; overflow: auto; margin: 0; padding: 12px; background: var(--app-bg, #f7f8fb); border: 1px solid var(--app-border, #dbe3ee); border-radius: 6px; font: 12px/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bs-transfer-errors { display: grid; gap: 6px; max-height: 180px; overflow: auto; margin: 0; padding-left: 22px; color: #b91c1c; }
+.bs-transfer-workflow-option, .bs-transfer-confirm { display: flex; align-items: flex-start; gap: 9px; }
+.bs-transfer-workflow-option input, .bs-transfer-confirm input { margin-top: 4px; accent-color: var(--app-primary, #4f46e5); }
+.runtime-app .bs-transfer-primary { width: fit-content; color: var(--app-primary-foreground, #fff); background: var(--app-primary, #4f46e5); border-color: var(--app-primary, #4f46e5); }
 .runtime-header strong { font-size: 16px; }
 .runtime-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: calc(100vh - 57px); }
 .runtime-nav {

@@ -2,9 +2,13 @@
 
 ## Aktualny etap
 
-- **Etap:** 9 — Business Modules & Template Library.
-- **Podetap:** 9.7 — Runtime activation/deactivation. PR #58 scalono do `main`; zawiera szablony 9.6 i część cyklu życia modułów, ale wyraźnie wyklucza aktywację/dezaktywację Runtime. Poprawka Dot i aktywacja są już zintegrowane oraz lokalnie zweryfikowane na osobnej gałęzi. Brak PR/CI; najpierw należy otworzyć i scalić mały PR Dot, potem zgłosić aktywację. CRM 9.8 przygotowałem na osobnej gałęzi opartej na zintegrowanej aktywacji.
-- **Bieżąca gałąź:** `codex/stage-9-crm-audit-after-dot`, stosowana na `codex/stage-9-module-activation-dot-integration`.
+- **Stan na:** 2026-12-09.
+- **Etap:** 10 — Integrations Hub & Automation.
+- **Podetap:** 10.7 — Import/Export Center. Kandydat CSV/JSON jest w trakcie lokalnej weryfikacji na `codex/stage-10-data-transfer`; nie jest jeszcze scalony.
+- **`origin/main`:** `9cbb68a` (PR #61, audyt CRM). PR #59 naprawił reset ustawień panelu Moduły przy zmianie projektu; PR #60 dodał aktywację modułów; oba PR-y są scalone. Zgłoszenie Dot 9.7 jest rozwiązane.
+- **Gałęzie etapu 10:** `codex/stage-10-integration-registry`, `codex/stage-10-connection-manager`, `codex/stage-10-rest-connector`, `codex/stage-10-rest-runtime`, `codex/stage-10-webhooks`, `codex/stage-10-workflow-queue` i `codex/stage-10-email-connector` są na origin, lecz mają zmiany poza `main`; przy ostatnim sprawdzeniu nie było otwartych PR-ów. Nie traktować ich funkcji jako dostarczonych.
+- **Etapy 8–9:** kod jest scalony do `main`; pozostaje ręczny odbiór UI i procesu użytkowego oraz weryfikacja na Raspberry Pi. Nie deklarować ich formalnego odbioru.
+- **Gałąź 9.5:** `codex/stage-9-template-library`, wypchnięta do `origin`; commit implementacji `330b1f2`.
 - **Gałąź 9.5:** `codex/stage-9-template-library`, wypchnięta do `origin`; commit implementacji `330b1f2`.
 - **Weryfikacja 9.5:** backend **268 passed, 5 skipped** (pominięte testy wymagają `TEST_DATABASE_URL` dla PostgreSQL); Vitest **210 passed**; TypeScript czterech projektów, buildy Buildera i Runtime UI, Ruff i `git diff --check` — zaliczone. Pozostają ostrzeżenia OpenTelemetry, Starlette/httpx i Vite CJS API. Nie było CI ani wizualnego odbioru przeglądarkowego.
 - **Weryfikacja 9.6:** backend **282 passed, 5 skipped** (pominięte testy wymagają `TEST_DATABASE_URL` dla PostgreSQL); Vitest **214 passed**; TypeScript wszystkich czterech projektów, produkcyjne buildy Buildera i Runtime UI, Ruff oraz `git diff --check` — zaliczone. Pozostają ostrzeżenia deprecacyjne OpenTelemetry, Starlette/httpx i Vite CJS API. To testy lokalne; nie było CI ani ręcznego odbioru przeglądarkowego.
@@ -203,7 +207,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Podetap 9.8: utworzyć ręcznie draft PR `codex/stage-9-crm-audit` → `codex/stage-9-module-activation` (connector zwrócił 403), poczekać na CI i ręczne scalenie użytkownika. Po scaleniu 9.7 skierować 9.8 do `main`, domknąć odbiór osi audytu i CRM. Retencję historii uzgodnić w Etapie 12; panel UI nie został obejrzany w przeglądarce. Etap 8 ma scalone zmiany kodu, ale ręczne kryteria odbioru pozostają niezweryfikowane. Nie deklarować ukończenia roadmapy ani gotowości produkcyjnej bez wymaganych odbiorów i SEC-02. Nie modyfikować CCRM i Smart Home Registry.
+Zakończyć podetap 10.7 CSV/JSON: pełna lokalna regresja jest zaliczona (szczegóły w `docs/stages/STAGE_10.md`). Wypchnąć małą gałąź do ręcznego utworzenia PR; nie scalać automatycznie. Kontynuować obsługę XLSX i niezależnie pracować nad trwałym schedulerem oraz pozostałymi integracjami. Zmiany produkcyjne, pełny odbiór UI, test na fizycznym Raspberry Pi i SEC-02 pozostają otwarte. Nie modyfikować CCRM ani Smart Home Registry.
 
 ## Postęp 9.1 — deklaratywny Module Registry (2026-12-09)
 

@@ -147,7 +147,9 @@ def create_app(
                 "GET",
                 "HEAD",
                 "OPTIONS",
-            } and request.url.path != "/api/runtime/license":
+            } and request.url.path != "/api/runtime/license" and not request.url.path.endswith(
+                "/import/preview"
+            ):
                 license_status = runtime.license_manager.current_status()
                 if license_status.read_only:
                     return JSONResponse(

@@ -512,6 +512,49 @@ class RecordStore:
             )
         return record
 
+    def create_many(
+        self,
+        entity_name: str,
+        payloads: list[dict[str, Any]],
+        principal: RuntimePrincipal,
+    ) -> list[dict[str, Any]]:
+        """Create a bounded batch atomically, including one audit row per record."""
+        if not payloads or len(payloads) > 500:
+            raise RecordValidationError("Import musi zawierać od 1 do 500 rekordów.")
+        entity = self._entity(entity_name)
+        validated = [
+            self.assert_relation_targets(entity_name, payload, principal) for payload in payloads
+        ]
+        now = datetime.now(UTC)
+        table = self.metadata.tables[entity_name]
+        created: list[dict[str, Any]] = []
+        with self.engine.begin() as connection:
+            for values in validated:
+                row_values = dict(values)
+                row_values.update(created_at=now, updated_at=now, created_by=principal.user_id)
+                result = connection.execute(insert(table).values(**row_values))
+                record_id = result.inserted_primary_key[0]
+                record = dict(
+                    connection.execute(select(table).where(table.c.id == record_id))
+                    .mappings()
+                    .one()
+                )
+                after_values = self._audit_values(entity, record)
+                self._write_audit(
+                    connection,
+                    entity_name=entity_name,
+                    record_id=record_id,
+                    event="created",
+                    principal=principal,
+                    record_owner_id=record.get("created_by"),
+                    occurred_at=now,
+                    changed_fields=sorted(after_values),
+                    before_values={},
+                    after_values=after_values,
+                )
+                created.append(record)
+        return created
+
     def update(
         self,
         entity_name: str,

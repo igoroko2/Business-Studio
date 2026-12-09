@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import hmac
 import json
 import math
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date
@@ -11,10 +13,18 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
 from core.blueprint import Action, Blueprint, Scope, Workflow
+from runtime.data_transfer import (
+    MAX_EXPORT_ROWS,
+    DataTransferError,
+    export_csv,
+    export_json,
+    prepare_import,
+)
 from runtime.licensing import LicenseManager, LicenseVerificationError
 from runtime.modules import active_runtime_blueprint
 from runtime.permissions import (
@@ -76,6 +86,8 @@ def _not_found(error: Exception) -> HTTPException:
 
 MAX_MANUAL_WORKFLOW_BODY_BYTES = 32_768
 MAX_MANUAL_WORKFLOW_TEXT_LENGTH = 5_000
+MAX_IMPORT_BYTES = 2 * 1024 * 1024
+MAX_IMPORT_MAPPING_BYTES = 8 * 1024
 
 
 def _manual_workflow_parameters(raw: bytes, workflow: Workflow) -> dict[str, Any]:
@@ -261,6 +273,201 @@ def create_runtime_router(config: RuntimeConfig) -> APIRouter:
             raise HTTPException(status_code=422, detail=str(error)) from error
         except PermissionDenied as error:
             raise HTTPException(status_code=403, detail=str(error)) from error
+
+    @router.get("/{entity}/export")
+    def export_records(
+        entity: str,
+        file_format: Literal["csv", "json"] = Query(default="csv", alias="format"),
+        active: RuntimePrincipal = principal,
+    ) -> StreamingResponse:
+        _entity_or_404(blueprint, entity)
+        scope = _scope(blueprint, active, entity, Action.READ)
+        if scope is Scope.OWN and active.user_id is None:
+            raise HTTPException(
+                status_code=403,
+                detail="Uprawnienie own wymaga identyfikatora użytkownika.",
+            )
+        try:
+            first_page, total = store.query(entity, active, scope, limit=500, offset=0)
+        except RecordValidationError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        if total > MAX_EXPORT_ROWS:
+            raise HTTPException(
+                status_code=413,
+                detail=f"Eksport przekracza limit {MAX_EXPORT_ROWS} rekordów.",
+            )
+
+        def all_records():
+            yield from first_page
+            offset = len(first_page)
+            while offset < total:
+                page, _ = store.query(
+                    entity,
+                    active,
+                    scope,
+                    limit=min(500, total - offset),
+                    offset=offset,
+                )
+                if not page:
+                    break
+                yield from page
+                offset += len(page)
+
+        entity_definition = blueprint.entity(entity)
+        assert entity_definition is not None
+        filename = f"{entity}.{file_format}"
+        if file_format == "csv":
+            content = export_csv(all_records(), entity_definition)
+            media_type = "text/csv; charset=utf-8"
+        else:
+            content = export_json(all_records(), entity_definition)
+            media_type = "application/json"
+        return StreamingResponse(
+            content,
+            media_type=media_type,
+            headers={
+                "Content-Disposition": f'attachment; filename="{filename}"',
+                "X-Content-Type-Options": "nosniff",
+                "Cache-Control": "no-store",
+            },
+        )
+
+    async def read_import_body(request: Request) -> bytes:
+        raw = bytearray()
+        async for chunk in request.stream():
+            raw.extend(chunk)
+            if len(raw) > MAX_IMPORT_BYTES:
+                raise HTTPException(status_code=413, detail="Plik importu przekracza limit 2 MiB.")
+        return bytes(raw)
+
+    def parse_import_mapping(raw_mapping: str) -> dict[str, str]:
+        if len(raw_mapping.encode("utf-8")) > MAX_IMPORT_MAPPING_BYTES:
+            raise HTTPException(status_code=413, detail="Mapowanie importu przekracza limit.")
+        def mapping_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+            result: dict[str, Any] = {}
+            for key, value in pairs:
+                if key in result:
+                    raise ValueError("powtórzony klucz")
+                result[key] = value
+            return result
+
+        try:
+            mapping = json.loads(raw_mapping, object_pairs_hook=mapping_object)
+        except (json.JSONDecodeError, RecursionError, ValueError) as error:
+            raise HTTPException(
+                status_code=422, detail="Mapowanie importu musi być JSON."
+            ) from error
+        if not isinstance(mapping, dict) or len(mapping) > 100:
+            raise HTTPException(status_code=422, detail="Mapowanie importu jest nieprawidłowe.")
+        return mapping
+
+    async def prepare_import_request(
+        entity_name: str,
+        request: Request,
+        file_format: Literal["csv", "json"],
+        raw_mapping: str,
+        active: RuntimePrincipal,
+    ) -> dict[str, Any]:
+        _entity_or_404(blueprint, entity_name)
+        scope = _scope(blueprint, active, entity_name, Action.CREATE)
+        if scope is Scope.OWN and active.user_id is None:
+            raise HTTPException(
+                status_code=403,
+                detail="Uprawnienie own wymaga identyfikatora użytkownika.",
+            )
+        raw = await read_import_body(request)
+        mapping = parse_import_mapping(raw_mapping)
+        entity_definition = blueprint.entity(entity_name)
+        assert entity_definition is not None
+        content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+        expected_content_type = "text/csv" if file_format == "csv" else "application/json"
+        if content_type != expected_content_type:
+            raise HTTPException(
+                status_code=415,
+                detail=(
+                    f"Dla formatu {file_format} wymagany jest Content-Type "
+                    f"{expected_content_type}."
+                ),
+            )
+        try:
+            return prepare_import(
+                raw, file_format, mapping, entity_definition, store, active
+            )
+        except DataTransferError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+
+    @router.post("/{entity}/import/preview")
+    async def preview_import(
+        entity: str,
+        request: Request,
+        file_format: Literal["csv", "json"] = Query(alias="format"),
+        mapping: str = Query(min_length=2, max_length=MAX_IMPORT_MAPPING_BYTES),
+        active: RuntimePrincipal = principal,
+    ) -> dict[str, Any]:
+        result = await prepare_import_request(entity, request, file_format, mapping, active)
+        return {key: value for key, value in result.items() if key != "rows"}
+
+    @router.post("/{entity}/import/commit")
+    async def commit_import(
+        entity: str,
+        request: Request,
+        file_format: Literal["csv", "json"] = Query(alias="format"),
+        mapping: str = Query(min_length=2, max_length=MAX_IMPORT_MAPPING_BYTES),
+        expected_digest: str = Query(min_length=64, max_length=64),
+        trigger_workflows: bool = Query(default=False),
+        active: RuntimePrincipal = principal,
+    ) -> dict[str, Any]:
+        if not re.fullmatch(r"[0-9a-f]{64}", expected_digest):
+            raise HTTPException(
+                status_code=422, detail="Identyfikator podglądu jest nieprawidłowy."
+            )
+        result = await prepare_import_request(entity, request, file_format, mapping, active)
+        if not hmac.compare_digest(result["digest"], expected_digest):
+            raise HTTPException(
+                status_code=409,
+                detail="Plik lub mapowanie zmieniło się od podglądu. Wykonaj podgląd ponownie.",
+            )
+        if result["invalid_rows"]:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "message": (
+                        "Import zawiera błędne lub zduplikowane wiersze; "
+                        "nie zapisano żadnych danych."
+                    ),
+                    "invalid_rows": result["invalid_rows"],
+                    "errors": result["errors"],
+                    "errors_truncated": result["errors_truncated"],
+                },
+            )
+        if trigger_workflows and result["total_rows"] > 100:
+            raise HTTPException(
+                status_code=422,
+                detail="Przy uruchamianiu workflow limit importu wynosi 100 rekordów.",
+            )
+        try:
+            created = store.create_many(entity, result["rows"], active)
+        except RecordValidationError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        except IntegrityError as error:
+            raise HTTPException(
+                status_code=409,
+                detail="Import narusza ograniczenia encji; transakcja została wycofana.",
+            ) from error
+
+        workflow_counts = {"success": 0, "failed": 0}
+        if trigger_workflows:
+            for record in created:
+                for run in workflows.dispatch("record.created", entity, record, active):
+                    if run.get("status") == "success":
+                        workflow_counts["success"] += 1
+                    else:
+                        workflow_counts["failed"] += 1
+        return {
+            "created": len(created),
+            "workflows_requested": trigger_workflows,
+            "workflow_runs": workflow_counts,
+        }
 
     @router.post("/{entity}", status_code=status.HTTP_201_CREATED)
     def create_record(
