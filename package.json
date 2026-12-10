@@ -7,15 +7,18 @@
     "frontend/apps/*"
   ],
   "scripts": {
-    "typecheck": "tsc -p frontend/packages/components && tsc -p frontend/packages/renderer && tsc -p frontend/apps/builder && tsc -p frontend/apps/runtime-ui",
+    "typecheck": "tsc -p frontend/packages/components && tsc -p frontend/packages/renderer && tsc -p frontend/apps/builder && tsc -p frontend/apps/runtime-ui && tsc -p e2e",
     "test": "vitest run",
-    "build": "npm run build --workspace @business-studio/builder --workspace @business-studio/runtime-ui"
+    "build": "npm run build --workspace @business-studio/builder --workspace @business-studio/runtime-ui",
+    "test:e2e": "playwright test -c e2e/playwright.config.ts"
   },
   "dependencies": {
     "react": "18.3.1",
     "react-dom": "18.3.1"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "@types/node": "22.20.8",
     "@types/react": "18.3.12",
     "@types/react-dom": "18.3.1",
     "@vitejs/plugin-react": "6.3.1",

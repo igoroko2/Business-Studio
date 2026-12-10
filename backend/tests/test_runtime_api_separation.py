@@ -344,3 +344,14 @@ def test_deployed_runtime_exposes_runtime_but_not_studio_api(deployed_app):
         unknown = client.get("/api/runtime/klient/1/unknown/deeper", headers=headers)
         assert unknown.status_code == 404
         assert "<main>runtime</main>" not in unknown.text
+
+
+@pytest.mark.parametrize("app_fixture", ["deployed_app", "preview_app"])
+def test_runtime_token_gate_holds_behind_configured_root_path(request, app_fixture):
+    """``uvicorn --root-path`` keeps the prefix in ``request.url.path`` while routing strips it."""
+    app = request.getfixturevalue(app_fixture)
+    with TestClient(app, root_path="/prefix") as client:
+        response = client.get("/prefix/api/runtime/blueprint")
+        assert response.status_code == 401, response.text
+        created = client.post("/prefix/api/runtime/klient", json={"nazwa": "Bez tokenu"})
+        assert created.status_code == 401, created.text
