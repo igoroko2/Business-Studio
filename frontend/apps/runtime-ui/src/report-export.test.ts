@@ -33,6 +33,24 @@ describe("grouped report CSV export", () => {
     expect(csv).toContain("\"'\t=HYPERLINK(\"\"https://example.invalid\"\")\",\"0\"");
   });
 
+  it("exports both grouped dimensions in CSV and print views", () => {
+    const report = {
+      title: "Sprzedaż według działu i statusu",
+      groupLabel: "Dział",
+      seriesLabel: "Status",
+      aggregateLabel: "Suma",
+      groups: [
+        { key: "Serwis", series_key: "Nowe", value: "120.50" },
+        { key: "Serwis", series_key: "W toku", value: "35.00" },
+      ],
+    };
+
+    expect(buildGroupedReportCsv(report)).toContain('"Dział","Status","Suma"\r\n"Serwis","Nowe","120.50"');
+    const html = buildGroupedReportPrintHtml(report);
+    expect(html).toContain('<th scope="col">Dział</th><th scope="col">Status</th><th scope="col">Suma</th>');
+    expect(html).toContain('<th scope="row">Serwis</th><td>Nowe</td><td>120.50</td>');
+  });
+
   it("uses a bounded, filesystem-safe filename", () => {
     expect(groupedReportFilename("Sprzedaż miesięczna / 2026")).toBe("Sprzedaz-miesieczna-2026.csv");
     expect(groupedReportFilename("!!!")).toBe("raport.csv");

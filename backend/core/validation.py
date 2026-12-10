@@ -1110,6 +1110,12 @@ class Validator:
             group_by = node.props.get("group_by")
             if not isinstance(group_by, str) or not group_by:
                 self._error(f"{where}.group_by", "Raport wymaga wskazania pola grupującego.")
+            series_field = node.props.get("series_field")
+            if series_field is not None and series_field == group_by:
+                self._error(
+                    f"{where}.series_field",
+                    "Dodatkowe pole grupowania musi różnić się od głównego.",
+                )
             aggregate = node.props.get("aggregate", "count")
             if aggregate != "count":
                 if not node.props.get("value_field"):

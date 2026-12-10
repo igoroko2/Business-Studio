@@ -462,6 +462,7 @@ def create_runtime_router(
         ),
         value_field: str | None = Query(default=None, max_length=63),
         group_by: str = Query(min_length=1, max_length=63),
+        series_field: str | None = Query(default=None, max_length=63),
         limit: int = Query(default=MAX_ANALYTICS_GROUPS, ge=1, le=MAX_ANALYTICS_GROUPS),
         filter_values: Annotated[list[str] | None, Query(alias="filter")] = None,
     ) -> StreamingResponse:
@@ -476,6 +477,7 @@ def create_runtime_router(
                 aggregate=aggregate_name,
                 value_field=value_field,
                 group_by=group_by,
+                series_field=series_field,
                 limit=limit,
                 filters=filters,
             )
@@ -488,6 +490,14 @@ def create_runtime_router(
         assert definition is not None
         field = next((item for item in definition.fields if item.name == group_by), None)
         group_label = (field.label or field.name) if field is not None else group_by
+        series_definition = next(
+            (item for item in definition.fields if item.name == series_field), None
+        ) if series_field is not None else None
+        series_label = (
+            (series_definition.label or series_definition.name)
+            if series_definition
+            else None
+        )
         aggregate_label = {
             "count": "Liczba rekordów",
             "sum": "Suma",
@@ -500,6 +510,7 @@ def create_runtime_router(
                 result["groups"],
                 group_label=group_label,
                 aggregate_label=aggregate_label,
+                series_label=series_label,
             ),
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             headers={

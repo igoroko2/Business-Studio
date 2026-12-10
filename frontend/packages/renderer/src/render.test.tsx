@@ -276,6 +276,52 @@ describe("layout rendered from Blueprint", () => {
     expect(html).not.toContain("Drukuj / Zapisz jako PDF");
   });
 
+  it("renders grouped reports by a primary and secondary field", () => {
+    const entity: Entity = {
+      name: "orders",
+      label: "Zamówienia",
+      fields: [
+        { name: "department", label: "Dział", type: "text" },
+        { name: "status", label: "Status", type: "enum", options: ["open", "closed"] },
+        { name: "amount", label: "Wartość", type: "decimal" },
+      ],
+    };
+    const root: ViewNode = {
+      id: "orders-report-multigroup",
+      type: "report",
+      props: {
+        title: "Wartość według działu i statusu",
+        entity: "orders",
+        group_by: "department",
+        series_field: "status",
+        value_field: "amount",
+        aggregate: "sum",
+      },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{
+          data: { list: () => [
+            { id: 1, department: "Serwis", status: "Nowe", amount: 120 },
+            { id: 2, department: "Serwis", status: "W toku", amount: 35 },
+            { id: 3, department: "Sprzedaż", status: "Nowe", amount: 80 },
+          ] },
+          entities: [entity],
+          mode: "builder",
+        }}
+      />,
+    );
+
+    expect(html).toContain("Dział");
+    expect(html).toContain("Status");
+    expect(html).toContain('<th scope="row" class="bs-report-group" title="Serwis">Serwis</th><td class="bs-report-group" title="Nowe">Nowe</td>');
+    expect(html).toContain('<th scope="row" class="bs-report-group" title="Serwis">Serwis</th><td class="bs-report-group" title="W toku">W toku</td>');
+    expect(html).toContain("120");
+    expect(html).toContain("35");
+  });
+
   it("renders line charts as an SVG plot with axes, points, and category labels", () => {
     const root: ViewNode = {
       id: "monthly-chart",

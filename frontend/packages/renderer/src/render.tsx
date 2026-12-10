@@ -9,7 +9,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 import type { Entity, EntityField, ResponsiveLayout, ViewNode, Workflow, WorkflowOutputValue, WorkflowParameter, WorkflowRecordCollectionValue } from "./blueprint";
-import { aggregate, buildRelationLookupRequests, filterAnalyticsRecords, formatMetricValue, groupAggregate, groupStackedAggregate, hasSupportedGlobalSelectFilterOptions, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, tableFilterConfig, withGlobalDateRange, withGlobalSelectFilter, type Aggregate, type AggregateComparisonQuery, type AggregateComparisonResult, type AggregateQuery, type AggregateResult, type AnalyticsFilter, type DataPage, type DataRecord, type DataSource, type GlobalDateRange, type GlobalSelectFilterDefinition, type MetricFormatOptions, type RecordHistoryPage } from "./data";
+import { aggregate, buildRelationLookupRequests, filterAnalyticsRecords, formatMetricValue, groupAggregate, groupStackedAggregate, hasSupportedGlobalSelectFilterOptions, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, tableFilterConfig, withGlobalDateRange, withGlobalSelectFilter, type Aggregate, type AggregateComparisonQuery, type AggregateComparisonResult, type AggregateGroup, type AggregateQuery, type AggregateResult, type AnalyticsFilter, type DataPage, type DataRecord, type DataSource, type GlobalDateRange, type GlobalSelectFilterDefinition, type MetricFormatOptions, type RecordHistoryPage } from "./data";
 import { initialFormFieldValue, mergeUntouchedFormValues, resolveFormWorkflowDefaults, resolveWorkflowFormInputs, type WorkflowInputBindings } from "./formBindings";
 
 const EMPTY_COLUMNS: string[] = [];
@@ -60,6 +60,7 @@ export interface RenderContext {
 export interface GroupedReportOutputData {
   title: string;
   groupLabel: string;
+  seriesLabel?: string;
   aggregateLabel: string;
   groups: AggregateResult["groups"];
 }
@@ -2036,6 +2037,7 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
   const entity = prop(node, "entity", "");
   const valueFormat = metricFormatOptions(node);
   const groupBy = prop(node, "group_by", "");
+  const seriesField = prop<string | undefined>(node, "series_field", undefined);
   const aggregateKind = prop<Aggregate>(node, "aggregate", "count");
   const valueField = prop<string | undefined>(node, "value_field", undefined);
   const title = prop(node, "title", "Raport").trim();
@@ -2060,14 +2062,18 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
   const remote = useRuntimeAggregate(
     ctx,
     entity,
-    { aggregate: aggregateKind, valueField, groupBy, limit: 100, filters: effectiveFilters },
+    { aggregate: aggregateKind, valueField, groupBy, seriesField, limit: 100, filters: effectiveFilters },
     Boolean(groupBy),
   );
   const serverBacked = ctx.mode === "runtime" && Boolean(entity && groupBy && ctx.data.queryAggregate);
-  const localGroups = groupBy
-    ? groupAggregate(filterAnalyticsRecords(ctx.data.list(entity), effectiveFilters), groupBy, aggregateKind, valueField)
-      .sort((left, right) => left.key.localeCompare(right.key, "pl-PL"))
+  const filteredRecords = filterAnalyticsRecords(ctx.data.list(entity), effectiveFilters);
+  const localGroups: AggregateGroup[] = groupBy
+    ? seriesField
+      ? groupStackedAggregate(filteredRecords, groupBy, seriesField, aggregateKind, valueField)
+      : groupAggregate(filteredRecords, groupBy, aggregateKind, valueField)
     : [];
+  localGroups.sort((left, right) => left.key.localeCompare(right.key, "pl-PL") ||
+    (left.series_key ?? "").localeCompare(right.series_key ?? "", "pl-PL"));
   const groups = serverBacked
     ? remote?.status === "loaded" ? remote.result.groups : []
     : localGroups.slice(0, 100);
@@ -2082,13 +2088,14 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
   const reportOutput: GroupedReportOutputData = {
     title: title || "Raport grupowany",
     groupLabel: fieldLabel(ctx, entity, groupBy),
+    ...(seriesField ? { seriesLabel: fieldLabel(ctx, entity, seriesField) } : {}),
     aggregateLabel: REPORT_AGGREGATE_LABELS[aggregateKind],
     groups,
   };
   const reportAction: GroupedReportActionData = {
     ...reportOutput,
     entity,
-    query: { aggregate: aggregateKind, valueField, groupBy, limit: 100, filters: effectiveFilters },
+    query: { aggregate: aggregateKind, valueField, groupBy, seriesField, limit: 100, filters: effectiveFilters },
   };
   let message = "";
   if (!entity) message = "Wskaż encję w ustawieniach raportu.";
@@ -2133,13 +2140,15 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
               <thead>
                 <tr>
                   <th scope="col">{fieldLabel(ctx, entity, groupBy)}</th>
+                {seriesField && <th scope="col">{fieldLabel(ctx, entity, seriesField)}</th>}
                   <th scope="col" className="bs-report-value-heading">{REPORT_AGGREGATE_LABELS[aggregateKind]}</th>
                 </tr>
               </thead>
               <tbody>
                 {groups.map((group) => (
-                  <tr key={group.key}>
+                  <tr key={`${group.key}:${group.series_key ?? ""}`}>
                     <th scope="row" className="bs-report-group" title={group.key}>{group.key}</th>
+                    {seriesField && <td className="bs-report-group" title={group.series_key ?? "—"}>{group.series_key ?? "—"}</td>}
                     <td className="bs-report-value">{formatMetricValue(group.value, {
                       ...valueFormat,
                       minimumFractionDigits: valueFormat.currency ? 2 : undefined,
