@@ -5,6 +5,7 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
 // Synthetic data only: the Studio process runs on a throwaway data root created by
 // playwright.config.ts, and the record below never leaves the isolated preview database.
 const PROJECT_NAME = "E2E Mini CRM";
+const WORKFLOW_NAME = "E2E aktualizacja klienta";
 const CUSTOMER = { name: "Klient Syntetyczny E2E", email: "klient.e2e@example.test" };
 const UPDATED_EMAIL = "klient.e2e.zmieniony@example.test";
 
@@ -98,6 +99,21 @@ test("mini CRM: Builder configuration survives reopening and Live Preview runs r
     await page.getByRole("navigation", { name: "Narzędzia projektu" }).getByRole("button", { name: "Builder", exact: true }).click();
   });
 
+  await test.step("configure and persist a manual workflow", async () => {
+    await page.getByRole("navigation", { name: "Narzędzia projektu" }).getByRole("button", { name: "Workflow", exact: true }).click();
+    await page.getByRole("button", { name: "+ Nowy workflow" }).click();
+    const workflow = page.locator(".bs-workflow-card").last();
+    await workflow.getByLabel("Nazwa").fill(WORKFLOW_NAME);
+    await expect(workflow.getByRole("button", { name: "Uruchom test w Live Preview" })).toBeVisible();
+    await expectSaved(page);
+
+    await page.reload();
+    await page.getByRole("navigation", { name: "Narzędzia projektu" }).getByRole("button", { name: "Workflow", exact: true }).click();
+    const reopenedWorkflow = page.locator(".bs-workflow-card").last();
+    await expect(reopenedWorkflow.getByLabel("Nazwa")).toHaveValue(WORKFLOW_NAME);
+    await expect(reopenedWorkflow.getByRole("heading", { name: "Przepływ automatyzacji" })).toBeVisible();
+  });
+
   expect(await activePreviews(request)).toHaveLength(0);
   await page.getByLabel("Klucz API Live Preview").fill(previewKey());
   await page.getByRole("button", { name: "Uruchom Live Preview" }).click();
@@ -107,6 +123,23 @@ test("mini CRM: Builder configuration survives reopening and Live Preview runs r
   expect(previewUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/#token=/);
   const previewOrigin = new URL(previewUrl!).origin;
   expect(await activePreviews(request)).toHaveLength(1);
+
+  await test.step("execute the configured workflow in the real Live Preview Runtime", async () => {
+    const workflow = page.locator(".bs-workflow-card").last();
+    const runButton = workflow.getByRole("button", { name: "Uruchom test w Live Preview" });
+    await expect(runButton).toBeEnabled();
+    await runButton.click();
+
+    const history = workflow.locator("details.bs-workflow-run-history");
+    await expect(history.locator("summary")).toHaveText("Historia (1)");
+    await history.locator("summary").click();
+    await expect(history.locator(".bs-workflow-run-status")).toHaveAttribute("data-status", "success");
+    await expect(history.locator(".bs-workflow-run-metadata")).toContainText("Uruchomienie ręczne");
+    const completedStep = history.locator("ol > li ul > li").first();
+    await expect(completedStep).toContainText("Ustaw zmienną");
+    await expect(completedStep).toContainText("result");
+    await expect(completedStep).toContainText("zakończono");
+  });
 
   await test.step("run CRUD on a synthetic record in the Live Preview Runtime", async () => {
     const runtime = await context.newPage();
