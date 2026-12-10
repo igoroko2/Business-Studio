@@ -19,7 +19,29 @@ Testy regresji: `backend/tests/test_runtime_api_separation.py` sprawdzają zacho
 
 Weryfikacja lokalna po aktualizacji z `main`: cztery powyższe zestawy — **115 passed**; Ruff check i formatowanie zmienionych plików oraz `git diff --check` zaliczone. Wystąpiły dwa ostrzeżenia deprecacyjne z OpenTelemetry i `starlette.testclient`/httpx. Testów na fizycznym Raspberry Pi nie wykonywano.
 
+## 12.x — blokady zapisu w trybie licencji tylko do odczytu (częściowe)
+
+Przegląd ścieżek zapisu Runtime przy licencji w trybie `read_only` (po wygaśnięciu i okresie karencji). Zasady licencjonowania nie zostały zmienione.
+
+| Ścieżka | Gdzie egzekwowane | Dowód (test) |
+| --- | --- | --- |
+| CRUD rekordów: `POST /{entity}`, `PATCH`/`DELETE /{entity}/{id}` | middleware `enforce_license_read_only` w `create_app` (423 dla metod innych niż GET/HEAD/OPTIONS pod `/api/runtime`) | 423 i brak zmian w żadnej tabeli |
+| Import: `POST /{entity}/import/commit` | middleware; `import/preview` jest zwolniony i nic nie zapisuje | preview 200, commit 423, brak rekordów i wpisów audytu |
+| Ręczny workflow: `POST /workflows/{id}/run` | middleware | 423, brak zadania w kolejce i rekordu |
+| Ponowienie zadania: `POST /workflows/jobs/{id}/retry` | middleware | 423, zadanie pozostaje `failed` |
+| Webhook przychodzący: `POST /webhooks/{id}` | middleware i dodatkowo handler (`receive_webhook`) | 423, brak potwierdzenia odbioru, zadania i rekordu |
+| Harmonogramy raportów: `POST`/`DELETE /reports/schedules` | middleware i `ensure_report_schedules_writable` | 423, brak harmonogramu |
+| Workflow zaplanowane, kolejka zadań, raporty zaplanowane | `_workflow_scheduler_loop` pomija `run_due_schedules`, `run_next_job`, `enqueue_due` i `run_next` | brak wywołań, zadanie pozostaje `pending`; po aktywnej licencji ta sama pętla je wykonuje |
+| Akcje integracji (REST, e-mail) | wykonywane wyłącznie przez `WorkflowExecutor` w kolejce lub raportach, więc obejmują je powyższe blokady | jak wyżej |
+| Odnowienie licencji: `POST /license` | celowo dozwolone | test kontrolny: po odnowieniu te same zapisy przechodzą |
+
+Znaleziona luka: bramki oparte na ścieżce (blokada licencji w `create_app`, token Bearer w `deployed_runtime.py`, `X-Preview-Token` w `preview_worker.py`) porównywały `request.url.path`. Przy skonfigurowanym ASGI `root_path` (`uvicorn --root-path` lub `UVICORN_ROOT_PATH`) ta ścieżka zachowuje prefiks, a routing go usuwa. Na `main` żądanie `POST /prefix/api/runtime/customer` przy licencji tylko do odczytu zwracało 201, a Preview udostępniał `/api/runtime/*` bez tokenu. Wdrożony Runtime nadal wymagał Bearer, bo sprawdza go też zależność trasy. Obecne obrazy i `previews.py` nie ustawiają `root_path`, więc luka była zależna od konfiguracji. Poprawka: `runtime.api.runtime_route_path` zwraca ścieżkę taką, jaką dopasowuje router, i używają jej wszystkie trzy bramki.
+
+Testy regresji: `backend/tests/test_license_write_gates.py` (macierz zapisów z porównaniem migawki wszystkich tabel, wariant z `root_path`, test kontrolny po odnowieniu i pętla harmonogramu) oraz `test_runtime_token_gate_holds_behind_configured_root_path` w `test_runtime_api_separation.py`. Bez poprawki padają warianty z `root_path` (201 zamiast 423 i 200 zamiast 401 w Preview).
+
+Weryfikacja lokalna (Linux, Python 3.13, SQLite w pamięci, dane syntetyczne): pełny `pytest backend/tests` — **505 passed, 7 skipped, 4 failed**; te same 4 testy (`test_deployments.py` ×3, `test_webhooks.py` ×1) padają na `main` (499 passed) z powodu uruchamiania jako root. Ruff check, formatowanie zmienionych plików i `git diff --check` zaliczone. Lokalnie nie uruchomiono PostgreSQL; odpowiada za to zadanie CI `backend-postgres`.
+
 Pozostałe prace Etapu 12:
 
-- Ta zmiana odcina API Buildera od aplikacji klienta, ale nie zastępuje pełnego audytu bezpieczeństwa, weryfikacji RBAC i izolacji klientów, cyklu życia tożsamości/sesji/tokenów ani przeglądu wszystkich ścieżek licencyjnych, backupu i wdrożeń.
+- Ta zmiana odcina API Buildera od aplikacji klienta, ale nie zastępuje pełnego audytu bezpieczeństwa, weryfikacji RBAC i izolacji klientów, cyklu życia tożsamości/sesji/tokenów ani przeglądu pozostałych ścieżek licencyjnych (np. wydawania i rotacji kluczy), backupu i wdrożeń. Indywidualne konta i cykl życia tokenów (SEC-02) nie są częścią tej zmiany.
 - Pełne testy Etapu 12, kontrola produkcyjna i kryteria odbioru z `MASTER_ROADMAP.md` pozostają otwarte; powyższy zakres jest częściowym utwardzeniem.
