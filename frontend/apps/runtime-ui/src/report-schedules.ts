@@ -1,6 +1,7 @@
 import type { CreateReportScheduleInput, ReportSchedule, ReportScheduleRun } from "@business-studio/renderer";
 
 type Fetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+const XLSX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -73,6 +74,21 @@ export function createReportScheduleApi(fetcher: Fetcher, getHeaders: () => Reco
       });
       if (!response.ok) throw await responseError(response);
       return parseRuns(await response.json() as unknown);
+    },
+
+    async exportRunXlsx(scheduleId: string, runId: number): Promise<Blob> {
+      if (!Number.isSafeInteger(runId) || runId <= 0) {
+        throw new Error("Nieprawidłowy identyfikator wykonania raportu.");
+      }
+      const response = await fetcher(
+        `/api/runtime/reports/schedules/${encodeURIComponent(scheduleId)}/runs/${runId}/export`,
+        { credentials: "same-origin", headers: getHeaders() },
+      );
+      if (!response.ok) throw await responseError(response);
+      if (response.headers.get("Content-Type")?.toLowerCase().split(";")[0]?.trim() !== XLSX_MEDIA_TYPE) {
+        throw new Error("Runtime zwrócił nieprawidłowy plik XLSX.");
+      }
+      return response.blob();
     },
 
     async disable(scheduleId: string): Promise<void> {

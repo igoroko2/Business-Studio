@@ -79,6 +79,44 @@ describe("Runtime report schedule API", () => {
     );
   });
 
+  it("downloads an XLSX snapshot with same-origin credentials and role headers", async () => {
+    const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      expect(String(input)).toBe(
+        "/api/runtime/reports/schedules/schedule%2Fwith%20space/runs/12/export",
+      );
+      expect(init).toEqual({
+        credentials: "same-origin",
+        headers: { "X-Preview-Role": "owner" },
+      });
+      return new Response(new Blob(["xlsx-bytes"]), {
+        status: 200,
+        headers: { "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" },
+      });
+    });
+    const api = createReportScheduleApi(fetcher, () => ({ "X-Preview-Role": "owner" }));
+
+    await expect(api.exportRunXlsx("schedule/with space", 12)).resolves.toBeInstanceOf(Blob);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects unsafe run IDs, API errors, and non-XLSX responses", async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ detail: "Migawka niedostępna." }), {
+      status: 409,
+      headers: { "Content-Type": "application/json" },
+    }));
+    const api = createReportScheduleApi(fetcher, () => ({}));
+
+    await expect(api.exportRunXlsx("schedule-1", 0)).rejects.toThrow("identyfikator wykonania");
+    expect(fetcher).not.toHaveBeenCalled();
+    await expect(api.exportRunXlsx("schedule-1", 1)).rejects.toThrow("Migawka niedostępna.");
+
+    const wrongType = createReportScheduleApi(
+      vi.fn(async () => new Response("not xlsx", { status: 200, headers: { "Content-Type": "text/plain" } })),
+      () => ({}),
+    );
+    await expect(wrongType.exportRunXlsx("schedule-1", 1)).rejects.toThrow("nieprawidłowy plik XLSX");
+  });
+
   it("disables a schedule without discarding history", async () => {
     const fetcher = vi.fn(async () => ({ ok: true, status: 204 } as Response));
     const api = createReportScheduleApi(fetcher, () => ({ Authorization: "Bearer test" }));

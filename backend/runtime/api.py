@@ -9,6 +9,7 @@ import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -111,6 +112,23 @@ def _scope(blueprint: Blueprint, principal: RuntimePrincipal, entity: str, actio
         return authorize(blueprint, principal, entity, action)
     except PermissionDenied as error:
         raise HTTPException(status_code=403, detail=str(error)) from error
+
+
+def _is_snapshot_metric(value: Any) -> bool:
+    if value is None:
+        return True
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, int):
+        return True
+    if isinstance(value, float):
+        return math.isfinite(value)
+    if isinstance(value, str) and len(value) <= 128:
+        try:
+            return Decimal(value).is_finite()
+        except InvalidOperation:
+            return False
+    return False
 
 
 def _not_found(error: Exception) -> HTTPException:
@@ -540,6 +558,86 @@ def create_runtime_router(
         report_schedule_access(schedule_id, active)
         response.headers["Cache-Control"] = "no-store"
         return report_schedules.history(schedule_id, limit=limit)
+
+    @router.get("/reports/schedules/{schedule_id}/runs/{run_id}/export")
+    def export_report_schedule_run_xlsx(
+        schedule_id: str,
+        run_id: int,
+        response: Response,
+        active: RuntimePrincipal = principal,
+    ) -> StreamingResponse:
+        schedule = report_schedule_access(schedule_id, active)
+        run = report_schedules.get_run(schedule_id, run_id)
+        if run is None or run["report_id"] != schedule["report_id"]:
+            raise HTTPException(status_code=404, detail="Nie znaleziono wykonania raportu.")
+        snapshot = run["result"]
+        if run["status"] != "completed" or not isinstance(snapshot, dict):
+            raise HTTPException(
+                status_code=409,
+                detail="Eksport jest dostępny wyłącznie dla ukończonej migawki raportu.",
+            )
+
+        groups = snapshot.get("groups")
+        group_label = snapshot.get("group_label", "Grupa")
+        series_label = snapshot.get("series_label")
+        aggregate_label = snapshot.get("aggregate_label", "Wartość")
+        total_value = snapshot.get("total")
+        title = snapshot.get("title", "Raport")
+        generated_at = snapshot.get("generated_at")
+        valid_labels = (
+            isinstance(title, str)
+            and len(title) <= 120
+            and isinstance(group_label, str)
+            and len(group_label) <= 120
+            and isinstance(aggregate_label, str)
+            and len(aggregate_label) <= 120
+            and (
+                series_label is None
+                or isinstance(series_label, str) and len(series_label) <= 120
+            )
+            and isinstance(generated_at, str)
+            and len(generated_at) <= 64
+        )
+        valid_groups = (
+            isinstance(groups, list)
+            and len(groups) <= MAX_ANALYTICS_GROUPS
+            and all(
+                isinstance(group, dict)
+                and isinstance(group.get("key"), str)
+                and len(group["key"]) <= 1_000
+                and _is_snapshot_metric(group.get("value"))
+                and (
+                    "series_key" not in group
+                    or isinstance(group["series_key"], str)
+                    and len(group["series_key"]) <= 1_000
+                )
+                for group in groups
+            )
+        )
+        include_total = "total" in snapshot
+        valid_total = not include_total or total_value is None or _is_snapshot_metric(total_value)
+        if not (valid_labels and valid_groups and valid_total):
+            raise HTTPException(status_code=409, detail="Migawka raportu ma nieprawidłowy format.")
+
+        response.headers["Cache-Control"] = "no-store"
+        return StreamingResponse(
+            export_grouped_xlsx(
+                groups,
+                group_label=group_label,
+                aggregate_label=aggregate_label,
+                series_label=series_label,
+                total_value=total_value,
+                include_total=include_total,
+                title=title,
+                generated_at=generated_at,
+            ),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={
+                "Content-Disposition": 'attachment; filename="migawka-raportu.xlsx"',
+                "X-Content-Type-Options": "nosniff",
+                "Cache-Control": "no-store",
+            },
+        )
 
     @router.delete("/reports/schedules/{schedule_id}", status_code=status.HTTP_204_NO_CONTENT)
     def disable_report_schedule(
