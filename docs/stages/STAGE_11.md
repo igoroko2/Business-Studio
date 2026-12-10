@@ -46,7 +46,7 @@ Kryteria dla tej części:
 
 1. **11.2 Data Source Designer:** wizualne pola, relacje, filtrowanie, zakresy dat, sortowanie, parametry i agregacje; najpierw kontrakt bez SQL, następnie interfejs Buildera.
 2. **11.3 Metrics Engine:** procenty, trendy i porównania okresów z ustaloną precyzją walut, zaokrągleń i stref czasowych.
-3. **11.4 Dashboard Designer:** dalsze globalne filtry i synchronizacja komponentów na istniejącym Canvas. Część 11.4a dostarcza pierwszy zakres dat dla KPI i wykresów.
+3. **11.4 Dashboard Designer:** dalsze globalne filtry i synchronizacja komponentów na istniejącym Canvas. Część 11.4a dostarcza zakres dat dla KPI i wykresów; 11.4b rozszerza go na tabele Runtime; 11.4c dodaje filtr enum dla statusu/kategorii.
 4. **11.5 Report Builder:** tabele, grupowania i raporty dziedzinowe z backendową autoryzacją.
 5. **11.6 Eksport i planowanie:** PDF/XLSX/CSV/druk, harmonogram, dostarczanie, historia i bezpieczne ponawianie.
 6. **11.7 Alerty i wydajność:** alerty przez Workflow, limity, indeksy i pomiary na danych syntetycznych.
@@ -89,7 +89,7 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Oba agregaty są liczone jednym zapytaniem SQL, ograniczonym do READ oraz `own`. Identyfikatory pól pochodzą z Blueprintu, operacje są wybierane z zamkniętego zestawu, a filtry pozostają typowane i parametryzowane. Pole daty porównania nie może być równocześnie filtrem.
 - Wyniki bazowe zachowują dokładny typ (`int` lub tekst dziesiętny). `change` jest dokładną różnicą dziesiętną; `change_percent` dzieli różnicę przez bezwzględną wartość poprzedniego okresu i zaokrągla do 2 miejsc metodą half-up. Dla poprzedniej wartości równej zero procent zmiany wynosi `null`.
 - Builderowy i Runtime UI komponent wskaźnika otrzymuje konfigurację porównania w części 11.3b; w Builder Canvas nadal pokazuje agregat przykładowych danych, a rzeczywisty trend renderuje Runtime.
-- Nadal nie ma formatów walut ani ustawień lokalizowanych; wartości KPI i wykresów są prezentowane bez symbolu waluty i grupowania tysięcy.
+- W 11.3c poniżej dodano lokalizowane formatowanie wartości oraz opcjonalny kod waluty dla KPI, wykresów i raportów. Nadal nie ma przeliczeń kursowych ani semantyki księgowej; kod waluty opisuje wyłącznie prezentowaną wartość.
 - PR #86 został scalony do `main` przed #87. GitHub CI i PostgreSQL CI: **5/5**. Lokalnie pełny backend: **447 passed, 6 skipped**, Ruff, `pip check` i `git diff --check` zaliczone; pominięte testy wymagają lokalnego PostgreSQL.
 - Nie wykonano testu wizualnego w przeglądarce ani na Raspberry Pi.
 
@@ -101,8 +101,17 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Formatter KPI i etykiet wykresów zachowuje wartości dziesiętne jako tekst, aby nie zgubić precyzji dużych liczb. Wartości osi wykresu nadal są rzutowane na `Number` do geometrii SVG i są przybliżone; etykiety zachowują tekst zwrócony przez serwer.
 - Lokalna weryfikacja podetapu: pełny backend **453 passed, 6 skipped**; pełny Vitest **281 passed**; TypeScript czterech projektów; buildy Buildera i Runtime UI; Ruff i `git diff --check` zaliczone. Sześć pominiętych testów wymaga PostgreSQL. Uwaga: zastane lokalne `node_modules` nie odpowiadają `package-lock.json` (lokalnie Vite 5.4.11/Vitest 2.1.8, lockfile Vite 8.4.2/Vitest 5.1.2), więc frontendowe wyniki lokalne są orientacyjne; autorytatywna weryfikacja wersji lockfile jest w GitHub CI.
 - PR #87 został scalony do `main` po PR #86. GitHub CI i PostgreSQL CI przeszły **5/5** dla commita `f86ff07`, włącznie z zależnościami zapisanymi w lockfile.
-- Pozostałe limity formatu walut i odbiór wizualny są niezrealizowane.
+- Formatowanie wartości i walut opisuje następny podetap 11.3c. Odbiór wizualny w przeglądarce i Raspberry Pi pozostaje niewykonany.
 - Nie wykonano odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.
+
+## 11.3c — formatowanie prezentacji metryk (PR #95 otwarty)
+
+- Inspector `stat`, `chart` i `report` pozwala wybrać prezentację liczby albo waluty, lokalizację `pl-PL`, `en-GB` lub `en-US` oraz — dla waluty — kod ISO `PLN`, `EUR`, `USD` lub `GBP`. Ustawienia waluty są widoczne dopiero po wybraniu formatu „Waluta”.
+- Wspólny renderer Buildera i Runtime grupuje tysiące, używa separatora dziesiętnego właściwego dla lokalizacji i prezentuje walutę jako kod ISO. Wartości dziesiętne są nadal zaokrąglane bez przejścia przez niedokładną arytmetykę `Number`; waluty pokazują dwie cyfry ułamkowe.
+- Formatowanie jest wyłącznie wizualne: nie przelicza kursów, nie zmienia danych źródłowych ani wyeksportowanych wartości CSV/XLSX. Kod waluty nie potwierdza waluty zapisanej w modelu danych.
+- Blueprint ogranicza ustawienia do wartości wymienionych w katalogu komponentów; nieprawidłowa lokalizacja i waluta są odrzucane.
+- Weryfikacja lokalna: pełny Vitest **312 passed**; backend **471 passed, 6 skipped** (pominęte testy wymagają PostgreSQL); TypeScript wszystkich czterech projektów; produkcyjne buildy Buildera i Runtime UI; Ruff, walidacja JSON katalogu i `git diff --check` zaliczone. Lokalne Vite/Vitest (`5.4.11`/`2.1.8`) różnią się od lockfile (`8.4.2`/`5.1.2`), więc GitHub Actions pozostaje autorytatywne dla wersji lockfile. Nie wykonano odbioru wizualnego w przeglądarce ani testu na fizycznym Raspberry Pi.
+- PR #95 kontynuuje stos na bazie `codex/stage-11-grouped-report-print`; PR #94 (merge `d9b786d`) jest już w tej gałęzi bazowej, ale nie jest przez to scalony do `main`. GitHub Actions i PostgreSQL CI przeszły dla commita implementacji `90319df`; po aktualizacji tej dokumentacji workflow sprawdzą też końcowy commit.
 
 ## 11.4a — globalny zakres dat dla KPI i wykresów (PR #88)
 
@@ -113,5 +122,91 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Istniejący limit API to 12 filtrów; przy powiązaniu globalnego zakresu Builder ogranicza ręczne filtry komponentu do 10, aby zostawić dwa miejsca dla granic dat.
 - Zakres tego przyrostu obejmuje wyłącznie pola `date`, nie `datetime`. Nie ma jeszcze globalnego filtrowania po innych wymiarach ani wspólnych filtrów wybierających encje, statusy czy użytkowników.
 - Weryfikacja lokalna: pełny backend **456 passed, 6 skipped** (lokalne testy PostgreSQL pominięte bez `TEST_DATABASE_URL`); pełny Vitest **286 passed** w 40 plikach; Ruff, TypeScript Buildera i pozostałych projektów oraz `git diff --check` zaliczone. Zostały ostrzeżenia deprecacyjne OpenTelemetry i Starlette/httpx.
-- PR #88 jest gotowy do przeglądu; wszystkie **5/5** kontroli GitHub przeszło na commicie `e86b64e`, w tym PostgreSQL 16, pełny backend, frontend, oba obrazy i skan zależności.
+- PR #88 jest gotowy do przeglądu; wszystkie **5/5** kontroli GitHub przeszło na najnowszym wówczas commicie `1d4fec8`, w tym PostgreSQL 16, pełny backend, frontend, oba obrazy i skan zależności.
 - Lokalne frontendowe zależności nie odpowiadają `package-lock.json` (lokalnie Vite 5.4.11/Vitest 2.1.8, lockfile Vite 8.4.2/Vitest 5.1.2), dlatego weryfikacją wersji lockfile będzie CI. Testy wizualne w przeglądarce i Raspberry Pi nie zostały wykonane.
+
+## 11.5a — tabelaryczny raport grupowany (PR #91 gotowy do przeglądu)
+
+- Katalog komponentów udostępnia „Raport grupowany”. W Builderze można wybrać encję, wspierane pole grupujące, agregację (`count`, `sum`, `avg`, `min`, `max`), pole liczbowe i warunki analityczne.
+- Raport może jawnie powiązać się z globalnym zakresem dat i selektorem enum tej samej strony. Backend waliduje obecność wymaganej encji i pola grupującego, dozwolone typy pól i wymagane pole liczbowe dla agregacji innych niż `count`.
+- Runtime korzysta z istniejącego typowanego Analytics API; zapytanie respektuje READ, zakres `own` i limity API. Nie przenosi SQL ani logiki dostępu do Blueprintu. Builder pokazuje raport z syntetycznych próbek.
+- Widok przedstawia grupy w dostępnej tabeli, obsługuje stan ładowania, brak wyników i błędy API, zachowuje precyzję wartości dziesiętnych oraz jawnie sygnalizuje limit 100 grup.
+- Jest to pierwszy przyrost 11.5. Raporty dziedzinowe, dodatkowe grupowania/parametry i odbiór scenariuszy nietechnicznych pozostają do wykonania. Eksport PDF/XLSX/CSV/druk i harmonogramy należą do 11.6 i nie są częścią tego PR-a.
+- Lokalna weryfikacja: pełny backend **469 passed, 6 skipped**; pełny Vitest **302 passed** w 40 plikach; TypeScript wszystkich czterech projektów; produkcyjne buildy Buildera i Runtime UI; Ruff, `pip check`, kontrola JSON katalogu i `git diff --check` zaliczone. Sześć pominiętych testów wymaga PostgreSQL. Pozostały dwa znane ostrzeżenia deprecacyjne FastAPI/OpenTelemetry oraz Starlette/httpx. GitHub Actions oraz PostgreSQL CI przeszły **5/5** dla commita `6b424c9`; PR #91 bazuje na PR #90 i nie został scalony.
+- Lokalny frontend używa Vite 5.4.11/Vitest 2.1.8 z istniejącego `node_modules`, podczas gdy lockfile przypina Vite 8.4.2/Vitest 5.1.2. GitHub Actions zweryfikuje wersje lockfile i PostgreSQL CI. Nie wykonano odbioru w przeglądarce ani testu na Raspberry Pi.
+
+## 11.6a — eksport CSV raportu grupowanego (PR #92 gotowy do przeglądu)
+
+- Runtime udostępnia eksport CSV raportu grupowanego dopiero po otrzymaniu wyników z autoryzowanego Analytics API; eksport obejmuje dokładnie maksymalnie 100 grup widocznych w raporcie i nie wykonuje dodatkowego zapytania.
+- Przycisk jest pokazywany tylko, gdy aktywna rola ma uprawnienie odczytu/eksportu dla encji. Backend nadal egzekwuje READ i zakres `own` przy pobraniu raportu.
+- CSV zawiera etykiety kolumn oraz oryginalną precyzję agregatów, używa UTF-8 BOM i poprawnego cytowania. Tekst rozpoczynający się od składni formuł arkusza jest neutralizowany; nazwa pliku jest ograniczona i bezpieczna dla systemu plików.
+- Ten przyrost nie realizuje PDF, XLSX, drukowania, planowania, dostarczania ani historii raportów. Należą one do kolejnych podetapów 11.6.
+- Lokalna weryfikacja: pełny Vitest **306 passed** w 41 plikach; TypeScript wszystkich czterech projektów; produkcyjne buildy Buildera i Runtime UI; `git diff --check` zaliczone. Lokalne narzędzia Vite/Vitest (`5.4.11`/`2.1.8`) różnią się od wersji z lockfile (`8.4.2`/`5.1.2`); CI na lockfile jest autorytatywne. GitHub Actions i PostgreSQL CI przeszły **5/5** dla commita `25d45e3`.
+- Nie wykonano odbioru w przeglądarce ani testu na Raspberry Pi.
+
+## 11.6b — drukowalny widok raportu grupowanego (PR #93 gotowy do przeglądu)
+
+- Runtime otwiera osobne, samodzielne podsumowanie do druku z maksymalnie 100 grup już załadowanych przez raport. Nie wykonuje nowego zapytania i pokazuje wyłącznie wyniki dostępne aktualnej roli.
+- Treść, tytuł i etykiety są kodowane jako tekst HTML; widok nie zawiera skryptów ani zewnętrznych zasobów. Drukowanie i zapis jako PDF odbywają się przez standardowy dialog przeglądarki.
+- Przycisk jest dostępny dla roli z prawem odczytu encji. Gdy przeglądarka zablokuje nowe okno, Runtime informuje o potrzebie zezwolenia na popup.
+- Lokalna weryfikacja bieżącego drzewa: pełny Vitest **307 passed** w 41 plikach; TypeScript wszystkich czterech projektów; produkcyjne buildy Buildera i Runtime UI; testy ukierunkowane raportu (37 passed) i `git diff --check` zaliczone. Lokalne Vite/Vitest (`5.4.11`/`2.1.8`) różnią się od lockfile (`8.4.2`/`5.1.2`); GitHub Actions weryfikuje wersje lockfile. Nie wykonano odbioru w przeglądarce ani testu na Raspberry Pi.
+- GitHub Actions oraz PostgreSQL CI przeszły **5/5** dla commita `665dc29`. PR #93 jest ułożony na PR #92; nie został scalony.
+
+## 11.6c — eksport XLSX raportu grupowanego (PR #94 scalony do gałęzi stosu)
+
+- Runtime udostępnia `GET /api/runtime/analytics/{entity}/export` i generuje arkusz `Raport` po stronie serwera. Zapytanie korzysta z typowanych filtrów, dozwolonych agregacji i pól Blueprintu oraz ponownie egzekwuje `READ` i zakres `own`.
+- Eksport obejmuje najwyżej 100 grup, zgodnie z ograniczeniem widoku raportu. Wartości etykiet i agregatów dziesiętnych zapisuje jako tekst, aby zachować dokładność i uniemożliwić wykonanie tekstu formułą arkusza; agregaty liczbowe pozostają liczbowe.
+- Runtime UI przekazuje aktywne filtry i rolę do endpointu, sprawdza MIME odpowiedzi, pobiera plik z bezpieczną nazwą i pokazuje komunikat przy błędzie. Nie ma niekontrolowanego SQL po stronie klienta.
+- Lokalna weryfikacja bieżącego drzewa: pełny backend **470 passed, 6 skipped** (pominięte testy wymagają PostgreSQL); Vitest **309 passed** w 41 plikach; Ruff, TypeScript czterech projektów, produkcyjne buildy Buildera i Runtime UI oraz `git diff --check` zaliczone. Pełny lokalny pytest uruchomiono poza sandboxem z powodu testów ACL Windows i lokalnych procesów. Lokalny Vite/Vitest (`5.4.11`/`2.1.8`) różni się od lockfile (`8.4.2`/`5.1.2`), więc wersje lockfile zweryfikuje GitHub CI.
+- PR #94 został scalony do `codex/stage-11-grouped-report-print` merge commitem `d9b786d`; nie oznacza to automatycznego scalenia do `main`. GitHub Actions i PostgreSQL CI przeszły **5/5** dla commita `483e6d3`. Nie wykonano odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.
+
+## 11.4b — globalny zakres dat dla tabel Runtime (PR #89)
+
+- Tabele zasilane encją mogą wskazać pole typu `date` powiązane ze wspólnym zakresem strony. Builder Canvas filtruje przykładowe rekordy, a Runtime przekazuje granice do stronicowanego endpointu rekordów.
+- API parsuje powtarzane filtry typowanego Analytics API; pola i wartości waliduje względem Blueprintu, a warunki pozostają parametryzowane. Odczyt zachowuje READ i zakres `own`; tabele oparte o wynik workflow nie obsługują tego powiązania.
+- Pole jest dostępne w Inspectorze tylko dla tabel encji, a zmiana źródła na workflow usuwa niezgodne powiązanie. Blueprint ponownie waliduje źródło, typ pola i obecność komponentu zakresu dat na tej samej stronie.
+- Lokalna weryfikacja: backend **458 passed, 6 skipped**; Vitest **290 passed** w 40 plikach; TypeScript wszystkich czterech projektów; buildy Buildera i Runtime UI; Ruff oraz `git diff --check` zaliczone. Sześć pominiętych testów lokalnych wymaga PostgreSQL; wymagany jest PostgreSQL CI PR-a.
+- Lokalne Vite/Vitest (`5.4.11`/`2.1.8`) różnią się od wersji z lockfile (`8.4.2`/`5.1.2`), więc CI na lockfile jest autorytatywne. Nie wykonano ręcznego odbioru w przeglądarce ani na Raspberry Pi.
+
+## 11.4c — globalny filtr wyboru dla statusu i kategorii (PR #90)
+
+- Komponent strony „Filtr wyboru” udostępnia wartości pola enum wybranej encji. Tabele, KPI i wykresy mogą jawnie wskazać selektor w Inspectorze; filtr działa tylko dla komponentów zasilanych tą samą encją na tej samej stronie.
+- Runtime dodaje wybraną wartość jako typowany warunek equals do istniejącego Analytics API. Backend weryfikuje pole i wartość według Blueprintu oraz ponownie egzekwuje uprawnienie READ i zakres own; Builder Canvas stosuje ten sam warunek do syntetycznych danych.
+- Można połączyć filtr statusu/kategorii z filtrami analitycznymi i globalnym zakresem dat. Limit API wynosi 12 warunków; selektor rezerwuje jedno miejsce, a zakres dat dwa. Inspector ogranicza liczbę ręcznych filtrów stosownie do obu powiązań.
+- Wybór jest lokalny dla aktualnie renderowanej strony. Zmiana encji lub źródła danych usuwa niezgodne powiązanie. Workflow output nie obsługuje globalnego filtra encji.
+- Blueprint wymaga selektora na stronie i zgodnej encji/pola enum. Opcje globalnego selektora są ograniczone do 100 niepustych, przyciętych wartości, maksymalnie 1000 znaków każda; pozwala to zachować zgodność z walidacją i limitami typowanego API. Niepoprawne opcje blokują zapis Blueprintu, a Runtime pokazuje stan błędu zamiast wysyłać nieprawidłowy filtr.
+- Lokalna weryfikacja: pełny backend 466 passed, 6 skipped; pełny Vitest 300 passed w 40 plikach; TypeScript wszystkich czterech projektów; produkcyjne buildy Buildera i Runtime UI; Ruff, pip check, kontrola JSON katalogu i git diff --check — zaliczone. Sześć pominiętych testów wymaga PostgreSQL.
+- Lokalne node_modules zawierają Vite 5.4.11 i Vitest 2.1.8, a lockfile przypina Vite 8.4.2 i Vitest 5.1.2; npm nie jest dostępny jako polecenie w tej sesji, więc istniejące node narzędzia uruchomiono bezpośrednio. Wersje z lockfile i PostgreSQL zweryfikuje GitHub Actions.
+- Commit implementacji PR #90 (517e81d) przeszedł wszystkie 5/5 kontroli GitHub Actions: backend, PostgreSQL 16, frontend, runtime-image i security-scan. PR jest ułożony na #89; scalać dopiero po #88 i #89.
+- Nie wykonano ręcznego odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.
+
+## 11.4d — wykresy obszarowe i pierścieniowe
+
+- Blueprint v1 i wspólny katalog komponentów udostępniają typy `area` (obszarowy) oraz `donut` (pierścieniowy). Inspector pokazuje polskie etykiety, a Builder i Runtime renderują je przez ten sam renderer.
+- Wykres obszarowy zachowuje osie, punkty i etykiety wykresu liniowego, wypełniając obszar do poziomu zero także przy wartościach ujemnych. Wykres pierścieniowy pokazuje proporcje, legendę i sformatowaną sumę w środku.
+- Wartości ujemne nie mają sensu dla wykresu udziałów: pie/donut pokazują wtedy wyjaśniający stan pusty. Nie dodano jeszcze wykresów skumulowanych, mieszanych, lejkowych ani zaawansowanego projektowania wizualnego.
+- Testy renderera obejmują geometrię obszaru względem zera, sumę i wycinki pierścienia oraz ujemne wartości. Walidacja Blueprintu nadal dopuszcza wyłącznie jawne typy z katalogu.
+- Weryfikacja lokalna: Vitest **315 passed** w 41 plikach; testy Blueprintu **140 passed**; TypeScript wszystkich czterech projektów; produkcyjne buildy Buildera i Runtime UI; Ruff, poprawność JSON katalogu i `git diff --check` zaliczone. Lokalne Vite/Vitest (`5.4.11`/`2.1.8`) różnią się od lockfile (`8.4.2`/`5.1.2`), więc CI na wersjach lockfile pozostaje wymagane.
+- Pełny backend na Windows: **454 passed, 6 skipped, 7 failed, 10 errors**. Niepowodzenia dotyczą istniejących testów `icacls`/kodowania wyjścia w `test_license_issuer.py` oraz procesów/ścieżek Windows w testach deployment/Preview/integracji; testy wykresów nie korzystają z tych modułów. Wynik pełnego backendu jest niezaliczony i wymaga potwierdzenia w CI.
+- [PR #96](https://github.com/igoroko2/Business-Studio/pull/96) został scalony do `main` po PR #95; jego 5/5 kontroli GitHub Actions/PostgreSQL przeszło. Nie wykonano ręcznego odbioru przeglądarkowego ani testu na fizycznym Raspberry Pi.
+
+## 11.4e — wykres postępu
+
+- Blueprint v1 pozwala wybrać rodzaj „Postęp” i ustawić wspólną, dodatnią wartość docelową (domyślnie 100). Inspector pokazuje tę właściwość tylko dla tego rodzaju wykresu i przyjmuje również wartości dziesiętne.
+- Każda kategoria renderuje dostępny pasek postępu z wartością, celem i procentem. Wypełnienie zatrzymuje się na 100%, ale tekst nadal pokazuje przekroczenie celu. Format liczbowy i walutowy korzysta z istniejących ustawień wykresu.
+- Wykres działa na tych samych grupach, agregatach, filtrach strony i danych workflow co pozostałe wykresy. Ujemne wartości pokazują objaśniający stan pusty; cel jest jedną stałą dla wszystkich kategorii, bez osobnego celu na rekord.
+- Walidacja Blueprintu ogranicza cel do zakresu 0.000001–1 000 000 000 000. Testy pokrywają wartość dodatnią/zerową, renderowanie procentu, ograniczenie szerokości przy przekroczeniu celu, etykiety dostępności i ujemne dane.
+- Weryfikacja lokalna: pełny Vitest **318 passed** w 41 plikach; testy Blueprintu **141 passed**; TypeScript czterech projektów; produkcyjne buildy Buildera i Runtime UI; Ruff, JSON katalogu i `git diff --check` zaliczone. Lokalne Vite/Vitest różnią się od lockfile, a GitHub CI jest wymagane dla nowego PR.
+- Pełnego backendu nie uruchomiono ponownie w tym przyroście, który nie zmienia logiki backendu ani API. Wcześniejszy pełny test Windows w drzewie #96 miał **7 failures i 10 errors** niezwiązanych z renderowaniem (ACL/kodowanie wyjścia, procesy/ścieżki); weryfikacja Linux/PostgreSQL pozostaje autorytatywna.
+- [PR #97](https://github.com/igoroko2/Business-Studio/pull/97) został scalony do `main` po PR #96; jego 5/5 kontroli GitHub Actions/PostgreSQL przeszło. Nie wykonano ręcznego odbioru w przeglądarce ani testu na Raspberry Pi.
+- [PR #89](https://github.com/igoroko2/Business-Studio/pull/89) jest gotowy do przeglądu i ułożony na gałęzi PR #88. Wszystkie **5/5** kontroli GitHub Actions przeszły na najnowszym commicie `42a38a1` (backend, frontend, runtime-image, security-scan i PostgreSQL 16). Scalać PR po #88.
+- Lokalne frontendowe zależności nie odpowiadają `package-lock.json` (lokalnie Vite 5.4.11/Vitest 2.1.8, lockfile Vite 8.4.2/Vitest 5.1.2), dlatego weryfikacją wersji lockfile będzie CI. Testy wizualne w przeglądarce i Raspberry Pi nie zostały wykonane.
+
+## 11.4f — wykres słupkowy skumulowany
+
+- Blueprint v1 pozwala wybrać wykres „Słupkowy skumulowany”, pole kategorii oraz odrębne pole serii. Inspector ogranicza agregację do liczby rekordów albo sumy; Builder wybiera zgodną wartość domyślną przy zmianie typu wykresu.
+- Runtime grupuje dane jednym parametryzowanym zapytaniem SQL według obu pól. Zachowane są uprawnienia `READ`, zakres rekordów `own`, filtry analityczne, limit grup i timeout zapytania. Nie są pobierane rekordy źródłowe do przeglądarki.
+- Builderowy podgląd używa przykładowych rekordów, a Builder i Runtime renderują ten sam wykres: segmenty kolorystyczne, legendę i tekstową listę dostępnych wartości dla technologii asystujących. Ujemne sumy pokazują wyjaśniający stan pusty.
+- Walidacja odrzuca brak pola serii, powtórzenie pola kategorii, niedozwolone typy pól, nieobsługiwane agregacje i pola nieudostępnione przez wynik workflow.
+- Weryfikacja lokalna: Vitest **320 passed** (41 plików); backendowe testy Blueprint i Runtime **224 passed**; Ruff, TypeScript czterech projektów, produkcyjne buildy Buildera i Runtime UI oraz `git diff --check` zaliczone. Worktree korzystał z lokalnych zależności Vite/Vitest (`5.4.11`/`2.1.8`), innych niż wersje lockfile; CI rozstrzyga wynik na zależnościach repozytorium.
+- [PR #98](https://github.com/igoroko2/Business-Studio/pull/98) jest otwarty do przeglądu na `main`; implementacyjny commit `def113c` przeszedł GitHub Actions **5/5**, w tym PostgreSQL integration. Nie wykonano wizualnego odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.

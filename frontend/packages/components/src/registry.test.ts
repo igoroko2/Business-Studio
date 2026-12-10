@@ -81,7 +81,7 @@ describe("ComponentRegistry", () => {
 describe("wbudowany katalog", () => {
   it("zawiera podstawowe komponenty", () => {
     const registry = createBuiltinRegistry();
-    for (const type of ["page", "container", "card", "text", "button", "table", "form", "chart", "stat", "date_filter"]) {
+    for (const type of ["page", "container", "card", "text", "button", "table", "form", "chart", "report", "stat", "date_filter", "global_select_filter"]) {
       expect(registry.has(type), type).toBe(true);
     }
   });
@@ -100,13 +100,29 @@ describe("wbudowany katalog", () => {
     expect(registry.get("table")?.props["filter_field"]?.group).toBe("Dane");
     expect(registry.get("table")?.props["filter_required"]?.type).toBe("boolean");
     expect(registry.get("chart")?.props["value_field"]?.field_types).toEqual(["integer", "decimal"]);
+    expect(registry.get("chart")?.props["kind"]?.options).toEqual(["bar", "line", "area", "pie", "donut", "progress", "stacked"]);
+    expect(registry.get("chart")?.props["target_value"]).toMatchObject({ default: 100, min: 0.000001, max: 1000000000000 });
     expect(registry.get("chart")?.props["aggregate"]?.options).toEqual(["count", "sum", "avg", "min", "max"]);
     expect(registry.get("chart")?.props["analytics_filters"]?.type).toBe("analytics_filters");
+    expect(registry.get("chart")?.props["number_format"]?.options).toEqual(["number", "currency"]);
+    expect(registry.get("chart")?.props["number_format"]?.group).toBe("Wygląd");
+    expect(registry.get("chart")?.props["number_locale"]?.default).toBe("pl-PL");
+    expect(registry.get("report")?.props["currency_code"]?.options).toEqual(["PLN", "EUR", "USD", "GBP"]);
+    expect(registry.get("stat")?.props["number_format"]?.default).toBe("number");
     expect(registry.get("stat")?.props["analytics_filters"]?.type).toBe("analytics_filters");
     expect(registry.get("stat")?.props["comparison_enabled"]?.default).toBe(false);
     expect(registry.get("stat")?.props["comparison_date_field"]?.field_types).toEqual(["date", "datetime"]);
     expect(registry.get("chart")?.props["global_date_field"]?.field_types).toEqual(["date"]);
     expect(registry.get("stat")?.props["global_date_field"]?.field_types).toEqual(["date"]);
+    expect(registry.get("table")?.props["global_date_field"]?.field_types).toEqual(["date"]);
+    expect(registry.get("table")?.props["global_filter_id"]?.group).toBe("Dane");
+    expect(registry.get("chart")?.props["global_filter_id"]?.group).toBe("Dane");
+    expect(registry.get("report")?.props["group_by"]?.field_types).toEqual(["text", "integer", "boolean", "date", "email", "phone", "enum"]);
+    expect(registry.get("report")?.props["analytics_filters"]?.type).toBe("analytics_filters");
+    expect(registry.get("report")?.props["aggregate"]?.default).toBe("count");
+    expect(registry.get("stat")?.props["global_filter_id"]?.group).toBe("Dane");
     expect(registry.get("date_filter")?.container).toBe(false);
+    expect(registry.get("global_select_filter")?.container).toBe(false);
+    expect(registry.get("global_select_filter")?.props["field"]?.field_types).toEqual(["enum"]);
   });
 });

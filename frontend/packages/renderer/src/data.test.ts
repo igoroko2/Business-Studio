@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Entity } from "./blueprint";
-import { aggregate, buildRelationLookupRequests, filterAnalyticsRecords, formatMetricValue, groupAggregate, groupSum, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, SampleDataSource, tableFilterConfig, withGlobalDateRange } from "./data";
+import { aggregate, buildRelationLookupRequests, filterAnalyticsRecords, formatMetricValue, groupAggregate, groupStackedAggregate, groupSum, hasSupportedGlobalSelectFilterOptions, isGlobalSelectFilterOption, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, SampleDataSource, tableFilterConfig, withGlobalDateRange, withGlobalSelectFilter } from "./data";
 
 const entities: Entity[] = [
   {
@@ -59,6 +59,48 @@ describe("tableFilterConfig", () => {
       filterOperator: "equals",
       filterValue: "42",
     });
+  });
+});
+
+describe("withGlobalSelectFilter", () => {
+  const definitions = [{ id: "status-filter", entity: "oferta", field: "stan", options: ["szkic", "wyslana"] }];
+
+  it("adds the selected enum value to the shared typed filters", () => {
+    expect(withGlobalSelectFilter([], "oferta", "status-filter", "wyslana", definitions)).toEqual([
+      { field: "stan", operator: "equals", value: "wyslana" },
+    ]);
+  });
+
+  it("does not filter for an unselected value, a different entity, or an unknown enum option", () => {
+    expect(withGlobalSelectFilter([], "oferta", "status-filter", undefined, definitions)).toEqual([]);
+    expect(withGlobalSelectFilter([], "zadanie", "status-filter", "wyslana", definitions)).toEqual([]);
+    expect(withGlobalSelectFilter([], "oferta", "status-filter", "archiwum", definitions)).toEqual([]);
+  });
+
+  it("preserves existing conditions and leaves an unbound component unchanged", () => {
+    const existing = [{ field: "wartosc", operator: "gte" as const, value: "100" }];
+    expect(withGlobalSelectFilter(existing, "oferta", "status-filter", "szkic", definitions)).toEqual([
+      ...existing,
+      { field: "stan", operator: "equals", value: "szkic" },
+    ]);
+    expect(withGlobalSelectFilter(existing, "oferta", undefined, "szkic", definitions)).toEqual(existing);
+  });
+});
+
+describe("global enum filter option compatibility", () => {
+  it("accepts only trimmed non-empty values within Runtime size limits", () => {
+    expect(isGlobalSelectFilterOption("aktywny")).toBe(true);
+    expect(isGlobalSelectFilterOption("")).toBe(false);
+    expect(isGlobalSelectFilterOption("  ")).toBe(false);
+    expect(isGlobalSelectFilterOption(" aktywny ")).toBe(false);
+    expect(isGlobalSelectFilterOption("x".repeat(1001))).toBe(false);
+  });
+
+  it("requires a bounded, fully compatible option list", () => {
+    expect(hasSupportedGlobalSelectFilterOptions(["nowy", "aktywny"])).toBe(true);
+    expect(hasSupportedGlobalSelectFilterOptions([])).toBe(false);
+    expect(hasSupportedGlobalSelectFilterOptions(["nowy", " "])).toBe(false);
+    expect(hasSupportedGlobalSelectFilterOptions(Array.from({ length: 101 }, (_, index) => String(index)))).toBe(false);
   });
 });
 
@@ -178,6 +220,27 @@ describe("groupAggregate", () => {
   });
 });
 
+describe("groupStackedAggregate", () => {
+  it("aggregates sample data by category and series", () => {
+    const rows = [
+      { id: 1, month: "Sty", status: "Nowa", amount: 10 },
+      { id: 2, month: "Sty", status: "Nowa", amount: 5 },
+      { id: 3, month: "Sty", status: "Aktywna", amount: 8 },
+      { id: 4, month: "Lut", status: "Aktywna", amount: 6 },
+    ];
+    expect(groupStackedAggregate(rows, "month", "status", "sum", "amount")).toEqual([
+      { key: "Sty", series_key: "Nowa", value: 15 },
+      { key: "Sty", series_key: "Aktywna", value: 8 },
+      { key: "Lut", series_key: "Aktywna", value: 6 },
+    ]);
+    expect(groupStackedAggregate(rows, "month", "status", "count")).toEqual([
+      { key: "Sty", series_key: "Nowa", value: 2 },
+      { key: "Sty", series_key: "Aktywna", value: 1 },
+      { key: "Lut", series_key: "Aktywna", value: 1 },
+    ]);
+  });
+});
+
 describe("filterAnalyticsRecords", () => {
   const rows = [
     { id: 1, status: "Open", amount: 10.25, due_on: "2026-03-01" },
@@ -229,6 +292,18 @@ describe("withGlobalDateRange", () => {
     ]);
     expect(filters).toEqual([{ field: "status", operator: "equals", value: "open" }]);
     expect(withGlobalDateRange(filters, undefined, { start: "2026-01-01", end: "2026-01-31" })).toEqual(filters);
+  });
+
+  it("filters Builder table sample rows with the shared date range", () => {
+    const records = [
+      { id: 1, created_on: "2026-03-01" },
+      { id: 2, created_on: "2026-03-31" },
+      { id: 3, created_on: "2026-04-01" },
+    ];
+    const filters = withGlobalDateRange([], "created_on", { start: "2026-03-01", end: "2026-03-31" });
+
+    expect(queryTableRecords(filterAnalyticsRecords(records, filters), { columns: ["created_on"] }))
+      .toEqual(records.slice(0, 2));
   });
 });
 
@@ -302,19 +377,27 @@ describe("relationLookupQuery", () => {
 });
 
 describe("precyzyjne formatowanie metryk", () => {
-  it("keeps large decimal values exact and rounds half up to two places", () => {
+  it("groups large decimal values by locale and rounds half up to two places", () => {
     expect(formatMetricValue("12345678901234.5000", { fixedFractionForNonInteger: true }))
-      .toBe("12345678901234.50");
-    expect(formatMetricValue("1.005", { fixedFractionForNonInteger: true })).toBe("1.01");
-    expect(formatMetricValue("-1.005", { fixedFractionForNonInteger: true })).toBe("-1.01");
+      .toBe("12\u00a0345\u00a0678\u00a0901\u00a0234,50");
+    expect(formatMetricValue("1.005", { fixedFractionForNonInteger: true, locale: "en-US" })).toBe("1.01");
+    expect(formatMetricValue("-1.005", { fixedFractionForNonInteger: true, locale: "en-US" })).toBe("-1.01");
     expect(formatMetricValue("9007199254740993.25", { fixedFractionForNonInteger: true }))
-      .toBe("9007199254740993.25");
+      .toBe("9\u00a0007\u00a0199\u00a0254\u00a0740\u00a0993,25");
   });
 
   it("formats counts without decimal places and percentages with two digits", () => {
     expect(formatMetricValue("40.0000", { fixedFractionForNonInteger: true })).toBe("40");
-    expect(formatMetricValue("12.5", { minimumFractionDigits: 2 })).toBe("12.50");
+    expect(formatMetricValue("12.5", { minimumFractionDigits: 2, locale: "en-US" })).toBe("12.50");
     expect(formatMetricValue("1e2")).toBe("100");
     expect(formatMetricValue("Infinity")).toBe("—");
+  });
+
+  it("formats currency with the configured locale and ISO currency code", () => {
+    expect(formatMetricValue("12345.6", { currency: "PLN", fixedFractionForNonInteger: true }))
+      .toBe("12\u00a0345,60\u00a0PLN");
+    expect(formatMetricValue("12345.6", { currency: "EUR", fixedFractionForNonInteger: true, locale: "en-GB" }))
+      .toBe("12,345.60\u00a0EUR");
+    expect(formatMetricValue("12345", { currency: "USD" })).toBe("12\u00a0345\u00a0USD");
   });
 });

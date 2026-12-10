@@ -30,6 +30,8 @@ describe("powiązania danych", () => {
       filter_operator: "contains",
       filter_value: "",
       filter_interactive: false,
+      global_date_field: undefined,
+      global_filter_id: undefined,
     });
     expect(getEntityBindingDefaults("form", entity)).toMatchObject({
       entity: "klient",
@@ -40,11 +42,25 @@ describe("powiązania danych", () => {
       group_by: "nazwa",
       value_field: "wartosc",
       aggregate: "sum",
+      global_date_field: undefined,
+      global_filter_id: undefined,
+    });
+    expect(getEntityBindingDefaults("report", entity)).toMatchObject({
+      entity: "klient",
+      group_by: "nazwa",
+      value_field: "wartosc",
+      aggregate: "sum",
+      analytics_filters: [],
+      global_date_field: undefined,
+      global_filter_id: undefined,
     });
     expect(getEntityBindingDefaults("stat", entity)).toMatchObject({
       entity: "klient",
       value_field: "wartosc",
+      global_date_field: undefined,
+      global_filter_id: undefined,
     });
+    expect(getEntityBindingDefaults("global_select_filter", entity)).toEqual({ entity: "klient", field: undefined });
     expect(getEntityBindingDefaults("stat", {
       ...entity,
       fields: [...entity.fields, { name: "utworzono", label: "Utworzono", type: "datetime" }],
@@ -67,6 +83,8 @@ describe("powiązania danych", () => {
       filter_value: undefined,
       filter_interactive: false,
       sort_field: undefined,
+      global_date_field: undefined,
+      global_filter_id: undefined,
     });
     expect(clearedEntityBindings("chart")).toMatchObject({
       entity: undefined,
@@ -74,10 +92,22 @@ describe("powiązania danych", () => {
       value_field: undefined,
       aggregate: undefined,
     });
+    expect(clearedEntityBindings("report")).toMatchObject({
+      entity: undefined,
+      group_by: undefined,
+      value_field: undefined,
+      aggregate: undefined,
+      analytics_filters: [],
+      global_date_field: undefined,
+      global_filter_id: undefined,
+    });
     expect(clearedEntityBindings("stat")).toMatchObject({
       entity: undefined,
       comparison_date_field: undefined,
+      global_date_field: undefined,
+      global_filter_id: undefined,
     });
+    expect(clearedEntityBindings("global_select_filter")).toEqual({ entity: undefined, field: undefined });
   });
 
   it("resetuje wartość filtra i dopasowuje operator do typu pola", () => {

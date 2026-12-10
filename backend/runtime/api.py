@@ -25,6 +25,7 @@ from runtime.data_transfer import (
     MAX_EXPORT_ROWS,
     DataTransferError,
     export_csv,
+    export_grouped_xlsx,
     export_json,
     export_xlsx,
     prepare_import,
@@ -418,6 +419,7 @@ def create_runtime_router(
         ),
         value_field: str | None = Query(default=None, max_length=63),
         group_by: str | None = Query(default=None, max_length=63),
+        series_field: str | None = Query(default=None, max_length=63),
         limit: int = Query(default=50, ge=1, le=MAX_ANALYTICS_GROUPS),
         filter_values: Annotated[list[str] | None, Query(alias="filter")] = None,
     ) -> dict[str, Any]:
@@ -432,6 +434,7 @@ def create_runtime_router(
                 aggregate=aggregate_name,
                 value_field=value_field,
                 group_by=group_by,
+                series_field=series_field,
                 limit=limit,
                 filters=filters,
             )
@@ -441,6 +444,7 @@ def create_runtime_router(
                 "aggregate": aggregate_name,
                 "value_field": value_field,
                 "group_by": group_by,
+                "series_field": series_field,
                 "filter_count": len(filters),
                 **result,
             }
@@ -448,6 +452,62 @@ def create_runtime_router(
             raise HTTPException(status_code=422, detail=str(error)) from error
         except PermissionDenied as error:
             raise HTTPException(status_code=403, detail=str(error)) from error
+
+    @router.get("/analytics/{entity}/export")
+    def export_grouped_analytics_xlsx(
+        entity: str,
+        active: RuntimePrincipal = principal,
+        aggregate_name: Literal["count", "sum", "avg", "min", "max"] = Query(
+            default="count", alias="aggregate"
+        ),
+        value_field: str | None = Query(default=None, max_length=63),
+        group_by: str = Query(min_length=1, max_length=63),
+        limit: int = Query(default=MAX_ANALYTICS_GROUPS, ge=1, le=MAX_ANALYTICS_GROUPS),
+        filter_values: Annotated[list[str] | None, Query(alias="filter")] = None,
+    ) -> StreamingResponse:
+        _entity_or_404(blueprint, entity)
+        scope = _scope(blueprint, active, entity, Action.READ)
+        try:
+            filters = parse_analytics_filters(filter_values)
+            result = store.aggregate(
+                entity,
+                active,
+                scope,
+                aggregate=aggregate_name,
+                value_field=value_field,
+                group_by=group_by,
+                limit=limit,
+                filters=filters,
+            )
+        except RecordValidationError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        except PermissionDenied as error:
+            raise HTTPException(status_code=403, detail=str(error)) from error
+
+        definition = blueprint.entity(entity)
+        assert definition is not None
+        field = next((item for item in definition.fields if item.name == group_by), None)
+        group_label = (field.label or field.name) if field is not None else group_by
+        aggregate_label = {
+            "count": "Liczba rekordów",
+            "sum": "Suma",
+            "avg": "Średnia",
+            "min": "Minimum",
+            "max": "Maksimum",
+        }[aggregate_name]
+        return StreamingResponse(
+            export_grouped_xlsx(
+                result["groups"],
+                group_label=group_label,
+                aggregate_label=aggregate_label,
+            ),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={
+                "Content-Disposition": 'attachment; filename="raport.xlsx"',
+                "X-Content-Type-Options": "nosniff",
+                "Cache-Control": "no-store",
+            },
+        )
 
     @router.get("/analytics/{entity}/comparison")
     def compare_aggregate_periods(
@@ -535,6 +595,7 @@ def create_runtime_router(
         filter_field: str | None = Query(default=None),
         filter_operator: Literal["contains", "equals"] = Query(default="contains"),
         filter_value: str | None = Query(default=None, max_length=1000),
+        filter_values: Annotated[list[str] | None, Query(alias="filter")] = None,
         sort_field: str | None = Query(default=None),
         sort_order: Literal["asc", "desc"] = Query(default="asc"),
         record_ids: Annotated[list[int] | None, Query(alias="record_id")] = None,
@@ -544,6 +605,7 @@ def create_runtime_router(
         if record_ids is not None and len(record_ids) > 200:
             raise HTTPException(status_code=422, detail="Wyszukiwanie rekordów przekracza limit.")
         try:
+            analytics_filters = parse_analytics_filters(filter_values)
             records, total = store.query(
                 entity,
                 active,
@@ -555,6 +617,7 @@ def create_runtime_router(
                 filter_field=filter_field,
                 filter_operator=filter_operator,
                 filter_value=filter_value,
+                analytics_filters=analytics_filters,
                 sort_field=sort_field,
                 sort_order=sort_order,
                 record_ids=record_ids,

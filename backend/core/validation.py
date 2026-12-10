@@ -47,6 +47,8 @@ from core.components import ComponentCatalog, load_catalog
 from core.tags import normalize_tags
 
 _REPEAT_OPS = {"MAX_REPEAT", "MIN_REPEAT", "POSSESSIVE_REPEAT"}
+GLOBAL_SELECT_FILTER_MAX_OPTIONS = 100
+GLOBAL_SELECT_FILTER_MAX_OPTION_LENGTH = 1000
 
 
 def _iter_view_nodes(root: ViewNode):
@@ -471,6 +473,28 @@ class Validator:
                 if entity is None:
                     self._error(f"{where}.entity", f"Nieistniejąca encja {entity_prop!r}.")
 
+        if node.type == "global_select_filter" and entity is not None:
+            field_name = node.props.get("field")
+            field = next((item for item in entity.fields if item.name == field_name), None)
+            if field is not None and field.type is FieldType.ENUM and field.options:
+                if len(field.options) > GLOBAL_SELECT_FILTER_MAX_OPTIONS:
+                    self._error(
+                        f"{where}.field",
+                        "Globalny filtr wyboru może udostępniać najwyżej "
+                        f"{GLOBAL_SELECT_FILTER_MAX_OPTIONS} opcji.",
+                    )
+                elif any(
+                    not option.strip()
+                    or option != option.strip()
+                    or len(option) > GLOBAL_SELECT_FILTER_MAX_OPTION_LENGTH
+                    for option in field.options
+                ):
+                    self._error(
+                        f"{where}.field",
+                        "Opcje globalnego filtra muszą być niepuste, bez spacji "
+                        "brzegowych i mieć najwyżej 1000 znaków.",
+                    )
+
         for name, prop in definition.props.items():
             if name not in node.props:
                 continue
@@ -834,6 +858,12 @@ class Validator:
                             f"{where}.group_by",
                             "Pole grupowania musi być udostępnione przez wynik workflow.",
                         )
+                    if node.type == "chart" and node.props.get("kind") == "stacked":
+                        if node.props.get("series_field") not in available_fields:
+                            self._error(
+                                f"{where}.series_field",
+                                "Pole podziału serii musi być udostępnione przez wynik workflow.",
+                            )
                     if (
                         node.type == "chart"
                         and node.props.get("aggregate", "sum") in NUMERIC_AGGREGATES
@@ -898,15 +928,78 @@ class Validator:
                     "Pola tagów nie można użyć do sortowania tabeli.",
                 )
 
+        global_filter_id = node.props.get("global_filter_id")
+        if (
+            node.type in {"stat", "chart", "table", "report"}
+            and isinstance(global_filter_id, str)
+            and global_filter_id
+        ):
+            if (
+                (node.type == "stat" and node.props.get("value_source") == "workflow_output")
+                or (
+                    node.type in {"chart", "table"}
+                    and node.props.get("data_source") == "workflow_output"
+                )
+            ):
+                self._error(
+                    f"{where}.global_filter_id",
+                    "Globalny filtr wyboru wymaga źródła danych wskazującego encję.",
+                )
+            selector = next(
+                (
+                    item
+                    for item in _iter_view_nodes(page_root)
+                    if item.id == global_filter_id and item.type == "global_select_filter"
+                ),
+                None,
+            )
+            if selector is None:
+                self._error(
+                    f"{where}.global_filter_id",
+                    "Dodaj na tej stronie komponent „Filtr wyboru” o wskazanym identyfikatorze.",
+                )
+            else:
+                selector_entity = selector.props.get("entity")
+                selector_field = selector.props.get("field")
+                if not isinstance(selector_entity, str) or not selector_entity:
+                    self._error(
+                        f"{where}.global_filter_id",
+                        "Wskaż encję i pole enum w powiązanym filtrze wyboru.",
+                    )
+                elif selector_entity != node.props.get("entity"):
+                    self._error(
+                        f"{where}.global_filter_id",
+                        "Globalny filtr wyboru i komponent danych muszą korzystać "
+                        "z tej samej encji.",
+                    )
+                else:
+                    selector_definition = self.bp.entity(selector_entity)
+                    selected_field = next(
+                        (
+                            field
+                            for field in selector_definition.fields
+                            if field.name == selector_field
+                        ),
+                        None,
+                    ) if selector_definition is not None else None
+                    if selected_field is None or selected_field.type is not FieldType.ENUM:
+                        self._error(
+                            f"{where}.global_filter_id",
+                            "Powiązany filtr musi wskazywać pole typu enum tej encji.",
+                        )
+
         global_date_field = node.props.get("global_date_field")
         if (
-            node.type in {"stat", "chart"}
+            node.type in {"stat", "chart", "table", "report"}
             and isinstance(global_date_field, str)
             and global_date_field
         ):
             if (
                 (node.type == "stat" and node.props.get("value_source") == "workflow_output")
-                or (node.type == "chart" and node.props.get("data_source") == "workflow_output")
+                or (
+                    node.type in {"chart", "table"}
+                    and node.props.get("data_source") == "workflow_output"
+                )
             ):
                 self._error(
                     f"{where}.global_date_field",
@@ -982,9 +1075,48 @@ class Validator:
 
         if node.type == "chart":
             aggregate = node.props.get("aggregate")
+            chart_kind = node.props.get("kind", "bar")
+            series_field = node.props.get("series_field")
+            if chart_kind == "stacked":
+                if not isinstance(series_field, str) or not series_field:
+                    self._error(
+                        f"{where}.series_field",
+                        "Wykres skumulowany wymaga wskazania pola podziału serii.",
+                    )
+                elif series_field == node.props.get("group_by"):
+                    self._error(
+                        f"{where}.series_field",
+                        "Pola grupowania i podziału serii muszą być różne.",
+                    )
+                if aggregate not in {None, "count", "sum"}:
+                    self._error(
+                        f"{where}.aggregate",
+                        "Wykres skumulowany obsługuje agregację liczby rekordów albo sumy.",
+                    )
+            elif series_field is not None:
+                self._error(
+                    f"{where}.series_field",
+                    "Pole podziału serii jest dostępne wyłącznie dla wykresu skumulowanego.",
+                )
             if aggregate is not None and aggregate != "count":
                 if not node.props.get("value_field"):
                     self._error(where, f"Agregat wykresu {aggregate!r} wymaga pola value_field.")
+                elif entity is not None and aggregate in NUMERIC_AGGREGATES:
+                    self._check_numeric_field(node, entity, "value_field", where)
+
+        if node.type == "report":
+            if entity is None:
+                self._error(f"{where}.entity", "Raport wymaga wskazania encji.")
+            group_by = node.props.get("group_by")
+            if not isinstance(group_by, str) or not group_by:
+                self._error(f"{where}.group_by", "Raport wymaga wskazania pola grupującego.")
+            aggregate = node.props.get("aggregate", "count")
+            if aggregate != "count":
+                if not node.props.get("value_field"):
+                    self._error(
+                        f"{where}.value_field",
+                        f"Agregat raportu {aggregate!r} wymaga pola wartości.",
+                    )
                 elif entity is not None and aggregate in NUMERIC_AGGREGATES:
                     self._check_numeric_field(node, entity, "value_field", where)
 
@@ -1008,13 +1140,17 @@ class Validator:
         if not isinstance(value, list):
             self._error(where, "Filtry analityczne muszą być listą warunków.")
             return
-        max_filters = 10 if node.props.get("global_date_field") else 12
+        reserved_filters = (
+            (2 if node.props.get("global_date_field") else 0)
+            + (1 if node.props.get("global_filter_id") else 0)
+        )
+        max_filters = 12 - reserved_filters
         if len(value) > max_filters:
             self._error(
                 where,
-                "Można dodać najwyżej 10 filtrów ręcznych, gdy komponent korzysta "
-                "z globalnego zakresu dat."
-                if max_filters == 10
+                f"Można dodać najwyżej {max_filters} filtrów ręcznych po uwzględnieniu "
+                "globalnych filtrów tej strony."
+                if reserved_filters
                 else "Można dodać najwyżej 12 filtrów analitycznych.",
             )
             return

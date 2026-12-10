@@ -110,6 +110,8 @@
         "filter_required": { "type": "boolean", "label": "Wymagaj wyboru relacji przed pokazaniem rekordów", "group": "Dane", "default": false },
         "filter_operator": { "type": "enum", "label": "Warunek filtra", "group": "Dane", "default": "contains", "options": ["contains", "equals"] },
         "filter_value": { "type": "string", "label": "Wartość filtra", "group": "Dane", "default": "" },
+        "global_date_field": { "type": "field", "label": "Pole globalnego zakresu dat", "group": "Dane", "field_types": ["date"] },
+        "global_filter_id": { "type": "string", "label": "Globalny filtr wyboru", "group": "Dane" },
         "sort_field": { "type": "field", "label": "Sortuj według", "group": "Dane", "field_types": ["text", "long_text", "integer", "decimal", "boolean", "date", "datetime", "email", "phone", "enum", "relation"] },
         "sort_order": { "type": "enum", "label": "Kolejność sortowania", "group": "Dane", "default": "asc", "options": ["asc", "desc"] }
       }
@@ -138,7 +140,15 @@
           "type": "enum",
           "label": "Rodzaj",
           "default": "bar",
-          "options": ["bar", "line", "pie"]
+          "options": ["bar", "line", "area", "pie", "donut", "progress", "stacked"]
+        },
+        "target_value": {
+          "type": "number",
+          "label": "Wartość docelowa",
+          "group": "Dane",
+          "default": 100,
+          "min": 0.000001,
+          "max": 1000000000000
         },
         "aggregate": {
           "type": "enum",
@@ -152,9 +162,48 @@
           "label": "Grupuj po",
           "field_types": ["text", "integer", "decimal", "boolean", "date", "datetime", "email", "phone", "enum", "relation"]
         },
+        "series_field": {
+          "type": "field",
+          "label": "Podział serii",
+          "group": "Dane",
+          "field_types": ["text", "integer", "boolean", "date", "email", "phone", "enum"]
+        },
         "value_field": { "type": "field", "label": "Pole wartości", "field_types": ["integer", "decimal"] },
         "analytics_filters": { "type": "analytics_filters", "label": "Filtry danych", "group": "Dane" },
-        "global_date_field": { "type": "field", "label": "Pole globalnego zakresu dat", "group": "Dane", "field_types": ["date"] }
+        "number_format": { "type": "enum", "label": "Format wartości", "group": "Wygląd", "default": "number", "options": ["number", "currency"] },
+        "number_locale": { "type": "enum", "label": "Format liczb", "group": "Wygląd", "default": "pl-PL", "options": ["pl-PL", "en-GB", "en-US"] },
+        "currency_code": { "type": "enum", "label": "Waluta (kod ISO)", "group": "Wygląd", "default": "PLN", "options": ["PLN", "EUR", "USD", "GBP"] },
+        "global_date_field": { "type": "field", "label": "Pole globalnego zakresu dat", "group": "Dane", "field_types": ["date"] },
+        "global_filter_id": { "type": "string", "label": "Globalny filtr wyboru", "group": "Dane" }
+      }
+    },
+    {
+      "type": "report",
+      "label": "Raport grupowany",
+      "container": false,
+      "props": {
+        "title": { "type": "string", "label": "Tytuł raportu", "group": "Ogólne", "default": "Raport" },
+        "entity": { "type": "entity", "label": "Encja", "group": "Dane" },
+        "group_by": {
+          "type": "field",
+          "label": "Grupuj po",
+          "group": "Dane",
+          "field_types": ["text", "integer", "boolean", "date", "email", "phone", "enum"]
+        },
+        "aggregate": {
+          "type": "enum",
+          "label": "Agregacja",
+          "group": "Dane",
+          "default": "count",
+          "options": ["count", "sum", "avg", "min", "max"]
+        },
+        "value_field": { "type": "field", "label": "Pole wartości", "group": "Dane", "field_types": ["integer", "decimal"] },
+        "analytics_filters": { "type": "analytics_filters", "label": "Filtry danych", "group": "Dane" },
+        "number_format": { "type": "enum", "label": "Format wartości", "group": "Wygląd", "default": "number", "options": ["number", "currency"] },
+        "number_locale": { "type": "enum", "label": "Format liczb", "group": "Wygląd", "default": "pl-PL", "options": ["pl-PL", "en-GB", "en-US"] },
+        "currency_code": { "type": "enum", "label": "Waluta (kod ISO)", "group": "Wygląd", "default": "PLN", "options": ["PLN", "EUR", "USD", "GBP"] },
+        "global_date_field": { "type": "field", "label": "Pole globalnego zakresu dat", "group": "Dane", "field_types": ["date"] },
+        "global_filter_id": { "type": "string", "label": "Globalny filtr wyboru", "group": "Dane" }
       }
     },
     {
@@ -181,7 +230,11 @@
         },
         "value_field": { "type": "field", "label": "Pole wartości" },
         "analytics_filters": { "type": "analytics_filters", "label": "Filtry danych", "group": "Dane" },
+        "number_format": { "type": "enum", "label": "Format wartości", "group": "Wygląd", "default": "number", "options": ["number", "currency"] },
+        "number_locale": { "type": "enum", "label": "Format liczb", "group": "Wygląd", "default": "pl-PL", "options": ["pl-PL", "en-GB", "en-US"] },
+        "currency_code": { "type": "enum", "label": "Waluta (kod ISO)", "group": "Wygląd", "default": "PLN", "options": ["PLN", "EUR", "USD", "GBP"] },
         "global_date_field": { "type": "field", "label": "Pole globalnego zakresu dat", "group": "Dane", "field_types": ["date"] },
+        "global_filter_id": { "type": "string", "label": "Globalny filtr wyboru", "group": "Dane" },
         "comparison_enabled": {
           "type": "boolean",
           "label": "Porównaj z poprzednim okresem",
@@ -216,6 +269,16 @@
       "container": false,
       "props": {
         "label": { "type": "string", "label": "Tytuł", "group": "Ogólne", "default": "Zakres dat" }
+      }
+    },
+    {
+      "type": "global_select_filter",
+      "label": "Filtr wyboru",
+      "container": false,
+      "props": {
+        "entity": { "type": "entity", "label": "Encja", "group": "Dane" },
+        "field": { "type": "field", "label": "Pole wyboru", "group": "Dane", "field_types": ["enum"] },
+        "label": { "type": "string", "label": "Etykieta", "group": "Ogólne", "default": "Filtruj" }
       }
     }
   ]

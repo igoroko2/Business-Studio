@@ -4,8 +4,8 @@
 
 - **Stan na:** 2026-12-10.
 - **Etap:** 11 — Business Intelligence & Reporting (w toku; bez deklarowania ukończenia Etapu 10).
-- **Podetap:** 11.4a — pierwszy przyrost globalnego filtra dat dla KPI i wykresów. Gałąź `codex/stage-11-global-date-filters` jest przygotowywana do PR do `main`; nie jest scalona.
-- **`origin/main`:** `44335ad` po scaleniu PR #87; PR #84–#87 są scalone do `main`.
+- **Podetap:** 11.4f — wykres słupkowy skumulowany. PR #95–#97 są scalone do `main`, każdy z GitHub CI **5/5**. [PR #98](https://github.com/igoroko2/Business-Studio/pull/98) dodaje skumulowane serie z ograniczoną agregacją po stronie Runtime; implementacyjny commit `def113c` przeszedł GitHub CI **5/5**. Lokalnie: Vitest **320 passed** (41 plików), testy Blueprint/Runtime **224 passed**, Ruff, TypeScript czterech projektów, produkcyjne buildy Buildera i Runtime UI oraz `git diff --check` — zaliczone. Wersje lokalnego Vite/Vitest (`5.4.11`/`2.1.8`) różnią się od lockfile (`8.4.2`/`5.1.2`); CI używa zależności z lockfile. Odbioru w przeglądarce ani na Raspberry Pi nie wykonano.
+- **`origin/main`:** `b60e25b` po scaleniu PR #97; PR #95–#97 są scalone do `main`.
 - **PR #75–#78:** scalone kolejno do gałęzi bazowych stosu; później promowane do `main` przez PR #79–#82.
 - **PR #79–#82:** scalone kolejno do `main` (REST Connector, REST Runtime, Webhooks, Email), każdy z GitHub Actions **5/5**.
 - **PR #83:** scalony do `main`; agregacje server-side, autoryzacja `own`, poprawne KPI/wykresy i ograniczenie pobieranych danych. GitHub CI **5/5**.
@@ -13,7 +13,7 @@
 - **PR #85:** scalony do `main`; dodaje wizualny Inspector filtrów dla KPI/wykresów oraz walidację Blueprint. GitHub CI **5/5**.
 - **PR #86 / 11.3a:** scalony do `main` przed #87; porównuje metryki w jednym zapytaniu SQL z filtrami, `own`, strefą IANA i dokładnym wynikiem dziesiętnym. CI/PostgreSQL CI przeszły **5/5**.
 - **PR #87 / 11.3b:** [PR](https://github.com/igoroko2/Business-Studio/pull/87) scalony do `main` (merge commit `44335ad`); dodaje konfigurację porównania w Inspectorze i renderowanie trendu KPI. GitHub CI i PostgreSQL CI przeszły **5/5** na commicie `f86ff07`. Lokalna weryfikacja historyczna: backend **453 passed, 6 skipped**, Vitest **281 passed**, TypeScript czterech projektów, buildy UI, Ruff i `git diff --check` zaliczone. Lokalne Vite/Vitest nie odpowiadały wtedy lockfile; CI użyło wersji z lockfile.
-- **PR #88 / 11.4a:** [PR](https://github.com/igoroko2/Business-Studio/pull/88) jest gotowy do przeglądu i pozostaje niescalony. Wszystkie **5/5** kontroli GitHub przeszło na commicie `e86b64e` (backend, frontend, obrazy, skan zależności, PostgreSQL 16). Pełna lokalna weryfikacja: backend **456 passed, 6 skipped**, Vitest **286 passed**, TypeScript czterech projektów, buildy Buildera i Runtime UI, Ruff oraz `git diff --check` zaliczone. Sześć lokalnych pominięć wymaga PostgreSQL; CI PostgreSQL potwierdziło integrację. Lokalne Vite/Vitest różnią się od wersji w lockfile. Ręczny odbiór przeglądarkowy nie wykonano. Merge pozostawiono użytkownikowi.
+- **PR #88 / 11.4a:** [PR](https://github.com/igoroko2/Business-Studio/pull/88) jest gotowy do przeglądu i pozostaje niescalony. Wszystkie **5/5** kontroli GitHub przeszło na najnowszym wówczas commicie `1d4fec8` (backend, frontend, obrazy, skan zależności, PostgreSQL 16). Pełna lokalna weryfikacja: backend **456 passed, 6 skipped**, Vitest **286 passed**, TypeScript czterech projektów, buildy Buildera i Runtime UI, Ruff oraz `git diff --check` zaliczone. Sześć lokalnych pominięć wymaga PostgreSQL; CI PostgreSQL potwierdziło integrację. Lokalne Vite/Vitest różnią się od wersji w lockfile. Ręczny odbiór przeglądarkowy nie wykonano. Merge pozostawiono użytkownikowi.
 - **Weryfikacja 11.1 (lokalna, po aktualizacji z `main` przez PR #82):** backend **427 passed, 6 skipped**, Vitest **271 passed**, TypeScript wszystkich czterech projektów, buildy Buildera i Runtime UI, Ruff, `pip check` i `git diff --check` zaliczone. PostgreSQL CI dla PR #83 przeszło; ostrzeżenia: OpenTelemetry i Starlette/httpx.
 - **PR #71:** został scalony do gałęzi harmonogramu; monitoring trafił do `main` przez PR #73.
 - **PR #72:** scalony do `main` merge commitem `c859345`; lokalnie backend XLSX **14 passed**, Runtime UI **5 passed**, TypeScript Runtime UI, Ruff i `pip check` zaliczone.
@@ -224,7 +224,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-PR #88 jest gotowy do przeglądu, a jego 5/5 kontroli GitHub przeszło; merge pozostawić użytkownikowi. Kontynuować pozostałe globalne filtry dashboardu w kolejnych małych PR-ach. PR #86 i #87 są już scalone. Pełny odbiór etapów 8–10, SEC-02, test na fizycznym Raspberry Pi oraz wdrożenie pilota pozostają otwarte.
+PR #88 jest gotowy do przeglądu, a jego 5/5 kontroli GitHub przeszło; merge pozostawić użytkownikowi. PR #89 dodaje wspólny zakres dat dla tabel Runtime i jest draftem oczekującym na CI; scalać go po #88. Po weryfikacji CI kontynuować pozostałe filtry dashboardu małymi PR-ami. PR #86 i #87 są już scalone. Pełny odbiór etapów 8–10, SEC-02, test na fizycznym Raspberry Pi oraz wdrożenie pilota pozostają otwarte.
 
 ## Postęp 9.1 — deklaratywny Module Registry (2026-12-09)
 

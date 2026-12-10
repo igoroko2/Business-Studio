@@ -48,7 +48,7 @@ const DATA_PROP_NAMES = new Set([
   "filter_value", "sort_field", "sort_order", "page_size", "searchable", "group_by",
   "value_field", "aggregate", "analytics_filters", "fields", "workflow_defaults",
   "comparison_enabled", "comparison_date_field", "comparison_window_days", "comparison_timezone",
-  "global_date_field",
+  "global_date_field", "global_filter_id",
 ]);
 
 export function inspectorSectionForProperty(name: string, definition: PropDefinition): InspectorSectionId {

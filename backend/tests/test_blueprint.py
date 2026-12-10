@@ -261,6 +261,21 @@ def test_catalog_exposes_workflow_action_and_property_groups():
     assert catalog.get("form").props["workflow_defaults"].type == "workflow_defaults"
     assert catalog.get("table").props["filter_field"].group == "Dane"
     assert catalog.get("chart").props["value_field"].field_types == ("integer", "decimal")
+    assert catalog.get("chart").props["target_value"].default == 100
+    assert catalog.get("chart").props["target_value"].minimum == 0.000001
+
+
+def test_chart_progress_target_must_be_positive(doc):
+    chart_props = doc["pages"][0]["root"]["children"][1]["children"][0]["props"]
+    chart_props.update({"kind": "progress", "target_value": 0.5})
+    assert messages(doc) == []
+
+    chart_props["target_value"] = 0
+    result = load_document(doc)
+    assert any(
+        problem.where.endswith(".target_value") and "mniejsza" in problem.message
+        for problem in errors(result.problems)
+    )
 
 
 def test_catalog_rejects_invalid_numeric_range():
@@ -415,6 +430,23 @@ def test_enum_prop_out_of_range(doc):
     assert any("poza dozwolonymi" in m for m in messages(doc))
 
 
+def test_metric_display_format_options_are_validated(doc):
+    stat = doc["pages"][0]["root"]["children"][0]["children"][0]
+    stat["props"].update({
+        "number_format": "currency",
+        "number_locale": "pl-PL",
+        "currency_code": "PLN",
+    })
+    assert messages(doc) == []
+
+    stat["props"]["number_locale"] = "pl-PL;drop-table"
+    assert any("poza dozwolonymi" in message for message in messages(doc))
+
+    stat["props"]["number_locale"] = "en-GB"
+    stat["props"]["currency_code"] = "BTC"
+    assert any("poza dozwolonymi" in message for message in messages(doc))
+
+
 def test_number_prop_rejects_boolean(doc):
     doc["pages"][1]["root"]["children"][0]["props"]["page_size"] = True
     assert any("liczbą" in m for m in messages(doc))
@@ -446,6 +478,94 @@ def test_chart_count_aggregation_does_not_require_a_value_field(doc):
     chart["props"].update({"aggregate": "count"})
     chart["props"].pop("value_field")
     assert messages(doc) == []
+
+
+def test_stacked_chart_requires_distinct_series_field_and_supported_aggregate(doc):
+    chart = doc["pages"][0]["root"]["children"][1]["children"][0]
+    chart["props"].update({
+        "entity": "oferta",
+        "kind": "stacked",
+        "group_by": "stan",
+        "series_field": "wazna_do",
+        "aggregate": "sum",
+        "value_field": "wartosc",
+    })
+    assert messages(doc) == []
+
+    chart["props"]["series_field"] = "stan"
+    assert any("muszą być różne" in message for message in messages(doc))
+
+    chart["props"]["series_field"] = "wazna_do"
+    chart["props"]["aggregate"] = "avg"
+    assert any("obsługuje agregację" in message for message in messages(doc))
+
+    chart["props"].pop("series_field")
+    assert any("wymaga wskazania pola podziału" in message for message in messages(doc))
+
+
+def test_grouped_report_is_valid_and_numeric_aggregates_require_numeric_values(doc):
+    report = {
+        "id": "offers-by-status",
+        "type": "report",
+        "props": {
+            "title": "Oferty według statusu",
+            "entity": "oferta",
+            "group_by": "stan",
+            "aggregate": "sum",
+            "value_field": "wartosc",
+            "analytics_filters": [{"field": "stan", "operator": "equals", "value": "wyslana"}],
+        },
+        "children": [],
+    }
+    doc["pages"][0]["root"]["children"].append(report)
+    assert messages(doc) == []
+
+    report["props"].pop("value_field")
+    assert any("wymaga pola wartości" in message for message in messages(doc))
+
+
+def test_grouped_report_requires_supported_group_field(doc):
+    report = {
+        "id": "offers-by-amount",
+        "type": "report",
+        "props": {"entity": "oferta", "group_by": "wartosc", "aggregate": "count"},
+        "children": [],
+    }
+    doc["pages"][0]["root"]["children"].append(report)
+    assert any("musi mieć jeden z typów" in message for message in messages(doc))
+
+    report["props"].pop("group_by")
+    assert any("wskazania pola grupującego" in message for message in messages(doc))
+
+
+def test_grouped_report_supports_page_scoped_date_and_enum_filters(doc):
+    report = {
+        "id": "offers-by-status",
+        "type": "report",
+        "props": {
+            "entity": "oferta",
+            "group_by": "stan",
+            "aggregate": "count",
+            "global_filter_id": "offer-status-filter",
+            "global_date_field": "wazna_do",
+        },
+        "children": [],
+    }
+    page_children = doc["pages"][0]["root"]["children"]
+    page_children.extend([
+        report,
+        {
+            "id": "offer-status-filter",
+            "type": "global_select_filter",
+            "props": {"entity": "oferta", "field": "stan", "label": "Status"},
+            "children": [],
+        },
+        {"id": "report-date-filter", "type": "date_filter", "props": {}, "children": []},
+    ])
+    assert messages(doc) == []
+
+    report["props"]["global_filter_id"] = "missing-filter"
+    assert any("wskazanym identyfikatorze" in message for message in messages(doc))
 
 
 def test_chart_analytics_filters_accept_typed_entity_conditions(doc):
@@ -517,6 +637,37 @@ def test_global_date_filter_binds_chart_to_a_page_scoped_date_control(doc):
     assert any("musi mieć jeden z typów" in item for item in messages(doc))
 
 
+def test_global_date_filter_binds_entity_table_to_a_page_scoped_date_control(doc):
+    def nodes(root):
+        yield root
+        for child in root.get("children", []):
+            yield from nodes(child)
+
+    page, table = next(
+        (page, node)
+        for page in doc["pages"]
+        for node in nodes(page["root"])
+        if node["type"] == "table"
+    )
+    entity = next(item for item in doc["entities"] if item["name"] == table["props"]["entity"])
+    entity["fields"].append({"name": "created_on", "label": "Utworzono", "type": "date"})
+    table["props"]["global_date_field"] = "created_on"
+    assert any("Dodaj na stronie komponent „Zakres dat”" in item for item in messages(doc))
+
+    page["root"]["children"].append({
+        "id": "table-global-date-range",
+        "type": "date_filter",
+        "props": {},
+    })
+    assert messages(doc) == []
+
+    table["props"]["data_source"] = "workflow_output"
+    assert any(
+        "Globalny zakres dat wymaga źródła danych wskazującego encję" in item
+        for item in messages(doc)
+    )
+
+
 def test_global_date_filter_rejects_duplicate_controls_and_workflow_sources(doc):
     page = doc["pages"][0]
     page["root"]["children"].extend([
@@ -544,6 +695,105 @@ def test_global_date_filter_reserves_two_slots_in_the_analytics_filter_limit(doc
         ],
     })
     assert any("najwyżej 10 filtrów ręcznych" in item for item in messages(doc))
+
+
+def test_global_enum_filter_binds_same_page_selector_to_an_entity_component(doc):
+    page = doc["pages"][0]
+    chart = page["root"]["children"][1]["children"][0]
+    chart["props"]["global_filter_id"] = "offer-status-filter"
+    page["root"]["children"].append({
+        "id": "offer-status-filter",
+        "type": "global_select_filter",
+        "props": {"entity": "oferta", "field": "stan", "label": "Status"},
+    })
+    assert messages(doc) == []
+
+    chart["props"]["global_filter_id"] = "missing-filter"
+    assert any("komponent „Filtr wyboru”" in item for item in messages(doc))
+
+    chart["props"]["global_filter_id"] = "offer-status-filter"
+    page["root"]["children"][-1]["props"]["field"] = "numer"
+    assert any("pole typu enum" in item for item in messages(doc))
+
+
+@pytest.mark.parametrize(
+    "options",
+    [["", "aktywny"], ["   ", "aktywny"], [" aktywny ", "nieaktywny"], ["x" * 1001]],
+)
+def test_global_enum_filter_rejects_options_runtime_cannot_filter(doc, options):
+    selector = {
+        "id": "offer-status-filter",
+        "type": "global_select_filter",
+        "props": {"entity": "oferta", "field": "stan"},
+    }
+    doc["pages"][0]["root"]["children"].append(selector)
+    offer = next(entity for entity in doc["entities"] if entity["name"] == "oferta")
+    status = next(field for field in offer["fields"] if field["name"] == "stan")
+    status["options"] = options
+
+    assert any("Opcje globalnego filtra" in message for message in messages(doc))
+
+
+def test_global_enum_filter_limits_number_of_runtime_options(doc):
+    selector = {
+        "id": "offer-status-filter",
+        "type": "global_select_filter",
+        "props": {"entity": "oferta", "field": "stan"},
+    }
+    doc["pages"][0]["root"]["children"].append(selector)
+    offer = next(entity for entity in doc["entities"] if entity["name"] == "oferta")
+    status = next(field for field in offer["fields"] if field["name"] == "stan")
+    status["options"] = [f"status-{index}" for index in range(101)]
+
+    assert any("najwyżej 100 opcji" in message for message in messages(doc))
+
+
+def test_global_enum_filter_rejects_other_entity_workflow_and_other_page_bindings(doc):
+    page = doc["pages"][0]
+    chart = page["root"]["children"][1]["children"][0]
+    chart["props"]["global_filter_id"] = "offer-status-filter"
+    selector = {
+        "id": "offer-status-filter",
+        "type": "global_select_filter",
+        "props": {"entity": "klient", "field": "status", "label": "Status"},
+    }
+    page["root"]["children"].append(selector)
+    assert any("tej samej encji" in item for item in messages(doc))
+
+    selector["props"].update({"entity": "oferta", "field": "stan"})
+    chart["props"]["data_source"] = "workflow_output"
+    assert any("wymaga źródła danych wskazującego encję" in item for item in messages(doc))
+
+    chart["props"]["data_source"] = "entity"
+    page["root"]["children"].remove(selector)
+    doc["pages"][1]["root"]["children"].append(selector)
+    assert any("na tej stronie komponent „Filtr wyboru”" in item for item in messages(doc))
+
+
+def test_global_enum_filter_reserves_one_analytics_filter_slot(doc):
+    page = doc["pages"][0]
+    page["root"]["children"].append({
+        "id": "offer-status-filter",
+        "type": "global_select_filter",
+        "props": {"entity": "oferta", "field": "stan"},
+    })
+    chart = page["root"]["children"][1]["children"][0]
+    chart["props"].update({
+        "global_filter_id": "offer-status-filter",
+        "analytics_filters": [
+            {"field": "stan", "operator": "equals", "value": "wyslana"} for _ in range(12)
+        ],
+    })
+    assert any("najwyżej 11 filtrów ręcznych" in item for item in messages(doc))
+
+    page["root"]["children"].append({"id": "global-date-range", "type": "date_filter", "props": {}})
+    chart["props"].update({
+        "global_date_field": "wazna_do",
+        "analytics_filters": [
+            {"field": "stan", "operator": "equals", "value": "wyslana"} for _ in range(10)
+        ],
+    })
+    assert any("najwyżej 9 filtrów ręcznych" in item for item in messages(doc))
 
 
 @pytest.mark.parametrize("aggregate", ["sum", "avg", "min", "max"])

@@ -47,6 +47,8 @@ export function getEntityBindingDefaults(nodeType: string, entity: Entity): Reco
         columns,
         ...tableFilterFieldDefaults(fields.find((field) => field.name === columns[0])),
         sort_field: undefined,
+        global_date_field: undefined,
+        global_filter_id: undefined,
       };
     }
     case "form":
@@ -58,6 +60,18 @@ export function getEntityBindingDefaults(nodeType: string, entity: Entity): Reco
         group_by: fields.find((field) => field.type !== "long_text")?.name,
         value_field: numericField?.name,
         aggregate: numericField ? "sum" : "count",
+        global_date_field: undefined,
+        global_filter_id: undefined,
+      };
+    case "report":
+      return {
+        entity: entity.name,
+        group_by: fields.find((field) => ["text", "integer", "boolean", "date", "email", "phone", "enum"].includes(field.type))?.name,
+        aggregate: numericField ? "sum" : "count",
+        value_field: numericField?.name,
+        analytics_filters: [],
+        global_date_field: undefined,
+        global_filter_id: undefined,
       };
     case "stat":
       return {
@@ -65,7 +79,11 @@ export function getEntityBindingDefaults(nodeType: string, entity: Entity): Reco
         value_field: numericField?.name,
         analytics_filters: [],
         comparison_date_field: fields.find((field) => field.type === "date" || field.type === "datetime")?.name,
+        global_date_field: undefined,
+        global_filter_id: undefined,
       };
+    case "global_select_filter":
+      return { entity: entity.name, field: undefined };
     default:
       return { entity: entity.name };
   }
@@ -81,13 +99,32 @@ export function clearedEntityBindings(nodeType: ViewNode["type"]): Record<string
         filter_interactive: false,
         filter_value: undefined,
         sort_field: undefined,
+        global_date_field: undefined,
+        global_filter_id: undefined,
       });
       break;
     case "form":
       cleared.fields = undefined;
       break;
     case "chart":
-      Object.assign(cleared, { group_by: undefined, value_field: undefined, aggregate: undefined, analytics_filters: [] });
+      Object.assign(cleared, {
+        group_by: undefined,
+        value_field: undefined,
+        aggregate: undefined,
+        analytics_filters: [],
+        global_date_field: undefined,
+        global_filter_id: undefined,
+      });
+      break;
+    case "report":
+      Object.assign(cleared, {
+        group_by: undefined,
+        value_field: undefined,
+        aggregate: undefined,
+        analytics_filters: [],
+        global_date_field: undefined,
+        global_filter_id: undefined,
+      });
       break;
     case "stat":
       Object.assign(cleared, {
@@ -95,7 +132,12 @@ export function clearedEntityBindings(nodeType: ViewNode["type"]): Record<string
         analytics_filters: [],
         comparison_enabled: false,
         comparison_date_field: undefined,
+        global_date_field: undefined,
+        global_filter_id: undefined,
       });
+      break;
+    case "global_select_filter":
+      cleared.field = undefined;
       break;
   }
   return cleared;

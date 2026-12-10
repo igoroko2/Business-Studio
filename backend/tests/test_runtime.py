@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 from collections.abc import Iterator
@@ -9,6 +10,7 @@ from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
+from openpyxl import load_workbook
 from sqlalchemy import MetaData, Table, create_engine, event, inspect, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.pool import StaticPool
@@ -643,6 +645,48 @@ def test_runtime_query_filters_searches_and_sorts_before_pagination(blueprint, e
     assert [row["title"] for row in relation_response.json()] == ["Zadanie Alpha"]
 
 
+def test_runtime_table_query_applies_typed_date_range_and_own_scope(blueprint, engine):
+    analytics_blueprint = blueprint.model_copy(deep=True)
+    customer = next(entity for entity in analytics_blueprint.entities if entity.name == "customer")
+    customer.fields.append(EntityField(name="created_on", label="Utworzono", type=FieldType.DATE))
+    _grant_customer_read(analytics_blueprint, Scope.OWN)
+    apply_schema(engine, analytics_blueprint)
+    admin = RuntimePrincipal(role="admin", user_id="u-admin")
+    owner = RuntimePrincipal(role="owner", user_id="u-1")
+    store = RecordStore(analytics_blueprint, engine)
+    store.create("customer", {"name": "Cudzy w zakresie", "created_on": "2026-03-15"}, admin)
+    store.create("customer", {"name": "Mój poza zakresem", "created_on": "2026-04-01"}, owner)
+    mine = store.create("customer", {"name": "Mój w zakresie", "created_on": "2026-03-31"}, owner)
+    client = _relation_client(analytics_blueprint, engine, owner)
+
+    response = client.get(
+        "/api/runtime/customer",
+        params=[
+            (
+                "filter",
+                json.dumps({"field": "created_on", "operator": "gte", "value": "2026-03-01"}),
+            ),
+            (
+                "filter",
+                json.dumps({"field": "created_on", "operator": "lte", "value": "2026-03-31"}),
+            ),
+        ],
+    )
+
+    assert response.status_code == 200
+    assert response.headers["X-Total-Count"] == "1"
+    assert [row["id"] for row in response.json()] == [mine["id"]]
+    invalid = client.get(
+        "/api/runtime/customer",
+        params={
+            "filter": json.dumps(
+                {"field": "missing", "operator": "gte", "value": "2026-03-01"}
+            )
+        },
+    )
+    assert invalid.status_code == 422
+
+
 def test_runtime_query_rejects_fields_outside_entity_definition(blueprint, engine):
     apply_schema(engine, blueprint)
     admin = RuntimePrincipal(role="admin", user_id="u-admin")
@@ -749,6 +793,37 @@ def test_runtime_analytics_aggregates_all_rows_and_caps_groups(blueprint, engine
         "done": "4.0000",
         "open": "30.5000",
     }
+    stacked = client.get(
+        "/api/runtime/analytics/task",
+        params={
+            "aggregate": "sum",
+            "value_field": "amount",
+            "group_by": "due_on",
+            "series_field": "status",
+        },
+    )
+    assert stacked.status_code == 200
+    assert [
+        (item["key"], item["series_key"], item["value"])
+        for item in stacked.json()["groups"]
+    ] == [
+        ("2026-03-01", "open", "10.2500"),
+        ("2026-06-30", "open", "20.2500"),
+        ("2026-07-01", "done", "4.0000"),
+    ]
+    assert stacked.json()["series_field"] == "status"
+    assert client.get(
+        "/api/runtime/analytics/task",
+        params={"series_field": "status"},
+    ).status_code == 422
+    assert client.get(
+        "/api/runtime/analytics/task",
+        params={"group_by": "status", "series_field": "status"},
+    ).status_code == 422
+    assert client.get(
+        "/api/runtime/analytics/task",
+        params={"group_by": "status", "series_field": "missing"},
+    ).status_code == 422
     filtered = client.get(
         "/api/runtime/analytics/task",
         params=[
@@ -886,6 +961,83 @@ def test_runtime_analytics_enforces_entity_and_field_scope(blueprint, engine):
         )
     )
     assert reader_client.get("/api/runtime/analytics/customer").status_code == 403
+
+
+def test_runtime_analytics_xlsx_export_keeps_read_scope_filters_and_text_safe(blueprint, engine):
+    analytics_blueprint = blueprint.model_copy(deep=True)
+    task = next(entity for entity in analytics_blueprint.entities if entity.name == "task")
+    task.fields.append(EntityField(name="amount", label="Kwota", type=FieldType.DECIMAL))
+    owner_role = next(role for role in analytics_blueprint.roles if role.name == "owner")
+    owner_role.permissions.append(
+        Permission(entity="task", actions=[Action.READ], scope=Scope.OWN)
+    )
+    apply_schema(engine, analytics_blueprint)
+    store = RecordStore(analytics_blueprint, engine)
+    admin = RuntimePrincipal(role="admin", user_id="u-admin")
+    owner = RuntimePrincipal(role="owner", user_id="u-1")
+    formula_like_title = '=HYPERLINK("https://example.invalid")'
+    store.create(
+        "task",
+        {"title": formula_like_title, "status": "open", "amount": "12.5000"},
+        owner,
+    )
+    store.create("task", {"title": "Tylko obcy", "status": "open", "amount": "90.0000"}, admin)
+    store.create("task", {"title": "Zamknięte", "status": "done", "amount": "3.0000"}, owner)
+    client = TestClient(
+        create_app(
+            RuntimeConfig(
+                analytics_blueprint,
+                engine,
+                principal_dependency=lambda: owner,
+                migrate_on_startup=False,
+            )
+        )
+    )
+
+    response = client.get(
+        "/api/runtime/analytics/task/export",
+        params=[
+            ("format", "xlsx"),
+            ("aggregate", "sum"),
+            ("value_field", "amount"),
+            ("group_by", "title"),
+            ("filter", json.dumps({"field": "status", "operator": "equals", "value": "open"})),
+        ],
+    )
+
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.headers["Content-Type"].startswith(
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    workbook = load_workbook(io.BytesIO(response.content), read_only=True, data_only=False)
+    try:
+        sheet = workbook["Raport"]
+        assert [cell.value for cell in next(sheet.iter_rows())] == ["Tytuł", "Suma"]
+        rows = list(sheet.iter_rows(min_row=2))
+        assert len(rows) == 1
+        assert rows[0][0].value == formula_like_title
+        assert rows[0][0].data_type == "s"
+        assert rows[0][1].value == "12.5000"
+        assert rows[0][1].data_type == "s"
+    finally:
+        workbook.close()
+
+    reader_client = TestClient(
+        create_app(
+            RuntimeConfig(
+                analytics_blueprint,
+                engine,
+                principal_dependency=lambda: RuntimePrincipal(role="reader", user_id="u-2"),
+                migrate_on_startup=False,
+            )
+        )
+    )
+    denied = reader_client.get(
+        "/api/runtime/analytics/task/export", params={"group_by": "title"}
+    )
+    assert denied.status_code == 403
 
 
 def test_runtime_analytics_compares_date_windows_and_reports_exact_changes(

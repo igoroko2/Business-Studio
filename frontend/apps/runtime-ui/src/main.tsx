@@ -5,6 +5,7 @@ import {
   RenderView,
   type Blueprint,
   type DataRecord,
+  type GroupedReportActionData,
   type Page,
   type Role,
   type WorkflowOutputValue,
@@ -16,6 +17,7 @@ import { buildNavigationTree, findPageForPath, type NavigationNode } from "./nav
 import { RuntimeDataSource } from "./runtime-data";
 import { DataTransferDialog } from "./DataTransferDialog";
 import { transferCapabilities } from "./data-transfer";
+import { buildGroupedReportCsv, buildGroupedReportPrintHtml, groupedReportFilename, type GroupedReportCsv } from "./report-export";
 import { parseWorkflowOutputs } from "./workflow-outputs";
 import "../../../packages/renderer/src/responsive.css";
 import "./runtime.css";
@@ -41,6 +43,32 @@ function requestHeaders(role?: string): Record<string, string> {
     ...(runtimeToken ? { Authorization: `Bearer ${runtimeToken}` } : {}),
     ...(previewToken && role ? { "X-Preview-Role": role } : {}),
   };
+}
+
+function downloadGroupedReport(report: GroupedReportCsv): void {
+  const blob = new Blob([buildGroupedReportCsv(report)], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = groupedReportFilename(report.title);
+  link.hidden = true;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+function openGroupedReportPrintView(report: GroupedReportCsv, onBlocked: () => void): void {
+  const printWindow = window.open("", "_blank", "popup,width=900,height=700");
+  if (!printWindow) {
+    onBlocked();
+    return;
+  }
+  printWindow.document.open();
+  printWindow.document.write(buildGroupedReportPrintHtml(report));
+  printWindow.document.close();
+  printWindow.document.getElementById("print-action")?.addEventListener("click", () => printWindow.print());
+  printWindow.opener = null;
 }
 
 async function responseError(response: Response): Promise<Error> {
@@ -322,6 +350,30 @@ function RuntimeApp() {
                 onDelete: deleteRecord,
                 onHistory: data.history,
                 onAction: runManualWorkflow,
+                canExportGroupedReport: (entityName) => {
+                  const entity = runtime.blueprint.entities.find((item) => item.name === entityName);
+                  return Boolean(activeRole && entity && transferCapabilities(activeRole, entity).canExport);
+                },
+                onExportGroupedReport: downloadGroupedReport,
+                onExportGroupedReportXlsx: async (report: GroupedReportActionData) => {
+                  try {
+                    const blob = await data.exportAggregateXlsx(report.entity, report.query);
+                    const url = URL.createObjectURL(blob);
+                    const link = document.createElement("a");
+                    link.href = url;
+                    link.download = groupedReportFilename(report.title).replace(/\\.csv$/, ".xlsx");
+                    link.hidden = true;
+                    document.body.append(link);
+                    link.click();
+                    link.remove();
+                    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+                  } catch (reason) {
+                    setNotice(reason instanceof Error ? reason.message : "Nie udało się pobrać raportu XLSX.");
+                  }
+                },
+                onPrintGroupedReport: (report) => openGroupedReportPrintView(report, () => {
+                  setNotice("Przeglądarka zablokowała wyskakujące okno. Zezwól na nie, aby otworzyć widok do druku.");
+                }),
               }}
             />
           ) : (

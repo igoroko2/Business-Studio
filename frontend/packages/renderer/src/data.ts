@@ -11,6 +11,7 @@ export type DataRecord = Record<string, unknown> & { id: number | string };
 
 export interface TableQueryConfig {
   columns: string[];
+  analyticsFilters?: AnalyticsFilter[];
   filterField?: string;
   filterOperator?: "contains" | "equals";
   filterValue?: string;
@@ -255,6 +256,45 @@ export interface GlobalDateRange {
   end: string;
 }
 
+export interface GlobalSelectFilterDefinition {
+  id: string;
+  entity: string;
+  field: string;
+  options: readonly string[];
+}
+
+export const GLOBAL_SELECT_FILTER_MAX_OPTIONS = 100;
+
+/** Values must survive the Runtime analytics filter's trim and size checks unchanged. */
+export function isGlobalSelectFilterOption(value: unknown): value is string {
+  return typeof value === "string"
+    && value.length > 0
+    && value.length <= 1000
+    && value.trim() === value;
+}
+
+export function hasSupportedGlobalSelectFilterOptions(options: unknown): options is string[] {
+  return Array.isArray(options)
+    && options.length > 0
+    && options.length <= GLOBAL_SELECT_FILTER_MAX_OPTIONS
+    && options.every(isGlobalSelectFilterOption);
+}
+
+/** Adds one selected, page-scoped enum value to a data component's typed filters. */
+export function withGlobalSelectFilter(
+  filters: readonly AnalyticsFilter[],
+  entity: string,
+  filterId: string | undefined,
+  selectedValue: string | undefined,
+  definitions: readonly GlobalSelectFilterDefinition[],
+): AnalyticsFilter[] {
+  const definition = filterId
+    ? definitions.find((item) => item.id === filterId && item.entity === entity)
+    : undefined;
+  if (!definition || selectedValue === undefined || !definition.options.includes(selectedValue)) return [...filters];
+  return [...filters, { field: definition.field, operator: "equals", value: selectedValue }];
+}
+
 /** Adds the page-wide inclusive date bounds to a component's existing filters. */
 export function withGlobalDateRange(
   filters: readonly AnalyticsFilter[],
@@ -311,6 +351,7 @@ export interface AggregateQuery {
   aggregate: Aggregate;
   valueField?: string;
   groupBy?: string;
+  seriesField?: string;
   limit?: number;
   filters?: AnalyticsFilter[];
 }
@@ -318,6 +359,7 @@ export interface AggregateQuery {
 export interface AggregateGroup {
   key: string;
   value: number | string;
+  series_key?: string;
 }
 
 export interface AggregateResult {
@@ -342,14 +384,21 @@ export interface AggregateComparisonResult {
   change_percent: number | string | null;
 }
 
+export interface MetricFormatOptions {
+  minimumFractionDigits?: 0 | 2;
+  fixedFractionForNonInteger?: boolean;
+  locale?: "pl-PL" | "en-GB" | "en-US";
+  /** Supported ISO 4217 currencies used by the Builder's metric controls. */
+  currency?: "PLN" | "EUR" | "USD" | "GBP";
+}
+
 /** Format a bounded decimal string without passing through imprecise JS Number arithmetic. */
 export function formatMetricValue(
   value: number | string | null,
-  options: { minimumFractionDigits?: 0 | 2; fixedFractionForNonInteger?: boolean } = {},
+  options: MetricFormatOptions = {},
 ): string {
-  if (value === null) return "0";
   if (typeof value === "number" && !Number.isFinite(value)) return "—";
-  const raw = String(value).trim();
+  const raw = value === null ? "0" : String(value).trim();
   if (raw.length === 0 || raw.length > 128) return "—";
   const match = /^([+-]?)(\d+)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(raw);
   if (!match) return "—";
@@ -392,9 +441,28 @@ export function formatMetricValue(
   const fraction = String(cents).padStart(2, "0");
   const showFraction = options.minimumFractionDigits === 2 ||
     ((hasFraction || hasInputFraction) && options.fixedFractionForNonInteger !== false);
-  const integerValue = integer.toString();
   const negative = sign === "-" && (integer !== 0n || cents !== 0);
-  return `${negative ? "-" : ""}${integerValue}${showFraction ? `.${fraction}` : hasFraction ? `.${fraction.replace(/0+$/, "")}` : ""}`;
+  const locale = options.locale ?? "pl-PL";
+  let localizedInteger: string;
+  let decimalSeparator: string;
+  try {
+    localizedInteger = new Intl.NumberFormat(locale, {
+      useGrouping: true,
+      maximumFractionDigits: 0,
+    }).format(negative ? -integer : integer);
+    decimalSeparator = new Intl.NumberFormat(locale)
+      .formatToParts(1.1)
+      .find((part) => part.type === "decimal")?.value ?? ".";
+  } catch {
+    localizedInteger = new Intl.NumberFormat("pl-PL", {
+      useGrouping: true,
+      maximumFractionDigits: 0,
+    }).format(negative ? -integer : integer);
+    decimalSeparator = ",";
+  }
+  const renderedFraction = showFraction ? fraction : hasFraction ? fraction.replace(/0+$/, "") : "";
+  const formatted = `${localizedInteger}${renderedFraction ? `${decimalSeparator}${renderedFraction}` : ""}`;
+  return options.currency ? `${formatted}\u00a0${options.currency}` : formatted;
 }
 
 /** Liczy agregat z listy rekordów. Wartości nieliczbowe są pomijane. */
@@ -450,6 +518,36 @@ export function groupAggregate(
       case "max": return { key, value: group.max };
     }
   });
+}
+
+/** Groups sample records by category and series for Builder previews. */
+export function groupStackedAggregate(
+  records: DataRecord[],
+  groupBy: string,
+  seriesField: string,
+  kind: Aggregate,
+  valueField?: string,
+): { key: string; series_key: string; value: number }[] {
+  const groups = new Map<string, Map<string, DataRecord[]>>();
+  for (const record of records) {
+    const key = String(record[groupBy] ?? "—");
+    const seriesKey = String(record[seriesField] ?? "—");
+    let series = groups.get(key);
+    if (!series) {
+      series = new Map();
+      groups.set(key, series);
+    }
+    const items = series.get(seriesKey) ?? [];
+    items.push(record);
+    series.set(seriesKey, items);
+  }
+  return [...groups.entries()].flatMap(([key, series]) =>
+    [...series.entries()].map(([series_key, items]) => ({
+      key,
+      series_key,
+      value: aggregate(items, kind, valueField),
+    })),
+  );
 }
 
 /** Zgodność wsteczna: brak pola wartości oznacza liczenie rekordów, w innym razie sumę. */

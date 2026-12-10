@@ -43,6 +43,32 @@ describe("RuntimeDataSource.queryPage", () => {
     expect(result).toEqual({ records: [{ id: 21, name: "Żuraw" }], total: 31 });
   });
 
+  it("sends page-wide date bounds as typed query filters", async () => {
+    let requestedUrl = "";
+    const fetcher: typeof fetch = async (input) => {
+      requestedUrl = String(input);
+      return new Response("[]", { status: 200, headers: { "X-Total-Count": "0" } });
+    };
+    const source = new RuntimeDataSource({}, () => ({}), fetcher);
+
+    await source.queryPage("customer", {
+      columns: ["name"],
+      search: "",
+      limit: 25,
+      offset: 0,
+      analyticsFilters: [
+        { field: "created_on", operator: "gte", value: "2026-03-01" },
+        { field: "created_on", operator: "lte", value: "2026-03-31" },
+      ],
+    });
+
+    const url = new URL(requestedUrl, "http://localhost");
+    expect(url.searchParams.getAll("filter")).toEqual([
+      JSON.stringify({ field: "created_on", operator: "gte", value: "2026-03-01" }),
+      JSON.stringify({ field: "created_on", operator: "lte", value: "2026-03-31" }),
+    ]);
+  });
+
   it("uses the returned page length if an older Runtime omits the total header", async () => {
     const fetcher: typeof fetch = async () => new Response(JSON.stringify([{ id: 1 }]), {
       status: 200,
@@ -105,8 +131,9 @@ describe("RuntimeDataSource.queryAggregate", () => {
         aggregate: "sum",
         value_field: "amount",
         group_by: "status",
+        series_field: "channel",
         value: null,
-        groups: [{ key: "open", value: "30.5000" }],
+        groups: [{ key: "open", series_key: "retail", value: "30.5000" }],
         truncated: false,
       }), { status: 200, headers: { "Content-Type": "application/json" } });
     };
@@ -117,6 +144,7 @@ describe("RuntimeDataSource.queryAggregate", () => {
       aggregate: "sum",
       valueField: "amount",
       groupBy: "status",
+      seriesField: "channel",
       limit: 50,
       filters: [
         { field: "status", operator: "equals", value: "open" },
@@ -124,7 +152,7 @@ describe("RuntimeDataSource.queryAggregate", () => {
       ],
     }, controller.signal)).resolves.toEqual({
       value: null,
-      groups: [{ key: "open", value: "30.5000" }],
+      groups: [{ key: "open", series_key: "retail", value: "30.5000" }],
       truncated: false,
     });
 
@@ -133,6 +161,7 @@ describe("RuntimeDataSource.queryAggregate", () => {
     expect(url.searchParams.get("aggregate")).toBe("sum");
     expect(url.searchParams.get("value_field")).toBe("amount");
     expect(url.searchParams.get("group_by")).toBe("status");
+    expect(url.searchParams.get("series_field")).toBe("channel");
     expect(url.searchParams.get("limit")).toBe("50");
     expect(url.searchParams.getAll("filter")).toEqual([
       JSON.stringify({ field: "status", operator: "equals", value: "open" }),
@@ -150,6 +179,62 @@ describe("RuntimeDataSource.queryAggregate", () => {
 
     await expect(source.queryAggregate("task", { aggregate: "count" }))
       .rejects.toThrow("nieprawidłowy wynik agregacji");
+  });
+
+  it("exports the same bounded, filtered aggregate with the active role", async () => {
+    let requestedUrl = "";
+    let requestedHeaders: HeadersInit | undefined;
+    let requestedSignal: AbortSignal | null | undefined;
+    const fetcher: typeof fetch = async (input, init) => {
+      requestedUrl = String(input);
+      requestedHeaders = init?.headers;
+      requestedSignal = init?.signal;
+      return new Response(new Blob(["xlsx-bytes"]), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        },
+      });
+    };
+    const source = new RuntimeDataSource({}, () => ({ "X-Preview-Role": "owner" }), fetcher);
+    const controller = new AbortController();
+    const query = {
+      aggregate: "sum" as const,
+      valueField: "amount",
+      groupBy: "status",
+      limit: 100,
+      filters: [
+        { field: "status", operator: "equals" as const, value: "open" },
+        { field: "amount", operator: "gte" as const, value: "15.00" },
+      ],
+    };
+
+    const result = await source.exportAggregateXlsx("task", query, controller.signal);
+    await expect(result.text()).resolves.toBe("xlsx-bytes");
+
+    const url = new URL(requestedUrl, "http://localhost");
+    expect(url.pathname).toBe("/api/runtime/analytics/task/export");
+    expect(url.searchParams.get("aggregate")).toBe("sum");
+    expect(url.searchParams.get("value_field")).toBe("amount");
+    expect(url.searchParams.get("group_by")).toBe("status");
+    expect(url.searchParams.get("limit")).toBe("100");
+    expect(url.searchParams.getAll("filter")).toEqual([
+      JSON.stringify({ field: "status", operator: "equals", value: "open" }),
+      JSON.stringify({ field: "amount", operator: "gte", value: "15.00" }),
+    ]);
+    expect(requestedHeaders).toEqual({ "X-Preview-Role": "owner" });
+    expect(requestedSignal).toBe(controller.signal);
+  });
+
+  it("rejects a successful response that is not an XLSX file", async () => {
+    const fetcher: typeof fetch = async () => new Response("not a workbook", {
+      status: 200,
+      headers: { "Content-Type": "text/html" },
+    });
+    const source = new RuntimeDataSource({}, () => ({}), fetcher);
+
+    await expect(source.exportAggregateXlsx("task", { aggregate: "count", groupBy: "status" }))
+      .rejects.toThrow("nieprawidłowy plik XLSX");
   });
 });
 

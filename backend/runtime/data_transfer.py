@@ -662,3 +662,49 @@ def export_xlsx(records: Iterator[dict[str, Any]], entity: Entity) -> Iterator[b
     finally:
         workbook.close()
         temporary.close()
+
+
+def export_grouped_xlsx(
+    groups: Iterator[Mapping[str, Any]] | list[Mapping[str, Any]],
+    *,
+    group_label: str,
+    aggregate_label: str,
+) -> Iterator[bytes]:
+    """Export bounded aggregate rows, preserving decimal text and safe string cells."""
+    workbook = Workbook(write_only=True)
+    worksheet = workbook.create_sheet(title="Raport")
+
+    headers = [group_label, aggregate_label]
+    header_cells = []
+    for label in headers:
+        cell = WriteOnlyCell(worksheet, value=label)
+        cell.data_type = "s"
+        header_cells.append(cell)
+    worksheet.append(header_cells)
+
+    for group in groups:
+        group_cell = WriteOnlyCell(worksheet, value=str(group.get("key", "")))
+        group_cell.data_type = "s"
+        value = group.get("value")
+        if isinstance(value, str):
+            value_cell = WriteOnlyCell(worksheet, value=value)
+            # Decimal aggregates arrive as strings so spreadsheet precision is preserved.
+            value_cell.data_type = "s"
+        elif isinstance(value, int | float) and not isinstance(value, bool):
+            value_cell = value
+        elif value is None:
+            value_cell = None
+        else:
+            value_cell = WriteOnlyCell(worksheet, value=str(value))
+            value_cell.data_type = "s"
+        worksheet.append([group_cell, value_cell])
+
+    temporary = SpooledTemporaryFile(max_size=1024 * 1024, mode="w+b")
+    try:
+        workbook.save(temporary)
+        temporary.seek(0)
+        while chunk := temporary.read(64 * 1024):
+            yield chunk
+    finally:
+        workbook.close()
+        temporary.close()

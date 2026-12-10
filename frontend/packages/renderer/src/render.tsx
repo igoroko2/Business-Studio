@@ -9,13 +9,14 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 import type { Entity, EntityField, ResponsiveLayout, ViewNode, Workflow, WorkflowOutputValue, WorkflowParameter, WorkflowRecordCollectionValue } from "./blueprint";
-import { aggregate, buildRelationLookupRequests, filterAnalyticsRecords, formatMetricValue, groupAggregate, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, tableFilterConfig, withGlobalDateRange, type Aggregate, type AggregateComparisonQuery, type AggregateComparisonResult, type AggregateQuery, type AggregateResult, type AnalyticsFilter, type DataPage, type DataRecord, type DataSource, type GlobalDateRange, type RecordHistoryPage } from "./data";
+import { aggregate, buildRelationLookupRequests, filterAnalyticsRecords, formatMetricValue, groupAggregate, groupStackedAggregate, hasSupportedGlobalSelectFilterOptions, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, tableFilterConfig, withGlobalDateRange, withGlobalSelectFilter, type Aggregate, type AggregateComparisonQuery, type AggregateComparisonResult, type AggregateQuery, type AggregateResult, type AnalyticsFilter, type DataPage, type DataRecord, type DataSource, type GlobalDateRange, type GlobalSelectFilterDefinition, type MetricFormatOptions, type RecordHistoryPage } from "./data";
 import { initialFormFieldValue, mergeUntouchedFormValues, resolveFormWorkflowDefaults, resolveWorkflowFormInputs, type WorkflowInputBindings } from "./formBindings";
 
 const EMPTY_COLUMNS: string[] = [];
 const EMPTY_RECORDS: DataRecord[] = [];
 const EMPTY_TAGS: string[] = [];
 const EMPTY_ANALYTICS_FILTERS: AnalyticsFilter[] = [];
+const EMPTY_GLOBAL_SELECT_FILTERS: GlobalSelectFilterDefinition[] = [];
 
 export interface RenderContext {
   data: DataSource;
@@ -29,6 +30,10 @@ export interface RenderContext {
   /** One date range shared by analytics components on the current rendered page. */
   globalDateRange?: GlobalDateRange;
   onGlobalDateRangeChange?: (range: GlobalDateRange) => void;
+  /** Enum selectors defined on the current rendered page. */
+  globalSelectFilters?: readonly GlobalSelectFilterDefinition[];
+  globalSelectValues?: Record<string, string>;
+  onGlobalSelectFilterChange?: (selectionKey: string, value: string | undefined) => void;
   /** Tryb edycji: węzły można zaznaczać (Canvas). W aplikacji klienta wyłączony. */
   editing?: boolean;
   /** Runtime udostępnia interakcje i zapis; Canvas pozostaje podglądem projektu. */
@@ -45,11 +50,38 @@ export interface RenderContext {
   onResizeNode?: (nodeId: string, widthPercent: number, minHeight: number) => void;
   onSubmit?: (entity: string, values: Record<string, unknown>) => void | Promise<void>;
   onAction?: (workflowId: string, parameters?: Record<string, unknown>) => void | Promise<void>;
+  /** Runtime may export only the bounded, permission-scoped result already shown in a grouped report. */
+  canExportGroupedReport?: (entity: string) => boolean;
+  onExportGroupedReport?: (report: GroupedReportOutputData) => void;
+  onPrintGroupedReport?: (report: GroupedReportOutputData) => void;
+  onExportGroupedReportXlsx?: (report: GroupedReportActionData) => void | Promise<void>;
+}
+
+export interface GroupedReportOutputData {
+  title: string;
+  groupLabel: string;
+  aggregateLabel: string;
+  groups: AggregateResult["groups"];
+}
+
+export interface GroupedReportActionData extends GroupedReportOutputData {
+  entity: string;
+  query: AggregateQuery;
 }
 
 function prop<T>(node: ViewNode, name: string, fallback: T): T {
   const value = node.props?.[name];
   return (value === undefined ? fallback : value) as T;
+}
+
+function metricFormatOptions(node: ViewNode): MetricFormatOptions {
+  const format = prop<string>(node, "number_format", "number");
+  return {
+    locale: prop<MetricFormatOptions["locale"]>(node, "number_locale", "pl-PL"),
+    ...(format === "currency"
+      ? { currency: prop<MetricFormatOptions["currency"]>(node, "currency_code", "PLN") }
+      : {}),
+  };
 }
 
 function boundedNumber(node: ViewNode, name: string, fallback: number, min: number, max: number): number {
@@ -114,8 +146,12 @@ function renderLeaf(node: ViewNode, ctx: RenderContext): ReactNode {
       return <StatView node={node} ctx={ctx} />;
     case "chart":
       return <ChartView node={node} ctx={ctx} />;
+    case "report":
+      return <ReportView node={node} ctx={ctx} />;
     case "date_filter":
       return <DateRangeFilterView node={node} ctx={ctx} />;
+    case "global_select_filter":
+      return <GlobalSelectFilterView node={node} ctx={ctx} />;
     default:
       return <div data-unknown={node.type}>Nieznany komponent: {node.type}</div>;
   }
@@ -164,6 +200,47 @@ function DateRangeFilterView({ node, ctx }: { node: ViewNode; ctx: RenderContext
       {invalidRange && <small role="alert">Data początkowa nie może być późniejsza niż końcowa.</small>}
       <small>Zakres obejmuje oba dni i działa na wskaźnikach oraz wykresach z przypisanym polem daty.</small>
     </fieldset>
+  );
+}
+
+function GlobalSelectFilterView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactNode {
+  const label = prop(node, "label", "Filtruj");
+  const definition = ctx.globalSelectFilters?.find((item) => item.id === node.id);
+  const entityName = prop<string | undefined>(node, "entity", undefined);
+  const fieldName = prop<string | undefined>(node, "field", undefined);
+  const entity = ctx.entities.find((item) => item.name === entityName);
+  const field = entity?.fields.find((item) => item.name === fieldName);
+  const unsupportedOptions = field?.type === "enum" && !hasSupportedGlobalSelectFilterOptions(field.options);
+  const selectionKey = definition ? globalSelectFilterStateKey(definition) : undefined;
+  const selected = selectionKey ? ctx.globalSelectValues?.[selectionKey] : undefined;
+  const selectedIndex = definition?.options.findIndex((option) => option === selected) ?? -1;
+
+  return (
+    <label className="bs-enum-filter">
+      <span>{label}</span>
+      <select
+        aria-label={label}
+        value={selectedIndex < 0 ? "" : `option:${selectedIndex}`}
+        disabled={!definition}
+        onChange={(event) => {
+          if (!selectionKey || !definition) return;
+          const token = event.currentTarget.value;
+          if (token === "") {
+            ctx.onGlobalSelectFilterChange?.(selectionKey, undefined);
+            return;
+          }
+          const index = Number(token.slice("option:".length));
+          const value = Number.isSafeInteger(index) ? definition.options[index] : undefined;
+          if (value !== undefined) ctx.onGlobalSelectFilterChange?.(selectionKey, value);
+        }}
+      >
+        <option value="">Wszystkie</option>
+        {definition?.options.map((option, index) => <option key={`${index}:${option}`} value={`option:${index}`}>{option}</option>)}
+      </select>
+      {!definition && unsupportedOptions
+        ? <small role="alert">Filtr wymaga od 1 do 100 opcji tekstowych bez spacji brzegowych; każda może mieć do 1000 znaków.</small>
+        : !definition && <small role="status">Wybierz encję i pole typu Wybór w Inspectorze.</small>}
+    </label>
   );
 }
 
@@ -308,6 +385,23 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   const filterValue = prop(node, "filter_value", "");
   const filterInteractive = prop<boolean>(node, "filter_interactive", false);
   const filterRequired = prop<boolean>(node, "filter_required", false);
+  const globalDateField = prop<string | undefined>(node, "global_date_field", undefined);
+  const globalFilterId = prop<string | undefined>(node, "global_filter_id", undefined);
+  const globalSelectDefinitions = ctx.globalSelectFilters ?? EMPTY_GLOBAL_SELECT_FILTERS;
+  const globalSelectDefinition = globalSelectDefinitions.find((item) => item.id === globalFilterId);
+  const globalSelectValue = globalSelectDefinition
+    ? ctx.globalSelectValues?.[globalSelectFilterStateKey(globalSelectDefinition)]
+    : undefined;
+  const globalFilters = useMemo(
+    () => withGlobalSelectFilter(
+      withGlobalDateRange([], globalDateField, ctx.globalDateRange),
+      entity,
+      globalFilterId,
+      globalSelectValue,
+      globalSelectDefinitions,
+    ),
+    [entity, globalDateField, globalFilterId, globalSelectValue, globalSelectDefinitions, ctx.globalDateRange?.start, ctx.globalDateRange?.end],
+  );
   const entityDefinition = ctx.entities.find((item) => item.name === entity);
   const filterFieldDefinition = entityDefinition?.fields.find((field) => field.name === filterField);
   const relationFilterField = filterInteractive && filterFieldDefinition?.type === "relation" && filterFieldDefinition.target
@@ -392,6 +486,7 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
     setServerError(null);
     void queryPage(entity, {
       columns,
+      analyticsFilters: globalFilters,
       filterField,
       ...activeFilter,
       sortField,
@@ -417,6 +512,7 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
     queryPage,
     entity,
     columns,
+    globalFilters,
     filterField,
     requiredFilterMissing,
     activeFilter.filterOperator,
@@ -429,7 +525,7 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
     pageSize,
   ]);
 
-  const filtered = queryPage || requiredFilterMissing ? [] : queryTableRecords(sourceRecords, {
+  const filtered = queryPage || requiredFilterMissing ? [] : queryTableRecords(filterAnalyticsRecords(sourceRecords, globalFilters), {
     columns,
     filterField,
     ...activeFilter,
@@ -1449,18 +1545,31 @@ function useRuntimeComparison(
 
 function StatView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactNode {
   const entity = prop(node, "entity", "");
+  const valueFormat = metricFormatOptions(node);
   const valueSource = prop<string>(node, "value_source", "aggregate");
   const kind = prop<Aggregate>(node, "aggregate", "count");
   const valueField = prop<string | undefined>(node, "value_field", undefined);
   const filters = prop<AnalyticsFilter[]>(node, "analytics_filters", EMPTY_ANALYTICS_FILTERS);
   const globalDateField = prop<string | undefined>(node, "global_date_field", undefined);
+  const globalFilterId = prop<string | undefined>(node, "global_filter_id", undefined);
+  const globalSelectDefinitions = ctx.globalSelectFilters ?? EMPTY_GLOBAL_SELECT_FILTERS;
+  const globalSelectDefinition = globalSelectDefinitions.find((item) => item.id === globalFilterId);
+  const globalSelectValue = globalSelectDefinition
+    ? ctx.globalSelectValues?.[globalSelectFilterStateKey(globalSelectDefinition)]
+    : undefined;
   const effectiveFilters = useMemo(
-    () => withGlobalDateRange(
-      filters,
-      valueSource === "workflow_output" ? undefined : globalDateField,
-      ctx.globalDateRange,
+    () => withGlobalSelectFilter(
+      withGlobalDateRange(
+        filters,
+        valueSource === "workflow_output" ? undefined : globalDateField,
+        ctx.globalDateRange,
+      ),
+      entity,
+      globalFilterId,
+      valueSource === "workflow_output" ? undefined : globalSelectValue,
+      globalSelectDefinitions,
     ),
-    [filters, globalDateField, valueSource, ctx.globalDateRange?.start, ctx.globalDateRange?.end],
+    [filters, entity, globalDateField, globalFilterId, globalSelectValue, globalSelectDefinitions, valueSource, ctx.globalDateRange?.start, ctx.globalDateRange?.end],
   );
   const comparisonEnabled = prop<boolean>(node, "comparison_enabled", false);
   const comparisonDateField = prop(node, "comparison_date_field", "");
@@ -1492,7 +1601,7 @@ function StatView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
       ? ctx.workflowOutputs?.[workflowId]?.[outputName]
       : undefined;
     const value = typeof output === "number" && Number.isFinite(output)
-      ? (Number.isInteger(output) ? String(output) : output.toFixed(2))
+      ? formatMetricValue(output, { ...valueFormat, fixedFractionForNonInteger: true })
       : "—";
     return (
       <div className="bs-stat">
@@ -1503,16 +1612,16 @@ function StatView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
   }
   if (ctx.mode === "runtime" && comparisonEnabled) {
     const result = comparison?.status === "loaded" ? comparison.result : undefined;
-    const value = result ? formatMetricValue(result.current, { fixedFractionForNonInteger: true }) : "—";
+    const value = result ? formatMetricValue(result.current, { ...valueFormat, fixedFractionForNonInteger: true }) : "—";
     const status = comparison?.status === "error"
       ? comparison.message
       : comparison?.status === "loaded"
         ? undefined
         : ctx.data.queryComparison ? "Ładowanie porównania okresów…" : "Runtime nie obsługuje porównania okresów.";
-    const changeText = result ? formatMetricValue(result.change, { fixedFractionForNonInteger: true }) : "";
+    const changeText = result ? formatMetricValue(result.change, { ...valueFormat, fixedFractionForNonInteger: true }) : "";
     const percentText = result?.change_percent === null || !result
       ? undefined
-      : formatMetricValue(result.change_percent, { minimumFractionDigits: 2 });
+      : formatMetricValue(result.change_percent, { ...valueFormat, currency: undefined, minimumFractionDigits: 2 });
     const changeIsNegative = result ? String(result.change).trim().startsWith("-") : false;
     const changeIsZero = result ? /^-?0+(?:\.0+)?$/.test(String(result.change).trim()) : false;
     const trend = changeIsZero ? "flat" : changeIsNegative ? "down" : "up";
@@ -1528,13 +1637,13 @@ function StatView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
               : `${percentText}% vs poprzednie ${comparisonWindowDays} dni`}</span>
           </div>
         )}
-        {result && <small className="bs-stat-previous">Poprzedni okres: {formatMetricValue(result.previous, { fixedFractionForNonInteger: true })}</small>}
+        {result && <small className="bs-stat-previous">Poprzedni okres: {formatMetricValue(result.previous, { ...valueFormat, fixedFractionForNonInteger: true })}</small>}
         {status && <small role={comparison?.status === "error" ? "alert" : "status"}>{status}</small>}
       </div>
     );
   }
   if (ctx.mode === "runtime" && ctx.data.queryAggregate) {
-    const value = remote?.status === "loaded" ? formatMetricValue(remote.result.value, { fixedFractionForNonInteger: true }) : "—";
+    const value = remote?.status === "loaded" ? formatMetricValue(remote.result.value, { ...valueFormat, fixedFractionForNonInteger: true }) : "—";
     const status = remote?.status === "error"
       ? remote.message
       : remote?.status === "loaded"
@@ -1551,14 +1660,14 @@ function StatView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
   const value = aggregate(filterAnalyticsRecords(ctx.data.list(entity), effectiveFilters), kind, valueField);
   return (
     <div className="bs-stat">
-      <div className="bs-stat-value">{formatMetricValue(value, { fixedFractionForNonInteger: true })}</div>
+      <div className="bs-stat-value">{formatMetricValue(value, { ...valueFormat, fixedFractionForNonInteger: true })}</div>
       <div className="bs-stat-label">{prop(node, "label", entityLabel(ctx, entity))}</div>
     </div>
   );
 }
 
-type ChartKind = "bar" | "line" | "pie";
-type ChartGroup = { key: string; value: number; displayValue?: number | string };
+type ChartKind = "bar" | "line" | "area" | "pie" | "donut" | "progress" | "stacked";
+type ChartGroup = { key: string; value: number; displayValue?: number | string; series_key?: string };
 
 const PIE_CHART_COLORS = [
   "var(--app-primary, #4f46e5)",
@@ -1575,15 +1684,19 @@ function chartColor(index: number): string {
   return PIE_CHART_COLORS[index % PIE_CHART_COLORS.length] ?? "var(--app-primary, #4f46e5)";
 }
 
-function formatChartValue(value: number | string): string {
-  return formatMetricValue(value, { fixedFractionForNonInteger: false });
+function formatChartValue(value: number | string, options: MetricFormatOptions): string {
+  return formatMetricValue(value, {
+    ...options,
+    minimumFractionDigits: options.currency ? 2 : options.minimumFractionDigits,
+    fixedFractionForNonInteger: false,
+  });
 }
 
 function ChartEmptyState({ children }: { children: string }): ReactNode {
   return <p className="bs-chart-empty">{children}</p>;
 }
 
-function BarChart({ groups }: { groups: ChartGroup[] }): ReactNode {
+function BarChart({ groups, formatOptions }: { groups: ChartGroup[]; formatOptions: MetricFormatOptions }): ReactNode {
   const minimum = Math.min(0, ...groups.map((group) => group.value));
   const maximum = Math.max(0, ...groups.map((group) => group.value));
   const range = maximum - minimum || 1;
@@ -1602,7 +1715,7 @@ function BarChart({ groups }: { groups: ChartGroup[] }): ReactNode {
               <span className="bs-chart-zero" style={{ left: `${zeroPosition}%` }} />
               <span className="bs-chart-bar" style={{ left: `${left}%`, width: `${width}%` }} />
             </span>
-            <span className="bs-chart-value">{formatChartValue(group.displayValue ?? group.value)}</span>
+            <span className="bs-chart-value">{formatChartValue(group.displayValue ?? group.value, formatOptions)}</span>
           </div>
         );
       })}
@@ -1610,7 +1723,96 @@ function BarChart({ groups }: { groups: ChartGroup[] }): ReactNode {
   );
 }
 
-function LineChart({ groups }: { groups: ChartGroup[] }): ReactNode {
+function ProgressChart({ groups, target, formatOptions }: { groups: ChartGroup[]; target: number; formatOptions: MetricFormatOptions }): ReactNode {
+  return (
+    <div className="bs-chart-progress">
+      {groups.map((group) => {
+        const percentage = (group.value / target) * 100;
+        const boundedPercentage = Math.min(100, Math.max(0, percentage));
+        const percentLabel = Number.isFinite(percentage)
+          ? new Intl.NumberFormat(formatOptions.locale ?? "pl-PL", {
+              style: "percent",
+              maximumFractionDigits: 1,
+            }).format(percentage / 100)
+          : "powyżej 100%";
+        const formattedValue = formatChartValue(group.displayValue ?? group.value, formatOptions);
+        const formattedTarget = formatChartValue(target, formatOptions);
+        return (
+          <div key={group.key} className="bs-chart-progress-item">
+            <div className="bs-chart-progress-heading">
+              <span className="bs-chart-key" title={group.key}>{group.key}</span>
+              <span className="bs-chart-progress-value">{formattedValue} / {formattedTarget} · {percentLabel}</span>
+            </div>
+            <div
+              className="bs-chart-progress-track"
+              role="progressbar"
+              aria-label={`${group.key}: postęp`}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={boundedPercentage}
+              aria-valuetext={`${percentLabel}; ${formattedValue} z ${formattedTarget}`}
+            >
+              <span className="bs-chart-progress-fill" style={{ width: `${boundedPercentage}%` }} />
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function StackedChart({ groups, formatOptions }: { groups: ChartGroup[]; formatOptions: MetricFormatOptions }): ReactNode {
+  const categories = new Map<string, ChartGroup[]>();
+  const series = new Set<string>();
+  for (const group of groups) {
+    const seriesKey = group.series_key ?? "—";
+    series.add(seriesKey);
+    const entries = categories.get(group.key) ?? [];
+    entries.push({ ...group, series_key: seriesKey });
+    categories.set(group.key, entries);
+  }
+  const seriesKeys = [...series];
+  const maximum = Math.max(0, ...[...categories.values()].map((entries) =>
+    entries.reduce((sum, item) => sum + Math.max(0, item.value), 0),
+  ));
+
+  return (
+    <div className="bs-chart-stacked">
+      <div className="bs-chart-bars">
+        {[...categories.entries()].map(([key, entries]) => (
+          <div key={key} className="bs-chart-stacked-row">
+            <span className="bs-chart-key" title={key}>{key}</span>
+            <span className="bs-chart-stacked-track" role="img" aria-label={`${key}: ${entries.length} skumulowanych serii`}>
+              {entries.map((entry) => {
+                const index = seriesKeys.indexOf(entry.series_key ?? "—");
+                const width = maximum > 0 ? Math.max(0, entry.value) / maximum * 100 : 0;
+                return (
+                  <span
+                    key={`${key}:${entry.series_key}`}
+                    className="bs-chart-stacked-segment"
+                    style={{ width: `${width}%`, backgroundColor: chartColor(index) }}
+                    title={`${entry.series_key}: ${formatChartValue(entry.displayValue ?? entry.value, formatOptions)}`}
+                    aria-hidden="true"
+                  />
+                );
+              })}
+            </span>
+          </div>
+        ))}
+      </div>
+      <ul className="bs-chart-legend" aria-label="Serie wykresu">
+        {seriesKeys.map((seriesKey, index) => (
+          <li key={seriesKey} className="bs-chart-legend-item bs-chart-stacked-legend-item">
+            <span className="bs-chart-legend-swatch" style={{ backgroundColor: chartColor(index) }} aria-hidden="true" />
+            <span className="bs-chart-key" title={seriesKey}>{seriesKey}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function LineChart({ groups, formatOptions, area = false }: { groups: ChartGroup[]; formatOptions: MetricFormatOptions; area?: boolean }): ReactNode {
   const width = 640;
   const height = 260;
   const left = 54;
@@ -1620,29 +1822,34 @@ function LineChart({ groups }: { groups: ChartGroup[] }): ReactNode {
   const minimum = Math.min(0, ...groups.map((group) => group.value));
   const maximum = Math.max(0, ...groups.map((group) => group.value));
   const range = maximum - minimum || 1;
+  const zeroY = top + (maximum / range) * (bottom - top);
   const points = groups.map((group, index) => ({
     ...group,
     x: groups.length === 1 ? (left + right) / 2 : left + (index / (groups.length - 1)) * (right - left),
     y: top + ((maximum - group.value) / range) * (bottom - top),
   }));
   const labelStep = Math.max(1, Math.ceil(groups.length / 6));
+  const areaPath = points.length > 0
+    ? `M ${points[0]!.x} ${zeroY} L ${points.map((point) => `${point.x} ${point.y}`).join(" L ")} L ${points[points.length - 1]!.x} ${zeroY} Z`
+    : "";
 
   return (
-    <svg className="bs-chart-svg bs-chart-line-svg" viewBox={`0 0 ${width} ${height}`} role="presentation" aria-hidden="true">
+    <svg className={`bs-chart-svg bs-chart-line-svg${area ? " bs-chart-area-svg" : ""}`} viewBox={`0 0 ${width} ${height}`} role="presentation" aria-hidden="true">
       {[0, 1, 2, 3, 4].map((tick) => {
         const y = top + (tick / 4) * (bottom - top);
         const value = maximum - (tick / 4) * range;
         return (
           <g key={tick} className="bs-chart-gridline">
             <line x1={left} x2={right} y1={y} y2={y} />
-            <text x={left - 8} y={y + 4} textAnchor="end">{formatChartValue(value)}</text>
+            <text x={left - 8} y={y + 4} textAnchor="end">{formatChartValue(value, { ...formatOptions, currency: undefined })}</text>
           </g>
         );
       })}
+      {area && <path className="bs-chart-area-fill" d={areaPath} />}
       <polyline className="bs-chart-line" points={points.map((point) => `${point.x},${point.y}`).join(" ")} />
       {points.map((point) => (
         <circle key={point.key} className="bs-chart-point" cx={point.x} cy={point.y} r="4">
-          <title>{`${point.key}: ${formatChartValue(point.displayValue ?? point.value)}`}</title>
+          <title>{`${point.key}: ${formatChartValue(point.displayValue ?? point.value, formatOptions)}`}</title>
         </circle>
       ))}
       {points.map((point, index) => (
@@ -1671,23 +1878,43 @@ function pieSlicePath(start: number, end: number): string {
   return `M 120 120 L ${startPoint.x} ${startPoint.y} A 96 96 0 ${largeArc} 1 ${endPoint.x} ${endPoint.y} Z`;
 }
 
-function PieChart({ groups }: { groups: ChartGroup[] }): ReactNode {
+function donutSlicePath(start: number, end: number): string {
+  const outerStart = polarPoint(start, 96);
+  const innerStart = polarPoint(start, 52);
+  if (end - start >= Math.PI * 2 - 0.000001) {
+    const outerMiddle = polarPoint(start + Math.PI, 96);
+    const innerMiddle = polarPoint(start + Math.PI, 52);
+    return `M ${outerStart.x} ${outerStart.y} A 96 96 0 1 1 ${outerMiddle.x} ${outerMiddle.y} A 96 96 0 1 1 ${outerStart.x} ${outerStart.y} L ${innerStart.x} ${innerStart.y} A 52 52 0 1 0 ${innerMiddle.x} ${innerMiddle.y} A 52 52 0 1 0 ${innerStart.x} ${innerStart.y} Z`;
+  }
+  const outerEnd = polarPoint(end, 96);
+  const innerEnd = polarPoint(end, 52);
+  const largeArc = end - start > Math.PI ? 1 : 0;
+  return `M ${outerStart.x} ${outerStart.y} A 96 96 0 ${largeArc} 1 ${outerEnd.x} ${outerEnd.y} L ${innerEnd.x} ${innerEnd.y} A 52 52 0 ${largeArc} 0 ${innerStart.x} ${innerStart.y} Z`;
+}
+
+function PieChart({ groups, formatOptions, donut = false }: { groups: ChartGroup[]; formatOptions: MetricFormatOptions; donut?: boolean }): ReactNode {
   const slices = groups.filter((group) => group.value > 0);
   const total = slices.reduce((sum, group) => sum + group.value, 0);
   let angle = -Math.PI / 2;
 
   return (
     <div className="bs-chart-pie-layout">
-      <svg className="bs-chart-svg bs-chart-pie-svg" viewBox="0 0 240 240" role="presentation" aria-hidden="true">
+      <svg className={`bs-chart-svg bs-chart-pie-svg${donut ? " bs-chart-donut-svg" : ""}`} viewBox="0 0 240 240" role="presentation" aria-hidden="true">
         {slices.map((group, index) => {
           const start = angle;
           angle += (group.value / total) * Math.PI * 2;
           return (
-            <path key={group.key} className="bs-chart-pie-slice" d={pieSlicePath(start, angle)} fill={chartColor(index)}>
-              <title>{`${group.key}: ${formatChartValue(group.displayValue ?? group.value)}`}</title>
+            <path key={group.key} className="bs-chart-pie-slice" d={donut ? donutSlicePath(start, angle) : pieSlicePath(start, angle)} fill={chartColor(index)} fillRule="evenodd">
+              <title>{`${group.key}: ${formatChartValue(group.displayValue ?? group.value, formatOptions)}`}</title>
             </path>
           );
         })}
+        {donut && (
+          <>
+            <text className="bs-chart-donut-total" x="120" y="116" textAnchor="middle">{formatChartValue(total, formatOptions)}</text>
+            <text className="bs-chart-donut-caption" x="120" y="136" textAnchor="middle">Razem</text>
+          </>
+        )}
       </svg>
       <ul className="bs-chart-legend">
         {groups.map((group) => {
@@ -1696,7 +1923,7 @@ function PieChart({ groups }: { groups: ChartGroup[] }): ReactNode {
             <li key={group.key} className="bs-chart-legend-item">
               <span className="bs-chart-legend-swatch" style={{ backgroundColor: colorIndex < 0 ? "transparent" : chartColor(colorIndex) }} aria-hidden="true" />
               <span className="bs-chart-key" title={group.key}>{group.key}</span>
-              <span className="bs-chart-value">{formatChartValue(group.displayValue ?? group.value)}</span>
+              <span className="bs-chart-value">{formatChartValue(group.displayValue ?? group.value, formatOptions)}</span>
             </li>
           );
         })}
@@ -1707,18 +1934,31 @@ function PieChart({ groups }: { groups: ChartGroup[] }): ReactNode {
 
 function ChartView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactNode {
   const entity = prop(node, "entity", "");
+  const formatOptions = metricFormatOptions(node);
   const workflowOutputSource = prop<string>(node, "data_source", "entity") === "workflow_output";
   const workflowId = node.props?.workflow_id;
   const workflowOutputName = node.props?.workflow_output;
   const filters = prop<AnalyticsFilter[]>(node, "analytics_filters", EMPTY_ANALYTICS_FILTERS);
   const globalDateField = prop<string | undefined>(node, "global_date_field", undefined);
+  const globalFilterId = prop<string | undefined>(node, "global_filter_id", undefined);
+  const globalSelectDefinitions = ctx.globalSelectFilters ?? EMPTY_GLOBAL_SELECT_FILTERS;
+  const globalSelectDefinition = globalSelectDefinitions.find((item) => item.id === globalFilterId);
+  const globalSelectValue = globalSelectDefinition
+    ? ctx.globalSelectValues?.[globalSelectFilterStateKey(globalSelectDefinition)]
+    : undefined;
   const effectiveFilters = useMemo(
-    () => withGlobalDateRange(
-      filters,
-      workflowOutputSource ? undefined : globalDateField,
-      ctx.globalDateRange,
+    () => withGlobalSelectFilter(
+      withGlobalDateRange(
+        filters,
+        workflowOutputSource ? undefined : globalDateField,
+        ctx.globalDateRange,
+      ),
+      entity,
+      globalFilterId,
+      workflowOutputSource ? undefined : globalSelectValue,
+      globalSelectDefinitions,
     ),
-    [filters, globalDateField, workflowOutputSource, ctx.globalDateRange?.start, ctx.globalDateRange?.end],
+    [filters, entity, globalDateField, globalFilterId, globalSelectValue, globalSelectDefinitions, workflowOutputSource, ctx.globalDateRange?.start, ctx.globalDateRange?.end],
   );
   const workflowValue = typeof workflowId === "string" && typeof workflowOutputName === "string"
     ? ctx.workflowOutputs?.[workflowId]?.[workflowOutputName]
@@ -1728,47 +1968,191 @@ function ChartView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
     ? (workflowCollection?.records as DataRecord[] | undefined) ?? EMPTY_RECORDS
     : filterAnalyticsRecords(ctx.data.list(entity), effectiveFilters);
   const groupBy = prop(node, "group_by", "");
+  const configuredKind = prop<string>(node, "kind", "bar");
+  const seriesField = prop<string | undefined>(node, "series_field", undefined);
   const valueField = prop<string | undefined>(node, "value_field", undefined);
   const aggregateKind = prop<Aggregate>(node, "aggregate", valueField ? "sum" : "count");
   const remote = useRuntimeAggregate(
     ctx,
     entity,
-    { aggregate: aggregateKind, valueField, groupBy, limit: 50, filters: effectiveFilters },
-    !workflowOutputSource && Boolean(groupBy),
+    { aggregate: aggregateKind, valueField, groupBy, seriesField: configuredKind === "stacked" ? seriesField : undefined, limit: 50, filters: effectiveFilters },
+    !workflowOutputSource && Boolean(groupBy) && (configuredKind !== "stacked" || Boolean(seriesField)),
   );
   const serverBacked = ctx.mode === "runtime" && !workflowOutputSource &&
-    Boolean(entity && groupBy && ctx.data.queryAggregate);
-  const configuredKind = prop<string>(node, "kind", "bar");
-  const kind: ChartKind = configuredKind === "line" || configuredKind === "pie" ? configuredKind : "bar";
+    Boolean(entity && groupBy && ctx.data.queryAggregate && (configuredKind !== "stacked" || seriesField));
+  const chartKinds: ChartKind[] = ["bar", "line", "area", "pie", "donut", "progress", "stacked"];
+  const kind: ChartKind = chartKinds.includes(configuredKind as ChartKind) ? configuredKind as ChartKind : "bar";
+  const targetValue = prop<number>(node, "target_value", 100);
   const groups: ChartGroup[] = serverBacked
     ? remote?.status === "loaded"
-      ? remote.result.groups.map((group) => ({ key: group.key, value: Number(group.value), displayValue: group.value }))
+      ? remote.result.groups.map((group) => ({ key: group.key, value: Number(group.value), displayValue: group.value, series_key: group.series_key }))
           .filter((group) => Number.isFinite(group.value))
       : []
-    : groupBy ? groupAggregate(sourceRecords, groupBy, aggregateKind, valueField) : [];
-  const label = kind === "line" ? "liniowy" : kind === "pie" ? "kołowy" : "słupkowy";
-  const hasNegativePieValue = kind === "pie" && groups.some((group) => group.value < 0);
+    : groupBy ? kind === "stacked" && seriesField
+      ? groupStackedAggregate(sourceRecords, groupBy, seriesField, aggregateKind, valueField)
+      : groupAggregate(sourceRecords, groupBy, aggregateKind, valueField)
+    : [];
+  const label = { bar: "słupkowy", line: "liniowy", area: "obszarowy", pie: "kołowy", donut: "pierścieniowy", progress: "postępu", stacked: "słupkowy skumulowany" }[kind];
+  const hasNegativePieValue = (kind === "pie" || kind === "donut" || kind === "progress") && groups.some((group) => group.value < 0);
+  const hasNegativeStackedValue = kind === "stacked" && groups.some((group) => group.value < 0);
   const hasPositivePieValue = groups.some((group) => group.value > 0);
   let emptyMessage = "";
   if (serverBacked && remote?.status === "error") emptyMessage = remote.message;
   else if (serverBacked && remote?.status !== "loaded") emptyMessage = "Ładowanie wykresu…";
   else if (workflowOutputSource && !workflowCollection) emptyMessage = "Dane pojawią się po ręcznym uruchomieniu workflow.";
+  else if (kind === "progress" && (!Number.isFinite(targetValue) || targetValue <= 0)) emptyMessage = "Wskaż dodatnią wartość docelową w Inspectorze.";
+  else if (kind === "stacked" && !seriesField) emptyMessage = "Wskaż pole podziału serii w Inspectorze.";
   else if (!groupBy || groups.length === 0) emptyMessage = workflowOutputSource && workflowCollection?.records.length === 0
     ? "Workflow nie zwrócił rekordów."
     : "Brak danych do wyświetlenia.";
-  else if (hasNegativePieValue) emptyMessage = "Wykres kołowy wymaga wartości nieujemnych; wybierz wykres słupkowy lub liniowy dla danych ujemnych.";
-  else if (kind === "pie" && !hasPositivePieValue) emptyMessage = "Brak dodatnich wartości do wyświetlenia.";
+  else if (hasNegativePieValue) emptyMessage = kind === "progress"
+    ? "Wykres postępu wymaga wartości nieujemnych. Sprawdź agregację lub wybierz inny rodzaj wykresu."
+    : `Wykres ${kind === "donut" ? "pierścieniowy" : "kołowy"} wymaga wartości nieujemnych; wybierz wykres słupkowy, liniowy lub obszarowy dla danych ujemnych.`;
+  else if ((kind === "pie" || kind === "donut") && !hasPositivePieValue) emptyMessage = "Brak dodatnich wartości do wyświetlenia.";
+  else if (hasNegativeStackedValue) emptyMessage = "Wykres skumulowany wymaga nieujemnych wartości. Wybierz inny rodzaj wykresu dla danych ujemnych.";
 
   return (
     <div className={`bs-chart bs-chart-${kind}`} data-chart-kind={kind}>
-      {emptyMessage ? <ChartEmptyState>{emptyMessage}</ChartEmptyState> : kind === "line" ? <LineChart groups={groups} /> : kind === "pie" ? <PieChart groups={groups} /> : <BarChart groups={groups} />}
+      {emptyMessage ? <ChartEmptyState>{emptyMessage}</ChartEmptyState> : kind === "line" || kind === "area" ? <LineChart groups={groups} formatOptions={formatOptions} area={kind === "area"} /> : kind === "pie" || kind === "donut" ? <PieChart groups={groups} formatOptions={formatOptions} donut={kind === "donut"} /> : kind === "progress" ? <ProgressChart groups={groups} target={targetValue} formatOptions={formatOptions} /> : kind === "stacked" ? <StackedChart groups={groups} formatOptions={formatOptions} /> : <BarChart groups={groups} formatOptions={formatOptions} />}
       {(workflowCollection?.truncated || (serverBacked && remote?.status === "loaded" && remote.result.truncated)) && (
         <small role="status">Wyniki ograniczono do limitu grup wykresu.</small>
       )}
       <ul className="bs-chart-sr-only" aria-label={`Dane wykresu ${label}`}>
-        {groups.map((group) => <li key={group.key}>{`${group.key}: ${formatChartValue(group.displayValue ?? group.value)}`}</li>)}
+        {groups.map((group) => <li key={`${group.key}:${group.series_key ?? ""}`}>{`${group.key}${group.series_key ? ` — ${group.series_key}` : ""}: ${formatChartValue(group.displayValue ?? group.value, formatOptions)}`}</li>)}
       </ul>
     </div>
+  );
+}
+
+const REPORT_AGGREGATE_LABELS: Record<Aggregate, string> = {
+  count: "Liczba rekordów",
+  sum: "Suma",
+  avg: "Średnia",
+  min: "Minimum",
+  max: "Maksimum",
+};
+
+function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactNode {
+  const entity = prop(node, "entity", "");
+  const valueFormat = metricFormatOptions(node);
+  const groupBy = prop(node, "group_by", "");
+  const aggregateKind = prop<Aggregate>(node, "aggregate", "count");
+  const valueField = prop<string | undefined>(node, "value_field", undefined);
+  const title = prop(node, "title", "Raport").trim();
+  const filters = prop<AnalyticsFilter[]>(node, "analytics_filters", EMPTY_ANALYTICS_FILTERS);
+  const globalDateField = prop<string | undefined>(node, "global_date_field", undefined);
+  const globalFilterId = prop<string | undefined>(node, "global_filter_id", undefined);
+  const globalSelectDefinitions = ctx.globalSelectFilters ?? EMPTY_GLOBAL_SELECT_FILTERS;
+  const globalSelectDefinition = globalSelectDefinitions.find((item) => item.id === globalFilterId);
+  const globalSelectValue = globalSelectDefinition
+    ? ctx.globalSelectValues?.[globalSelectFilterStateKey(globalSelectDefinition)]
+    : undefined;
+  const effectiveFilters = useMemo(
+    () => withGlobalSelectFilter(
+      withGlobalDateRange(filters, globalDateField, ctx.globalDateRange),
+      entity,
+      globalFilterId,
+      globalSelectValue,
+      globalSelectDefinitions,
+    ),
+    [filters, entity, globalDateField, globalFilterId, globalSelectValue, globalSelectDefinitions, ctx.globalDateRange?.start, ctx.globalDateRange?.end],
+  );
+  const remote = useRuntimeAggregate(
+    ctx,
+    entity,
+    { aggregate: aggregateKind, valueField, groupBy, limit: 100, filters: effectiveFilters },
+    Boolean(groupBy),
+  );
+  const serverBacked = ctx.mode === "runtime" && Boolean(entity && groupBy && ctx.data.queryAggregate);
+  const localGroups = groupBy
+    ? groupAggregate(filterAnalyticsRecords(ctx.data.list(entity), effectiveFilters), groupBy, aggregateKind, valueField)
+      .sort((left, right) => left.key.localeCompare(right.key, "pl-PL"))
+    : [];
+  const groups = serverBacked
+    ? remote?.status === "loaded" ? remote.result.groups : []
+    : localGroups.slice(0, 100);
+  const truncated = serverBacked
+    ? remote?.status === "loaded" && remote.result.truncated
+    : localGroups.length > 100;
+  const canExport = serverBacked && remote?.status === "loaded" && groups.length > 0 &&
+    Boolean(
+      (ctx.onExportGroupedReport || ctx.onPrintGroupedReport || ctx.onExportGroupedReportXlsx) &&
+      ctx.canExportGroupedReport?.(entity),
+    );
+  const reportOutput: GroupedReportOutputData = {
+    title: title || "Raport grupowany",
+    groupLabel: fieldLabel(ctx, entity, groupBy),
+    aggregateLabel: REPORT_AGGREGATE_LABELS[aggregateKind],
+    groups,
+  };
+  const reportAction: GroupedReportActionData = {
+    ...reportOutput,
+    entity,
+    query: { aggregate: aggregateKind, valueField, groupBy, limit: 100, filters: effectiveFilters },
+  };
+  let message = "";
+  if (!entity) message = "Wskaż encję w ustawieniach raportu.";
+  else if (!groupBy) message = "Wybierz pole, według którego raport ma grupować dane.";
+  else if (serverBacked && remote?.status === "error") message = remote.message;
+  else if (serverBacked && remote?.status !== "loaded") message = "Ładowanie raportu…";
+  else if (groups.length === 0) message = "Brak danych dla wybranych filtrów.";
+
+  return (
+    <section className="bs-report" aria-label={title || "Raport grupowany"} aria-busy={serverBacked && remote?.status === "loading"}>
+      {title && <h3>{title}</h3>}
+      {message
+        ? <p className={serverBacked && remote?.status === "error" ? "bs-error" : "bs-chart-empty"} role={serverBacked && remote?.status === "error" ? "alert" : "status"}>{message}</p>
+        : <div className="bs-table-wrap">
+            {canExport && (
+              <div className="bs-report-actions">
+                {ctx.onExportGroupedReport && (
+                  <button
+                    type="button"
+                    aria-label={`Pobierz raport ${title || "grupowany"} jako CSV`}
+                    onClick={() => ctx.onExportGroupedReport?.(reportOutput)}
+                  >Pobierz CSV</button>
+                )}
+                {ctx.onExportGroupedReportXlsx && (
+                  <button
+                    type="button"
+                    aria-label={`Pobierz raport ${title || "grupowany"} jako XLSX`}
+                    onClick={() => void ctx.onExportGroupedReportXlsx?.(reportAction)}
+                  >Pobierz XLSX</button>
+                )}
+                {ctx.onPrintGroupedReport && (
+                  <button
+                    type="button"
+                    aria-label={`Drukuj raport ${title || "grupowany"} lub zapisz go jako PDF`}
+                    onClick={() => ctx.onPrintGroupedReport?.(reportOutput)}
+                  >Drukuj / Zapisz jako PDF</button>
+                )}
+              </div>
+            )}
+            <table className="bs-table bs-report-table">
+              <caption className="bs-report-caption">{title || "Raport grupowany"}</caption>
+              <thead>
+                <tr>
+                  <th scope="col">{fieldLabel(ctx, entity, groupBy)}</th>
+                  <th scope="col" className="bs-report-value-heading">{REPORT_AGGREGATE_LABELS[aggregateKind]}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {groups.map((group) => (
+                  <tr key={group.key}>
+                    <th scope="row" className="bs-report-group" title={group.key}>{group.key}</th>
+                    <td className="bs-report-value">{formatMetricValue(group.value, {
+                      ...valueFormat,
+                      minimumFractionDigits: valueFormat.currency ? 2 : undefined,
+                      fixedFractionForNonInteger: false,
+                    })}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="bs-table-summary" role="status">{groups.length} {groups.length === 1 ? "grupa" : "grup"}</p>
+            {truncated && <small role="status">Raport pokazuje pierwsze 100 grup. Zawęź filtry, aby zobaczyć mniej grup naraz.</small>}
+          </div>}
+    </section>
   );
 }
 
@@ -2016,6 +2400,11 @@ export function RenderView({ root, ctx, scopeKey }: { root: ViewNode; ctx: Rende
 function RenderViewPage({ root, ctx }: { root: ViewNode; ctx: RenderContext }): ReactNode {
   const [formValues, setFormValues] = useState<Record<string, Record<string, unknown>>>({});
   const [globalDateRange, setGlobalDateRange] = useState<GlobalDateRange>(EMPTY_GLOBAL_DATE_RANGE);
+  const [globalSelectValues, setGlobalSelectValues] = useState<Record<string, string>>({});
+  const globalSelectFilters = useMemo(
+    () => collectGlobalSelectFilters(root, ctx.entities),
+    [root, ctx.entities],
+  );
   const hasGlobalDateFilter = nodeTreeContainsType(root, "date_filter");
   const onFormValuesChange = useCallback((formId: string, values: Record<string, unknown>) => {
     setFormValues((current) => {
@@ -2028,16 +2417,73 @@ function RenderViewPage({ root, ctx }: { root: ViewNode; ctx: RenderContext }): 
   useEffect(() => {
     if (!hasGlobalDateFilter) setGlobalDateRange(EMPTY_GLOBAL_DATE_RANGE);
   }, [hasGlobalDateFilter]);
+  useEffect(() => {
+    const activeDefinitions = new Map(
+      globalSelectFilters.map((definition) => [globalSelectFilterStateKey(definition), definition]),
+    );
+    setGlobalSelectValues((current) => {
+      let changed = false;
+      const next: Record<string, string> = {};
+      for (const [key, value] of Object.entries(current)) {
+        const definition = activeDefinitions.get(key);
+        if (definition && definition.options.includes(value)) next[key] = value;
+        else changed = true;
+      }
+      return changed ? next : current;
+    });
+  }, [globalSelectFilters]);
   const onGlobalDateRangeChange = useCallback((range: GlobalDateRange) => {
     setGlobalDateRange((current) => current.start === range.start && current.end === range.end ? current : range);
   }, []);
+  const onGlobalSelectFilterChange = useCallback((selectionKey: string, value: string | undefined) => {
+    setGlobalSelectValues((current) => {
+      if (value === undefined) {
+        if (!(selectionKey in current)) return current;
+        const next = { ...current };
+        delete next[selectionKey];
+        return next;
+      }
+      return current[selectionKey] === value ? current : { ...current, [selectionKey]: value };
+    });
+  }, []);
   const pageContext = useMemo(
-    () => ({ ...ctx, formValues, onFormValuesChange, globalDateRange, onGlobalDateRangeChange }),
-    [ctx, formValues, onFormValuesChange, globalDateRange, onGlobalDateRangeChange],
+    () => ({
+      ...ctx,
+      formValues,
+      onFormValuesChange,
+      globalDateRange,
+      onGlobalDateRangeChange,
+      globalSelectFilters,
+      globalSelectValues,
+      onGlobalSelectFilterChange,
+    }),
+    [ctx, formValues, onFormValuesChange, globalDateRange, onGlobalDateRangeChange, globalSelectFilters, globalSelectValues, onGlobalSelectFilterChange],
   );
   return <RenderNode node={root} ctx={pageContext} />;
 }
 
 function nodeTreeContainsType(root: ViewNode, type: string): boolean {
   return root.type === type || (root.children ?? []).some((child) => nodeTreeContainsType(child, type));
+}
+
+function globalSelectFilterStateKey(definition: GlobalSelectFilterDefinition): string {
+  return JSON.stringify([definition.id, definition.entity, definition.field]);
+}
+
+function collectGlobalSelectFilters(root: ViewNode, entities: Entity[]): GlobalSelectFilterDefinition[] {
+  const definitions: GlobalSelectFilterDefinition[] = [];
+  const visit = (node: ViewNode) => {
+    if (node.type === "global_select_filter") {
+      const entityName = node.props?.entity;
+      const fieldName = node.props?.field;
+      const entity = typeof entityName === "string" ? entities.find((item) => item.name === entityName) : undefined;
+      const field = entity?.fields.find((item) => item.name === fieldName);
+      if (entity && field?.type === "enum" && hasSupportedGlobalSelectFilterOptions(field.options)) {
+        definitions.push({ id: node.id, entity: entity.name, field: field.name, options: field.options });
+      }
+    }
+    for (const child of node.children ?? []) visit(child);
+  };
+  visit(root);
+  return definitions;
 }

@@ -17,6 +17,76 @@ const entity: Entity = {
 };
 
 describe("PropertiesPanel field picker", () => {
+  it("shows the progress target only for progress charts", () => {
+    const blueprint = emptyBlueprint();
+    blueprint.entities = [entity];
+    const renderChart = (kind: string) => renderToStaticMarkup(
+      <PropertiesPanel
+        registry={createBuiltinRegistry()}
+        blueprint={blueprint}
+        node={{
+          id: `${kind}-chart`,
+          type: "chart",
+          props: { entity: "klient", kind, group_by: "nazwa", aggregate: "count" },
+        }}
+        responsiveViewport="desktop"
+        onResponsiveChange={() => undefined}
+        onChange={() => undefined}
+        onChangeMany={() => undefined}
+      />,
+    );
+
+    const progressMarkup = renderChart("progress");
+    expect(progressMarkup).toContain('id="prop-target_value"');
+    expect(progressMarkup).toContain('value="100"');
+    expect(progressMarkup).toContain('min="0.000001"');
+    expect(renderChart("bar")).not.toContain('id="prop-target_value"');
+  });
+
+  it("configures grouped report fields and a same-page enum filter", () => {
+    const blueprint = emptyBlueprint();
+    blueprint.entities = [{
+      ...entity,
+      fields: [
+        ...entity.fields,
+        { name: "status", label: "Status", type: "enum", options: ["open", "closed"] },
+      ],
+    }];
+    const pageRoot: ViewNode = {
+      id: "page-root",
+      type: "page",
+      children: [{
+        id: "status-filter",
+        type: "global_select_filter",
+        props: { entity: "klient", field: "status", label: "Status" },
+      }],
+    };
+    const markup = renderToStaticMarkup(
+      <PropertiesPanel
+        registry={createBuiltinRegistry()}
+        blueprint={blueprint}
+        node={{
+          id: "client-report",
+          type: "report",
+          props: { entity: "klient", title: "Klienci według statusu", group_by: "status", aggregate: "sum", value_field: "wartosc", global_filter_id: "status-filter" },
+        }}
+        pageRoot={pageRoot}
+        responsiveViewport="desktop"
+        onResponsiveChange={() => undefined}
+        onChange={() => undefined}
+        onChangeMany={() => undefined}
+      />,
+    );
+
+    expect(markup).toContain('id="prop-group_by-search"');
+    expect(markup).toContain("Status · status · Wybór");
+    expect(markup).toContain('id="prop-aggregate"');
+    expect(markup).toContain('<option value="sum" selected="">Suma</option>');
+    expect(markup).toContain('id="prop-value_field-search"');
+    expect(markup).toContain('id="prop-global_filter_id"');
+    expect(markup).toContain("Status · Status");
+  });
+
   it("offers compatible same-page form fields for manual workflow parameters", () => {
     const registry = new ComponentRegistry();
     registry.register({
@@ -648,7 +718,125 @@ describe("PropertiesPanel field picker", () => {
         node={{
           id: "workflow-stat",
           type: "stat",
-          props: { value_source: "workflow_output", global_date_field: "utworzono" },
+          props: { value_source: "workflow_output", global_date_field: "utworzono", global_filter_id: "status-filter" },
+        }}
+        responsiveViewport="desktop"
+        onResponsiveChange={() => undefined}
+        onChange={() => undefined}
+        onChangeMany={() => undefined}
+      />,
+    );
+
+    expect(markup).not.toContain('id="prop-global_date_field-search"');
+    expect(markup).not.toContain("Globalny filtr wyboru");
+  });
+
+  it("offers only compatible same-page enum filters to data components", () => {
+    const blueprint = emptyBlueprint();
+    blueprint.entities = [{
+      name: "oferta",
+      label: "Oferta",
+      fields: [
+        { name: "stan", label: "Status", type: "enum", options: ["szkic", "wyslana"] },
+        { name: "utworzono", label: "Utworzono", type: "date" },
+      ],
+    }];
+    const pageRoot: ViewNode = {
+      id: "dashboard",
+      type: "page",
+      children: [
+        { id: "date-filter", type: "date_filter", props: {} },
+        { id: "offer-status", type: "global_select_filter", props: { entity: "oferta", field: "stan", label: "Status ofert" } },
+        { id: "wrong-entity-filter", type: "global_select_filter", props: { entity: "klient", field: "status", label: "Status klienta" } },
+      ],
+    };
+    const markup = renderToStaticMarkup(
+      <PropertiesPanel
+        registry={createBuiltinRegistry()}
+        blueprint={blueprint}
+        node={{ id: "offers-chart", type: "chart", props: { entity: "oferta", global_filter_id: "offer-status", global_date_field: "utworzono" } }}
+        pageRoot={pageRoot}
+        responsiveViewport="desktop"
+        onResponsiveChange={() => undefined}
+        onChange={() => undefined}
+        onChangeMany={() => undefined}
+      />,
+    );
+
+    expect(markup).toContain('id="prop-global_filter_id"');
+    expect(markup).toContain('<option value="offer-status" selected="">Status ofert · Status</option>');
+    expect(markup).not.toContain('value="wrong-entity-filter"');
+    expect(markup).toContain("Wiąże komponent z selektorem tej samej encji na bieżącej stronie.");
+    expect(markup).toContain("dostępny limit filtrów ręcznych wynosi 9");
+  });
+
+  it("does not offer enum filters whose options cannot pass Runtime analytics validation", () => {
+    const blueprint = emptyBlueprint();
+    blueprint.entities = [{
+      name: "oferta",
+      label: "Oferta",
+      fields: [
+        { name: "stan", label: "Status", type: "enum", options: ["szkic", " wyslana "] },
+      ],
+    }];
+    const pageRoot: ViewNode = {
+      id: "dashboard",
+      type: "page",
+      children: [{ id: "offer-status", type: "global_select_filter", props: { entity: "oferta", field: "stan", label: "Status ofert" } }],
+    };
+    const markup = renderToStaticMarkup(
+      <PropertiesPanel
+        registry={createBuiltinRegistry()}
+        blueprint={blueprint}
+        node={{ id: "offers-chart", type: "chart", props: { entity: "oferta" } }}
+        pageRoot={pageRoot}
+        responsiveViewport="desktop"
+        onResponsiveChange={() => undefined}
+        onChange={() => undefined}
+        onChangeMany={() => undefined}
+      />,
+    );
+
+    expect(markup).toContain('id="prop-global_filter_id"');
+    expect(markup).not.toContain('value="offer-status"');
+  });
+
+  it("offers the global date binding for entity-backed tables", () => {
+    const blueprint = emptyBlueprint();
+    blueprint.entities = [{
+      ...entity,
+      fields: [...entity.fields, { name: "created_on", label: "Data utworzenia", type: "date" }],
+    }];
+    const markup = renderToStaticMarkup(
+      <PropertiesPanel
+        registry={createBuiltinRegistry()}
+        blueprint={blueprint}
+        node={{
+          id: "orders-table",
+          type: "table",
+          props: { entity: "klient", global_date_field: "created_on" },
+        }}
+        responsiveViewport="desktop"
+        onResponsiveChange={() => undefined}
+        onChange={() => undefined}
+        onChangeMany={() => undefined}
+      />,
+    );
+
+    expect(markup).toContain("Pole globalnego zakresu dat");
+    expect(markup).toContain('id="prop-global_date_field-search"');
+    expect(markup).toContain("Data utworzenia · created_on · Data");
+  });
+
+  it("hides the global date binding for workflow-output tables", () => {
+    const markup = renderToStaticMarkup(
+      <PropertiesPanel
+        registry={createBuiltinRegistry()}
+        blueprint={emptyBlueprint()}
+        node={{
+          id: "workflow-table",
+          type: "table",
+          props: { data_source: "workflow_output", global_date_field: "created_on" },
         }}
         responsiveViewport="desktop"
         onResponsiveChange={() => undefined}

@@ -108,8 +108,32 @@ describe("layout rendered from Blueprint", () => {
       />,
     );
 
-    expect(html).toContain('<div class="bs-stat-value">124.50</div>');
+    expect(html).toContain('<div class="bs-stat-value">124,50</div>');
     expect(html).toContain("Suma zamówień");
+  });
+
+  it("formats KPI currency values without changing the source precision", () => {
+    const root: ViewNode = {
+      id: "revenue",
+      type: "stat",
+      props: {
+        entity: "orders",
+        aggregate: "sum",
+        value_field: "amount",
+        number_format: "currency",
+        number_locale: "en-US",
+        currency_code: "USD",
+      },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{ data: { list: () => [{ id: 1, amount: 12345.6 }] }, entities: [], mode: "builder" }}
+      />,
+    );
+
+    expect(html).toContain('<div class="bs-stat-value">12,345.60\u00a0USD</div>');
   });
 
   it("renders an accessible page-wide date range control", () => {
@@ -127,6 +151,51 @@ describe("layout rendered from Blueprint", () => {
     expect(html).toContain('aria-label="Data zamówienia: od"');
     expect(html).toContain('aria-label="Data zamówienia: do"');
     expect(html).toContain("Wyczyść zakres");
+  });
+
+  it("renders enum options in an accessible page-wide selector", () => {
+    const entity: Entity = {
+      name: "orders",
+      label: "Zamówienia",
+      fields: [{ name: "status", label: "Status", type: "enum", options: ["new", "closed"] }],
+    };
+    const root: ViewNode = {
+      id: "status-filter",
+      type: "global_select_filter",
+      props: { entity: "orders", field: "status", label: "Status zamówienia" },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView root={root} ctx={{ data: new SampleDataSource([entity]), entities: [entity], mode: "runtime" }} />,
+    );
+
+    expect(html).toContain('class="bs-enum-filter"');
+    expect(html).toContain('aria-label="Status zamówienia"');
+    expect(html).toContain(">Wszystkie</option>");
+    expect(html).toContain(">new</option>");
+    expect(html).toContain(">closed</option>");
+  });
+
+  it("disables a global selector when enum options exceed the typed API contract", () => {
+    const entity: Entity = {
+      name: "orders",
+      label: "Zamówienia",
+      fields: [{ name: "status", label: "Status", type: "enum", options: ["new", " closed "] }],
+    };
+    const root: ViewNode = {
+      id: "status-filter",
+      type: "global_select_filter",
+      props: { entity: "orders", field: "status", label: "Status zamówienia" },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView root={root} ctx={{ data: new SampleDataSource([entity]), entities: [entity], mode: "runtime" }} />,
+    );
+
+    expect(html).toContain("disabled=\"\"");
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("bez spacji brzegowych");
+    expect(html).not.toContain("> closed </option>");
   });
 
   it("renders the selected chart aggregation from the configured entity fields", () => {
@@ -155,6 +224,58 @@ describe("layout rendered from Blueprint", () => {
     expect(html).toContain('<span class="bs-chart-value">4</span>');
   });
 
+  it("renders a grouped report table from filtered sample data", () => {
+    const entity: Entity = {
+      name: "orders",
+      label: "Zamówienia",
+      fields: [
+        { name: "status", label: "Status", type: "enum", options: ["open", "closed"] },
+        { name: "amount", label: "Wartość", type: "decimal" },
+      ],
+    };
+    const root: ViewNode = {
+      id: "orders-report",
+      type: "report",
+      props: {
+        title: "Wartość według statusu",
+        entity: "orders",
+        group_by: "status",
+        value_field: "amount",
+        aggregate: "sum",
+        analytics_filters: [{ field: "status", operator: "equals", value: "open" }],
+        number_format: "currency",
+        currency_code: "PLN",
+      },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{
+          data: { list: () => [
+            { id: 1, status: "open", amount: 10.25 },
+            { id: 2, status: "open", amount: 2.5 },
+            { id: 3, status: "closed", amount: 80 },
+          ] },
+          entities: [entity],
+          mode: "builder",
+          canExportGroupedReport: () => true,
+          onExportGroupedReport: () => undefined,
+          onPrintGroupedReport: () => undefined,
+        }}
+      />,
+    );
+
+    expect(html).toContain("Wartość według statusu");
+    expect(html).toContain('<table class="bs-table bs-report-table">');
+    expect(html).toContain("Status");
+    expect(html).toContain("Suma");
+    expect(html).toContain("12,75\u00a0PLN");
+    expect(html).not.toContain("closed");
+    expect(html).not.toContain("Pobierz CSV");
+    expect(html).not.toContain("Drukuj / Zapisz jako PDF");
+  });
+
   it("renders line charts as an SVG plot with axes, points, and category labels", () => {
     const root: ViewNode = {
       id: "monthly-chart",
@@ -181,6 +302,77 @@ describe("layout rendered from Blueprint", () => {
     expect(html).toContain('class="bs-chart-point"');
     expect(html).toContain("Sty");
     expect(html).toContain("Lut: 20");
+  });
+
+  it("renders area charts as a filled region down to the zero baseline", () => {
+    const root: ViewNode = {
+      id: "monthly-area-chart",
+      type: "chart",
+      props: { entity: "orders", kind: "area", group_by: "month", value_field: "amount", aggregate: "sum" },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{ data: { list: () => [
+          { id: 1, month: "Sty", amount: -10 },
+          { id: 2, month: "Lut", amount: 20 },
+        ] }, entities: [] }}
+      />,
+    );
+
+    expect(html).toContain('data-chart-kind="area"');
+    expect(html).toContain("bs-chart-area-fill");
+    expect(html).toContain("bs-chart-line");
+    expect(html).toContain("Sty");
+    expect(html).toContain("Lut: 20");
+  });
+
+  it("renders a stacked chart with category rows, colored series and accessible values", () => {
+    const root: ViewNode = {
+      id: "sales-by-month-and-status",
+      type: "chart",
+      props: { entity: "orders", kind: "stacked", group_by: "month", series_field: "status", value_field: "amount", aggregate: "sum" },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView root={root} ctx={{ data: { list: () => [
+        { id: 1, month: "Sty", status: "Nowa", amount: 10 },
+        { id: 2, month: "Sty", status: "Nowa", amount: 5 },
+        { id: 3, month: "Sty", status: "Aktywna", amount: 8 },
+      ] }, entities: [] }} />,
+    );
+
+    expect(html).toContain('data-chart-kind="stacked"');
+    expect(html).toContain('class="bs-chart-stacked-track" role="img" aria-label="Sty: 2 skumulowanych serii"');
+    expect(html).toContain('title="Nowa: 15"');
+    expect(html).toContain('title="Aktywna: 8"');
+    expect(html).toContain("Serie wykresu");
+    expect(html).toContain("Sty — Nowa: 15");
+  });
+
+  it("formats chart labels with the configured currency", () => {
+    const root: ViewNode = {
+      id: "revenue-chart",
+      type: "chart",
+      props: {
+        entity: "orders",
+        group_by: "month",
+        value_field: "amount",
+        aggregate: "sum",
+        number_format: "currency",
+        currency_code: "EUR",
+      },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{ data: { list: () => [{ id: 1, month: "Sty", amount: 12345.6 }] }, entities: [], mode: "builder" }}
+      />,
+    );
+
+    expect(html).toContain("12\u00a0345,60\u00a0EUR");
   });
 
   it("renders a table from a declared workflow collection rather than querying the entity", () => {
@@ -356,6 +548,32 @@ describe("layout rendered from Blueprint", () => {
     expect(html).toContain('<span class="bs-chart-value">70</span>');
   });
 
+  it("renders donut charts with a total and value legend", () => {
+    const root: ViewNode = {
+      id: "status-donut-chart",
+      type: "chart",
+      props: { entity: "orders", kind: "donut", group_by: "status", value_field: "amount", aggregate: "sum" },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{ data: { list: () => [
+          { id: 1, status: "open", amount: 30 },
+          { id: 2, status: "closed", amount: 70 },
+        ] }, entities: [] }}
+      />,
+    );
+
+    expect(html).toContain('data-chart-kind="donut"');
+    expect(html).toContain("bs-chart-donut-svg");
+    expect(html).toContain('class="bs-chart-donut-total" x="120" y="116" text-anchor="middle">100</text>');
+    expect(html.match(/class="bs-chart-pie-slice"/g)).toHaveLength(2);
+    expect(html).toContain("Dane wykresu pierścieniowy");
+    expect(html).toContain("open");
+    expect(html).toContain("closed");
+  });
+
   it("explains why pie charts cannot display negative values", () => {
     const root: ViewNode = {
       id: "profit-chart",
@@ -378,6 +596,74 @@ describe("layout rendered from Blueprint", () => {
 
     expect(html).toContain("Wykres kołowy wymaga wartości nieujemnych");
     expect(html).not.toContain("bs-chart-pie-slice");
+  });
+
+  it("explains why donut charts cannot display negative values", () => {
+    const root: ViewNode = {
+      id: "profit-donut-chart",
+      type: "chart",
+      props: { entity: "orders", kind: "donut", group_by: "status", value_field: "amount", aggregate: "sum" },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{ data: { list: () => [
+          { id: 1, status: "profit", amount: 10 },
+          { id: 2, status: "loss", amount: -4 },
+        ] }, entities: [] }}
+      />,
+    );
+
+    expect(html).toContain("Wykres pierścieniowy wymaga wartości nieujemnych");
+    expect(html).not.toContain("bs-chart-pie-slice");
+  });
+
+  it("renders grouped progress against the configured target and caps the visual fill", () => {
+    const root: ViewNode = {
+      id: "goal-progress-chart",
+      type: "chart",
+      props: { entity: "orders", kind: "progress", group_by: "status", value_field: "amount", aggregate: "sum", target_value: 100 },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{ data: { list: () => [
+          { id: 1, status: "open", amount: 40 },
+          { id: 2, status: "done", amount: 150 },
+        ] }, entities: [] }}
+      />,
+    );
+
+    expect(html).toContain('data-chart-kind="progress"');
+    expect(html.match(/role="progressbar"/g)).toHaveLength(2);
+    expect(html).toContain('aria-valuenow="40"');
+    expect(html).toContain('aria-valuenow="100"');
+    expect(html).toContain("150%");
+    expect(html).toContain('style="width:40%"');
+    expect(html).toContain('style="width:100%"');
+    expect(html).toContain("40 / 100");
+  });
+
+  it("explains why progress charts cannot display negative values", () => {
+    const root: ViewNode = {
+      id: "negative-progress-chart",
+      type: "chart",
+      props: { entity: "orders", kind: "progress", group_by: "status", value_field: "amount", aggregate: "sum", target_value: 100 },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{ data: { list: () => [
+          { id: 1, status: "loss", amount: -5 },
+        ] }, entities: [] }}
+      />,
+    );
+
+    expect(html).toContain("Wykres postępu wymaga wartości nieujemnych");
+    expect(html).not.toContain("role=\"progressbar\"");
   });
 
   it("renders negative bars from the shared zero baseline", () => {

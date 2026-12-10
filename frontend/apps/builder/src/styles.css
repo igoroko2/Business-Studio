@@ -4189,6 +4189,24 @@ fieldset.bs-prop {
   min-width: 0;
 }
 
+.bs-chart-stacked { display: grid; gap: 12px; min-width: 0; }
+.bs-chart-stacked-row { display: grid; grid-template-columns: minmax(5rem, 120px) minmax(0, 1fr); gap: 8px; align-items: center; min-width: 0; }
+.bs-chart-stacked-track { display: flex; min-width: 0; height: 20px; overflow: hidden; border-radius: 999px; background: var(--app-surface-muted, #eef2ff); }
+.bs-chart-stacked-segment { display: block; min-width: 0; height: 100%; }
+.bs-chart-stacked-legend-item { grid-template-columns: 12px minmax(0, 1fr); }
+
+.bs-chart-progress {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.bs-chart-progress-item { display: grid; gap: 6px; min-width: 0; }
+.bs-chart-progress-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; min-width: 0; align-items: baseline; }
+.bs-chart-progress-value { flex: 0 0 auto; font-size: .9em; font-variant-numeric: tabular-nums; }
+.bs-chart-progress-track { height: 12px; overflow: hidden; border-radius: 999px; background: var(--app-surface-muted, #eef2ff); }
+.bs-chart-progress-fill { display: block; height: 100%; border-radius: inherit; background: var(--app-primary, var(--accent)); }
+
 .bs-chart-key {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4225,15 +4243,22 @@ fieldset.bs-prop {
 }
 
 .bs-chart-empty { margin: 0; padding: 18px; color: var(--app-muted, var(--muted)); text-align: center; }
+.bs-report-table { min-width: 320px; }
+.bs-report-value-heading, .bs-report-value { text-align: right !important; font-variant-numeric: tabular-nums; }
+.bs-report-group { max-width: 28rem; overflow-wrap: anywhere; text-align: left; }
+.bs-report-caption { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .bs-chart-svg { display: block; width: 100%; }
 .bs-chart-line-svg { height: 240px; color: var(--app-muted, var(--muted)); }
 .bs-chart-gridline line { stroke: var(--app-border, var(--border)); stroke-width: 1; }
 .bs-chart-gridline text, .bs-chart-axis-label { fill: currentColor; font-size: 10px; }
 .bs-chart-line { fill: none; stroke: var(--app-primary, var(--accent)); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.bs-chart-area-fill { fill: var(--app-primary, var(--accent)); fill-opacity: .16; stroke: none; }
 .bs-chart-point { fill: var(--app-primary, var(--accent)); stroke: var(--app-surface, #fff); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .bs-chart-pie-layout { display: grid; grid-template-columns: minmax(120px, 240px) minmax(0, 1fr); gap: 16px; align-items: center; min-width: 0; }
 .bs-chart-pie-svg { max-width: 240px; }
 .bs-chart-pie-slice { stroke: var(--app-surface, #fff); stroke-width: 2; }
+.bs-chart-donut-total { fill: var(--app-text, var(--text)); font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.bs-chart-donut-caption { fill: var(--app-muted, var(--muted)); font-size: 10px; }
 .bs-chart-legend { display: grid; gap: 8px; max-height: 240px; overflow: auto; margin: 0; padding: 0; list-style: none; }
 .bs-chart-legend-item { display: grid; grid-template-columns: 12px minmax(0, 1fr) minmax(3rem, auto); gap: 8px; align-items: center; min-width: 0; }
 .bs-chart-legend-swatch { width: 10px; height: 10px; border-radius: 50%; }

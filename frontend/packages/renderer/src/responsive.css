@@ -46,6 +46,26 @@
 .bs-date-filter button:disabled { opacity: .55; cursor: not-allowed; }
 .bs-date-filter [role="alert"] { flex-basis: 100%; color: var(--app-danger, #b91c1c); }
 
+.bs-enum-filter {
+  display: grid;
+  gap: 5px;
+  width: min(100%, 280px);
+  min-width: 180px;
+  color: var(--app-text, #172033);
+}
+.bs-enum-filter > span { font-weight: 600; }
+.bs-enum-filter select {
+  min-height: 36px;
+  padding: 6px 9px;
+  color: var(--app-text, #172033);
+  background: var(--app-surface, #fff);
+  border: 1px solid var(--app-border, #cbd5e1);
+  border-radius: var(--app-radius, 8px);
+  font: inherit;
+}
+.bs-enum-filter small { color: var(--app-muted, #64748b); font-size: 13px; }
+.bs-enum-filter select:disabled { opacity: .65; }
+
 @container bs-app-viewport (max-width: 600px) {
   .bs-date-filter { align-items: stretch; }
   .bs-date-filter label { min-width: min(100%, 220px); flex: 1 1 160px; }
