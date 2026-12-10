@@ -3473,6 +3473,140 @@ def test_daily_report_schedule_pins_global_enum_filter(blueprint, engine, monkey
     assert result["total"] == 1
 
 
+def test_daily_report_schedule_pins_permission_scoped_global_relation_filter(
+    blueprint, engine, monkeypatch
+):
+    from datetime import datetime, timedelta
+
+    async def idle_scheduler(*_args, **_kwargs):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr("studio.app._workflow_scheduler_loop", idle_scheduler)
+
+    scheduled_blueprint = blueprint.model_copy(deep=True)
+    owner_role = next(role for role in scheduled_blueprint.roles if role.name == "owner")
+    owner_role.pages = ["dashboard"]
+    customer_permission = Permission(
+        entity="customer",
+        actions=[Action.READ, Action.CREATE],
+        scope=Scope.OWN,
+    )
+    owner_role.permissions.append(customer_permission)
+    scheduled_blueprint.pages = [
+        Page(
+            id="dashboard",
+            title="Raporty",
+            path="/",
+            root=ViewNode(
+                id="root",
+                type="container",
+                children=[
+                    ViewNode(
+                        id="task-report",
+                        type="report",
+                        props={
+                            "title": "Zadania według statusu",
+                            "entity": "task",
+                            "group_by": "status",
+                            "aggregate": "count",
+                            "show_total": True,
+                            "global_filter_id": "task-customer-filter",
+                        },
+                        children=[],
+                    ),
+                    ViewNode(
+                        id="task-customer-filter",
+                        type="global_select_filter",
+                        props={
+                            "entity": "task",
+                            "field": "customer_id",
+                            "label": "Klient",
+                        },
+                        children=[],
+                    ),
+                ],
+            ),
+        )
+    ]
+    apply_schema(engine, scheduled_blueprint)
+    store = RecordStore(scheduled_blueprint, engine)
+    owner = RuntimePrincipal(role="owner", user_id="u-1")
+    another_owner = RuntimePrincipal(role="owner", user_id="u-2")
+    first_customer = store.create("customer", {"name": "Pierwszy"}, owner)
+    second_customer = store.create("customer", {"name": "Drugi"}, owner)
+    inaccessible_customer = store.create("customer", {"name": "Cudzy"}, another_owner)
+    store.create(
+        "task",
+        {"title": "Pierwsze zadanie", "status": "open", "customer_id": first_customer["id"]},
+        owner,
+    )
+    store.create(
+        "task",
+        {"title": "Drugie zadanie", "status": "done", "customer_id": second_customer["id"]},
+        owner,
+    )
+    active = {"principal": owner}
+    config = RuntimeConfig(
+        blueprint=scheduled_blueprint,
+        engine=engine,
+        principal_dependency=lambda: active["principal"],
+        migrate_on_startup=False,
+    )
+    schedule_payload = {
+        "report_id": "task-report",
+        "page_id": "dashboard",
+        "daily_time": "09:00",
+        "timezone": "Europe/Warsaw",
+    }
+
+    with TestClient(create_app(config, serve_builder_ui=False)) as client:
+        for invalid_value in ("01", "9007199254740992", str(inaccessible_customer["id"]), "999999"):
+            invalid = client.post(
+                "/api/runtime/reports/schedules",
+                json={**schedule_payload, "global_select_value": invalid_value},
+            )
+            assert invalid.status_code == 422
+
+    customer_permission.actions = [Action.CREATE]
+    with TestClient(create_app(config, serve_builder_ui=False)) as client:
+        denied = client.post(
+            "/api/runtime/reports/schedules",
+            json={**schedule_payload, "global_select_value": str(first_customer["id"])},
+        )
+        assert denied.status_code == 403
+
+    customer_permission.actions = [Action.READ, Action.CREATE]
+    with TestClient(create_app(config, serve_builder_ui=False)) as client:
+        created = client.post(
+            "/api/runtime/reports/schedules",
+            json={**schedule_payload, "global_select_value": str(first_customer["id"])},
+        )
+        assert created.status_code == 201
+        schedule = created.json()
+        assert schedule["global_select_filter_value"] == str(first_customer["id"])
+
+    manager = ReportScheduleManager(scheduled_blueprint, engine)
+    pinned_config = json.loads(manager.get(schedule["id"])["report_config"])
+    assert pinned_config["global_select_filter"] == {
+        "id": "task-customer-filter",
+        "entity": "task",
+        "field": "customer_id",
+        "kind": "relation",
+        "target_entity": "customer",
+        "target_display_field": "name",
+    }
+    due = datetime.fromisoformat(schedule["next_run_at"]) + timedelta(seconds=1)
+    enqueued = manager.enqueue_due(now=due)
+    assert len(enqueued) == 1
+    assert manager.run_next(now=due + timedelta(seconds=1)) == {
+        "run_id": enqueued[0],
+        "status": "completed",
+    }
+    result = manager.history(schedule["id"])[0]["result"]
+    assert result["groups"] == [{"key": "open", "value": 1}]
+    assert result["total"] == 1
+
+
 def test_daily_report_schedule_requires_read_access_and_stable_owner_identity(
     blueprint, engine
 ):

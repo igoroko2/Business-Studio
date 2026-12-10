@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
 from uuid import uuid4
@@ -39,6 +40,7 @@ from runtime.permissions import RuntimePrincipal, authorize, can_access_page
 from runtime.records import (
     MAX_ANALYTICS_GROUPS,
     AnalyticsFilter,
+    RecordNotFound,
     RecordStore,
     RecordValidationError,
 )
@@ -153,7 +155,7 @@ def report_for_schedule(blueprint: Blueprint, schedule: dict[str, Any]) -> tuple
 def report_global_select_filter_config(
     blueprint: Blueprint, page: Page, report: ViewNode
 ) -> dict[str, Any] | None:
-    """Resolve the report's linked page enum filter from its validated Blueprint."""
+    """Resolve the report's linked page selector from its validated Blueprint."""
     filter_id = report.props.get("global_filter_id")
     if not isinstance(filter_id, str):
         return None
@@ -170,34 +172,51 @@ def report_global_select_filter_config(
                 (item for item in entity.fields if item.name == field_name),
                 None,
             ) if entity is not None and isinstance(field_name, str) else None
-            field_type = getattr(field.type, "value", field.type) if field is not None else None
-            options = field.options if field is not None else None
-            if (
-                field is None
-                or field_type != "enum"
-                or not isinstance(options, list)
-                or not options
-                or any(not isinstance(option, str) for option in options)
-            ):
+            if field is None:
                 return None
-            return {
-                "id": node.id,
-                "entity": entity.name,
-                "field": field.name,
-                "options": list(options),
-            }
+            if field.type is FieldType.ENUM:
+                options = field.options
+                if (
+                    not isinstance(options, list)
+                    or not options
+                    or any(not isinstance(option, str) for option in options)
+                ):
+                    return None
+                return {
+                    "id": node.id,
+                    "entity": entity.name,
+                    "field": field.name,
+                    "options": list(options),
+                }
+            if field.type is FieldType.RELATION and field.target:
+                target = blueprint.entity(field.target)
+                if target is None:
+                    return None
+                display_field = target.display_field or next(
+                    (item.name for item in target.fields if item.type is not FieldType.RELATION),
+                    None,
+                )
+                if display_field is None:
+                    return None
+                return {
+                    "id": node.id,
+                    "entity": entity.name,
+                    "field": field.name,
+                    "kind": "relation",
+                    "target_entity": target.name,
+                    "target_display_field": display_field,
+                }
+            return None
         pending.extend(reversed(node.children))
     return None
 
 
 def report_global_select_filter(
     blueprint: Blueprint, page: Page, report: ViewNode
-) -> tuple[str, list[str]] | None:
-    """Resolve the field and enum options for a report's linked page filter."""
+) -> dict[str, Any] | None:
+    """Resolve the validated configuration for a report's linked page filter."""
     config = report_global_select_filter_config(blueprint, page, report)
-    if config is None:
-        return None
-    return config["field"], config["options"]
+    return config
 
 
 def report_snapshot(
@@ -234,13 +253,39 @@ def report_snapshot(
     if global_select_value is not None:
         if global_filter is None:
             raise RecordValidationError("Raport nie ma globalnego filtra wyboru.")
-        filter_field, options = global_filter
-        if global_select_value not in options:
-            raise RecordValidationError("Wybrana wartość globalnego filtra nie jest dostępna.")
+        # Enum schedules predate the `kind` key; preserve their pinned configs
+        # and interpret a missing kind as the original enum selector.
+        filter_kind = global_filter.get("kind", "enum")
+        if filter_kind == "enum":
+            options = global_filter.get("options")
+            if not isinstance(options, list) or global_select_value not in options:
+                raise RecordValidationError("Wybrana wartość globalnego filtra nie jest dostępna.")
+        elif filter_kind == "relation":
+            if re.fullmatch(r"[1-9][0-9]{0,15}", global_select_value) is None:
+                raise RecordValidationError("Wybrana wartość globalnego filtra nie jest dostępna.")
+            related_id = int(global_select_value)
+            if related_id > 9_007_199_254_740_991:
+                raise RecordValidationError("Wybrana wartość globalnego filtra nie jest dostępna.")
+            target_name = global_filter.get("target_entity")
+            if not isinstance(target_name, str):
+                raise RecordValidationError("Globalny filtr relacji jest nieprawidłowy.")
+            target_scope = authorize(blueprint, principal, target_name, Action.READ)
+            try:
+                store.get(target_name, related_id, principal, target_scope)
+            except RecordNotFound as error:
+                raise RecordValidationError(
+                    "Wybrana wartość globalnego filtra nie jest dostępna."
+                ) from error
+        else:
+            raise RecordValidationError("Globalny filtr wyboru raportu jest nieprawidłowy.")
         try:
             filters.append(
                 AnalyticsFilter.model_validate(
-                    {"field": filter_field, "operator": "equals", "value": global_select_value}
+                    {
+                        "field": global_filter["field"],
+                        "operator": "equals",
+                        "value": global_select_value,
+                    }
                 )
             )
         except ValidationError as error:

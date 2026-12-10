@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Entity } from "./blueprint";
-import { aggregate, buildRelationLookupRequests, filterAnalyticsRecords, formatMetricValue, groupAggregate, groupStackedAggregate, groupSum, hasSupportedGlobalSelectFilterOptions, isGlobalSelectFilterOption, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, SampleDataSource, tableFilterConfig, withGlobalDateRange, withGlobalSelectFilter } from "./data";
+import { aggregate, buildRelationLookupRequests, filterAnalyticsRecords, formatMetricValue, groupAggregate, groupStackedAggregate, groupSum, hasSupportedGlobalSelectFilterOptions, isGlobalRelationFilterValue, isGlobalSelectFilterOption, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, SampleDataSource, tableFilterConfig, withGlobalDateRange, withGlobalSelectFilter } from "./data";
 
 const entities: Entity[] = [
   {
@@ -63,7 +63,7 @@ describe("tableFilterConfig", () => {
 });
 
 describe("withGlobalSelectFilter", () => {
-  const definitions = [{ id: "status-filter", entity: "oferta", field: "stan", options: ["szkic", "wyslana"] }];
+  const definitions = [{ id: "status-filter", entity: "oferta", field: "stan", kind: "enum" as const, options: ["szkic", "wyslana"] }];
 
   it("adds the selected enum value to the shared typed filters", () => {
     expect(withGlobalSelectFilter([], "oferta", "status-filter", "wyslana", definitions)).toEqual([
@@ -84,6 +84,36 @@ describe("withGlobalSelectFilter", () => {
       { field: "stan", operator: "equals", value: "szkic" },
     ]);
     expect(withGlobalSelectFilter(existing, "oferta", undefined, "szkic", definitions)).toEqual(existing);
+  });
+
+  it("filters a relation by a canonical positive record ID", () => {
+    const relation = [{
+      id: "customer-filter",
+      entity: "oferta",
+      field: "klient",
+      kind: "relation" as const,
+      targetEntity: "klient",
+      targetDisplayField: "nazwa",
+    }];
+    expect(withGlobalSelectFilter([], "oferta", "customer-filter", "42", relation)).toEqual([
+      { field: "klient", operator: "equals", value: "42" },
+    ]);
+    expect(withGlobalSelectFilter([], "oferta", "customer-filter", "01", relation)).toEqual([]);
+    expect(withGlobalSelectFilter([], "oferta", "customer-filter", "0", relation)).toEqual([]);
+    expect(withGlobalSelectFilter([], "oferta", "customer-filter", "9007199254740992", relation)).toEqual([]);
+  });
+});
+
+describe("global relation filter IDs", () => {
+  it("accepts only canonical positive safe integer IDs", () => {
+    expect(isGlobalRelationFilterValue("1")).toBe(true);
+    expect(isGlobalRelationFilterValue("9007199254740991")).toBe(true);
+    expect(isGlobalRelationFilterValue("0")).toBe(false);
+    expect(isGlobalRelationFilterValue("01")).toBe(false);
+    expect(isGlobalRelationFilterValue("-1")).toBe(false);
+    expect(isGlobalRelationFilterValue("9007199254740992")).toBe(false);
+    expect(isGlobalRelationFilterValue("1.0")).toBe(false);
+    expect(isGlobalRelationFilterValue(1)).toBe(false);
   });
 });
 

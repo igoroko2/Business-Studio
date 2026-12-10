@@ -260,7 +260,10 @@ export interface GlobalSelectFilterDefinition {
   id: string;
   entity: string;
   field: string;
-  options: readonly string[];
+  kind: "enum" | "relation";
+  options?: readonly string[];
+  targetEntity?: string;
+  targetDisplayField?: string;
 }
 
 export const GLOBAL_SELECT_FILTER_MAX_OPTIONS = 100;
@@ -280,7 +283,23 @@ export function hasSupportedGlobalSelectFilterOptions(options: unknown): options
     && options.every(isGlobalSelectFilterOption);
 }
 
-/** Adds one selected, page-scoped enum value to a data component's typed filters. */
+/** A relation choice is a canonical, positive safe integer record id. */
+export function isGlobalRelationFilterValue(value: unknown): value is string {
+  if (typeof value !== "string" || !/^[1-9]\d{0,15}$/.test(value)) return false;
+  const recordId = Number(value);
+  return Number.isSafeInteger(recordId) && recordId > 0;
+}
+
+export function isGlobalSelectFilterValue(
+  definition: GlobalSelectFilterDefinition,
+  value: unknown,
+): value is string {
+  if (typeof value !== "string") return false;
+  if (definition.kind === "enum") return definition.options?.includes(value) ?? false;
+  return isGlobalRelationFilterValue(value);
+}
+
+/** Adds one selected, page-scoped enum or related-record ID to typed filters. */
 export function withGlobalSelectFilter(
   filters: readonly AnalyticsFilter[],
   entity: string,
@@ -291,7 +310,7 @@ export function withGlobalSelectFilter(
   const definition = filterId
     ? definitions.find((item) => item.id === filterId && item.entity === entity)
     : undefined;
-  if (!definition || selectedValue === undefined || !definition.options.includes(selectedValue)) return [...filters];
+  if (!definition || !isGlobalSelectFilterValue(definition, selectedValue)) return [...filters];
   return [...filters, { field: definition.field, operator: "equals", value: selectedValue }];
 }
 

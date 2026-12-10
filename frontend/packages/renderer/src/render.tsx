@@ -9,7 +9,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 import type { Entity, EntityField, ResponsiveLayout, ViewNode, Workflow, WorkflowOutputValue, WorkflowParameter, WorkflowRecordCollectionValue } from "./blueprint";
-import { aggregate, buildRelationLookupRequests, filterAnalyticsRecords, formatMetricValue, groupAggregate, groupStackedAggregate, hasSupportedGlobalSelectFilterOptions, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, tableFilterConfig, withGlobalDateRange, withGlobalSelectFilter, type Aggregate, type AggregateComparisonQuery, type AggregateComparisonResult, type AggregateGroup, type AggregateQuery, type AggregateResult, type AnalyticsFilter, type DataPage, type DataRecord, type DataSource, type GlobalDateRange, type GlobalSelectFilterDefinition, type MetricFormatOptions, type RecordHistoryPage } from "./data";
+import { aggregate, buildRelationLookupRequests, filterAnalyticsRecords, formatMetricValue, groupAggregate, groupStackedAggregate, hasSupportedGlobalSelectFilterOptions, isGlobalSelectFilterValue, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, tableFilterConfig, withGlobalDateRange, withGlobalSelectFilter, type Aggregate, type AggregateComparisonQuery, type AggregateComparisonResult, type AggregateGroup, type AggregateQuery, type AggregateResult, type AnalyticsFilter, type DataPage, type DataRecord, type DataSource, type GlobalDateRange, type GlobalSelectFilterDefinition, type MetricFormatOptions, type RecordHistoryPage } from "./data";
 import { initialFormFieldValue, mergeUntouchedFormValues, resolveFormWorkflowDefaults, resolveWorkflowFormInputs, type WorkflowInputBindings } from "./formBindings";
 import { normalizeReportScheduleSnapshot } from "./reportScheduleSnapshot";
 
@@ -272,7 +272,44 @@ function GlobalSelectFilterView({ node, ctx }: { node: ViewNode; ctx: RenderCont
   const unsupportedOptions = field?.type === "enum" && !hasSupportedGlobalSelectFilterOptions(field.options);
   const selectionKey = definition ? globalSelectFilterStateKey(definition) : undefined;
   const selected = selectionKey ? ctx.globalSelectValues?.[selectionKey] : undefined;
-  const selectedIndex = definition?.options.findIndex((option) => option === selected) ?? -1;
+  if (definition?.kind === "relation" && field?.type === "relation" && definition.targetEntity) {
+    const target = ctx.entities.find((item) => item.name === definition.targetEntity);
+    return (
+      <div className="bs-enum-filter">
+        <span>{label}</span>
+        <RelationFieldInput
+          field={{ ...field, label: String(label), required: false }}
+          value={selected ?? ""}
+          disabled={false}
+          records={target ? ctx.data.list(target.name) : EMPTY_RECORDS}
+          queryPage={ctx.data.queryPage}
+          displayField={definition.targetDisplayField}
+          emptyLabel="Wszystkie"
+          onChange={(value) => {
+            if (!selectionKey) return;
+            ctx.onGlobalSelectFilterChange?.(
+              selectionKey,
+              value === undefined || value === "" ? undefined : String(value),
+            );
+          }}
+        />
+        <small>Wyniki są ograniczone do rekordów relacji widocznych dla bieżącej roli.</small>
+      </div>
+    );
+  }
+  if (field?.type === "relation") {
+    return (
+      <label className="bs-enum-filter">
+        <span>{label}</span>
+        <select aria-label={label} disabled>
+          <option value="">Wybierz relację w Inspectorze</option>
+        </select>
+        <small role="status">Wskaż encję i pole relacji do filtrowania.</small>
+      </label>
+    );
+  }
+  const options = definition?.kind === "enum" ? definition.options ?? [] : [];
+  const selectedIndex = options.findIndex((option) => option === selected);
 
   return (
     <label className="bs-enum-filter">
@@ -289,12 +326,12 @@ function GlobalSelectFilterView({ node, ctx }: { node: ViewNode; ctx: RenderCont
             return;
           }
           const index = Number(token.slice("option:".length));
-          const value = Number.isSafeInteger(index) ? definition.options[index] : undefined;
+          const value = Number.isSafeInteger(index) ? options[index] : undefined;
           if (value !== undefined) ctx.onGlobalSelectFilterChange?.(selectionKey, value);
         }}
       >
         <option value="">Wszystkie</option>
-        {definition?.options.map((option, index) => <option key={`${index}:${option}`} value={`option:${index}`}>{option}</option>)}
+        {options.map((option, index) => <option key={`${index}:${option}`} value={`option:${index}`}>{option}</option>)}
       </select>
       {!definition && unsupportedOptions
         ? <small role="alert">Filtr wymaga od 1 do 100 opcji tekstowych bez spacji brzegowych; każda może mieć do 1000 znaków.</small>
@@ -2873,7 +2910,7 @@ function RenderViewPage({ root, ctx }: { root: ViewNode; ctx: RenderContext }): 
       const next: Record<string, string> = {};
       for (const [key, value] of Object.entries(current)) {
         const definition = activeDefinitions.get(key);
-        if (definition && definition.options.includes(value)) next[key] = value;
+        if (definition && isGlobalSelectFilterValue(definition, value)) next[key] = value;
         else changed = true;
       }
       return changed ? next : current;
@@ -2914,7 +2951,13 @@ function nodeTreeContainsType(root: ViewNode, type: string): boolean {
 }
 
 function globalSelectFilterStateKey(definition: GlobalSelectFilterDefinition): string {
-  return JSON.stringify([definition.id, definition.entity, definition.field]);
+  return JSON.stringify([
+    definition.id,
+    definition.entity,
+    definition.field,
+    definition.kind,
+    definition.targetEntity,
+  ]);
 }
 
 function collectGlobalSelectFilters(root: ViewNode, entities: Entity[]): GlobalSelectFilterDefinition[] {
@@ -2926,7 +2969,27 @@ function collectGlobalSelectFilters(root: ViewNode, entities: Entity[]): GlobalS
       const entity = typeof entityName === "string" ? entities.find((item) => item.name === entityName) : undefined;
       const field = entity?.fields.find((item) => item.name === fieldName);
       if (entity && field?.type === "enum" && hasSupportedGlobalSelectFilterOptions(field.options)) {
-        definitions.push({ id: node.id, entity: entity.name, field: field.name, options: field.options });
+        definitions.push({
+          id: node.id,
+          entity: entity.name,
+          field: field.name,
+          kind: "enum",
+          options: field.options,
+        });
+      } else if (entity && field?.type === "relation" && field.target) {
+        const target = entities.find((item) => item.name === field.target);
+        const displayField = target?.display_field ??
+          target?.fields.find((candidate) => candidate.type !== "relation")?.name;
+        if (target && displayField) {
+          definitions.push({
+            id: node.id,
+            entity: entity.name,
+            field: field.name,
+            kind: "relation",
+            targetEntity: target.name,
+            targetDisplayField: displayField,
+          });
+        }
       }
     }
     for (const child of node.children ?? []) visit(child);

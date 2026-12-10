@@ -298,7 +298,7 @@
       "container": false,
       "props": {
         "entity": { "type": "entity", "label": "Encja", "group": "Dane" },
-        "field": { "type": "field", "label": "Pole wyboru", "group": "Dane", "field_types": ["enum"] },
+        "field": { "type": "field", "label": "Pole wyboru", "group": "Dane", "field_types": ["enum", "relation"] },
         "label": { "type": "string", "label": "Etykieta", "group": "Ogólne", "default": "Filtruj" }
       }
     }

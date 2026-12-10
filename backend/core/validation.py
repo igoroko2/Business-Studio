@@ -996,7 +996,7 @@ class Validator:
                 if not isinstance(selector_entity, str) or not selector_entity:
                     self._error(
                         f"{where}.global_filter_id",
-                        "Wskaż encję i pole enum w powiązanym filtrze wyboru.",
+                        "Wskaż encję i pole wyboru albo relację w powiązanym filtrze.",
                     )
                 elif selector_entity != node.props.get("entity"):
                     self._error(
@@ -1014,10 +1014,13 @@ class Validator:
                         ),
                         None,
                     ) if selector_definition is not None else None
-                    if selected_field is None or selected_field.type is not FieldType.ENUM:
+                    if selected_field is None or selected_field.type not in {
+                        FieldType.ENUM,
+                        FieldType.RELATION,
+                    }:
                         self._error(
                             f"{where}.global_filter_id",
-                            "Powiązany filtr musi wskazywać pole typu enum tej encji.",
+                            "Powiązany filtr musi wskazywać pole typu enum albo relację tej encji.",
                         )
 
         global_date_field = node.props.get("global_date_field")

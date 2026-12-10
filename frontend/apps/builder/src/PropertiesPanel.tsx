@@ -166,12 +166,15 @@ function compatibleGlobalSelectFilters(
   const options: Array<{ id: string; label: string }> = [];
   const visit = (node: ViewNode) => {
     if (node.type === "global_select_filter" && node.props?.entity === entityName) {
-      const field = entity.fields.find((item) => item.name === node.props?.field && item.type === "enum");
-      if (field && hasSupportedGlobalSelectFilterOptions(field.options)) {
-        const label = typeof node.props?.label === "string" && node.props.label.trim()
-          ? node.props.label.trim()
-          : field.label;
-        options.push({ id: node.id, label: `${label} · ${field.label}` });
+      const field = entity.fields.find((item) => item.name === node.props?.field);
+      const label = typeof node.props?.label === "string" && node.props.label.trim()
+        ? node.props.label.trim()
+        : field?.label;
+      if (field?.type === "enum" && hasSupportedGlobalSelectFilterOptions(field.options)) {
+        options.push({ id: node.id, label: `${label ?? field.label} · ${field.label}` });
+      } else if (field?.type === "relation" && field.target) {
+        const target = blueprint.entities.find((item) => item.name === field.target);
+        if (target) options.push({ id: node.id, label: `${label ?? field.label} · ${field.label} → ${target.label}` });
       }
     }
     for (const child of node.children ?? []) visit(child);
@@ -667,7 +670,7 @@ function PropEditor({
           return (
             <div className="bs-prop" role="status">
               <span>{def.label}</span>
-              <small>Dodaj do encji pole typu Wybór z co najmniej jedną opcją.</small>
+              <small>Dodaj do encji pole typu Wybór z opcjami albo relację do encji docelowej.</small>
             </div>
           );
         }
@@ -1377,7 +1380,7 @@ export function PropertiesPanel({
       )}
       {node.type === "global_select_filter" && (
         <p className="bs-feature-note" role="note">
-          Wybierz pole enum, aby udostępnić jego opcje jako filtr strony. Dane z tabel, wskaźników i wykresów zostaną zawężone po powiązaniu ich z tym selektorem.
+          Wybierz pole wyboru albo relację. Opcje relacji są ładowane z rekordów widocznych dla bieżącej roli. Powiązane tabele, wskaźniki, wykresy i raporty użyją tego samego filtra strony.
         </p>
       )}
       {(node.type === "stat" || node.type === "chart" || node.type === "table") &&
