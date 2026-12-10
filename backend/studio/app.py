@@ -188,6 +188,16 @@ def create_app(
     app = FastAPI(title="Business Studio", version=VERSION, lifespan=lifespan, **docs_routes)
     # Innermost of the app's middleware: auth and license gates still answer first.
     app.add_middleware(RequestBodyLimitMiddleware)
+    if runtime is not None and runtime.auth_manager is not None:
+
+        @app.middleware("http")
+        async def disable_auth_response_caching(request: Request, call_next):
+            response = await call_next(request)
+            if runtime_route_path(request).startswith("/api/runtime/auth/"):
+                response.headers["Cache-Control"] = "no-store"
+                response.headers["Pragma"] = "no-cache"
+            return response
+
     if include_builder_api:
         module_registry = module_registry or ModuleRegistry(
             root=Path(__file__).resolve().parent / "module_manifests",
@@ -261,6 +271,7 @@ def create_app(
                     "OPTIONS",
                 }
                 and path != "/api/runtime/license"
+                and not path.startswith("/api/runtime/auth/")
                 and not path.endswith("/import/preview")
             ):
                 license_status = runtime.license_manager.current_status()

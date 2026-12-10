@@ -64,3 +64,24 @@ w tle z trwałymi stanami rozwiązuje oba ustalenia. Dotyczy to też semantyki E
 - PR #63 z trwałą kolejką workflow jest scalony do main; to nie zamyka ENG-04. Implementacja ma trwałe stany, dzierżawy, retry z backoff/jitter, przejęcie i klucze idempotencji dla zapisów Runtime.
 - Pozostaje weryfikacja awarii i odzyskiwania running job, skutków zewnętrznych gdy provider nie deduplikuje klucza, retry operatora/audytu oraz odbiór end-to-end na aktualnym main. Nie deklarować exactly-once.
 - Dokumentacja nie zastępuje implementacji ani testów. PR-y scala ręcznie właściciel repozytorium.
+
+## SEC-02 — kolejna aktualizacja (2026-12-10)
+
+Gałąź `codex/stage-12-sec02-auth` zawiera pierwszy backendowy przyrost migracji:
+indywidualne konta Runtime, sesje cookie z CSRF, hasła scrypt, zaproszenia i jednorazowe
+resetowanie haseł, limitowanie prób logowania, unieważnianie sesji i zgodnościowych
+tokenów roli oraz zdarzenia bezpieczeństwa. Zmiany oczekują na testy CI i nie są jeszcze
+częścią `main` ani wdrożonych Runtime.
+
+**SEC-02 pozostaje otwarte i blokuje produkcję.** Ten przyrost nie dodaje ekranu logowania
+i zarządzania kontami do Runtime UI; nie zapewnia jeszcze pełnego odbioru przepływu dla
+użytkownika nietechnicznego. Stare tokeny roli nadal działają do unieważnienia, nie mają
+automatycznego terminu wygaśnięcia i nie identyfikują osoby. Nie ma jeszcze procedury
+przypisania istniejących rekordów ze starych `user_id` do konkretnych kont. Zakres `own`
+dla nowo zalogowanych kont wykorzystuje UUID użytkownika i `created_by`, lecz rekordy
+zapisane wcześniej wymagają jawnej decyzji migracyjnej. Patrz
+`docs/audit/SEC-02_RUNTIME_AUTH.md` oraz tymczasowe ograniczenia w `deploy/README.md`.
+
+Nie zamykać SEC-02 przed implementacją i weryfikacją UI logowania/zarządzania kontami,
+polityki migracji starych rekordów i tokenów, pełnego audytu aktorów, testów PostgreSQL,
+wygaśnięcia/rotacji/unieważniania oraz testu wdrożenia i odzyskiwania konta.

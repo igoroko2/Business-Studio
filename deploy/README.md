@@ -182,8 +182,8 @@ stan licencji, sekrety webhooków i integracji) ani przechowywania kopii poza se
 Klucz age leży na tym samym serwerze co kopie; jego utrata oznacza utratę wszystkich kopii.
 
 Kopie chronią bazę PostgreSQL. Katalog `BUSINESS_STUDIO_DATA_ROOT` zawiera również
-rejestr wydań, klucze konfiguracji i skróty tokenów — uwzględnij go w osobnej kopii
-serwera i zabezpiecz ją co najmniej tak samo jak kopie baz.
+rejestr wydań, klucze konfiguracji, skróty tokenów i klucz HMAC limitowania logowania —
+uwzględnij go w osobnej kopii serwera i zabezpiecz ją co najmniej tak samo jak kopie baz.
 
 ### Kopia `BUSINESS_STUDIO_DATA_ROOT`
 
@@ -220,31 +220,36 @@ python -m tools.data_root_backup restore /srv/kopie-data-root/data-root-<czas>.t
   najpewniejsza kopia powstaje przy zatrzymanym Studio. Narzędzie nie wysyła kopii poza
   serwer i nie ma retencji — przenieś kopie i klucz prywatny `age` w osobne miejsce.
 
-## Uwierzytelnianie wdrożeń — tymczasowe ograniczenia (SEC-02)
+## Uwierzytelnianie wdrożeń — migracja SEC-02 w toku
 
-To **tymczasowe ograniczenie ryzyka**, a nie docelowy model uwierzytelniania. Docelowy
-model (konta indywidualne, RBAC, zarządzanie tokenami i sesjami) jest zaplanowany do
-realizacji przez Codex najpóźniej w etapie 12, przed wdrożeniem produkcyjnym u pierwszego
-klienta. Szczegóły: `docs/audit/CODEX_HANDOFF.md`, ustalenie SEC-02 w
-`docs/audit/FINDINGS_REGISTER.md`.
+Tokeny ról opisane poniżej pozostają ścieżką zgodności wstecznej, a ograniczenia nadal
+obowiązują dla każdej instancji, która nie została zaktualizowana do Runtime z
+`RuntimeAuthManager`. Migracja SEC-02 jest częściowa; nie traktuj jej jako gotowej do
+produkcji. Wymagania i bieżące braki: `docs/audit/CODEX_HANDOFF.md`, szczegóły API:
+`docs/audit/SEC-02_RUNTIME_AUTH.md`, rejestr: `docs/audit/FINDINGS_REGISTER.md`.
 
 ### Co działa w obecnym kodzie
 
-Opis wynika z odczytu `backend/studio/deployments.py` (`_prepare_auth`) i
-`backend/studio/deployed_runtime.py` (budowa mapy tokenów). Nie zweryfikowano go testami.
+Opis istniejących tokenów wynika z `backend/studio/deployments.py` (`_prepare_auth`) i
+`backend/studio/deployed_runtime.py`. Nowy mechanizm kont działa w warstwie Runtime i
+jest opisany niżej; nie zastępuje automatycznie tokenów zapisanych w istniejących
+wdrożeniach.
 
-- Dla każdej roli Blueprintu powstaje **jeden** token (`secrets.token_urlsafe(32)`) i
+- Dla każdej roli Blueprintu powstaje **jeden** legacy token (`secrets.token_urlsafe(32)`) i
   **jeden** `user_id` (UUID). Studio zapisuje tylko skrót SHA-256 tokenu.
 - Runtime mapuje skrót tokenu na rolę i `user_id`. Wszyscy, którzy znają token danej roli,
   działają jako ta sama „osoba”.
 - Zakres `own` dotyczy więc **całej roli**: rekordy utworzone przez jedną osobę z tą rolą
   są „własne” dla wszystkich pozostałych osób z tym samym tokenem.
 - Brak indywidualnej identyfikacji użytkowników. Nie da się ustalić, kto wykonał operację.
-- Tokeny nie wygasają i nie ma mechanizmu ich unieważniania w działającej aplikacji.
+- Legacy tokeny nie wygasają automatycznie. Starszy Runtime bez `RuntimeAuthManager` nie
+  potrafi unieważnić tokenu bez wdrożenia. Runtime z nowym mechanizmem importuje stare
+  skróty do bazy i udostępnia administratorowi jawne unieważnienie tokenu bez wdrożenia.
 - Rejestr (`runtime-token-registry.json` w katalogu aplikacji pod
   `BUSINESS_STUDIO_DATA_ROOT`) **dodaje tylko brakujące role**. Istniejące role zachowują
-  token i `user_id` przy kolejnych wdrożeniach. Rejestr jest zapisywany dopiero po
-  udanym wdrożeniu.
+  token i `user_id` przy kolejnych wdrożeniach. Nowe rejestry zawierają też klucz HMAC
+  limitów logowania. Rejestr jest zapisywany dopiero po udanym wdrożeniu i musi być
+  chroniony jako sekret.
 - Token w linku logowania (`#runtime_token=...`) jest zwracany jednorazowo, przy wdrożeniu,
   w którym rola dostaje token po raz pierwszy.
 
@@ -258,25 +263,33 @@ odzyskać (przechowuje tylko skrót).
 
 ### Rotacja tokenu roli
 
-Obecny kod **nie ma endpointu ani polecenia rotacji**. Jedyna ścieżka wynika z działania
-`_prepare_auth` i jest operacją ręczną na serwerze Studio, wykonywaną przez administratora:
+Deployment Manager nie ma dedykowanego przycisku „rotuj”. Rotację tokenu Bearer wykonuje
+administrator ręcznie przez `_prepare_auth`; Runtime z `RuntimeAuthManager` ma dodatkowo
+endpoint unieważniający już zaimportowany token:
 
 1. Zrób kopię `runtime-token-registry.json` aplikacji (katalog aplikacji pod
    `BUSINESS_STUDIO_DATA_ROOT`).
 2. W pliku usuń wpis roli, której token ma być zmieniony, i zapisz plik.
-3. Uruchom wdrożenie aplikacji. Rola bez wpisu dostanie nowy token i **nowy** `user_id`,
-   a odpowiedź zwróci nowy link logowania. Zapisz go w menedżerze haseł.
-4. Po udanym wdrożeniu rejestr zostanie zapisany z nowym wpisem. Poprzedni Runtime jest
-   zatrzymywany, więc stary token przestaje działać po przełączeniu.
+3. Uruchom nowe wdrożenie. Rola bez wpisu dostanie nowy token i **nowy** `user_id`, a
+   odpowiedź zwróci nowy link logowania. Zapisz go w menedżerze haseł.
+4. Po udanym wdrożeniu zaloguj się nowym kontem administratora; jeśli konto nie istnieje,
+   użyj nowego linku administratora do jednorazowego bootstrapu. Następnie odczytaj
+   `GET /api/runtime/auth/legacy-tokens` i unieważnij poprzedni wpis przez
+   `DELETE /api/runtime/auth/legacy-tokens/{token_id}`.
+   Samo zatrzymanie poprzedniego Runtime nie wystarcza: nowa baza może zachować stare
+   skróty tokenów przy odtworzeniu backupu.
+5. Sprawdź, że stary token daje `401`, a nowy sposób logowania działa. Unieważnienie starego
+   tokenu działa w aktualnym Runtime bez ponownego wdrożenia.
 
-Konsekwencje (wniosek z kodu, niesprawdzony w działaniu):
+Konsekwencje:
 
 - Nowy `user_id` oznacza, że rekordy utworzone wcześniej przez tę rolę nie będą widoczne
   w zakresie `own` dla nowego tokenu (filtr `own` opiera się o `user_id` twórcy rekordu).
   Zaplanuj to przed rotacją, zwłaszcza dla ról z dostępem `own`.
-- Poprzednie wydania zachowują własny `auth.json` ze skrótem starego tokenu. Wykonanie
-  `deployment-rollback` do starszego wdrożenia może przywrócić działanie starego tokenu.
-  Po wycieku nie używaj rollbacku do wdrożenia sprzed rotacji bez ponownej rotacji.
+- Poprzednie wydania zachowują własny `auth.json` ze skrótem starego tokenu, a ich osobne
+  bazy mogą też zachować aktywny wpis. `deployment-rollback` do wdrożenia sprzed rotacji
+  może przywrócić działanie starego tokenu; po wycieku nie wykonuj takiego rollbacku bez
+  ponownego unieważnienia starego tokenu i sprawdzenia dostępu.
 - Nie sprawdzono, czy ponowne wdrożenie tej samej wersji jest dozwolone; jeśli nie,
   opublikuj nową wersję i wdróż ją.
 
@@ -286,8 +299,9 @@ Konsekwencje (wniosek z kodu, niesprawdzony w działaniu):
   ani nie zapisuj w repozytorium, zgłoszeniach i logach.
 - Token jest w części `#` adresu. Nie trafia do serwera w żądaniu, ale może zostać
   w historii przeglądarki; po zalogowaniu usuń go z historii i zakładek.
-- Ogranicz dostęp do `BUSINESS_STUDIO_DATA_ROOT` (rejestr i skróty tokenów) oraz do kopii
-  tego katalogu. Skrót nie jest tokenem, ale ułatwia weryfikację odgadniętej wartości.
+- Ogranicz dostęp do `BUSINESS_STUDIO_DATA_ROOT` (rejestr tokenów i klucz HMAC limitowania
+  logowania) oraz do kopii tego katalogu. Skróty tokenów nie są tokenami, a klucz HMAC
+  chroni identyfikatory kont i adresów w tabeli limitów logowania.
 - Nie udostępniaj jednego tokenu wielu osobom, jeśli rola ma zakres `own` — wszyscy
   widzą wtedy te same rekordy.
 - Udostępniaj aplikację tylko w sieci zarządzanej (LAN/Tailscale) albo za TLS.
@@ -298,10 +312,64 @@ Konsekwencje (wniosek z kodu, niesprawdzony w działaniu):
 2. Wykonaj rotację tokenu roli (procedura wyżej).
 3. Sprawdź, czy poprzedni Runtime został zatrzymany (pole `previous_runtime_stop_warning`
    w odpowiedzi wdrożenia); jeśli nie, zatrzymaj go ręcznie.
-4. Przejrzyj dane aplikacji pod kątem nieautoryzowanych zmian. Obecnie **nie ma dziennika
-   audytu** działań użytkowników, więc ustalenie zakresu nadużycia może być niemożliwe.
+4. Przejrzyj zdarzenia bezpieczeństwa i historię audytu. Nowy auth API audytuje część
+   zdarzeń kont i sesji, ale starsze działania legacy nie wskazują konkretnej osoby;
+   ustalenie zakresu nadużycia może być niemożliwe.
 5. Poinformuj klienta i właściciela produktu zgodnie z obowiązującymi zasadami.
 6. Zgłoś incydent do backlogu SEC-02.
+
+### Indywidualne konta Runtime — API przejściowe
+
+Runtime z `RuntimeAuthManager` dodaje konta o unikalnych UUID, hasła weryfikowane przez
+scrypt, sesje cookie `HttpOnly`/`SameSite=Lax` z domyślną flagą `Secure`, token CSRF,
+wygaśnięcie sesji po 12 godzinach lub 30 minutach bezczynności, rotację i wylogowanie.
+Administrator może zapraszać konta, przypisywać rolę Blueprintu, blokować konta,
+unieważniać sesje i stare tokeny roli. Dostępne są również jednorazowe tokeny zaproszeń
+i resetowania hasła (ważne odpowiednio 48 godzin i godzinę), limit prób logowania oraz
+zdarzenia bezpieczeństwa. Tabele auth są tworzone przy starcie Runtime w bazie danej
+instalacji; nie są współdzielone pomiędzy aplikacjami klientów.
+
+Publiczne ścieżki API:
+
+- `GET /api/runtime/auth/status` — informacja, czy skonfigurowano pierwsze konto.
+- `POST /api/runtime/auth/bootstrap` — jednorazowe utworzenie pierwszego administratora;
+  wymaga aktywnego legacy Bearer z rolą administratora i danych `email`, `display_name`,
+  `password`.
+- `POST /api/runtime/auth/login` — logowanie konta przez `email` i `password`; Runtime
+  ustawia sesyjne cookies.
+- `POST /api/runtime/auth/accept-invite` — przyjęcie jednorazowego zaproszenia i ustawienie
+  hasła.
+- `POST /api/runtime/auth/password-reset` — użycie jednorazowego tokenu resetu.
+- `POST /api/runtime/auth/legacy/password-reset` — awaryjne wydanie tokenu resetu przez
+  aktywny legacy Bearer administratora.
+
+Pozostałe trasy wymagają sesji lub — wyłącznie w okresie migracji — działającego tokenu
+Bearer. Dla zapisu przez sesję wymagany jest nagłówek `X-CSRF-Token` równy wartości
+cookie `business_studio_csrf`. Odpowiedzi auth mają `Cache-Control: no-store`.
+`BUSINESS_STUDIO_AUTH_COOKIE_SECURE` domyślnie ma wartość `true`; nie ustawiaj `false`
+przy HTTPS ani na serwerze. Wartość `false` jest przeznaczona wyłącznie do lokalnych
+testów po HTTP.
+Administrator korzysta z `GET /api/runtime/auth/users`, `POST .../invites`,
+`PATCH .../users/{user_id}`, `POST .../users/{user_id}/password-reset`,
+`GET .../legacy-tokens`, `DELETE .../legacy-tokens/{token_id}` i
+`GET .../security-events`. Te trasy są obecnie API, bez ekranów zarządzania w Runtime UI.
+
+Tokeny zaproszenia i resetu są zwracane jednorazowo w treści odpowiedzi administracyjnej;
+nie wysyłamy ich e-mailem. Przekazuj token odbiorcy poza repozytorium, logami i
+niezabezpieczonym czatem. Nie zapisuj odpowiedzi w logach. Token legacy może pozostać
+aktywny do chwili jawnego unieważnienia; nie ma automatycznego wygaśnięcia. Po jego
+unieważnieniu stare integracje używające Bearera przestaną działać.
+
+Uprawnienia kont wynikają z przypisanej roli Blueprintu. `own` dla nowych rekordów
+korzysta z UUID zalogowanego użytkownika. Nie przypisujemy automatycznie starych rekordów
+zapisanych pod wspólnym `user_id` roli do nowego konta, ponieważ wymaga to decyzji
+właściciela danych. Do czasu ustalenia i przetestowania tej migracji stare i nowe rekordy
+mogą mieć różne zachowanie zakresu `own`.
+
+Ten przyrost nie obejmuje jeszcze ekranu logowania, UI administracyjnego, e-mailowego
+odzyskiwania kont, MFA, indywidualnych nadpisań uprawnień, automatycznego terminu
+wygaśnięcia tokenów legacy ani migracji właścicieli starych danych. SEC-02 pozostaje
+otwarte i blokuje produkcję. Szczegóły oraz procedury: `docs/audit/SEC-02_RUNTIME_AUTH.md`.
 
 ## Obraz Runtime
 
