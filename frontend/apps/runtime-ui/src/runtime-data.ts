@@ -41,7 +41,8 @@ export class RuntimeDataSource implements DataSource {
   constructor(
     private readonly records: Record<string, DataRecord[]>,
     private readonly getHeaders: RuntimeHeaders,
-    private readonly fetcher: typeof fetch = fetch,
+    // Wrap the global so it is never invoked with the data source as `this` (Illegal invocation).
+    private readonly fetcher: typeof fetch = (input, init) => globalThis.fetch(input, init),
   ) {}
 
   list(entity: string): DataRecord[] {

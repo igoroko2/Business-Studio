@@ -69,6 +69,24 @@ from runtime.workflows import WorkflowExecutor, ensure_workflow_log_table
 PrincipalDependency = Callable[..., RuntimePrincipal]
 
 
+def runtime_route_path(request: Request) -> str:
+    """Return the path exactly as the router matches it.
+
+    With a configured ASGI ``root_path`` (``uvicorn --root-path`` or ``UVICORN_ROOT_PATH``)
+    ``request.url.path`` keeps that prefix while routing strips it. Path-based gates (license
+    read-only mode, Runtime/Preview tokens) must use the routed path, or a prefixed request would
+    reach ``/api/runtime`` handlers without passing the gate.
+    """
+    path: str = request.scope["path"]
+    root_path: str = request.scope.get("root_path", "")
+    if root_path and path.startswith(root_path):
+        if path == root_path:
+            return "/"
+        if path[len(root_path)] == "/":
+            return path[len(root_path) :]
+    return path
+
+
 def principal_from_request(request: Request) -> RuntimePrincipal:
     """Reads identity installed by the host's authentication middleware.
 

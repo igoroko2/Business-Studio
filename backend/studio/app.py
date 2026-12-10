@@ -24,7 +24,7 @@ from core.loader import load_document
 from core.module_registry import ModuleRegistry
 from core.template_registry import TemplateRegistry
 from core.validation import is_publishable
-from runtime.api import RuntimeConfig, create_runtime_router, prepare_runtime
+from runtime.api import RuntimeConfig, create_runtime_router, prepare_runtime, runtime_route_path
 from runtime.licensing import LicenseManager, load_trust_store_from_env
 from runtime.report_schedules import ReportScheduleManager, blueprint_has_reports
 from runtime.rest_integrations import RestOriginAllowlist
@@ -237,16 +237,17 @@ def create_app(
 
         @app.middleware("http")
         async def enforce_license_read_only(request: Request, call_next):
+            path = runtime_route_path(request)
             if (
-                request.url.path.startswith("/api/runtime")
+                path.startswith("/api/runtime")
                 and request.method.upper()
                 not in {
                     "GET",
                     "HEAD",
                     "OPTIONS",
                 }
-                and request.url.path != "/api/runtime/license"
-                and not request.url.path.endswith("/import/preview")
+                and path != "/api/runtime/license"
+                and not path.endswith("/import/preview")
             ):
                 license_status = runtime.license_manager.current_status()
                 if license_status.read_only:
