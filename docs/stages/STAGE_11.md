@@ -46,7 +46,7 @@ Kryteria dla tej części:
 
 1. **11.2 Data Source Designer:** wizualne pola, relacje, filtrowanie, zakresy dat, sortowanie, parametry i agregacje; najpierw kontrakt bez SQL, następnie interfejs Buildera.
 2. **11.3 Metrics Engine:** procenty, trendy i porównania okresów z ustaloną precyzją walut, zaokrągleń i stref czasowych.
-3. **11.4 Dashboard Designer:** dalsze globalne filtry i synchronizacja komponentów na istniejącym Canvas. Część 11.4a dostarcza zakres dat dla KPI i wykresów; 11.4b rozszerza go na tabele Runtime.
+3. **11.4 Dashboard Designer:** dalsze globalne filtry i synchronizacja komponentów na istniejącym Canvas. Część 11.4a dostarcza zakres dat dla KPI i wykresów; 11.4b rozszerza go na tabele Runtime; 11.4c dodaje filtr enum dla statusu/kategorii.
 4. **11.5 Report Builder:** tabele, grupowania i raporty dziedzinowe z backendową autoryzacją.
 5. **11.6 Eksport i planowanie:** PDF/XLSX/CSV/druk, harmonogram, dostarczanie, historia i bezpieczne ponawianie.
 6. **11.7 Alerty i wydajność:** alerty przez Workflow, limity, indeksy i pomiary na danych syntetycznych.
@@ -123,5 +123,17 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Pole jest dostępne w Inspectorze tylko dla tabel encji, a zmiana źródła na workflow usuwa niezgodne powiązanie. Blueprint ponownie waliduje źródło, typ pola i obecność komponentu zakresu dat na tej samej stronie.
 - Lokalna weryfikacja: backend **458 passed, 6 skipped**; Vitest **290 passed** w 40 plikach; TypeScript wszystkich czterech projektów; buildy Buildera i Runtime UI; Ruff oraz `git diff --check` zaliczone. Sześć pominiętych testów lokalnych wymaga PostgreSQL; wymagany jest PostgreSQL CI PR-a.
 - Lokalne Vite/Vitest (`5.4.11`/`2.1.8`) różnią się od wersji z lockfile (`8.4.2`/`5.1.2`), więc CI na lockfile jest autorytatywne. Nie wykonano ręcznego odbioru w przeglądarce ani na Raspberry Pi.
+
+## 11.4c — globalny filtr wyboru dla statusu i kategorii (PR #90)
+
+- Komponent strony „Filtr wyboru” udostępnia wartości pola enum wybranej encji. Tabele, KPI i wykresy mogą jawnie wskazać selektor w Inspectorze; filtr działa tylko dla komponentów zasilanych tą samą encją na tej samej stronie.
+- Runtime dodaje wybraną wartość jako typowany warunek equals do istniejącego Analytics API. Backend weryfikuje pole i wartość według Blueprintu oraz ponownie egzekwuje uprawnienie READ i zakres own; Builder Canvas stosuje ten sam warunek do syntetycznych danych.
+- Można połączyć filtr statusu/kategorii z filtrami analitycznymi i globalnym zakresem dat. Limit API wynosi 12 warunków; selektor rezerwuje jedno miejsce, a zakres dat dwa. Inspector ogranicza liczbę ręcznych filtrów stosownie do obu powiązań.
+- Wybór jest lokalny dla aktualnie renderowanej strony. Zmiana encji lub źródła danych usuwa niezgodne powiązanie. Workflow output nie obsługuje globalnego filtra encji.
+- Blueprint wymaga selektora na stronie i zgodnej encji/pola enum. Opcje globalnego selektora są ograniczone do 100 niepustych, przyciętych wartości, maksymalnie 1000 znaków każda; pozwala to zachować zgodność z walidacją i limitami typowanego API. Niepoprawne opcje blokują zapis Blueprintu, a Runtime pokazuje stan błędu zamiast wysyłać nieprawidłowy filtr.
+- Lokalna weryfikacja: pełny backend 466 passed, 6 skipped; pełny Vitest 300 passed w 40 plikach; TypeScript wszystkich czterech projektów; produkcyjne buildy Buildera i Runtime UI; Ruff, pip check, kontrola JSON katalogu i git diff --check — zaliczone. Sześć pominiętych testów wymaga PostgreSQL.
+- Lokalne node_modules zawierają Vite 5.4.11 i Vitest 2.1.8, a lockfile przypina Vite 8.4.2 i Vitest 5.1.2; npm nie jest dostępny jako polecenie w tej sesji, więc istniejące node narzędzia uruchomiono bezpośrednio. Wersje z lockfile i PostgreSQL zweryfikuje GitHub Actions.
+- PR #90 jest ułożony na PR #89 i oczekuje na GitHub Actions; scalać dopiero po #88 i #89.
+- Nie wykonano ręcznego odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.
 - [PR #89](https://github.com/igoroko2/Business-Studio/pull/89) jest gotowy do przeglądu i ułożony na gałęzi PR #88. Wszystkie **5/5** kontroli GitHub Actions przeszły na najnowszym commicie `42a38a1` (backend, frontend, runtime-image, security-scan i PostgreSQL 16). Scalać PR po #88.
 - Lokalne frontendowe zależności nie odpowiadają `package-lock.json` (lokalnie Vite 5.4.11/Vitest 2.1.8, lockfile Vite 8.4.2/Vitest 5.1.2), dlatego weryfikacją wersji lockfile będzie CI. Testy wizualne w przeglądarce i Raspberry Pi nie zostały wykonane.

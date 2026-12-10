@@ -129,6 +129,51 @@ describe("layout rendered from Blueprint", () => {
     expect(html).toContain("Wyczyść zakres");
   });
 
+  it("renders enum options in an accessible page-wide selector", () => {
+    const entity: Entity = {
+      name: "orders",
+      label: "Zamówienia",
+      fields: [{ name: "status", label: "Status", type: "enum", options: ["new", "closed"] }],
+    };
+    const root: ViewNode = {
+      id: "status-filter",
+      type: "global_select_filter",
+      props: { entity: "orders", field: "status", label: "Status zamówienia" },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView root={root} ctx={{ data: new SampleDataSource([entity]), entities: [entity], mode: "runtime" }} />,
+    );
+
+    expect(html).toContain('class="bs-enum-filter"');
+    expect(html).toContain('aria-label="Status zamówienia"');
+    expect(html).toContain(">Wszystkie</option>");
+    expect(html).toContain(">new</option>");
+    expect(html).toContain(">closed</option>");
+  });
+
+  it("disables a global selector when enum options exceed the typed API contract", () => {
+    const entity: Entity = {
+      name: "orders",
+      label: "Zamówienia",
+      fields: [{ name: "status", label: "Status", type: "enum", options: ["new", " closed "] }],
+    };
+    const root: ViewNode = {
+      id: "status-filter",
+      type: "global_select_filter",
+      props: { entity: "orders", field: "status", label: "Status zamówienia" },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView root={root} ctx={{ data: new SampleDataSource([entity]), entities: [entity], mode: "runtime" }} />,
+    );
+
+    expect(html).toContain("disabled=\"\"");
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("bez spacji brzegowych");
+    expect(html).not.toContain("> closed </option>");
+  });
+
   it("renders the selected chart aggregation from the configured entity fields", () => {
     const root: ViewNode = {
       id: "average-chart",

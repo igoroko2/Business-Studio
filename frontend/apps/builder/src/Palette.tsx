@@ -20,6 +20,7 @@ const componentInfo: Record<string, { category: string; icon: string; descriptio
   chart: { category: "Dane", icon: "▥", description: "Wykres danych z wybranej encji." },
   stat: { category: "Dane", icon: "↗", description: "Pojedynczy wskaźnik lub agregat." },
   date_filter: { category: "Dane", icon: "▦", description: "Jedno pole wyboru zakresu dat dla wskaźników i wykresów na stronie." },
+  global_select_filter: { category: "Dane", icon: "☷", description: "Wspólny filtr wartości enum dla powiązanych tabel, wskaźników i wykresów na stronie." },
 };
 
 const categories = ["Wszystkie", "Układ", "Treść", "Dane", "Akcje"];

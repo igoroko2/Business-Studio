@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Entity } from "./blueprint";
-import { aggregate, buildRelationLookupRequests, filterAnalyticsRecords, formatMetricValue, groupAggregate, groupSum, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, SampleDataSource, tableFilterConfig, withGlobalDateRange } from "./data";
+import { aggregate, buildRelationLookupRequests, filterAnalyticsRecords, formatMetricValue, groupAggregate, groupSum, hasSupportedGlobalSelectFilterOptions, isGlobalSelectFilterOption, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, SampleDataSource, tableFilterConfig, withGlobalDateRange, withGlobalSelectFilter } from "./data";
 
 const entities: Entity[] = [
   {
@@ -59,6 +59,48 @@ describe("tableFilterConfig", () => {
       filterOperator: "equals",
       filterValue: "42",
     });
+  });
+});
+
+describe("withGlobalSelectFilter", () => {
+  const definitions = [{ id: "status-filter", entity: "oferta", field: "stan", options: ["szkic", "wyslana"] }];
+
+  it("adds the selected enum value to the shared typed filters", () => {
+    expect(withGlobalSelectFilter([], "oferta", "status-filter", "wyslana", definitions)).toEqual([
+      { field: "stan", operator: "equals", value: "wyslana" },
+    ]);
+  });
+
+  it("does not filter for an unselected value, a different entity, or an unknown enum option", () => {
+    expect(withGlobalSelectFilter([], "oferta", "status-filter", undefined, definitions)).toEqual([]);
+    expect(withGlobalSelectFilter([], "zadanie", "status-filter", "wyslana", definitions)).toEqual([]);
+    expect(withGlobalSelectFilter([], "oferta", "status-filter", "archiwum", definitions)).toEqual([]);
+  });
+
+  it("preserves existing conditions and leaves an unbound component unchanged", () => {
+    const existing = [{ field: "wartosc", operator: "gte" as const, value: "100" }];
+    expect(withGlobalSelectFilter(existing, "oferta", "status-filter", "szkic", definitions)).toEqual([
+      ...existing,
+      { field: "stan", operator: "equals", value: "szkic" },
+    ]);
+    expect(withGlobalSelectFilter(existing, "oferta", undefined, "szkic", definitions)).toEqual(existing);
+  });
+});
+
+describe("global enum filter option compatibility", () => {
+  it("accepts only trimmed non-empty values within Runtime size limits", () => {
+    expect(isGlobalSelectFilterOption("aktywny")).toBe(true);
+    expect(isGlobalSelectFilterOption("")).toBe(false);
+    expect(isGlobalSelectFilterOption("  ")).toBe(false);
+    expect(isGlobalSelectFilterOption(" aktywny ")).toBe(false);
+    expect(isGlobalSelectFilterOption("x".repeat(1001))).toBe(false);
+  });
+
+  it("requires a bounded, fully compatible option list", () => {
+    expect(hasSupportedGlobalSelectFilterOptions(["nowy", "aktywny"])).toBe(true);
+    expect(hasSupportedGlobalSelectFilterOptions([])).toBe(false);
+    expect(hasSupportedGlobalSelectFilterOptions(["nowy", " "])).toBe(false);
+    expect(hasSupportedGlobalSelectFilterOptions(Array.from({ length: 101 }, (_, index) => String(index)))).toBe(false);
   });
 });
 

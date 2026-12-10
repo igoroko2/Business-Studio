@@ -577,6 +577,105 @@ def test_global_date_filter_reserves_two_slots_in_the_analytics_filter_limit(doc
     assert any("najwyżej 10 filtrów ręcznych" in item for item in messages(doc))
 
 
+def test_global_enum_filter_binds_same_page_selector_to_an_entity_component(doc):
+    page = doc["pages"][0]
+    chart = page["root"]["children"][1]["children"][0]
+    chart["props"]["global_filter_id"] = "offer-status-filter"
+    page["root"]["children"].append({
+        "id": "offer-status-filter",
+        "type": "global_select_filter",
+        "props": {"entity": "oferta", "field": "stan", "label": "Status"},
+    })
+    assert messages(doc) == []
+
+    chart["props"]["global_filter_id"] = "missing-filter"
+    assert any("komponent „Filtr wyboru”" in item for item in messages(doc))
+
+    chart["props"]["global_filter_id"] = "offer-status-filter"
+    page["root"]["children"][-1]["props"]["field"] = "numer"
+    assert any("pole typu enum" in item for item in messages(doc))
+
+
+@pytest.mark.parametrize(
+    "options",
+    [["", "aktywny"], ["   ", "aktywny"], [" aktywny ", "nieaktywny"], ["x" * 1001]],
+)
+def test_global_enum_filter_rejects_options_runtime_cannot_filter(doc, options):
+    selector = {
+        "id": "offer-status-filter",
+        "type": "global_select_filter",
+        "props": {"entity": "oferta", "field": "stan"},
+    }
+    doc["pages"][0]["root"]["children"].append(selector)
+    offer = next(entity for entity in doc["entities"] if entity["name"] == "oferta")
+    status = next(field for field in offer["fields"] if field["name"] == "stan")
+    status["options"] = options
+
+    assert any("Opcje globalnego filtra" in message for message in messages(doc))
+
+
+def test_global_enum_filter_limits_number_of_runtime_options(doc):
+    selector = {
+        "id": "offer-status-filter",
+        "type": "global_select_filter",
+        "props": {"entity": "oferta", "field": "stan"},
+    }
+    doc["pages"][0]["root"]["children"].append(selector)
+    offer = next(entity for entity in doc["entities"] if entity["name"] == "oferta")
+    status = next(field for field in offer["fields"] if field["name"] == "stan")
+    status["options"] = [f"status-{index}" for index in range(101)]
+
+    assert any("najwyżej 100 opcji" in message for message in messages(doc))
+
+
+def test_global_enum_filter_rejects_other_entity_workflow_and_other_page_bindings(doc):
+    page = doc["pages"][0]
+    chart = page["root"]["children"][1]["children"][0]
+    chart["props"]["global_filter_id"] = "offer-status-filter"
+    selector = {
+        "id": "offer-status-filter",
+        "type": "global_select_filter",
+        "props": {"entity": "klient", "field": "status", "label": "Status"},
+    }
+    page["root"]["children"].append(selector)
+    assert any("tej samej encji" in item for item in messages(doc))
+
+    selector["props"].update({"entity": "oferta", "field": "stan"})
+    chart["props"]["data_source"] = "workflow_output"
+    assert any("wymaga źródła danych wskazującego encję" in item for item in messages(doc))
+
+    chart["props"]["data_source"] = "entity"
+    page["root"]["children"].remove(selector)
+    doc["pages"][1]["root"]["children"].append(selector)
+    assert any("na tej stronie komponent „Filtr wyboru”" in item for item in messages(doc))
+
+
+def test_global_enum_filter_reserves_one_analytics_filter_slot(doc):
+    page = doc["pages"][0]
+    page["root"]["children"].append({
+        "id": "offer-status-filter",
+        "type": "global_select_filter",
+        "props": {"entity": "oferta", "field": "stan"},
+    })
+    chart = page["root"]["children"][1]["children"][0]
+    chart["props"].update({
+        "global_filter_id": "offer-status-filter",
+        "analytics_filters": [
+            {"field": "stan", "operator": "equals", "value": "wyslana"} for _ in range(12)
+        ],
+    })
+    assert any("najwyżej 11 filtrów ręcznych" in item for item in messages(doc))
+
+    page["root"]["children"].append({"id": "global-date-range", "type": "date_filter", "props": {}})
+    chart["props"].update({
+        "global_date_field": "wazna_do",
+        "analytics_filters": [
+            {"field": "stan", "operator": "equals", "value": "wyslana"} for _ in range(10)
+        ],
+    })
+    assert any("najwyżej 9 filtrów ręcznych" in item for item in messages(doc))
+
+
 @pytest.mark.parametrize("aggregate", ["sum", "avg", "min", "max"])
 def test_stat_aggregates_require_numeric_fields(doc, aggregate):
     stat = doc["pages"][0]["root"]["children"][0]["children"][1]

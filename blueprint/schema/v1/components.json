@@ -111,6 +111,7 @@
         "filter_operator": { "type": "enum", "label": "Warunek filtra", "group": "Dane", "default": "contains", "options": ["contains", "equals"] },
         "filter_value": { "type": "string", "label": "Wartość filtra", "group": "Dane", "default": "" },
         "global_date_field": { "type": "field", "label": "Pole globalnego zakresu dat", "group": "Dane", "field_types": ["date"] },
+        "global_filter_id": { "type": "string", "label": "Globalny filtr wyboru", "group": "Dane" },
         "sort_field": { "type": "field", "label": "Sortuj według", "group": "Dane", "field_types": ["text", "long_text", "integer", "decimal", "boolean", "date", "datetime", "email", "phone", "enum", "relation"] },
         "sort_order": { "type": "enum", "label": "Kolejność sortowania", "group": "Dane", "default": "asc", "options": ["asc", "desc"] }
       }
@@ -155,7 +156,8 @@
         },
         "value_field": { "type": "field", "label": "Pole wartości", "field_types": ["integer", "decimal"] },
         "analytics_filters": { "type": "analytics_filters", "label": "Filtry danych", "group": "Dane" },
-        "global_date_field": { "type": "field", "label": "Pole globalnego zakresu dat", "group": "Dane", "field_types": ["date"] }
+        "global_date_field": { "type": "field", "label": "Pole globalnego zakresu dat", "group": "Dane", "field_types": ["date"] },
+        "global_filter_id": { "type": "string", "label": "Globalny filtr wyboru", "group": "Dane" }
       }
     },
     {
@@ -183,6 +185,7 @@
         "value_field": { "type": "field", "label": "Pole wartości" },
         "analytics_filters": { "type": "analytics_filters", "label": "Filtry danych", "group": "Dane" },
         "global_date_field": { "type": "field", "label": "Pole globalnego zakresu dat", "group": "Dane", "field_types": ["date"] },
+        "global_filter_id": { "type": "string", "label": "Globalny filtr wyboru", "group": "Dane" },
         "comparison_enabled": {
           "type": "boolean",
           "label": "Porównaj z poprzednim okresem",
@@ -217,6 +220,16 @@
       "container": false,
       "props": {
         "label": { "type": "string", "label": "Tytuł", "group": "Ogólne", "default": "Zakres dat" }
+      }
+    },
+    {
+      "type": "global_select_filter",
+      "label": "Filtr wyboru",
+      "container": false,
+      "props": {
+        "entity": { "type": "entity", "label": "Encja", "group": "Dane" },
+        "field": { "type": "field", "label": "Pole wyboru", "group": "Dane", "field_types": ["enum"] },
+        "label": { "type": "string", "label": "Etykieta", "group": "Ogólne", "default": "Filtruj" }
       }
     }
   ]

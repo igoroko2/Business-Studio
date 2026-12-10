@@ -6,7 +6,7 @@
 
 import type { ComponentRegistry, PropDefinition } from "@business-studio/components";
 import type { AnalyticsFilter, AnalyticsFilterOperator, Blueprint, EntityField, ResponsiveLayout, ResponsiveSettings, ViewNode, WorkflowOutput, WorkflowParameter } from "@business-studio/renderer";
-import { formFieldWorkflowOutputs, retainFormWorkflowDefaults, workflowFormInputOptions, type WorkflowFieldBindings, type WorkflowFormInputOption, type WorkflowInputBindings } from "@business-studio/renderer";
+import { formFieldWorkflowOutputs, hasSupportedGlobalSelectFilterOptions, retainFormWorkflowDefaults, workflowFormInputOptions, type WorkflowFieldBindings, type WorkflowFormInputOption, type WorkflowInputBindings } from "@business-studio/renderer";
 import { useId, useState } from "react";
 import { clearedEntityBindings, fieldOptionLabel, getEntityBindingDefaults, tableFilterFieldDefaults, tableFilterSupportsContains } from "./bindings";
 import { findAvailableFields, moveSelectedField, searchEntityFields, toggleSelectedField } from "./fieldList";
@@ -83,6 +83,8 @@ function workflowRecordBindingProps(
       filter_field: undefined,
       filter_interactive: false,
       sort_field: undefined,
+      global_date_field: undefined,
+      global_filter_id: undefined,
     };
   }
   if (node.type === "chart") {
@@ -95,6 +97,7 @@ function workflowRecordBindingProps(
       aggregate: valueField ? "sum" : "count",
       analytics_filters: [],
       global_date_field: undefined,
+      global_filter_id: undefined,
     };
   }
   return undefined;
@@ -152,6 +155,31 @@ function containsNodeType(root: ViewNode | undefined, type: string): boolean {
   return Boolean(root && (root.type === type || (root.children ?? []).some((child) => containsNodeType(child, type))));
 }
 
+function compatibleGlobalSelectFilters(
+  root: ViewNode | undefined,
+  blueprint: Blueprint,
+  entityName: unknown,
+): Array<{ id: string; label: string }> {
+  if (!root || typeof entityName !== "string") return [];
+  const entity = blueprint.entities.find((item) => item.name === entityName);
+  if (!entity) return [];
+  const options: Array<{ id: string; label: string }> = [];
+  const visit = (node: ViewNode) => {
+    if (node.type === "global_select_filter" && node.props?.entity === entityName) {
+      const field = entity.fields.find((item) => item.name === node.props?.field && item.type === "enum");
+      if (field && hasSupportedGlobalSelectFilterOptions(field.options)) {
+        const label = typeof node.props?.label === "string" && node.props.label.trim()
+          ? node.props.label.trim()
+          : field.label;
+        options.push({ id: node.id, label: `${label} · ${field.label}` });
+      }
+    }
+    for (const child of node.children ?? []) visit(child);
+  };
+  visit(root);
+  return options;
+}
+
 function PropEditor({
   name,
   def,
@@ -178,9 +206,30 @@ function PropEditor({
         id={id}
         fields={componentFieldOptions(blueprint, node, ANALYTICS_FILTER_FIELD_TYPES)}
         filters={readAnalyticsFilters(value)}
-        maxFilters={node.props?.global_date_field ? 10 : 12}
+        maxFilters={12 - (node.props?.global_date_field ? 2 : 0) - (node.props?.global_filter_id ? 1 : 0)}
+        globalDateFilter={Boolean(node.props?.global_date_field)}
+        globalSelectFilter={Boolean(node.props?.global_filter_id)}
         onChange={(filters) => onChange(name, filters)}
       />
+    );
+  }
+  if (name === "global_filter_id" && (node.type === "stat" || node.type === "chart" || node.type === "table")) {
+    const options = compatibleGlobalSelectFilters(pageRoot, blueprint, node.props?.entity);
+    const selected = typeof value === "string" ? value : "";
+    const selectionIsAvailable = options.some((option) => option.id === selected);
+    return (
+      <label htmlFor={id} className="bs-prop">
+        <span>{def.label}</span>
+        <select
+          id={id}
+          value={selectionIsAvailable ? selected : ""}
+          onChange={(event) => onChange(name, event.target.value || undefined)}
+        >
+          <option value="">Bez filtra</option>
+          {options.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+        </select>
+        <small>Wiąże komponent z selektorem tej samej encji na bieżącej stronie.</small>
+      </label>
     );
   }
   const chartAggregate = node.type === "chart"
@@ -551,6 +600,14 @@ function PropEditor({
             </div>
           );
         }
+        if (node.type === "global_select_filter" && name === "field" && fields.length === 0) {
+          return (
+            <div className="bs-prop" role="status">
+              <span>{def.label}</span>
+              <small>Dodaj do encji pole typu Wybór z co najmniej jedną opcją.</small>
+            </div>
+          );
+        }
         return (
           <SearchableFieldBinding
             key={`${node.id}:${node.props?.entity ?? ""}:${name}`}
@@ -583,6 +640,7 @@ function PropEditor({
                   ...(entity ? getEntityBindingDefaults(node.type, entity) : clearedEntityBindings(node.type)),
                   ...(node.type === "chart" ? { analytics_filters: [] } : {}),
                   ...(node.type === "chart" || node.type === "stat" || node.type === "table" ? { global_date_field: undefined } : {}),
+                  ...(node.type === "chart" || node.type === "stat" || node.type === "table" ? { global_filter_id: undefined } : {}),
                   ...(node.type === "form" ? { workflow_defaults: {} } : {}),
                 });
               } else if (node.type === "chart" && name === "aggregate") {
@@ -596,19 +654,19 @@ function PropEditor({
               } else if (node.type === "chart" && name === "data_source") {
                 onChangeMany({
                   data_source: nextValue,
-                  ...(nextValue === "workflow_output" ? { analytics_filters: [], global_date_field: undefined } : {}),
+                  ...(nextValue === "workflow_output" ? { analytics_filters: [], global_date_field: undefined, global_filter_id: undefined } : {}),
                 });
               } else if (node.type === "stat" && name === "value_source") {
                 onChangeMany({
                   value_source: nextValue,
                   ...(nextValue === "workflow_output"
-                    ? { analytics_filters: [], comparison_enabled: false, global_date_field: undefined }
+                    ? { analytics_filters: [], comparison_enabled: false, global_date_field: undefined, global_filter_id: undefined }
                     : {}),
                 });
               } else if (node.type === "table" && name === "data_source") {
                 onChangeMany({
                   data_source: nextValue,
-                  ...(nextValue === "workflow_output" ? { global_date_field: undefined } : {}),
+                  ...(nextValue === "workflow_output" ? { global_date_field: undefined, global_filter_id: undefined } : {}),
                 });
               } else if (node.type === "button" && name === "workflow_id") {
                 onChangeMany({ workflow_id: nextValue || undefined, workflow_bindings: {} });
@@ -825,11 +883,13 @@ function TableFilterValueEditor({ id, field, value, onChange }: {
   );
 }
 
-function AnalyticsFiltersEditor({ id, fields, filters, maxFilters, onChange }: {
+function AnalyticsFiltersEditor({ id, fields, filters, maxFilters, globalDateFilter, globalSelectFilter, onChange }: {
   id: string;
   fields: EntityField[];
   filters: AnalyticsFilter[];
   maxFilters: number;
+  globalDateFilter: boolean;
+  globalSelectFilter: boolean;
   onChange: (filters: AnalyticsFilter[]) => void;
 }) {
   const operatorLabels: Record<AnalyticsFilterOperator, string> = {
@@ -852,12 +912,16 @@ function AnalyticsFiltersEditor({ id, fields, filters, maxFilters, onChange }: {
       value: "",
     }]);
   };
+  const globalFilterNotes = [
+    ...(globalDateFilter ? ["zakres dat (do dwóch warunków)"] : []),
+    ...(globalSelectFilter ? ["filtr wyboru (jeden warunek)"] : []),
+  ];
 
   return (
     <fieldset className="bs-prop bs-analytics-filters" aria-labelledby={`${id}-legend`}>
       <legend id={`${id}-legend`}>Filtry danych</legend>
       <small>Warunki łączą się przez „i”. Wskaźnik lub wykres pokaże tylko pasujące rekordy.</small>
-      {maxFilters < 12 && <small>Globalny zakres dat może dodać do dwóch warunków; dostępny limit filtrów ręcznych wynosi {maxFilters}.</small>}
+      {maxFilters < 12 && <small>Powiązane filtry globalne ({globalFilterNotes.join(" i ")}) rezerwują miejsce w limicie API; dostępny limit filtrów ręcznych wynosi {maxFilters}.</small>}
       {filters.length === 0 ? (
         <p className="bs-field-list-empty">Nie dodano filtrów.</p>
       ) : (
@@ -1142,6 +1206,10 @@ export function PropertiesPanel({
         (node.type === "stat" && node.props?.value_source !== "workflow_output") ||
         ((node.type === "chart" || node.type === "table") && node.props?.data_source !== "workflow_output")
       )) &&
+      (name !== "global_filter_id" || (
+        (node.type === "stat" && node.props?.value_source !== "workflow_output") ||
+        ((node.type === "chart" || node.type === "table") && node.props?.data_source !== "workflow_output")
+      )) &&
       (!name.startsWith("comparison_") || (
         node.type === "stat" &&
         node.props?.value_source !== "workflow_output" &&
@@ -1196,6 +1264,18 @@ export function PropertiesPanel({
           Na stronie może być jeden taki filtr. Wskaźniki, wykresy i tabele korzystają z niego po wskazaniu pola typu Data w ustawieniu „Pole globalnego zakresu dat”.
         </p>
       )}
+      {node.type === "global_select_filter" && (
+        <p className="bs-feature-note" role="note">
+          Wybierz pole enum, aby udostępnić jego opcje jako filtr strony. Dane z tabel, wskaźników i wykresów zostaną zawężone po powiązaniu ich z tym selektorem.
+        </p>
+      )}
+      {(node.type === "stat" || node.type === "chart" || node.type === "table") &&
+        typeof node.props?.global_filter_id === "string" && node.props.global_filter_id &&
+        compatibleGlobalSelectFilters(pageRoot, blueprint, node.props?.entity).every((option) => option.id !== node.props?.global_filter_id) && (
+          <p className="bs-feature-note" role="alert">
+            Powiązany filtr nie jest dostępny na tej stronie lub używa innej encji. Wybierz zgodny filtr w sekcji Dane albo usuń powiązanie.
+          </p>
+        )}
       {(node.type === "stat" || node.type === "chart" || node.type === "table") &&
         typeof node.props?.global_date_field === "string" && node.props.global_date_field &&
         pageRoot && !containsNodeType(pageRoot, "date_filter") && (
