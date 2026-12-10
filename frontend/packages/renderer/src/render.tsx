@@ -9,7 +9,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 import type { Entity, EntityField, ResponsiveLayout, ViewNode, Workflow, WorkflowOutputValue, WorkflowParameter, WorkflowRecordCollectionValue } from "./blueprint";
-import { aggregate, buildRelationLookupRequests, filterAnalyticsRecords, formatMetricValue, groupAggregate, hasSupportedGlobalSelectFilterOptions, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, tableFilterConfig, withGlobalDateRange, withGlobalSelectFilter, type Aggregate, type AggregateComparisonQuery, type AggregateComparisonResult, type AggregateQuery, type AggregateResult, type AnalyticsFilter, type DataPage, type DataRecord, type DataSource, type GlobalDateRange, type GlobalSelectFilterDefinition, type RecordHistoryPage } from "./data";
+import { aggregate, buildRelationLookupRequests, filterAnalyticsRecords, formatMetricValue, groupAggregate, hasSupportedGlobalSelectFilterOptions, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, tableFilterConfig, withGlobalDateRange, withGlobalSelectFilter, type Aggregate, type AggregateComparisonQuery, type AggregateComparisonResult, type AggregateQuery, type AggregateResult, type AnalyticsFilter, type DataPage, type DataRecord, type DataSource, type GlobalDateRange, type GlobalSelectFilterDefinition, type MetricFormatOptions, type RecordHistoryPage } from "./data";
 import { initialFormFieldValue, mergeUntouchedFormValues, resolveFormWorkflowDefaults, resolveWorkflowFormInputs, type WorkflowInputBindings } from "./formBindings";
 
 const EMPTY_COLUMNS: string[] = [];
@@ -72,6 +72,16 @@ export interface GroupedReportActionData extends GroupedReportOutputData {
 function prop<T>(node: ViewNode, name: string, fallback: T): T {
   const value = node.props?.[name];
   return (value === undefined ? fallback : value) as T;
+}
+
+function metricFormatOptions(node: ViewNode): MetricFormatOptions {
+  const format = prop<string>(node, "number_format", "number");
+  return {
+    locale: prop<MetricFormatOptions["locale"]>(node, "number_locale", "pl-PL"),
+    ...(format === "currency"
+      ? { currency: prop<MetricFormatOptions["currency"]>(node, "currency_code", "PLN") }
+      : {}),
+  };
 }
 
 function boundedNumber(node: ViewNode, name: string, fallback: number, min: number, max: number): number {
@@ -1535,6 +1545,7 @@ function useRuntimeComparison(
 
 function StatView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactNode {
   const entity = prop(node, "entity", "");
+  const valueFormat = metricFormatOptions(node);
   const valueSource = prop<string>(node, "value_source", "aggregate");
   const kind = prop<Aggregate>(node, "aggregate", "count");
   const valueField = prop<string | undefined>(node, "value_field", undefined);
@@ -1590,7 +1601,7 @@ function StatView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
       ? ctx.workflowOutputs?.[workflowId]?.[outputName]
       : undefined;
     const value = typeof output === "number" && Number.isFinite(output)
-      ? (Number.isInteger(output) ? String(output) : output.toFixed(2))
+      ? formatMetricValue(output, { ...valueFormat, fixedFractionForNonInteger: true })
       : "—";
     return (
       <div className="bs-stat">
@@ -1601,16 +1612,16 @@ function StatView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
   }
   if (ctx.mode === "runtime" && comparisonEnabled) {
     const result = comparison?.status === "loaded" ? comparison.result : undefined;
-    const value = result ? formatMetricValue(result.current, { fixedFractionForNonInteger: true }) : "—";
+    const value = result ? formatMetricValue(result.current, { ...valueFormat, fixedFractionForNonInteger: true }) : "—";
     const status = comparison?.status === "error"
       ? comparison.message
       : comparison?.status === "loaded"
         ? undefined
         : ctx.data.queryComparison ? "Ładowanie porównania okresów…" : "Runtime nie obsługuje porównania okresów.";
-    const changeText = result ? formatMetricValue(result.change, { fixedFractionForNonInteger: true }) : "";
+    const changeText = result ? formatMetricValue(result.change, { ...valueFormat, fixedFractionForNonInteger: true }) : "";
     const percentText = result?.change_percent === null || !result
       ? undefined
-      : formatMetricValue(result.change_percent, { minimumFractionDigits: 2 });
+      : formatMetricValue(result.change_percent, { ...valueFormat, currency: undefined, minimumFractionDigits: 2 });
     const changeIsNegative = result ? String(result.change).trim().startsWith("-") : false;
     const changeIsZero = result ? /^-?0+(?:\.0+)?$/.test(String(result.change).trim()) : false;
     const trend = changeIsZero ? "flat" : changeIsNegative ? "down" : "up";
@@ -1626,13 +1637,13 @@ function StatView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
               : `${percentText}% vs poprzednie ${comparisonWindowDays} dni`}</span>
           </div>
         )}
-        {result && <small className="bs-stat-previous">Poprzedni okres: {formatMetricValue(result.previous, { fixedFractionForNonInteger: true })}</small>}
+        {result && <small className="bs-stat-previous">Poprzedni okres: {formatMetricValue(result.previous, { ...valueFormat, fixedFractionForNonInteger: true })}</small>}
         {status && <small role={comparison?.status === "error" ? "alert" : "status"}>{status}</small>}
       </div>
     );
   }
   if (ctx.mode === "runtime" && ctx.data.queryAggregate) {
-    const value = remote?.status === "loaded" ? formatMetricValue(remote.result.value, { fixedFractionForNonInteger: true }) : "—";
+    const value = remote?.status === "loaded" ? formatMetricValue(remote.result.value, { ...valueFormat, fixedFractionForNonInteger: true }) : "—";
     const status = remote?.status === "error"
       ? remote.message
       : remote?.status === "loaded"
@@ -1649,7 +1660,7 @@ function StatView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
   const value = aggregate(filterAnalyticsRecords(ctx.data.list(entity), effectiveFilters), kind, valueField);
   return (
     <div className="bs-stat">
-      <div className="bs-stat-value">{formatMetricValue(value, { fixedFractionForNonInteger: true })}</div>
+      <div className="bs-stat-value">{formatMetricValue(value, { ...valueFormat, fixedFractionForNonInteger: true })}</div>
       <div className="bs-stat-label">{prop(node, "label", entityLabel(ctx, entity))}</div>
     </div>
   );
@@ -1673,15 +1684,19 @@ function chartColor(index: number): string {
   return PIE_CHART_COLORS[index % PIE_CHART_COLORS.length] ?? "var(--app-primary, #4f46e5)";
 }
 
-function formatChartValue(value: number | string): string {
-  return formatMetricValue(value, { fixedFractionForNonInteger: false });
+function formatChartValue(value: number | string, options: MetricFormatOptions): string {
+  return formatMetricValue(value, {
+    ...options,
+    minimumFractionDigits: options.currency ? 2 : options.minimumFractionDigits,
+    fixedFractionForNonInteger: false,
+  });
 }
 
 function ChartEmptyState({ children }: { children: string }): ReactNode {
   return <p className="bs-chart-empty">{children}</p>;
 }
 
-function BarChart({ groups }: { groups: ChartGroup[] }): ReactNode {
+function BarChart({ groups, formatOptions }: { groups: ChartGroup[]; formatOptions: MetricFormatOptions }): ReactNode {
   const minimum = Math.min(0, ...groups.map((group) => group.value));
   const maximum = Math.max(0, ...groups.map((group) => group.value));
   const range = maximum - minimum || 1;
@@ -1700,7 +1715,7 @@ function BarChart({ groups }: { groups: ChartGroup[] }): ReactNode {
               <span className="bs-chart-zero" style={{ left: `${zeroPosition}%` }} />
               <span className="bs-chart-bar" style={{ left: `${left}%`, width: `${width}%` }} />
             </span>
-            <span className="bs-chart-value">{formatChartValue(group.displayValue ?? group.value)}</span>
+            <span className="bs-chart-value">{formatChartValue(group.displayValue ?? group.value, formatOptions)}</span>
           </div>
         );
       })}
@@ -1708,7 +1723,7 @@ function BarChart({ groups }: { groups: ChartGroup[] }): ReactNode {
   );
 }
 
-function LineChart({ groups }: { groups: ChartGroup[] }): ReactNode {
+function LineChart({ groups, formatOptions }: { groups: ChartGroup[]; formatOptions: MetricFormatOptions }): ReactNode {
   const width = 640;
   const height = 260;
   const left = 54;
@@ -1733,14 +1748,14 @@ function LineChart({ groups }: { groups: ChartGroup[] }): ReactNode {
         return (
           <g key={tick} className="bs-chart-gridline">
             <line x1={left} x2={right} y1={y} y2={y} />
-            <text x={left - 8} y={y + 4} textAnchor="end">{formatChartValue(value)}</text>
+            <text x={left - 8} y={y + 4} textAnchor="end">{formatChartValue(value, { ...formatOptions, currency: undefined })}</text>
           </g>
         );
       })}
       <polyline className="bs-chart-line" points={points.map((point) => `${point.x},${point.y}`).join(" ")} />
       {points.map((point) => (
         <circle key={point.key} className="bs-chart-point" cx={point.x} cy={point.y} r="4">
-          <title>{`${point.key}: ${formatChartValue(point.displayValue ?? point.value)}`}</title>
+          <title>{`${point.key}: ${formatChartValue(point.displayValue ?? point.value, formatOptions)}`}</title>
         </circle>
       ))}
       {points.map((point, index) => (
@@ -1769,7 +1784,7 @@ function pieSlicePath(start: number, end: number): string {
   return `M 120 120 L ${startPoint.x} ${startPoint.y} A 96 96 0 ${largeArc} 1 ${endPoint.x} ${endPoint.y} Z`;
 }
 
-function PieChart({ groups }: { groups: ChartGroup[] }): ReactNode {
+function PieChart({ groups, formatOptions }: { groups: ChartGroup[]; formatOptions: MetricFormatOptions }): ReactNode {
   const slices = groups.filter((group) => group.value > 0);
   const total = slices.reduce((sum, group) => sum + group.value, 0);
   let angle = -Math.PI / 2;
@@ -1782,7 +1797,7 @@ function PieChart({ groups }: { groups: ChartGroup[] }): ReactNode {
           angle += (group.value / total) * Math.PI * 2;
           return (
             <path key={group.key} className="bs-chart-pie-slice" d={pieSlicePath(start, angle)} fill={chartColor(index)}>
-              <title>{`${group.key}: ${formatChartValue(group.displayValue ?? group.value)}`}</title>
+              <title>{`${group.key}: ${formatChartValue(group.displayValue ?? group.value, formatOptions)}`}</title>
             </path>
           );
         })}
@@ -1794,7 +1809,7 @@ function PieChart({ groups }: { groups: ChartGroup[] }): ReactNode {
             <li key={group.key} className="bs-chart-legend-item">
               <span className="bs-chart-legend-swatch" style={{ backgroundColor: colorIndex < 0 ? "transparent" : chartColor(colorIndex) }} aria-hidden="true" />
               <span className="bs-chart-key" title={group.key}>{group.key}</span>
-              <span className="bs-chart-value">{formatChartValue(group.displayValue ?? group.value)}</span>
+              <span className="bs-chart-value">{formatChartValue(group.displayValue ?? group.value, formatOptions)}</span>
             </li>
           );
         })}
@@ -1805,6 +1820,7 @@ function PieChart({ groups }: { groups: ChartGroup[] }): ReactNode {
 
 function ChartView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactNode {
   const entity = prop(node, "entity", "");
+  const formatOptions = metricFormatOptions(node);
   const workflowOutputSource = prop<string>(node, "data_source", "entity") === "workflow_output";
   const workflowId = node.props?.workflow_id;
   const workflowOutputName = node.props?.workflow_output;
@@ -1871,12 +1887,12 @@ function ChartView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
 
   return (
     <div className={`bs-chart bs-chart-${kind}`} data-chart-kind={kind}>
-      {emptyMessage ? <ChartEmptyState>{emptyMessage}</ChartEmptyState> : kind === "line" ? <LineChart groups={groups} /> : kind === "pie" ? <PieChart groups={groups} /> : <BarChart groups={groups} />}
+      {emptyMessage ? <ChartEmptyState>{emptyMessage}</ChartEmptyState> : kind === "line" ? <LineChart groups={groups} formatOptions={formatOptions} /> : kind === "pie" ? <PieChart groups={groups} formatOptions={formatOptions} /> : <BarChart groups={groups} formatOptions={formatOptions} />}
       {(workflowCollection?.truncated || (serverBacked && remote?.status === "loaded" && remote.result.truncated)) && (
         <small role="status">Wyniki ograniczono do limitu grup wykresu.</small>
       )}
       <ul className="bs-chart-sr-only" aria-label={`Dane wykresu ${label}`}>
-        {groups.map((group) => <li key={group.key}>{`${group.key}: ${formatChartValue(group.displayValue ?? group.value)}`}</li>)}
+        {groups.map((group) => <li key={group.key}>{`${group.key}: ${formatChartValue(group.displayValue ?? group.value, formatOptions)}`}</li>)}
       </ul>
     </div>
   );
@@ -1892,6 +1908,7 @@ const REPORT_AGGREGATE_LABELS: Record<Aggregate, string> = {
 
 function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactNode {
   const entity = prop(node, "entity", "");
+  const valueFormat = metricFormatOptions(node);
   const groupBy = prop(node, "group_by", "");
   const aggregateKind = prop<Aggregate>(node, "aggregate", "count");
   const valueField = prop<string | undefined>(node, "value_field", undefined);
@@ -1997,7 +2014,11 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
                 {groups.map((group) => (
                   <tr key={group.key}>
                     <th scope="row" className="bs-report-group" title={group.key}>{group.key}</th>
-                    <td className="bs-report-value">{formatMetricValue(group.value)}</td>
+                    <td className="bs-report-value">{formatMetricValue(group.value, {
+                      ...valueFormat,
+                      minimumFractionDigits: valueFormat.currency ? 2 : undefined,
+                      fixedFractionForNonInteger: false,
+                    })}</td>
                   </tr>
                 ))}
               </tbody>

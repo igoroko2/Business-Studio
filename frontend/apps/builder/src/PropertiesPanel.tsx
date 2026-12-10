@@ -610,7 +610,16 @@ function PropEditor({
     case "workflow": {
       const options: { value: string; label: string }[] =
         def.type === "enum"
-          ? [...(def.options ?? [])].map((option) => ({ value: option, label: option }))
+          ? [...(def.options ?? [])].map((option) => ({
+              value: option,
+              label: name === "number_format"
+                ? ({ number: "Liczba", currency: "Waluta" }[option] ?? option)
+                : name === "number_locale"
+                  ? ({ "pl-PL": "Polski (Polska)", "en-GB": "English (UK)", "en-US": "English (US)" }[option] ?? option)
+                  : name === "currency_code"
+                    ? ({ PLN: "PLN · złoty polski", EUR: "EUR · euro", USD: "USD · dolar amerykański", GBP: "GBP · funt szterling" }[option] ?? option)
+                    : option,
+            }))
           : def.type === "entity"
             ? entityOptions(blueprint)
             : def.type === "field"
@@ -732,6 +741,9 @@ function PropEditor({
             <option value="">{def.type === "workflow" ? "— wybierz workflow —" : "—"}</option>
             {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
           </select>
+          {name === "number_format" && <small>Wartość źródłowa pozostaje bez zmian; wybierasz wyłącznie sposób jej prezentacji.</small>}
+          {name === "number_locale" && <small>Ustawienie wpływa na separatory i zapis widocznych liczb.</small>}
+          {name === "currency_code" && <small>Używane tylko przy formacie Waluta. Eksport CSV/XLSX zachowuje wartość źródłową bez formatowania.</small>}
         </label>
       );
     }
@@ -1243,6 +1255,7 @@ export function PropertiesPanel({
   const entries = Object.entries(definition.props).filter(
     ([name]) =>
       name !== "entity" &&
+      (name !== "currency_code" || node.props?.number_format === "currency") &&
       (name !== "workflow_bindings" || (
         node.type === "button" && node.props?.action === "run_workflow" && Boolean(node.props?.workflow_id)
       )) &&

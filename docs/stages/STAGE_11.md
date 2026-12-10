@@ -89,7 +89,7 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Oba agregaty są liczone jednym zapytaniem SQL, ograniczonym do READ oraz `own`. Identyfikatory pól pochodzą z Blueprintu, operacje są wybierane z zamkniętego zestawu, a filtry pozostają typowane i parametryzowane. Pole daty porównania nie może być równocześnie filtrem.
 - Wyniki bazowe zachowują dokładny typ (`int` lub tekst dziesiętny). `change` jest dokładną różnicą dziesiętną; `change_percent` dzieli różnicę przez bezwzględną wartość poprzedniego okresu i zaokrągla do 2 miejsc metodą half-up. Dla poprzedniej wartości równej zero procent zmiany wynosi `null`.
 - Builderowy i Runtime UI komponent wskaźnika otrzymuje konfigurację porównania w części 11.3b; w Builder Canvas nadal pokazuje agregat przykładowych danych, a rzeczywisty trend renderuje Runtime.
-- Nadal nie ma formatów walut ani ustawień lokalizowanych; wartości KPI i wykresów są prezentowane bez symbolu waluty i grupowania tysięcy.
+- W 11.3c poniżej dodano lokalizowane formatowanie wartości oraz opcjonalny kod waluty dla KPI, wykresów i raportów. Nadal nie ma przeliczeń kursowych ani semantyki księgowej; kod waluty opisuje wyłącznie prezentowaną wartość.
 - PR #86 został scalony do `main` przed #87. GitHub CI i PostgreSQL CI: **5/5**. Lokalnie pełny backend: **447 passed, 6 skipped**, Ruff, `pip check` i `git diff --check` zaliczone; pominięte testy wymagają lokalnego PostgreSQL.
 - Nie wykonano testu wizualnego w przeglądarce ani na Raspberry Pi.
 
@@ -101,8 +101,17 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Formatter KPI i etykiet wykresów zachowuje wartości dziesiętne jako tekst, aby nie zgubić precyzji dużych liczb. Wartości osi wykresu nadal są rzutowane na `Number` do geometrii SVG i są przybliżone; etykiety zachowują tekst zwrócony przez serwer.
 - Lokalna weryfikacja podetapu: pełny backend **453 passed, 6 skipped**; pełny Vitest **281 passed**; TypeScript czterech projektów; buildy Buildera i Runtime UI; Ruff i `git diff --check` zaliczone. Sześć pominiętych testów wymaga PostgreSQL. Uwaga: zastane lokalne `node_modules` nie odpowiadają `package-lock.json` (lokalnie Vite 5.4.11/Vitest 2.1.8, lockfile Vite 8.4.2/Vitest 5.1.2), więc frontendowe wyniki lokalne są orientacyjne; autorytatywna weryfikacja wersji lockfile jest w GitHub CI.
 - PR #87 został scalony do `main` po PR #86. GitHub CI i PostgreSQL CI przeszły **5/5** dla commita `f86ff07`, włącznie z zależnościami zapisanymi w lockfile.
-- Pozostałe limity formatu walut i odbiór wizualny są niezrealizowane.
+- Formatowanie wartości i walut opisuje następny podetap 11.3c. Odbiór wizualny w przeglądarce i Raspberry Pi pozostaje niewykonany.
 - Nie wykonano odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.
+
+## 11.3c — formatowanie prezentacji metryk (PR #95 w przygotowaniu)
+
+- Inspector `stat`, `chart` i `report` pozwala wybrać prezentację liczby albo waluty, lokalizację `pl-PL`, `en-GB` lub `en-US` oraz — dla waluty — kod ISO `PLN`, `EUR`, `USD` lub `GBP`. Ustawienia waluty są widoczne dopiero po wybraniu formatu „Waluta”.
+- Wspólny renderer Buildera i Runtime grupuje tysiące, używa separatora dziesiętnego właściwego dla lokalizacji i prezentuje walutę jako kod ISO. Wartości dziesiętne są nadal zaokrąglane bez przejścia przez niedokładną arytmetykę `Number`; waluty pokazują dwie cyfry ułamkowe.
+- Formatowanie jest wyłącznie wizualne: nie przelicza kursów, nie zmienia danych źródłowych ani wyeksportowanych wartości CSV/XLSX. Kod waluty nie potwierdza waluty zapisanej w modelu danych.
+- Blueprint ogranicza ustawienia do wartości wymienionych w katalogu komponentów; nieprawidłowa lokalizacja i waluta są odrzucane.
+- Weryfikacja lokalna: pełny Vitest **312 passed**; backend **471 passed, 6 skipped** (pominęte testy wymagają PostgreSQL); TypeScript wszystkich czterech projektów; produkcyjne buildy Buildera i Runtime UI; Ruff, walidacja JSON katalogu i `git diff --check` zaliczone. Lokalne Vite/Vitest (`5.4.11`/`2.1.8`) różnią się od lockfile (`8.4.2`/`5.1.2`), więc GitHub Actions pozostaje autorytatywne dla wersji lockfile. Nie wykonano odbioru wizualnego w przeglądarce ani testu na fizycznym Raspberry Pi.
+- PR #95 będzie kontynuacją stosu na bazie `codex/stage-11-grouped-report-print`; PR #94 (merge `d9b786d`) jest już w tej gałęzi bazowej, ale nie jest przez to scalony do `main`.
 
 ## 11.4a — globalny zakres dat dla KPI i wykresów (PR #88)
 
@@ -143,13 +152,13 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Lokalna weryfikacja bieżącego drzewa: pełny Vitest **307 passed** w 41 plikach; TypeScript wszystkich czterech projektów; produkcyjne buildy Buildera i Runtime UI; testy ukierunkowane raportu (37 passed) i `git diff --check` zaliczone. Lokalne Vite/Vitest (`5.4.11`/`2.1.8`) różnią się od lockfile (`8.4.2`/`5.1.2`); GitHub Actions weryfikuje wersje lockfile. Nie wykonano odbioru w przeglądarce ani testu na Raspberry Pi.
 - GitHub Actions oraz PostgreSQL CI przeszły **5/5** dla commita `665dc29`. PR #93 jest ułożony na PR #92; nie został scalony.
 
-## 11.6c — eksport XLSX raportu grupowanego (PR #94 gotowy do przeglądu)
+## 11.6c — eksport XLSX raportu grupowanego (PR #94 scalony do gałęzi stosu)
 
 - Runtime udostępnia `GET /api/runtime/analytics/{entity}/export` i generuje arkusz `Raport` po stronie serwera. Zapytanie korzysta z typowanych filtrów, dozwolonych agregacji i pól Blueprintu oraz ponownie egzekwuje `READ` i zakres `own`.
 - Eksport obejmuje najwyżej 100 grup, zgodnie z ograniczeniem widoku raportu. Wartości etykiet i agregatów dziesiętnych zapisuje jako tekst, aby zachować dokładność i uniemożliwić wykonanie tekstu formułą arkusza; agregaty liczbowe pozostają liczbowe.
 - Runtime UI przekazuje aktywne filtry i rolę do endpointu, sprawdza MIME odpowiedzi, pobiera plik z bezpieczną nazwą i pokazuje komunikat przy błędzie. Nie ma niekontrolowanego SQL po stronie klienta.
 - Lokalna weryfikacja bieżącego drzewa: pełny backend **470 passed, 6 skipped** (pominięte testy wymagają PostgreSQL); Vitest **309 passed** w 41 plikach; Ruff, TypeScript czterech projektów, produkcyjne buildy Buildera i Runtime UI oraz `git diff --check` zaliczone. Pełny lokalny pytest uruchomiono poza sandboxem z powodu testów ACL Windows i lokalnych procesów. Lokalny Vite/Vitest (`5.4.11`/`2.1.8`) różni się od lockfile (`8.4.2`/`5.1.2`), więc wersje lockfile zweryfikuje GitHub CI.
-- PR #94 jest ułożony na PR #93. GitHub Actions i PostgreSQL CI przeszły **5/5** dla najnowszego commita `483e6d3`. Nie wykonano odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.
+- PR #94 został scalony do `codex/stage-11-grouped-report-print` merge commitem `d9b786d`; nie oznacza to automatycznego scalenia do `main`. GitHub Actions i PostgreSQL CI przeszły **5/5** dla commita `483e6d3`. Nie wykonano odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.
 
 ## 11.4b — globalny zakres dat dla tabel Runtime (PR #89)
 

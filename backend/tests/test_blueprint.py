@@ -415,6 +415,23 @@ def test_enum_prop_out_of_range(doc):
     assert any("poza dozwolonymi" in m for m in messages(doc))
 
 
+def test_metric_display_format_options_are_validated(doc):
+    stat = doc["pages"][0]["root"]["children"][0]["children"][0]
+    stat["props"].update({
+        "number_format": "currency",
+        "number_locale": "pl-PL",
+        "currency_code": "PLN",
+    })
+    assert messages(doc) == []
+
+    stat["props"]["number_locale"] = "pl-PL;drop-table"
+    assert any("poza dozwolonymi" in message for message in messages(doc))
+
+    stat["props"]["number_locale"] = "en-GB"
+    stat["props"]["currency_code"] = "BTC"
+    assert any("poza dozwolonymi" in message for message in messages(doc))
+
+
 def test_number_prop_rejects_boolean(doc):
     doc["pages"][1]["root"]["children"][0]["props"]["page_size"] = True
     assert any("liczbą" in m for m in messages(doc))

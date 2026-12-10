@@ -382,14 +382,21 @@ export interface AggregateComparisonResult {
   change_percent: number | string | null;
 }
 
+export interface MetricFormatOptions {
+  minimumFractionDigits?: 0 | 2;
+  fixedFractionForNonInteger?: boolean;
+  locale?: "pl-PL" | "en-GB" | "en-US";
+  /** Supported ISO 4217 currencies used by the Builder's metric controls. */
+  currency?: "PLN" | "EUR" | "USD" | "GBP";
+}
+
 /** Format a bounded decimal string without passing through imprecise JS Number arithmetic. */
 export function formatMetricValue(
   value: number | string | null,
-  options: { minimumFractionDigits?: 0 | 2; fixedFractionForNonInteger?: boolean } = {},
+  options: MetricFormatOptions = {},
 ): string {
-  if (value === null) return "0";
   if (typeof value === "number" && !Number.isFinite(value)) return "—";
-  const raw = String(value).trim();
+  const raw = value === null ? "0" : String(value).trim();
   if (raw.length === 0 || raw.length > 128) return "—";
   const match = /^([+-]?)(\d+)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(raw);
   if (!match) return "—";
@@ -432,9 +439,28 @@ export function formatMetricValue(
   const fraction = String(cents).padStart(2, "0");
   const showFraction = options.minimumFractionDigits === 2 ||
     ((hasFraction || hasInputFraction) && options.fixedFractionForNonInteger !== false);
-  const integerValue = integer.toString();
   const negative = sign === "-" && (integer !== 0n || cents !== 0);
-  return `${negative ? "-" : ""}${integerValue}${showFraction ? `.${fraction}` : hasFraction ? `.${fraction.replace(/0+$/, "")}` : ""}`;
+  const locale = options.locale ?? "pl-PL";
+  let localizedInteger: string;
+  let decimalSeparator: string;
+  try {
+    localizedInteger = new Intl.NumberFormat(locale, {
+      useGrouping: true,
+      maximumFractionDigits: 0,
+    }).format(negative ? -integer : integer);
+    decimalSeparator = new Intl.NumberFormat(locale)
+      .formatToParts(1.1)
+      .find((part) => part.type === "decimal")?.value ?? ".";
+  } catch {
+    localizedInteger = new Intl.NumberFormat("pl-PL", {
+      useGrouping: true,
+      maximumFractionDigits: 0,
+    }).format(negative ? -integer : integer);
+    decimalSeparator = ",";
+  }
+  const renderedFraction = showFraction ? fraction : hasFraction ? fraction.replace(/0+$/, "") : "";
+  const formatted = `${localizedInteger}${renderedFraction ? `${decimalSeparator}${renderedFraction}` : ""}`;
+  return options.currency ? `${formatted}\u00a0${options.currency}` : formatted;
 }
 
 /** Liczy agregat z listy rekordów. Wartości nieliczbowe są pomijane. */

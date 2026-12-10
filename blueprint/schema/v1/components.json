@@ -156,6 +156,9 @@
         },
         "value_field": { "type": "field", "label": "Pole wartości", "field_types": ["integer", "decimal"] },
         "analytics_filters": { "type": "analytics_filters", "label": "Filtry danych", "group": "Dane" },
+        "number_format": { "type": "enum", "label": "Format wartości", "group": "Wygląd", "default": "number", "options": ["number", "currency"] },
+        "number_locale": { "type": "enum", "label": "Format liczb", "group": "Wygląd", "default": "pl-PL", "options": ["pl-PL", "en-GB", "en-US"] },
+        "currency_code": { "type": "enum", "label": "Waluta (kod ISO)", "group": "Wygląd", "default": "PLN", "options": ["PLN", "EUR", "USD", "GBP"] },
         "global_date_field": { "type": "field", "label": "Pole globalnego zakresu dat", "group": "Dane", "field_types": ["date"] },
         "global_filter_id": { "type": "string", "label": "Globalny filtr wyboru", "group": "Dane" }
       }
@@ -182,6 +185,9 @@
         },
         "value_field": { "type": "field", "label": "Pole wartości", "group": "Dane", "field_types": ["integer", "decimal"] },
         "analytics_filters": { "type": "analytics_filters", "label": "Filtry danych", "group": "Dane" },
+        "number_format": { "type": "enum", "label": "Format wartości", "group": "Wygląd", "default": "number", "options": ["number", "currency"] },
+        "number_locale": { "type": "enum", "label": "Format liczb", "group": "Wygląd", "default": "pl-PL", "options": ["pl-PL", "en-GB", "en-US"] },
+        "currency_code": { "type": "enum", "label": "Waluta (kod ISO)", "group": "Wygląd", "default": "PLN", "options": ["PLN", "EUR", "USD", "GBP"] },
         "global_date_field": { "type": "field", "label": "Pole globalnego zakresu dat", "group": "Dane", "field_types": ["date"] },
         "global_filter_id": { "type": "string", "label": "Globalny filtr wyboru", "group": "Dane" }
       }
@@ -210,6 +216,9 @@
         },
         "value_field": { "type": "field", "label": "Pole wartości" },
         "analytics_filters": { "type": "analytics_filters", "label": "Filtry danych", "group": "Dane" },
+        "number_format": { "type": "enum", "label": "Format wartości", "group": "Wygląd", "default": "number", "options": ["number", "currency"] },
+        "number_locale": { "type": "enum", "label": "Format liczb", "group": "Wygląd", "default": "pl-PL", "options": ["pl-PL", "en-GB", "en-US"] },
+        "currency_code": { "type": "enum", "label": "Waluta (kod ISO)", "group": "Wygląd", "default": "PLN", "options": ["PLN", "EUR", "USD", "GBP"] },
         "global_date_field": { "type": "field", "label": "Pole globalnego zakresu dat", "group": "Dane", "field_types": ["date"] },
         "global_filter_id": { "type": "string", "label": "Globalny filtr wyboru", "group": "Dane" },
         "comparison_enabled": {

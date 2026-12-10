@@ -108,8 +108,32 @@ describe("layout rendered from Blueprint", () => {
       />,
     );
 
-    expect(html).toContain('<div class="bs-stat-value">124.50</div>');
+    expect(html).toContain('<div class="bs-stat-value">124,50</div>');
     expect(html).toContain("Suma zamówień");
+  });
+
+  it("formats KPI currency values without changing the source precision", () => {
+    const root: ViewNode = {
+      id: "revenue",
+      type: "stat",
+      props: {
+        entity: "orders",
+        aggregate: "sum",
+        value_field: "amount",
+        number_format: "currency",
+        number_locale: "en-US",
+        currency_code: "USD",
+      },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{ data: { list: () => [{ id: 1, amount: 12345.6 }] }, entities: [], mode: "builder" }}
+      />,
+    );
+
+    expect(html).toContain('<div class="bs-stat-value">12,345.60\u00a0USD</div>');
   });
 
   it("renders an accessible page-wide date range control", () => {
@@ -219,6 +243,8 @@ describe("layout rendered from Blueprint", () => {
         value_field: "amount",
         aggregate: "sum",
         analytics_filters: [{ field: "status", operator: "equals", value: "open" }],
+        number_format: "currency",
+        currency_code: "PLN",
       },
       children: [],
     };
@@ -244,7 +270,7 @@ describe("layout rendered from Blueprint", () => {
     expect(html).toContain('<table class="bs-table bs-report-table">');
     expect(html).toContain("Status");
     expect(html).toContain("Suma");
-    expect(html).toContain("12.75");
+    expect(html).toContain("12,75\u00a0PLN");
     expect(html).not.toContain("closed");
     expect(html).not.toContain("Pobierz CSV");
     expect(html).not.toContain("Drukuj / Zapisz jako PDF");
@@ -276,6 +302,30 @@ describe("layout rendered from Blueprint", () => {
     expect(html).toContain('class="bs-chart-point"');
     expect(html).toContain("Sty");
     expect(html).toContain("Lut: 20");
+  });
+
+  it("formats chart labels with the configured currency", () => {
+    const root: ViewNode = {
+      id: "revenue-chart",
+      type: "chart",
+      props: {
+        entity: "orders",
+        group_by: "month",
+        value_field: "amount",
+        aggregate: "sum",
+        number_format: "currency",
+        currency_code: "EUR",
+      },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{ data: { list: () => [{ id: 1, month: "Sty", amount: 12345.6 }] }, entities: [], mode: "builder" }}
+      />,
+    );
+
+    expect(html).toContain("12\u00a0345,60\u00a0EUR");
   });
 
   it("renders a table from a declared workflow collection rather than querying the entity", () => {

@@ -356,19 +356,27 @@ describe("relationLookupQuery", () => {
 });
 
 describe("precyzyjne formatowanie metryk", () => {
-  it("keeps large decimal values exact and rounds half up to two places", () => {
+  it("groups large decimal values by locale and rounds half up to two places", () => {
     expect(formatMetricValue("12345678901234.5000", { fixedFractionForNonInteger: true }))
-      .toBe("12345678901234.50");
-    expect(formatMetricValue("1.005", { fixedFractionForNonInteger: true })).toBe("1.01");
-    expect(formatMetricValue("-1.005", { fixedFractionForNonInteger: true })).toBe("-1.01");
+      .toBe("12\u00a0345\u00a0678\u00a0901\u00a0234,50");
+    expect(formatMetricValue("1.005", { fixedFractionForNonInteger: true, locale: "en-US" })).toBe("1.01");
+    expect(formatMetricValue("-1.005", { fixedFractionForNonInteger: true, locale: "en-US" })).toBe("-1.01");
     expect(formatMetricValue("9007199254740993.25", { fixedFractionForNonInteger: true }))
-      .toBe("9007199254740993.25");
+      .toBe("9\u00a0007\u00a0199\u00a0254\u00a0740\u00a0993,25");
   });
 
   it("formats counts without decimal places and percentages with two digits", () => {
     expect(formatMetricValue("40.0000", { fixedFractionForNonInteger: true })).toBe("40");
-    expect(formatMetricValue("12.5", { minimumFractionDigits: 2 })).toBe("12.50");
+    expect(formatMetricValue("12.5", { minimumFractionDigits: 2, locale: "en-US" })).toBe("12.50");
     expect(formatMetricValue("1e2")).toBe("100");
     expect(formatMetricValue("Infinity")).toBe("—");
+  });
+
+  it("formats currency with the configured locale and ISO currency code", () => {
+    expect(formatMetricValue("12345.6", { currency: "PLN", fixedFractionForNonInteger: true }))
+      .toBe("12\u00a0345,60\u00a0PLN");
+    expect(formatMetricValue("12345.6", { currency: "EUR", fixedFractionForNonInteger: true, locale: "en-GB" }))
+      .toBe("12,345.60\u00a0EUR");
+    expect(formatMetricValue("12345", { currency: "USD" })).toBe("12\u00a0345\u00a0USD");
   });
 });
