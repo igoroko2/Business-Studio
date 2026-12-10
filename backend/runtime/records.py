@@ -670,6 +670,8 @@ class RecordStore:
         value_field: str | None = None,
         group_by: str | None = None,
         series_field: str | None = None,
+        sort_by: str = "group",
+        sort_direction: str = "asc",
         limit: int = 50,
         filters: list[AnalyticsFilter] | None = None,
     ) -> dict[str, Any]:
@@ -681,6 +683,8 @@ class RecordStore:
         """
         if aggregate not in {"count", "sum", "avg", "min", "max"}:
             raise RecordValidationError("Wybrano niedozwoloną agregację.")
+        if sort_by not in {"group", "value"} or sort_direction not in {"asc", "desc"}:
+            raise RecordValidationError("Wybrano nieprawidłowe sortowanie raportu.")
         if type(limit) is not int or not 1 <= limit <= MAX_ANALYTICS_GROUPS:
             raise RecordValidationError("Limit grup analitycznych jest nieprawidłowy.")
         if filters is None:
@@ -731,6 +735,22 @@ class RecordStore:
         if conditions:
             statement = statement.where(*conditions)
         if group_column is not None:
+            group_order = group_column.desc() if sort_direction == "desc" else group_column.asc()
+            series_order = (
+                series_column.desc() if sort_direction == "desc" else series_column.asc()
+            ) if series_column is not None else None
+            if sort_by == "value":
+                sort_columns = [
+                    case((value_expression.is_(None), 1), else_=0).asc(),
+                    value_expression.desc() if sort_direction == "desc" else value_expression.asc(),
+                    group_column.asc(),
+                ]
+                if series_column is not None:
+                    sort_columns.append(series_column.asc())
+            else:
+                sort_columns = [group_order]
+                if series_order is not None:
+                    sort_columns.append(series_order)
             if series_column is not None:
                 statement = (
                     select(
@@ -740,7 +760,7 @@ class RecordStore:
                     )
                     .select_from(table)
                     .group_by(group_column, series_column)
-                    .order_by(group_column.asc(), series_column.asc())
+                    .order_by(*sort_columns)
                     .limit(limit + 1)
                 )
             else:
@@ -748,7 +768,7 @@ class RecordStore:
                     select(group_column.label("group_key"), value_expression.label("value"))
                     .select_from(table)
                     .group_by(group_column)
-                    .order_by(group_column.asc())
+                    .order_by(*sort_columns)
                     .limit(limit + 1)
                 )
             if conditions:

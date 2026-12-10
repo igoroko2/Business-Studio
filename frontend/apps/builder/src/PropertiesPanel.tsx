@@ -620,7 +620,11 @@ function PropEditor({
                   ? ({ "pl-PL": "Polski (Polska)", "en-GB": "English (UK)", "en-US": "English (US)" }[option] ?? option)
                   : name === "currency_code"
                     ? ({ PLN: "PLN · złoty polski", EUR: "EUR · euro", USD: "USD · dolar amerykański", GBP: "GBP · funt szterling" }[option] ?? option)
-                    : option,
+                    : name === "sort_by" && node.type === "report"
+                      ? ({ group: "Grupa", value: "Wartość agregatu" }[option] ?? option)
+                      : name === "sort_direction" && node.type === "report"
+                        ? ({ asc: "Rosnąco", desc: "Malejąco" }[option] ?? option)
+                      : option,
             }))
           : def.type === "entity"
             ? entityOptions(blueprint)

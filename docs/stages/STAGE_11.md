@@ -218,3 +218,12 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Walidator Blueprint odrzuca zduplikowane wymiary. Runtime nadal wykonuje ograniczone zapytanie serwerowe z filtrowaniem, uprawnieniami `READ`/`own` i limitem 100 kombinacji; eksport XLSX używa tej samej autoryzacji i filtrów.
 - Lokalna weryfikacja po zmianie: Vitest **322 passed** w 41 plikach; backendowe testy Blueprint/Runtime **224 passed**; TypeScript dla komponentów, renderera, Buildera i Runtime UI; produkcyjne buildy Buildera i Runtime UI; Ruff oraz `git diff --check` zaliczone. Lokalne testy korzystają z Vite/Vitest `5.4.11`/`2.1.8`, inne niż wersje lockfile; GitHub CI weryfikuje lockfile.
 - Nie wykonano ręcznego odbioru interfejsu w przeglądarce ani testu na fizycznym Raspberry Pi. Etap 11 pozostaje w toku.
+
+## 11.5c — sortowanie raportu grupowanego
+
+- Blueprint v1 pozwala wybrać porządek według etykiety grupy albo wartości agregatu i kierunek rosnący lub malejący. Inspector pokazuje te ustawienia w sekcji danych raportu.
+- Runtime wykonuje sortowanie w bazie przed zastosowaniem limitu kombinacji. Sortowanie po wartości używa wyniku agregacji; remisy mają deterministyczny porządek po wymiarach grup. Brakujące wartości agregacji trafiają na koniec przy sortowaniu po wartości.
+- Typowany Analytics API ogranicza parametry do zamkniętych enumów (`group`/`value`, `asc`/`desc`). Ten sam kontrakt i kolejność obowiązują zapytanie raportu oraz eksport XLSX. Eksport CSV i druk/PDF korzystają z już posortowanych wierszy Runtime; podgląd Buildera stosuje odpowiadający im porządek do przykładowych danych.
+- Sortowanie nie zmienia zakresu READ/`own`, filtrów ani limitu 100 grup; Blueprint odrzuca wartości spoza katalogu komponentu.
+- Lokalna weryfikacja: backendowe testy `test_runtime.py` i `test_blueprint.py` **224 passed**; pełny Vitest **322 passed** (41 plików); TypeScript wszystkich czterech projektów; produkcyjne buildy Buildera i Runtime UI; Ruff, JSON katalogu i `git diff --check` zaliczone. Lokalny Vite/Vitest (`5.4.11`/`2.1.8`) różni się od lockfile (`8.4.2`/`5.1.2`), dlatego CI sprawdzi wersje lockfile i PostgreSQL.
+- Nie wykonano ręcznego odbioru UI w przeglądarce ani testu na fizycznym Raspberry Pi. PR #100 bazuje na PR #99; jego GitHub Actions są wymagane przed scaleniem. Etap 11 pozostaje w toku.

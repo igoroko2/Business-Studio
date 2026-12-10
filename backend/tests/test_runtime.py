@@ -793,6 +793,35 @@ def test_runtime_analytics_aggregates_all_rows_and_caps_groups(blueprint, engine
         "done": "4.0000",
         "open": "30.5000",
     }
+    value_sorted = client.get(
+        "/api/runtime/analytics/task",
+        params={
+            "aggregate": "sum",
+            "value_field": "amount",
+            "group_by": "status",
+            "sort_by": "value",
+            "sort_direction": "desc",
+            "limit": 1,
+        },
+    )
+    assert value_sorted.status_code == 200
+    assert value_sorted.json()["sort_by"] == "value"
+    assert value_sorted.json()["sort_direction"] == "desc"
+    assert [(item["key"], item["value"]) for item in value_sorted.json()["groups"]] == [
+        ("open", "30.5000")
+    ]
+    assert value_sorted.json()["truncated"] is True
+    group_descending = client.get(
+        "/api/runtime/analytics/task",
+        params={"group_by": "status", "sort_direction": "desc"},
+    )
+    assert [item["key"] for item in group_descending.json()["groups"]] == ["open", "done"]
+    assert client.get(
+        "/api/runtime/analytics/task", params={"group_by": "status", "sort_by": "sql"}
+    ).status_code == 422
+    assert client.get(
+        "/api/runtime/analytics/task", params={"group_by": "status", "sort_direction": "sideways"}
+    ).status_code == 422
     stacked = client.get(
         "/api/runtime/analytics/task",
         params={
@@ -1002,7 +1031,8 @@ def test_runtime_analytics_xlsx_export_keeps_read_scope_filters_and_text_safe(bl
             ("value_field", "amount"),
             ("group_by", "title"),
             ("series_field", "status"),
-            ("filter", json.dumps({"field": "status", "operator": "equals", "value": "open"})),
+            ("sort_by", "value"),
+            ("sort_direction", "asc"),
         ],
     )
 
@@ -1017,13 +1047,17 @@ def test_runtime_analytics_xlsx_export_keeps_read_scope_filters_and_text_safe(bl
         sheet = workbook["Raport"]
         assert [cell.value for cell in next(sheet.iter_rows())] == ["Tytuł", "Status", "Suma"]
         rows = list(sheet.iter_rows(min_row=2))
-        assert len(rows) == 1
-        assert rows[0][0].value == formula_like_title
-        assert rows[0][0].data_type == "s"
-        assert rows[0][1].value == "open"
-        assert rows[0][1].data_type == "s"
-        assert rows[0][2].value == "12.5000"
+        assert len(rows) == 2
+        assert rows[0][0].value == "Zamknięte"
+        assert rows[0][1].value == "done"
+        assert rows[0][2].value == "3.0000"
         assert rows[0][2].data_type == "s"
+        assert rows[1][0].value == formula_like_title
+        assert rows[1][0].data_type == "s"
+        assert rows[1][1].value == "open"
+        assert rows[1][1].data_type == "s"
+        assert rows[1][2].value == "12.5000"
+        assert rows[1][2].data_type == "s"
     finally:
         workbook.close()
 

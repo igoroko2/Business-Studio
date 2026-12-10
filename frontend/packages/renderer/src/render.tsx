@@ -2038,6 +2038,8 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
   const valueFormat = metricFormatOptions(node);
   const groupBy = prop(node, "group_by", "");
   const seriesField = prop<string | undefined>(node, "series_field", undefined);
+  const sortBy = prop<"group" | "value">(node, "sort_by", "group");
+  const sortDirection = prop<"asc" | "desc">(node, "sort_direction", "asc");
   const aggregateKind = prop<Aggregate>(node, "aggregate", "count");
   const valueField = prop<string | undefined>(node, "value_field", undefined);
   const title = prop(node, "title", "Raport").trim();
@@ -2062,7 +2064,7 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
   const remote = useRuntimeAggregate(
     ctx,
     entity,
-    { aggregate: aggregateKind, valueField, groupBy, seriesField, limit: 100, filters: effectiveFilters },
+    { aggregate: aggregateKind, valueField, groupBy, seriesField, sortBy, sortDirection, limit: 100, filters: effectiveFilters },
     Boolean(groupBy),
   );
   const serverBacked = ctx.mode === "runtime" && Boolean(entity && groupBy && ctx.data.queryAggregate);
@@ -2072,8 +2074,19 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
       ? groupStackedAggregate(filteredRecords, groupBy, seriesField, aggregateKind, valueField)
       : groupAggregate(filteredRecords, groupBy, aggregateKind, valueField)
     : [];
-  localGroups.sort((left, right) => left.key.localeCompare(right.key, "pl-PL") ||
-    (left.series_key ?? "").localeCompare(right.series_key ?? "", "pl-PL"));
+  localGroups.sort((left, right) => {
+    if (sortBy === "value") {
+      const valueOrder = Number(left.value) - Number(right.value);
+      if (Number.isFinite(valueOrder) && valueOrder !== 0) {
+        return sortDirection === "desc" ? -valueOrder : valueOrder;
+      }
+    }
+    const groupOrder = left.key.localeCompare(right.key, "pl-PL");
+    if (groupOrder !== 0) {
+      return sortBy === "group" && sortDirection === "desc" ? -groupOrder : groupOrder;
+    }
+    return (left.series_key ?? "").localeCompare(right.series_key ?? "", "pl-PL");
+  });
   const groups = serverBacked
     ? remote?.status === "loaded" ? remote.result.groups : []
     : localGroups.slice(0, 100);
@@ -2095,7 +2108,7 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
   const reportAction: GroupedReportActionData = {
     ...reportOutput,
     entity,
-    query: { aggregate: aggregateKind, valueField, groupBy, seriesField, limit: 100, filters: effectiveFilters },
+    query: { aggregate: aggregateKind, valueField, groupBy, seriesField, sortBy, sortDirection, limit: 100, filters: effectiveFilters },
   };
   let message = "";
   if (!entity) message = "Wskaż encję w ustawieniach raportu.";

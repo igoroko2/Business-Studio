@@ -352,6 +352,8 @@ export interface AggregateQuery {
   valueField?: string;
   groupBy?: string;
   seriesField?: string;
+  sortBy?: "group" | "value";
+  sortDirection?: "asc" | "desc";
   limit?: number;
   filters?: AnalyticsFilter[];
 }

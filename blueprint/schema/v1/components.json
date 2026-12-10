@@ -196,6 +196,20 @@
           "group": "Dane",
           "field_types": ["text", "integer", "boolean", "date", "email", "phone", "enum"]
         },
+        "sort_by": {
+          "type": "enum",
+          "label": "Sortuj według",
+          "group": "Dane",
+          "default": "group",
+          "options": ["group", "value"]
+        },
+        "sort_direction": {
+          "type": "enum",
+          "label": "Kierunek sortowania",
+          "group": "Dane",
+          "default": "asc",
+          "options": ["asc", "desc"]
+        },
         "aggregate": {
           "type": "enum",
           "label": "Agregacja",
