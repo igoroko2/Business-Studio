@@ -32,7 +32,9 @@ test("Live Preview renders a text component from a manual workflow output", asyn
     await workflow.getByLabel("Typ nowego kroku").selectOption("set_variable");
     await workflow.getByRole("button", { name: "+ Dodaj", exact: true }).click();
 
-    const setVariable = workflow.locator('.bs-workflow-step[data-step-type="set_variable"]');
+    // New workflows already contain a starter set_variable step; configure the
+    // step added above rather than matching both copies of the same fields.
+    const setVariable = workflow.locator('.bs-workflow-step[data-step-type="set_variable"]').last();
     await setVariable.getByLabel("Nazwa zmiennej").fill(VARIABLE_NAME);
     await setVariable.getByLabel("Wartość").fill(OUTPUT_VALUE);
 
