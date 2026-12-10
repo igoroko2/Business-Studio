@@ -222,16 +222,17 @@ function PropEditor({
     const selectionIsAvailable = options.some((option) => option.id === selected);
     return (
       <label htmlFor={id} className="bs-prop">
-        <span>{def.label}</span>
+        <span id={`${id}-label`}>{def.label}</span>
         <select
           id={id}
+          {...describedControl(id)}
           value={selectionIsAvailable ? selected : ""}
           onChange={(event) => onChange(name, event.target.value || undefined)}
         >
           <option value="">Bez filtra</option>
           {options.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
         </select>
-        <small>Wiąże komponent z selektorem tej samej encji na bieżącej stronie.</small>
+        <small id={`${id}-hint`}>Wiąże komponent z selektorem tej samej encji na bieżącej stronie.</small>
       </label>
     );
   }
@@ -241,12 +242,12 @@ function PropEditor({
     const selectionIsAvailable = options.some((option) => option.id === selected);
     return (
       <label htmlFor={id} className="bs-prop">
-        <span>{def.label}</span>
-        <select id={id} value={selectionIsAvailable ? selected : ""} onChange={(event) => onChange(name, event.target.value || undefined)}>
+        <span id={`${id}-label`}>{def.label}</span>
+        <select id={id} {...describedControl(id)} value={selectionIsAvailable ? selected : ""} onChange={(event) => onChange(name, event.target.value || undefined)}>
           <option value="">Bez filtra</option>
           {options.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
         </select>
-        <small>Wiąże raport z selektorem tej samej encji na bieżącej stronie.</small>
+        <small id={`${id}-hint`}>Wiąże raport z selektorem tej samej encji na bieżącej stronie.</small>
       </label>
     );
   }
@@ -298,9 +299,11 @@ function PropEditor({
     };
     return (
       <label htmlFor={id} className="bs-prop">
-        <span>{def.label}</span>
+        <span id={`${id}-label`}>{def.label}</span>
         <select
           id={id}
+          aria-labelledby={`${id}-label`}
+          aria-describedby={outputs.length === 0 ? `${id}-hint` : undefined}
           value={shownValue === "workflow_output" ? "workflow_output" : "entity"}
           onChange={(event) => {
             if (event.target.value === "entity") {
@@ -324,7 +327,7 @@ function PropEditor({
           <option value="entity">Encja</option>
           <option value="workflow_output" disabled={outputs.length === 0}>Wynik workflow</option>
         </select>
-        {outputs.length === 0 && <small>Dodaj w workflow krok query_records i zadeklaruj pola wyniku.</small>}
+        {outputs.length === 0 && <small id={`${id}-hint`}>Dodaj w workflow krok query_records i zadeklaruj pola wyniku.</small>}
       </label>
     );
   }
@@ -510,9 +513,10 @@ function PropEditor({
     if (field?.type !== "relation") return null;
     return (
       <label htmlFor={id} className="bs-prop">
-        <span>{def.label}</span>
+        <span id={`${id}-label`}>{def.label}</span>
         <input
           id={id}
+          {...describedControl(id)}
           type="checkbox"
           checked={Boolean(shownValue)}
           onChange={(event) => onChangeMany({
@@ -520,7 +524,7 @@ function PropEditor({
             ...(event.target.checked ? { filter_value: "", filter_operator: "equals" } : {}),
           })}
         />
-        <small>Włącza wyszukiwany wybór rekordu powiązanej encji w tabeli.</small>
+        <small id={`${id}-hint`}>Włącza wyszukiwany wybór rekordu powiązanej encji w tabeli.</small>
       </label>
     );
   }
@@ -712,11 +716,13 @@ function PropEditor({
           />
         );
       }
+      const enumHint = ENUM_HINTS[name];
       return (
         <label htmlFor={id} className="bs-prop">
-          <span>{def.label}</span>
+          <span id={`${id}-label`}>{def.label}</span>
           <select
             id={id}
+            {...(enumHint ? describedControl(id) : {})}
             value={String(shownValue ?? "")}
             onChange={(event) => {
               const nextValue = event.target.value;
@@ -798,9 +804,7 @@ function PropEditor({
             <option value="">{def.type === "workflow" ? "— wybierz workflow —" : "—"}</option>
             {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
           </select>
-          {name === "number_format" && <small>Wartość źródłowa pozostaje bez zmian; wybierasz wyłącznie sposób jej prezentacji.</small>}
-          {name === "number_locale" && <small>Ustawienie wpływa na separatory i zapis widocznych liczb.</small>}
-          {name === "currency_code" && <small>Używane tylko przy formacie Waluta. Eksport CSV/XLSX zachowuje wartość źródłową bez formatowania.</small>}
+          {enumHint && <small id={`${id}-hint`}>{enumHint}</small>}
         </label>
       );
     }
@@ -1157,7 +1161,13 @@ function SearchableFieldBinding({
       </label>
       <label htmlFor={id} className="bs-prop">
         <span>{label}</span>
-        <select id={id} value={value} onChange={(event) => onChange(event.target.value)}>
+        <select
+          id={id}
+          value={value}
+          aria-invalid={staleValue || undefined}
+          aria-describedby={staleValue || fields.length === 0 ? `${id}-status` : undefined}
+          onChange={(event) => onChange(event.target.value)}
+        >
           <option value="">— wybierz pole —</option>
           {staleValue && <option value={value}>{value} · Pole nie istnieje</option>}
           {visibleFields.map((field) => (
@@ -1166,11 +1176,11 @@ function SearchableFieldBinding({
         </select>
       </label>
       {staleValue && (
-        <small className="bs-field-list-missing" role="status">
+        <small id={`${id}-status`} className="bs-field-list-missing" role="status">
           Powiązane pole „{value}” już nie istnieje. Wybierz dostępne pole albo wyczyść powiązanie.
         </small>
       )}
-      {fields.length === 0 && <small>Najpierw wybierz encję z odpowiednimi polami.</small>}
+      {fields.length === 0 && <small id={`${id}-status`}>Najpierw wybierz encję z odpowiednimi polami.</small>}
       {fields.length > 0 && query.trim() && matchingFields.length === 0 && (
         <small role="status">Brak pasujących pól. Aktualnie wybrane pole pozostaje dostępne.</small>
       )}
@@ -1592,6 +1602,19 @@ function WorkflowParameterBindingRow({ parameter, options, binding, onChange }: 
   );
 }
 
+// Hints sit inside the wrapping <label>; without an explicit name the hint text would be
+// read as part of the control's accessible name. Name the control by its title span and
+// expose the hint as a description instead.
+function describedControl(id: string): { "aria-labelledby": string; "aria-describedby": string } {
+  return { "aria-labelledby": `${id}-label`, "aria-describedby": `${id}-hint` };
+}
+
+const ENUM_HINTS: Partial<Record<string, string>> = {
+  number_format: "Wartość źródłowa pozostaje bez zmian; wybierasz wyłącznie sposób jej prezentacji.",
+  number_locale: "Ustawienie wpływa na separatory i zapis widocznych liczb.",
+  currency_code: "Używane tylko przy formacie Waluta. Eksport CSV/XLSX zachowuje wartość źródłową bez formatowania.",
+};
+
 function EntitySourceBinding({ blueprint, node, disabled, onChangeMany }: {
   blueprint: Blueprint;
   node: ViewNode;
@@ -1607,6 +1630,7 @@ function EntitySourceBinding({ blueprint, node, disabled, onChangeMany }: {
         <span>Encja źródłowa</span>
         <select
           id={id}
+          aria-describedby={`${id}-hint`}
           value={selectedEntity?.name ?? ""}
           onChange={(event) => {
             const next = blueprint.entities.find((entity) => entity.name === event.target.value);
@@ -1627,7 +1651,7 @@ function EntitySourceBinding({ blueprint, node, disabled, onChangeMany }: {
       ) : (
         <p className="bs-data-source-empty">Wybierz encję, aby dobrać pola, filtry i sortowanie.</p>
       )}
-      <small>Zmiana encji dopasuje domyślne pola tego komponentu.</small>
+      <small id={`${id}-hint`}>Zmiana encji dopasuje domyślne pola tego komponentu.</small>
     </fieldset>
   );
 }

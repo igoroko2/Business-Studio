@@ -325,3 +325,24 @@ Po całym etapie integrator może bez edycji JSON:
 - Analiza workflow sprawdza wyzwalacze, kroki CRUD/query, warunki, referencje rekordów i przenoszenie zmiennych przez kroki zagnieżdżone. Dialog nie odczytuje ani nie modyfikuje bazy danych; wdrożenie Blueprintu nadal podlega walidacji migracji Runtime.
 - Usunięcie pola wyświetlania wybiera prawidłowe pole zastępcze, a usunięcie jedynego pola encji jest zablokowane.
 - Oryginalna gałąź `codex/stage-8-schema-deletion-guard` może nadal istnieć jako pozostałość po scaleniu; PR #44 dostarczył ochronę usuwania. Weryfikacja pierwotnego PR: Vitest **197 passed**, TypeScript czterech projektów, buildy Vite obu UI, `git diff --check` — zaliczone. Nie było zmian backendu. Ręczny odbiór interfejsu pozostaje do wykonania.
+
+### Dostępność App Shell Buildera i Inspectora (klawiatura, focus, etykiety)
+
+Zakres: nawigacja Buildera (pasek narzędzi, lista stron, cel skip-linku), panele boczne i Inspector. Canvas i Runtime Preview nie były przebudowywane.
+
+Potwierdzone w kodzie problemy i poprawki:
+
+- **Podpowiedzi wliczane do nazwy kontrolki.** W Inspectorze podpowiedź `<small>` leżała wewnątrz `<label>`, więc czytnik ekranu odczytywał ją jako część nazwy (np. „Źródło danych Dodaj w workflow krok query_records…”). Dotyczyło to wyboru źródła danych, globalnego filtra wyboru (tabela/wykres/wskaźnik i raport), przełącznika interaktywnego filtra relacji oraz pól formatu liczb, lokalizacji i waluty. Kontrolka jest teraz nazwana tylko tytułem (`aria-labelledby`), a podpowiedź jest opisem (`aria-describedby`). Wybór encji źródłowej opisuje notatka o dopasowaniu domyślnych pól.
+- **Nieistniejące powiązane pole.** Wybór pola z usuniętym powiązaniem ma `aria-invalid="true"` i wskazuje komunikat o brakującym polu, a przy braku pól encji — komunikat o pustym stanie.
+- **Etykiety grup bez roli.** Kontrolki powiększenia Canvas i para przycisków kolejności strony miały `aria-label` na zwykłym `div`, który technologie asystujące pomijają. Dodano `role="group"`.
+- **Szczegóły błędu zapisu tylko w tooltipie.** Szczegół błędu był obcinany wizualnie, a pełny tekst był dostępny tylko w `title` po najechaniu myszą i nie był ogłaszany. Element ma teraz `role="alert"` (status „Błąd zapisu” i przycisk „Ponów zapis” bez zmian).
+- **Cel skip-linku.** Pusty stan Połączeń (bez projektu) renderował `main#bs-main-content` bez `tabIndex={-1}`, więc „Przejdź do edytora” nie przenosiło focusu. Ujednolicono z pozostałymi widokami.
+- **Widoczny focus.** Fokusowalny panel zakładek Inspectora (`tabindex="0"`) i główny obszar po skip-linku nie miały widocznego focusu (globalna reguła obejmuje tylko kontrolki). Separator zmiany szerokości paneli wyglądał tak samo przy focusie i najechaniu; focus ma teraz dodatkowy pierścień.
+
+Bez zmian, sprawdzone: zakładki Inspectora (strzałki, Home/End, roving `tabindex`, `aria-controls`), przyciski zwijania paneli (`aria-expanded`), szyna narzędzi (`aria-pressed`), lista stron (`aria-current`), etykiety pól wyszukiwania i biblioteki komponentów.
+
+Testy: nowe `frontend/apps/builder/src/Builder.test.tsx` (5 testów) i 6 testów w `PropertiesPanel.test.tsx` (statyczny render w istniejącym Vitest, bez nowych zależności). 9 z nich nie przechodziło przed poprawką; 2 są strażnikami zachowania, które już działało (cel skip-linku Canvas, etykieta panelu zakładek).
+
+Weryfikacja lokalna: `npm run typecheck` (cztery projekty) — zaliczone; `npm test` — **356 passed** w 45 plikach; `npm run build` (Builder i Runtime UI) — zaliczone, z istniejącym ostrzeżeniem o bundlu ponad 500 kB; `git diff --check` — czysto. Backend nie był zmieniany.
+
+Wymaga ręcznego odbioru (nie wykonano): przejście całego App Shell klawiaturą i czytnikiem ekranu (NVDA/VoiceOver), kontrast i wygląd nowych pierścieni focusu w motywie jasnym i ciemnym, obcięty wizualnie szczegół błędu zapisu na wąskich ekranach, przełącznik „Siatka włączona/wyłączona” (zmienia zarówno tekst, jak i `aria-pressed`; pozostawiono bez zmian, aby nie zmieniać widocznego tekstu UI).

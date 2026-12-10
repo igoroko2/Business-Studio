@@ -457,6 +457,11 @@ body {
   outline: none;
 }
 
+/* Keyboard focus must differ from pointer hover on the 5px separator. */
+.bs-panel-resizer:focus-visible {
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
 .bs-panel-resizer.is-disabled {
   visibility: hidden;
   pointer-events: none;
@@ -4126,6 +4131,13 @@ fieldset.bs-prop {
 
 .bs-inspector-tabs button:focus-visible {
   outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* The tab panel is focusable (tabindex="0"); the global focus rule covers only controls. */
+.bs-inspector-tabpanel:focus-visible,
+main[id="bs-main-content"]:focus-visible {
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 
