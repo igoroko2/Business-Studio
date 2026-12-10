@@ -140,7 +140,7 @@
           "type": "enum",
           "label": "Rodzaj",
           "default": "bar",
-          "options": ["bar", "line", "area", "pie", "donut", "progress", "stacked", "funnel"]
+          "options": ["bar", "line", "area", "pie", "donut", "progress", "stacked", "funnel", "combo"]
         },
         "target_value": {
           "type": "number",
@@ -169,6 +169,14 @@
           "field_types": ["text", "integer", "boolean", "date", "email", "phone", "enum"]
         },
         "value_field": { "type": "field", "label": "Pole wartości", "field_types": ["integer", "decimal"] },
+        "line_aggregate": {
+          "type": "enum",
+          "label": "Agregacja linii",
+          "group": "Dane",
+          "default": "count",
+          "options": ["count", "sum", "avg", "min", "max"]
+        },
+        "line_value_field": { "type": "field", "label": "Pole wartości linii", "group": "Dane", "field_types": ["integer", "decimal"] },
         "analytics_filters": { "type": "analytics_filters", "label": "Filtry danych", "group": "Dane" },
         "number_format": { "type": "enum", "label": "Format wartości", "group": "Wygląd", "default": "number", "options": ["number", "currency"] },
         "number_locale": { "type": "enum", "label": "Format liczb", "group": "Wygląd", "default": "pl-PL", "options": ["pl-PL", "en-GB", "en-US"] },

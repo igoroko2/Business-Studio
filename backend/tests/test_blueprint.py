@@ -516,6 +516,53 @@ def test_stacked_chart_requires_distinct_series_field_and_supported_aggregate(do
     assert any("wymaga wskazania pola podziału" in message for message in messages(doc))
 
 
+def test_combo_chart_draws_a_second_numeric_metric_over_the_same_groups(doc):
+    chart = doc["pages"][0]["root"]["children"][1]["children"][0]
+    chart["props"].pop("series_field", None)
+    chart["props"].update({
+        "entity": "oferta",
+        "kind": "combo",
+        "group_by": "stan",
+        "aggregate": "sum",
+        "value_field": "wartosc",
+        "line_aggregate": "count",
+    })
+    assert messages(doc) == []
+
+    chart["props"].update({"line_aggregate": "avg", "line_value_field": "wartosc"})
+    assert messages(doc) == []
+
+    chart["props"].pop("line_value_field")
+    assert any("wymaga pola wartości linii" in message for message in messages(doc))
+
+    chart["props"]["line_value_field"] = "stan"
+    assert any("potrzebne jest pole liczbowe" in message for message in messages(doc))
+
+    chart["props"]["line_value_field"] = "nie_istnieje"
+    assert "Encja 'oferta' nie ma pola 'nie_istnieje'." in messages(doc)
+
+    chart["props"].update({"line_aggregate": "count", "line_value_field": "wartosc"})
+    assert any("nie używa pola wartości" in message for message in messages(doc))
+
+    chart["props"].pop("line_value_field")
+    chart["props"]["series_field"] = "wazna_do"
+    assert any("nie obsługuje podziału serii" in message for message in messages(doc))
+
+
+def test_line_metric_is_rejected_outside_combo_charts(doc):
+    chart = doc["pages"][0]["root"]["children"][1]["children"][0]
+    chart["props"].pop("series_field", None)
+    chart["props"].update({
+        "entity": "oferta",
+        "kind": "bar",
+        "group_by": "stan",
+        "aggregate": "count",
+        "line_aggregate": "count",
+    })
+    chart["props"].pop("value_field", None)
+    assert any("wyłącznie dla wykresu kombinowanego" in message for message in messages(doc))
+
+
 def test_funnel_chart_accepts_only_count_or_sum(doc):
     chart = doc["pages"][0]["root"]["children"][1]["children"][0]
     chart["props"].update(

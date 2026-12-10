@@ -617,17 +617,20 @@ function PropEditor({
     case "workflow": {
       const enumOptions = name === "aggregate" && node.type === "chart" && node.props?.kind === "funnel"
         ? def.options?.filter((option) => option === "count" || option === "sum")
-        : def.options;
+        : name === "kind" && node.type === "chart" && usesWorkflowOutput(node)
+          // Combo charts need two server aggregates of an entity; a workflow collection has none.
+          ? def.options?.filter((option) => option !== "combo" || node.props?.kind === "combo")
+          : def.options;
       const options: { value: string; label: string }[] =
         def.type === "enum"
           ? [...(enumOptions ?? [])].map((option) => ({
               value: option,
               label: name === "number_format"
                 ? ({ number: "Liczba", currency: "Waluta" }[option] ?? option)
-                : name === "aggregate" && node.type === "chart"
+                : (name === "aggregate" || name === "line_aggregate") && node.type === "chart"
                   ? ({ count: "Liczba rekordów", sum: "Suma", avg: "Średnia", min: "Minimum", max: "Maksimum" }[option] ?? option)
                 : name === "kind" && node.type === "chart"
-                  ? ({ bar: "Słupkowy", line: "Liniowy", area: "Obszarowy", pie: "Kołowy", donut: "Pierścieniowy", progress: "Postęp", stacked: "Słupkowy skumulowany", funnel: "Lejkowy" }[option] ?? option)
+                  ? ({ bar: "Słupkowy", line: "Liniowy", area: "Obszarowy", pie: "Kołowy", donut: "Pierścieniowy", progress: "Postęp", stacked: "Słupkowy skumulowany", funnel: "Lejkowy", combo: "Kombinowany (słupki + linia)" }[option] ?? option)
                 : name === "number_locale"
                   ? ({ "pl-PL": "Polski (Polska)", "en-GB": "English (UK)", "en-US": "English (US)" }[option] ?? option)
                   : name === "currency_code"
@@ -727,7 +730,12 @@ function PropEditor({
             onChange={(event) => {
               const nextValue = event.target.value;
               if (node.type === "chart" && name === "kind") {
-                if (nextValue === "funnel") {
+                const lineReset = nextValue === "combo"
+                  ? { line_aggregate: node.props?.line_aggregate ?? "count" }
+                  : { line_aggregate: undefined, line_value_field: undefined };
+                if (nextValue === "combo") {
+                  onChangeMany({ kind: nextValue, series_field: undefined, ...lineReset });
+                } else if (nextValue === "funnel") {
                   const numericFields = componentFieldOptions(blueprint, node, ["integer", "decimal"]);
                   const currentValueField = numericFields.find((field) => field.name === node.props?.value_field)?.name;
                   const currentAggregate = node.props?.aggregate;
@@ -739,9 +747,10 @@ function PropEditor({
                     series_field: undefined,
                     aggregate: nextAggregate,
                     value_field: nextAggregate === "count" ? undefined : currentValueField ?? numericFields[0]?.name,
+                    ...lineReset,
                   });
                 } else if (nextValue !== "stacked") {
-                  onChangeMany({ kind: nextValue, series_field: undefined });
+                  onChangeMany({ kind: nextValue, series_field: undefined, ...lineReset });
                 } else {
                   const numericFields = componentFieldOptions(blueprint, node, ["integer", "decimal"]);
                   const currentValueField = numericFields.find((field) => field.name === node.props?.value_field)?.name;
@@ -757,6 +766,7 @@ function PropEditor({
                     series_field: defaultSeriesField,
                     aggregate: nextAggregate,
                     value_field: nextAggregate === "count" ? undefined : currentValueField ?? numericFields[0]?.name,
+                    ...lineReset,
                   });
                 }
               } else if (def.type === "entity") {
@@ -777,10 +787,21 @@ function PropEditor({
                   const currentField = numericFields.find((field) => field.name === node.props?.value_field);
                   onChangeMany({ aggregate: nextValue, ...(!currentField ? { value_field: numericFields[0]?.name } : {}) });
                 }
+              } else if (node.type === "chart" && name === "line_aggregate") {
+                if (nextValue === "count") {
+                  onChangeMany({ line_aggregate: nextValue, line_value_field: undefined });
+                } else {
+                  const numericFields = componentFieldOptions(blueprint, node, ["integer", "decimal"]);
+                  const currentField = numericFields.find((field) => field.name === node.props?.line_value_field);
+                  onChangeMany({ line_aggregate: nextValue, ...(!currentField ? { line_value_field: numericFields[0]?.name } : {}) });
+                }
               } else if (node.type === "chart" && name === "data_source") {
                 onChangeMany({
                   data_source: nextValue,
                   ...(nextValue === "workflow_output" ? { analytics_filters: [], global_date_field: undefined, global_filter_id: undefined } : {}),
+                  ...(nextValue === "workflow_output" && node.props?.kind === "combo"
+                    ? { kind: "bar", line_aggregate: undefined, line_value_field: undefined }
+                    : {}),
                 });
               } else if (node.type === "stat" && name === "value_source") {
                 onChangeMany({
@@ -1323,6 +1344,10 @@ export function PropertiesPanel({
     ([name]) =>
       name !== "entity" &&
       (name !== "target_value" || (node.type === "chart" && node.props?.kind === "progress")) &&
+      (name !== "line_aggregate" || (node.type === "chart" && node.props?.kind === "combo")) &&
+      (name !== "line_value_field" || (
+        node.type === "chart" && node.props?.kind === "combo" && (node.props?.line_aggregate ?? "count") !== "count"
+      )) &&
       (name !== "series_field" || (
         (node.type === "chart" && node.props?.kind === "stacked") ||
         (node.type === "report" && Boolean(node.props?.group_by))

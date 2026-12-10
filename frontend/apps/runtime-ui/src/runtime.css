@@ -221,6 +221,14 @@ button:disabled { opacity: .6; cursor: default; }
 .bs-chart-gridline text, .bs-chart-axis-label { fill: currentColor; font-size: 10px; }
 .bs-chart-line { fill: none; stroke: var(--app-primary, #4f46e5); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .bs-chart-area-fill { fill: var(--app-primary, #4f46e5); fill-opacity: .16; stroke: none; }
+.bs-chart-combo-svg { height: 240px; color: var(--app-muted, #64748b); }
+.bs-chart-combo-bar { fill: var(--app-primary, #4f46e5); fill-opacity: .85; }
+.bs-chart-combo-line { stroke: #d97706; }
+.bs-chart-combo-point { fill: #d97706; }
+.bs-chart-combo .bs-chart-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 6px; font-size: 12px; }
+.bs-chart-combo .bs-chart-legend li { display: flex; align-items: center; gap: 6px; }
+.bs-chart-legend-swatch.is-bar { display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: var(--app-primary, #4f46e5); }
+.bs-chart-legend-swatch.is-line { display: inline-block; width: 14px; height: 3px; border-radius: 2px; background: #d97706; }
 .bs-chart-point { fill: var(--app-primary, #4f46e5); stroke: var(--app-surface, #fff); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .bs-chart-pie-layout { display: grid; grid-template-columns: minmax(120px, 240px) minmax(0, 1fr); gap: 16px; align-items: center; min-width: 0; }
 .bs-chart-pie-svg { max-width: 240px; }

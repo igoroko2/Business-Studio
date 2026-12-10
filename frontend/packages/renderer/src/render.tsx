@@ -1781,7 +1781,7 @@ function StatView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
   );
 }
 
-type ChartKind = "bar" | "line" | "area" | "pie" | "donut" | "progress" | "stacked" | "funnel";
+type ChartKind = "bar" | "line" | "area" | "pie" | "donut" | "progress" | "stacked" | "funnel" | "combo";
 type ChartGroup = { key: string; value: number; displayValue?: number | string; series_key?: string };
 
 const PIE_CHART_COLORS = [
@@ -1955,6 +1955,91 @@ function FunnelChart({ groups, formatOptions }: { groups: ChartGroup[]; formatOp
         })}
       </ol>
       <small className="bs-chart-funnel-note">Etapy są sortowane malejąco. Procent oznacza udział względem największej grupy, a nie współczynnik konwersji.</small>
+    </div>
+  );
+}
+
+type ComboRow = { key: string; bar?: ChartGroup; line?: ChartGroup };
+
+/** Categories in bar order, then any category only the line metric has. */
+export function comboRows(bars: readonly ChartGroup[], line: readonly ChartGroup[]): ComboRow[] {
+  const rows = new Map<string, ComboRow>();
+  for (const group of bars) rows.set(group.key, { key: group.key, bar: group });
+  for (const group of line) rows.set(group.key, { ...(rows.get(group.key) ?? { key: group.key }), line: group });
+  return [...rows.values()];
+}
+
+// Bars use the left axis and the line the right axis: the two metrics usually differ in
+// unit or size (e.g. a sum of value against a record count), so one shared scale would
+// flatten one of them.
+function ComboChart({ rows, barLabel, lineLabel, formatOptions, lineFormatOptions }: {
+  rows: ComboRow[];
+  barLabel: string;
+  lineLabel: string;
+  formatOptions: MetricFormatOptions;
+  lineFormatOptions: MetricFormatOptions;
+}): ReactNode {
+  const width = 640;
+  const height = 260;
+  const left = 58;
+  const right = 582;
+  const top = 18;
+  const bottom = 216;
+  const scale = (values: number[]) => {
+    const minimum = Math.min(0, ...values);
+    const maximum = Math.max(0, ...values);
+    const range = maximum - minimum || 1;
+    return { minimum, maximum, range, y: (value: number) => top + ((maximum - value) / range) * (bottom - top) };
+  };
+  const barScale = scale(rows.flatMap((row) => row.bar ? [row.bar.value] : []));
+  const lineScale = scale(rows.flatMap((row) => row.line ? [row.line.value] : []));
+  const slot = (right - left) / Math.max(rows.length, 1);
+  const barWidth = Math.max(4, Math.min(48, slot * 0.6));
+  const centre = (index: number) => left + slot * index + slot / 2;
+  const linePoints = rows.flatMap((row, index) => row.line ? [{ ...row.line, x: centre(index), y: lineScale.y(row.line.value) }] : []);
+  const labelStep = Math.max(1, Math.ceil(rows.length / 6));
+
+  return (
+    <div className="bs-chart-combo">
+      <svg className="bs-chart-svg bs-chart-combo-svg" viewBox={`0 0 ${width} ${height}`} role="presentation" aria-hidden="true">
+        {[0, 1, 2, 3, 4].map((tick) => {
+          const y = top + (tick / 4) * (bottom - top);
+          return (
+            <g key={tick} className="bs-chart-gridline">
+              <line x1={left} x2={right} y1={y} y2={y} />
+              <text x={left - 8} y={y + 4} textAnchor="end">{formatChartValue(barScale.maximum - (tick / 4) * barScale.range, { ...formatOptions, currency: undefined })}</text>
+              <text x={right + 8} y={y + 4} textAnchor="start">{formatChartValue(lineScale.maximum - (tick / 4) * lineScale.range, { ...lineFormatOptions, currency: undefined })}</text>
+            </g>
+          );
+        })}
+        {rows.map((row, index) => {
+          if (!row.bar) return null;
+          const y = barScale.y(Math.max(0, row.bar.value));
+          const zero = barScale.y(0);
+          return (
+            <rect key={`bar-${row.key}`} className="bs-chart-combo-bar" x={centre(index) - barWidth / 2} y={Math.min(y, zero)} width={barWidth} height={Math.max(1, Math.abs(barScale.y(row.bar.value) - zero))} rx="3">
+              <title>{`${row.key} — ${barLabel}: ${formatChartValue(row.bar.displayValue ?? row.bar.value, formatOptions)}`}</title>
+            </rect>
+          );
+        })}
+        <polyline className="bs-chart-line bs-chart-combo-line" points={linePoints.map((point) => `${point.x},${point.y}`).join(" ")} />
+        {linePoints.map((point) => (
+          <circle key={`point-${point.key}`} className="bs-chart-point bs-chart-combo-point" cx={point.x} cy={point.y} r="4">
+            <title>{`${point.key} — ${lineLabel}: ${formatChartValue(point.displayValue ?? point.value, lineFormatOptions)}`}</title>
+          </circle>
+        ))}
+        {rows.map((row, index) => (
+          (index === 0 || index === rows.length - 1 || index % labelStep === 0) && (
+            <text key={`label-${row.key}`} className="bs-chart-axis-label" x={centre(index)} y={height - 10} textAnchor="middle">
+              <title>{row.key}</title>{row.key.length > 16 ? `${row.key.slice(0, 15)}…` : row.key}
+            </text>
+          )
+        ))}
+      </svg>
+      <ul className="bs-chart-legend" aria-hidden="true">
+        <li><span className="bs-chart-legend-swatch is-bar" />{barLabel} (oś lewa)</li>
+        <li><span className="bs-chart-legend-swatch is-line" />{lineLabel} (oś prawa)</li>
+      </ul>
     </div>
   );
 }
@@ -2134,9 +2219,19 @@ function ChartView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
     },
     !workflowOutputSource && Boolean(groupBy) && (configuredKind !== "stacked" || Boolean(seriesField)),
   );
+  // Combo: a second metric over the same groups and filters, drawn as a line.
+  const lineAggregate = prop<Aggregate>(node, "line_aggregate", "count");
+  const lineValueField = prop<string | undefined>(node, "line_value_field", undefined);
+  const comboConfigured = configuredKind === "combo" && !workflowOutputSource;
+  const remoteLine = useRuntimeAggregate(
+    ctx,
+    entity,
+    { aggregate: lineAggregate, valueField: lineValueField, groupBy, limit: 50, filters: effectiveFilters },
+    comboConfigured && Boolean(groupBy),
+  );
   const serverBacked = ctx.mode === "runtime" && !workflowOutputSource &&
     Boolean(entity && groupBy && ctx.data.queryAggregate && (configuredKind !== "stacked" || seriesField));
-  const chartKinds: ChartKind[] = ["bar", "line", "area", "pie", "donut", "progress", "stacked", "funnel"];
+  const chartKinds: ChartKind[] = ["bar", "line", "area", "pie", "donut", "progress", "stacked", "funnel", "combo"];
   const kind: ChartKind = chartKinds.includes(configuredKind as ChartKind) ? configuredKind as ChartKind : "bar";
   const targetValue = prop<number>(node, "target_value", 100);
   const groupedValues: ChartGroup[] = serverBacked
@@ -2151,14 +2246,30 @@ function ChartView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   const groups = kind === "funnel"
     ? [...groupedValues].sort((left, right) => right.value - left.value || left.key.localeCompare(right.key, "pl-PL", { numeric: true }))
     : groupedValues;
-  const label = { bar: "słupkowy", line: "liniowy", area: "obszarowy", pie: "kołowy", donut: "pierścieniowy", progress: "postępu", stacked: "słupkowy skumulowany", funnel: "lejkowy" }[kind];
+  const lineGroups: ChartGroup[] = kind !== "combo" || !groupBy
+    ? []
+    : serverBacked
+      ? remoteLine?.status === "loaded"
+        ? remoteLine.result.groups.map((group) => ({ key: group.key, value: Number(group.value), displayValue: group.value }))
+            .filter((group) => Number.isFinite(group.value))
+        : []
+      : groupAggregate(sourceRecords, groupBy, lineAggregate, lineValueField);
+  const lineFormatOptions: MetricFormatOptions = lineAggregate === "count" ? { ...formatOptions, currency: undefined } : formatOptions;
+  const metricLabel = (aggregateName: Aggregate, field: string | undefined) =>
+    `${REPORT_AGGREGATE_LABELS[aggregateName]}${aggregateName !== "count" && field ? `: ${fieldLabel(ctx, entity, field)}` : ""}`;
+  const comboSeries = kind === "combo"
+    ? comboRows(groups, lineGroups)
+    : [];
+  const label = { bar: "słupkowy", line: "liniowy", area: "obszarowy", pie: "kołowy", donut: "pierścieniowy", progress: "postępu", stacked: "słupkowy skumulowany", funnel: "lejkowy", combo: "kombinowany" }[kind];
   const hasNegativePieValue = (kind === "pie" || kind === "donut" || kind === "progress") && groups.some((group) => group.value < 0);
   const hasNegativeStackedValue = kind === "stacked" && groups.some((group) => group.value < 0);
   const hasNegativeFunnelValue = kind === "funnel" && groups.some((group) => group.value < 0);
   const hasPositivePieValue = groups.some((group) => group.value > 0);
   let emptyMessage = "";
   if (serverBacked && remote?.status === "error") emptyMessage = remote.message;
-  else if (serverBacked && remote?.status !== "loaded") emptyMessage = "Ładowanie wykresu…";
+  else if (serverBacked && kind === "combo" && remoteLine?.status === "error") emptyMessage = remoteLine.message;
+  else if (serverBacked && (remote?.status !== "loaded" || (kind === "combo" && remoteLine?.status !== "loaded"))) emptyMessage = "Ładowanie wykresu…";
+  else if (kind === "combo" && workflowOutputSource) emptyMessage = "Wykres kombinowany wymaga danych encji; wybierz inny rodzaj dla wyniku workflow.";
   else if (workflowOutputSource && !workflowCollection) emptyMessage = "Dane pojawią się po ręcznym uruchomieniu workflow.";
   else if (kind === "progress" && (!Number.isFinite(targetValue) || targetValue <= 0)) emptyMessage = "Wskaż dodatnią wartość docelową w Inspectorze.";
   else if (kind === "stacked" && !seriesField) emptyMessage = "Wskaż pole podziału serii w Inspectorze.";
@@ -2174,12 +2285,14 @@ function ChartView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
 
   return (
     <div className={`bs-chart bs-chart-${kind}`} data-chart-kind={kind}>
-      {emptyMessage ? <ChartEmptyState>{emptyMessage}</ChartEmptyState> : kind === "line" || kind === "area" ? <LineChart groups={groups} formatOptions={formatOptions} area={kind === "area"} /> : kind === "pie" || kind === "donut" ? <PieChart groups={groups} formatOptions={formatOptions} donut={kind === "donut"} /> : kind === "progress" ? <ProgressChart groups={groups} target={targetValue} formatOptions={formatOptions} /> : kind === "stacked" ? <StackedChart groups={groups} formatOptions={formatOptions} /> : kind === "funnel" ? <FunnelChart groups={groups} formatOptions={formatOptions} /> : <BarChart groups={groups} formatOptions={formatOptions} />}
+      {emptyMessage ? <ChartEmptyState>{emptyMessage}</ChartEmptyState> : kind === "line" || kind === "area" ? <LineChart groups={groups} formatOptions={formatOptions} area={kind === "area"} /> : kind === "pie" || kind === "donut" ? <PieChart groups={groups} formatOptions={formatOptions} donut={kind === "donut"} /> : kind === "progress" ? <ProgressChart groups={groups} target={targetValue} formatOptions={formatOptions} /> : kind === "stacked" ? <StackedChart groups={groups} formatOptions={formatOptions} /> : kind === "funnel" ? <FunnelChart groups={groups} formatOptions={formatOptions} /> : kind === "combo" ? <ComboChart rows={comboSeries} barLabel={metricLabel(aggregateKind, valueField)} lineLabel={metricLabel(lineAggregate, lineValueField)} formatOptions={formatOptions} lineFormatOptions={lineFormatOptions} /> : <BarChart groups={groups} formatOptions={formatOptions} />}
       {(workflowCollection?.truncated || (serverBacked && remote?.status === "loaded" && remote.result.truncated)) && (
         <small role="status">Wyniki ograniczono do limitu grup wykresu.</small>
       )}
       <ul className="bs-chart-sr-only" aria-label={`Dane wykresu ${label}`}>
-        {groups.map((group) => <li key={`${group.key}:${group.series_key ?? ""}`}>{`${group.key}${group.series_key ? ` — ${group.series_key}` : ""}: ${formatChartValue(group.displayValue ?? group.value, formatOptions)}`}</li>)}
+        {kind === "combo"
+          ? comboSeries.map((row) => <li key={row.key}>{`${row.key}: ${metricLabel(aggregateKind, valueField)} ${row.bar ? formatChartValue(row.bar.displayValue ?? row.bar.value, formatOptions) : "—"}; ${metricLabel(lineAggregate, lineValueField)} ${row.line ? formatChartValue(row.line.displayValue ?? row.line.value, lineFormatOptions) : "—"}`}</li>)
+          : groups.map((group) => <li key={`${group.key}:${group.series_key ?? ""}`}>{`${group.key}${group.series_key ? ` — ${group.series_key}` : ""}: ${formatChartValue(group.displayValue ?? group.value, formatOptions)}`}</li>)}
       </ul>
     </div>
   );

@@ -1141,6 +1141,11 @@ class Validator:
                     f"{where}.aggregate",
                     "Wykres lejkowy obsługuje agregację liczby rekordów albo sumy.",
                 )
+            elif chart_kind == "combo" and series_field is not None:
+                self._error(
+                    f"{where}.series_field",
+                    "Wykres kombinowany nie obsługuje podziału serii.",
+                )
             elif series_field is not None:
                 self._error(
                     f"{where}.series_field",
@@ -1151,6 +1156,35 @@ class Validator:
                     self._error(where, f"Agregat wykresu {aggregate!r} wymaga pola value_field.")
                 elif entity is not None and aggregate in NUMERIC_AGGREGATES:
                     self._check_numeric_field(node, entity, "value_field", where)
+            # Combo charts draw a second, line metric over the same groups and filters.
+            line_aggregate = node.props.get("line_aggregate")
+            line_value_field = node.props.get("line_value_field")
+            if chart_kind != "combo":
+                for line_prop in ("line_aggregate", "line_value_field"):
+                    if node.props.get(line_prop) is not None:
+                        self._error(
+                            f"{where}.{line_prop}",
+                            "Metryka linii jest dostępna wyłącznie dla wykresu kombinowanego.",
+                        )
+            else:
+                if node.props.get("data_source") == "workflow_output":
+                    self._error(
+                        f"{where}.kind",
+                        "Wykres kombinowany wymaga danych encji; wynik workflow nie jest obsługiwany.",
+                    )
+                if line_aggregate not in {None, "count"}:
+                    if not line_value_field:
+                        self._error(
+                            f"{where}.line_value_field",
+                            f"Agregat linii {line_aggregate!r} wymaga pola wartości linii.",
+                        )
+                    elif entity is not None:
+                        self._check_numeric_field(node, entity, "line_value_field", where)
+                elif line_value_field is not None:
+                    self._error(
+                        f"{where}.line_value_field",
+                        "Liczba rekordów linii nie używa pola wartości.",
+                    )
 
         if node.type == "report":
             if entity is None:

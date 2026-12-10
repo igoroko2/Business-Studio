@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { SampleDataSource } from "./data";
-import { RenderView, snapCanvasDimension } from "./render";
+import { RenderView, comboRows, snapCanvasDimension } from "./render";
 import type { Entity, ViewNode } from "./blueprint";
 
 describe("layout rendered from Blueprint", () => {
@@ -505,6 +505,43 @@ describe("layout rendered from Blueprint", () => {
     expect(html).toContain('title="Aktywna: 8"');
     expect(html).toContain("Serie wykresu");
     expect(html).toContain("Sty — Nowa: 15");
+  });
+
+  it("renders a combo chart with bars and a line on separate axes and lists both metrics", () => {
+    const root: ViewNode = {
+      id: "revenue-and-count",
+      type: "chart",
+      props: { entity: "orders", kind: "combo", group_by: "month", value_field: "amount", aggregate: "sum", line_aggregate: "count" },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView root={root} ctx={{ data: { list: () => [
+        { id: 1, month: "Sty", amount: 100 },
+        { id: 2, month: "Sty", amount: 50 },
+        { id: 3, month: "Lut", amount: 30 },
+      ] }, entities: [] }} />,
+    );
+
+    expect(html).toContain('data-chart-kind="combo"');
+    expect(html.match(/class="bs-chart-combo-bar"/g)).toHaveLength(2);
+    expect(html).toContain("bs-chart-combo-line");
+    expect(html.match(/bs-chart-combo-point/g)).toHaveLength(2);
+    expect(html).toContain("(oś lewa)");
+    expect(html).toContain("(oś prawa)");
+    expect(html).toContain('aria-label="Dane wykresu kombinowany"');
+    expect(html).toContain("<li>Sty: Suma: amount 150; Liczba rekordów 2</li>");
+    expect(html).toContain("<li>Lut: Suma: amount 30; Liczba rekordów 1</li>");
+  });
+
+  it("merges bar and line groups by key, keeping groups present in only one metric", () => {
+    expect(comboRows(
+      [{ key: "A", value: 1 }, { key: "B", value: 2 }],
+      [{ key: "B", value: 5 }, { key: "C", value: 7 }],
+    )).toEqual([
+      { key: "A", bar: { key: "A", value: 1 } },
+      { key: "B", bar: { key: "B", value: 2 }, line: { key: "B", value: 5 } },
+      { key: "C", line: { key: "C", value: 7 } },
+    ]);
   });
 
   it("renders funnel groups by descending value and reports share of the largest group", () => {
