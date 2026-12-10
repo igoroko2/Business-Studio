@@ -250,3 +250,13 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Wynik zapisuje się jako migawka w historii Runtime. Nie jest wysyłany e-mailem: konektor Stage 10 działa wyłącznie jako podgląd i nie wysyła wiadomości. Wysyłka/udostępnianie gotowych raportów pozostają otwarte.
 - Lokalna weryfikacja: `backend/tests/test_runtime.py` **85 passed**, Ruff dla zmienionych plików oraz `git diff --check` zaliczone. Testy obejmują historię z izolacją `own`, brak dostępu READ, brak stabilnego `user_id`, idempotentne zakolejkowanie oraz odmowę wykonania po zmianie definicji raportu. GitHub Actions CI i PostgreSQL integration dla PR #102 przeszły po poprawce użycia `RETURNING id` przy zakolejkowaniu. Nie wykonano testu wizualnego, mailowego ani na fizycznym Raspberry Pi.
 - PR #102 jest ułożony na [PR #101](https://github.com/igoroko2/Business-Studio/pull/101); do `main` nie scalono żadnej z tych zmian. Etap 11 pozostaje w toku.
+
+## 11.6f — Runtime UI harmonogramów i historii raportów
+
+- Wspólny Renderer pokazuje panel harmonogramu tylko w Runtime i tylko wtedy, gdy Runtime dostarcza komplet chronionych operacji API. Builder i jego Canvas nie udostępniają niedziałających kontrolek harmonogramu.
+- Panel filtruje listę do bieżącej strony i raportu, pozwala ustawić porę dnia oraz strefę IANA, pokazuje następne wykonanie i historię statusów. Wyłączenie harmonogramu zachowuje historię; błędy API są pokazywane bez utraty dotychczasowych wpisów.
+- Raport powiązany z globalnym filtrem strony może pokazywać istniejącą historię, ale nie pozwala dodać harmonogramu, bo Runtime nie ma zapisanej wartości filtra dla przyszłych wykonań.
+- Runtime UI przekazuje bieżące nagłówki sesji/Preview do endpointów, sprawdza kształt odpowiedzi i koduje identyfikator harmonogramu w URL. Ostateczna autoryzacja nadal pozostaje po stronie Runtime API.
+- Lokalna weryfikacja: Vitest **330 passed** (42 pliki), TypeScript wszystkich czterech projektów, produkcyjne buildy Buildera i Runtime UI oraz `git diff --check` zaliczone. Testy użyły dostępnych lokalnych zależności Vite/Vitest (`5.4.11`/`2.1.8`), innych niż wersje lockfile (`8.4.2`/`5.1.2`); CI na lockfile jest wymagane. Nie wykonano testu wizualnego w przeglądarce ani na fizycznym Raspberry Pi.
+- Ten przyrost nie dodaje dostarczania raportów e-mailem ani pobierania migawki jako PDF/XLSX. Wysyłka e-mail nadal wymaga rzeczywistego mechanizmu wysyłania, a nie obecnego konektora testowego.
+- [PR #103](https://github.com/igoroko2/Business-Studio/pull/103) dodaje ten przyrost i bazuje na #102. Do `main` nie scalono zmian #101–#103; użytkownik scala je ręcznie po kolei.

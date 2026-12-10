@@ -55,6 +55,12 @@ export interface RenderContext {
   onExportGroupedReport?: (report: GroupedReportOutputData) => void;
   onPrintGroupedReport?: (report: GroupedReportOutputData) => void;
   onExportGroupedReportXlsx?: (report: GroupedReportActionData) => void | Promise<void>;
+  /** Runtime-only report schedule operations. Builder never receives these callbacks. */
+  reportSchedulePageId?: string;
+  onListReportSchedules?: () => Promise<ReportSchedule[]>;
+  onCreateReportSchedule?: (input: CreateReportScheduleInput) => Promise<ReportSchedule>;
+  onListReportScheduleRuns?: (scheduleId: string) => Promise<ReportScheduleRun[]>;
+  onDisableReportSchedule?: (scheduleId: string) => Promise<void>;
 }
 
 export interface GroupedReportOutputData {
@@ -69,6 +75,37 @@ export interface GroupedReportOutputData {
 export interface GroupedReportActionData extends GroupedReportOutputData {
   entity: string;
   query: AggregateQuery;
+}
+
+export interface ReportSchedule {
+  id: string;
+  report_id: string;
+  page_id: string;
+  daily_time: string;
+  timezone: string;
+  next_run_at: string;
+  enabled: boolean;
+  created_at: string;
+}
+
+export interface ReportScheduleRun {
+  id: number;
+  schedule_id: string;
+  report_id: string;
+  scheduled_for: string;
+  status: "pending" | "running" | "completed" | "failed";
+  attempts: number;
+  result: Record<string, unknown> | null;
+  last_error: string | null;
+  created_at: string;
+  finished_at: string | null;
+}
+
+export interface CreateReportScheduleInput {
+  page_id: string;
+  report_id: string;
+  daily_time: string;
+  timezone: string;
 }
 
 function prop<T>(node: ViewNode, name: string, fallback: T): T {
@@ -2128,6 +2165,18 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
   return (
     <section className="bs-report" aria-label={title || "Raport grupowany"} aria-busy={serverBacked && remote?.status === "loading"}>
       {title && <h3>{title}</h3>}
+      {ctx.mode === "runtime" && ctx.reportSchedulePageId && ctx.onListReportSchedules &&
+        ctx.onCreateReportSchedule && ctx.onListReportScheduleRuns && ctx.onDisableReportSchedule && (
+          <ReportSchedulePanel
+            pageId={ctx.reportSchedulePageId}
+            reportId={node.id}
+            unsupportedFilters={Boolean(globalDateField || globalFilterId)}
+            onList={ctx.onListReportSchedules}
+            onCreate={ctx.onCreateReportSchedule}
+            onListRuns={ctx.onListReportScheduleRuns}
+            onDisable={ctx.onDisableReportSchedule}
+          />
+        )}
       {message
         ? <p className={serverBacked && remote?.status === "error" ? "bs-error" : "bs-chart-empty"} role={serverBacked && remote?.status === "error" ? "alert" : "status"}>{message}</p>
         : <div className="bs-table-wrap">
@@ -2195,6 +2244,199 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
             <p className="bs-table-summary" role="status">{groups.length} {groups.length === 1 ? "grupa" : "grup"}</p>
             {truncated && <small role="status">Raport pokazuje pierwsze 100 grup. Zawęź filtry, aby zobaczyć mniej grup naraz.</small>}
           </div>}
+    </section>
+  );
+}
+
+function formatScheduleDate(value: string, timezone: string): string {
+  // SQLite may serialize DateTime(timezone=True) without its UTC offset. All
+  // timestamps in the schedule API are UTC, so interpret a naive value as UTC.
+  const timestamp = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value) ? value : `${value}Z`;
+  const date = new Date(timestamp);
+  if (!Number.isFinite(date.getTime())) return value;
+  try {
+    return new Intl.DateTimeFormat("pl-PL", {
+      dateStyle: "medium",
+      timeStyle: "short",
+      timeZone: timezone,
+    }).format(date);
+  } catch {
+    return date.toLocaleString("pl-PL");
+  }
+}
+
+function scheduleRunStatus(status: ReportScheduleRun["status"]): string {
+  switch (status) {
+    case "pending": return "Oczekuje";
+    case "running": return "W trakcie";
+    case "completed": return "Ukończone";
+    case "failed": return "Błąd";
+  }
+}
+
+function ReportSchedulePanel({
+  pageId,
+  reportId,
+  unsupportedFilters,
+  onList,
+  onCreate,
+  onListRuns,
+  onDisable,
+}: {
+  pageId: string;
+  reportId: string;
+  unsupportedFilters: boolean;
+  onList: () => Promise<ReportSchedule[]>;
+  onCreate: (input: CreateReportScheduleInput) => Promise<ReportSchedule>;
+  onListRuns: (scheduleId: string) => Promise<ReportScheduleRun[]>;
+  onDisable: (scheduleId: string) => Promise<void>;
+}): ReactNode {
+  const [open, setOpen] = useState(false);
+  const [items, setItems] = useState<ReportSchedule[]>([]);
+  const [runsBySchedule, setRunsBySchedule] = useState<Record<string, ReportScheduleRun[]>>({});
+  const [expandedScheduleId, setExpandedScheduleId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [dailyTime, setDailyTime] = useState("09:00");
+  const [timezone, setTimezone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
+  const panelId = `report-schedules-${reportId}`;
+
+  const refresh = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const current = await onList();
+      setItems(current.filter((schedule) => schedule.page_id === pageId && schedule.report_id === reportId));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Nie udało się pobrać harmonogramów.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const togglePanel = () => {
+    if (open) {
+      setOpen(false);
+      return;
+    }
+    setOpen(true);
+    setMessage(null);
+    void refresh();
+  };
+
+  const create = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await onCreate({ page_id: pageId, report_id: reportId, daily_time: dailyTime, timezone: timezone.trim() });
+      setMessage("Harmonogram został dodany.");
+      await refresh();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Nie udało się utworzyć harmonogramu.");
+      setBusy(false);
+    }
+  };
+
+  const toggleHistory = async (scheduleId: string) => {
+    if (expandedScheduleId === scheduleId) {
+      setExpandedScheduleId(null);
+      return;
+    }
+    setExpandedScheduleId(scheduleId);
+    setBusy(true);
+    setError(null);
+    try {
+      const runs = await onListRuns(scheduleId);
+      setRunsBySchedule((current) => ({ ...current, [scheduleId]: runs }));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Nie udało się pobrać historii uruchomień.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const disable = async (scheduleId: string) => {
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await onDisable(scheduleId);
+      setMessage("Harmonogram został wyłączony. Historia uruchomień została zachowana.");
+      await refresh();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Nie udało się wyłączyć harmonogramu.");
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="bs-report-schedule-panel">
+      <button type="button" aria-expanded={open} aria-controls={panelId} onClick={togglePanel}>
+        {open ? "Ukryj harmonogramy" : "Zarządzaj harmonogramami"}
+      </button>
+      {open && (
+        <div id={panelId} className="bs-report-schedule-content">
+          <h4>Harmonogram raportu</h4>
+          {unsupportedFilters ? (
+            <p className="bs-report-schedule-note" role="status">Raport korzysta z filtra strony. Usuń powiązanie z filtrem globalnym, aby zaplanować jego wykonanie.</p>
+          ) : (
+            <form className="bs-report-schedule-form" onSubmit={(event) => void create(event)}>
+              <label>
+                <span>Codziennie o</span>
+                <input type="time" required value={dailyTime} onChange={(event) => setDailyTime(event.target.value)} />
+              </label>
+              <label>
+                <span>Strefa czasowa (IANA)</span>
+                <input type="text" required maxLength={64} value={timezone} onChange={(event) => setTimezone(event.target.value)} placeholder="Europe/Warsaw" />
+              </label>
+              <button type="submit" disabled={busy || !dailyTime || !timezone.trim()}>Dodaj harmonogram</button>
+            </form>
+          )}
+          {message && <p className="bs-report-schedule-note" role="status">{message}</p>}
+          {error && <p className="bs-error" role="alert">{error}</p>}
+          {busy && <p role="status">Trwa pobieranie lub zapisywanie…</p>}
+          {!busy && !error && items.length === 0 && <p className="bs-report-schedule-note" role="status">Brak harmonogramów dla tego raportu.</p>}
+          {items.length > 0 && (
+            <ul className="bs-report-schedule-list">
+              {items.map((schedule) => (
+                <li key={schedule.id}>
+                  <div className="bs-report-schedule-summary">
+                    <span>
+                      <strong>{schedule.enabled ? "Aktywny" : "Wyłączony"}</strong>
+                      {` · codziennie ${schedule.daily_time} (${schedule.timezone})`}
+                      {schedule.enabled && <small> Następne wykonanie: {formatScheduleDate(schedule.next_run_at, schedule.timezone)}</small>}
+                    </span>
+                    <div className="bs-report-schedule-actions">
+                      <button type="button" aria-expanded={expandedScheduleId === schedule.id} onClick={() => void toggleHistory(schedule.id)} disabled={busy}>
+                        {expandedScheduleId === schedule.id ? "Ukryj historię" : "Historia"}
+                      </button>
+                      {schedule.enabled && <button type="button" onClick={() => void disable(schedule.id)} disabled={busy}>Wyłącz</button>}
+                    </div>
+                  </div>
+                  {expandedScheduleId === schedule.id && (
+                    <ol className="bs-report-run-list">
+                      {(runsBySchedule[schedule.id] ?? []).length === 0 && !busy
+                        ? <li className="bs-report-schedule-note">Brak wykonań.</li>
+                        : (runsBySchedule[schedule.id] ?? []).map((run) => (
+                            <li key={run.id}>
+                              <div><strong>{scheduleRunStatus(run.status)}</strong><span> · {formatScheduleDate(run.scheduled_for, schedule.timezone)}</span></div>
+                              <small>Próby: {run.attempts}</small>
+                              {run.result && typeof run.result.title === "string" && <small>{run.result.title}</small>}
+                              {run.result && Array.isArray(run.result.groups) && <small>Wynik zawiera {run.result.groups.length} grup.</small>}
+                              {run.last_error && <small className="bs-error">{run.last_error}</small>}
+                            </li>
+                          ))}
+                    </ol>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
     </section>
   );
 }

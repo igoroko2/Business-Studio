@@ -18,6 +18,7 @@ import { RuntimeDataSource } from "./runtime-data";
 import { DataTransferDialog } from "./DataTransferDialog";
 import { transferCapabilities } from "./data-transfer";
 import { buildGroupedReportCsv, buildGroupedReportPrintHtml, groupedReportFilename, type GroupedReportCsv } from "./report-export";
+import { createReportScheduleApi } from "./report-schedules";
 import { parseWorkflowOutputs } from "./workflow-outputs";
 import "../../../packages/renderer/src/responsive.css";
 import "./runtime.css";
@@ -191,6 +192,10 @@ function RuntimeApp() {
     () => new RuntimeDataSource(runtime?.records ?? {}, () => requestHeaders(previewRole)),
     [runtime?.records, previewRole],
   );
+  const reportScheduleApi = useMemo(
+    () => createReportScheduleApi(fetch, () => requestHeaders(previewRole)),
+    [previewRole],
+  );
   const page = runtime?.blueprint.pages.find((item) => item.id === pageId);
   const navigationTree = useMemo(() => buildNavigationTree(runtime?.blueprint.pages ?? []), [runtime?.blueprint.pages]);
   const activeRole: Role | undefined = runtime?.blueprint.roles.find((item) => item.name === previewRole);
@@ -345,6 +350,11 @@ function RuntimeApp() {
                 workflows: runtime.blueprint.workflows ?? [],
                 workflowOutputs,
                 mode: "runtime",
+                reportSchedulePageId: page.id,
+                onListReportSchedules: reportScheduleApi.list,
+                onCreateReportSchedule: reportScheduleApi.create,
+                onListReportScheduleRuns: reportScheduleApi.runs,
+                onDisableReportSchedule: reportScheduleApi.disable,
                 onSubmit: submit,
                 onUpdate: updateRecord,
                 onDelete: deleteRecord,
