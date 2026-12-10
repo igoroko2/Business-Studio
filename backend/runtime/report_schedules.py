@@ -268,6 +268,22 @@ class ReportScheduleManager:
         current = _utc(now or datetime.now(UTC))
         next_run = _next_daily_run(current, daily_time, timezone)
         schedule_id = str(uuid4())
+        schedule = {
+            "id": schedule_id,
+            "report_id": report_id,
+            "page_id": page_id,
+            "report_config": json.dumps(
+                report_config, ensure_ascii=False, separators=(",", ":")
+            ),
+            "owner_role": principal.role,
+            "owner_user_id": principal.user_id,
+            "daily_time": daily_time,
+            "timezone": timezone,
+            "next_run_at": next_run,
+            "enabled": True,
+            "created_at": current,
+            "updated_at": current,
+        }
         with self.engine.begin() as connection:
             active_count = connection.execute(
                 select(func.count())
@@ -278,25 +294,11 @@ class ReportScheduleManager:
                 raise ReportScheduleLimitError(
                     f"Runtime obsługuje maksymalnie {MAX_REPORT_SCHEDULES} aktywnych harmonogramów."
                 )
-            connection.execute(
-                insert(_schedules).values(
-                    id=schedule_id,
-                    report_id=report_id,
-                    page_id=page_id,
-                    report_config=json.dumps(
-                        report_config, ensure_ascii=False, separators=(",", ":")
-                    ),
-                    owner_role=principal.role,
-                    owner_user_id=principal.user_id,
-                    daily_time=daily_time,
-                    timezone=timezone,
-                    next_run_at=next_run,
-                    enabled=True,
-                    created_at=current,
-                    updated_at=current,
-                )
-            )
-        return self.get(schedule_id) or {}
+            connection.execute(insert(_schedules).values(**schedule))
+        # Return the values committed by this transaction directly. A second
+        # read is unnecessary and can make the create response depend on a
+        # separate read-after-write path.
+        return schedule
 
     def get(self, schedule_id: str) -> dict[str, Any] | None:
         with self.engine.connect() as connection:
