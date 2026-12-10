@@ -4,7 +4,7 @@
 
 - **Stan na:** 2026-12-10.
 - **Etap:** 11 — Business Intelligence & Reporting (w toku; bez deklarowania ukończenia Etapu 10).
-- **Podetap:** promocja stosu raportowego do `main`. PR #99–#106 zostały scalone kolejno do swoich gałęzi nadrzędnych, lecz te scalenia nie zaktualizowały `main`; obecny `main` kończy się na PR #98. PR #107 promuje skumulowane zmiany raportów do `main` i czeka na CI oraz ręczne scalenie. Etap 11 pozostaje w toku.
+- **Podetap:** promocja stosu raportowego do `main`. PR #99–#106 zostały scalone kolejno do swoich gałęzi nadrzędnych, lecz te scalenia nie zaktualizowały `main`; obecny `main` kończy się na PR #98. PR #107 promuje skumulowane zmiany raportów do `main`; GitHub Actions przeszło **5/5** dla zmian kodu, PR jest gotowy do przeglądu i czeka na ręczne scalenie. Etap 11 pozostaje w toku.
 - **`origin/main`:** `2009745` po scaleniu PR #98; kolejne PR-y Etapu 11 są układane jako mały stos zmian.
 - **PR #75–#78:** scalone kolejno do gałęzi bazowych stosu; później promowane do `main` przez PR #79–#82.
 - **PR #79–#82:** scalone kolejno do `main` (REST Connector, REST Runtime, Webhooks, Email), każdy z GitHub Actions **5/5**.

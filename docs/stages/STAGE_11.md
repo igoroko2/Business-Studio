@@ -295,6 +295,6 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 ## Promocja stosu raportowego do main
 
 - PR #107 promuje skumulowane zmiany PR #99–#106 z gałęzi `codex/stage-11-report-xlsx-snapshot` do `main`. Obejmuje to agregacje i widoki raportów, filtry, sortowanie, sumy oraz harmonogramy, historię, CSV/XLSX i druk zapisanych migawek.
-- Każdy etap stosu miał własne zielone kontrole CI podczas przeglądu. PR promujący uruchamia kontrole ponownie na pełnym zestawie razem, w tym integrację PostgreSQL, przed scaleniem do `main`.
+- Każdy etap stosu miał własne zielone kontrole CI podczas przeglądu. PR #107 ponownie uruchomił kontrole na skumulowanym zestawie: backend, PostgreSQL 16, frontend, obraz Runtime i security scan przeszły **5/5**. Aktualizacja dokumentacji wymaga ponownego potwierdzenia checków przed scaleniem do `main`.
 - Wspólny lokalny zestaw na tej bazie przechodzi: backend **477 passed, 6 skipped**, Vitest **337 passed**, TypeScript czterech projektów, build Runtime UI i Ruff. Sześć pominiętych testów wymaga PostgreSQL. GitHub Actions dla PR #107 pozostaje wymagane.
-- Użytkownik scala PR #107 ręcznie. Etap 11 pozostaje w toku.
+- PR #107 jest gotowy do przeglądu; użytkownik scala go ręcznie. Etap 11 pozostaje w toku.
