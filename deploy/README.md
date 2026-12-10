@@ -112,6 +112,38 @@ Ręczny backup:
 - `GET /api/deployment/apps/{id}/backups` pokazuje tylko kopie, których suma SHA-256
   nadal pasuje do manifestu.
 
+Jeśli próba odtworzenia się nie powiedzie (błąd `createdb`, `pg_restore`, odszyfrowania,
+przekroczenie czasu albo brak możliwości usunięcia tymczasowej bazy `backup_check_*`),
+kopia nie jest publikowana, a zaszyfrowany plik `.partial` jest usuwany. Zwracany jest
+błąd wdrożenia zamiast niezłapanego wyjątku procesu.
+
+### Weryfikacja backupu i odtwarzania (test)
+
+`backend/tests/test_backup_restore_postgres.py` uruchamia prawdziwy `BackupManager` na
+tymczasowej bazie PostgreSQL 16 z danymi syntetycznymi: `pg_dump -Fc`, szyfrowanie `age`
+świeżym kluczem, próbę odtworzenia, manifest z SHA-256 i `pg_restore --clean` do innej
+bazy z nieaktualnymi danymi. Test porównuje wszystkie wiersze wszystkich tabel (dane,
+migracje, audyt), sprawdza sekwencje, uprawnienia plików, odrzucenie zmienionego archiwum
+oraz sprzątanie po nieudanej próbie. Zamiast `docker compose exec -T db` używa testowej
+nakładki `docker`, która przyjmuje tylko ten kształt polecenia i narzędzia `pg_dump`,
+`pg_restore`, `createdb`, `dropdb`.
+
+Uruchomienie lokalne (potrzebne `age`, `age-keygen`, `pg_dump`/`pg_restore` 16 i lokalny
+serwer PostgreSQL 16 z bazą o nazwie kończącej się na `_test`):
+
+```bash
+TEST_DATABASE_URL=postgresql+psycopg://studio:studio@localhost:5432/business_studio_test \
+  python -m pytest -q backend/tests/test_backup_restore_postgres.py
+```
+
+W CI (`ci-postgres.yml`) narzędzia PostgreSQL uruchamiane są w kontenerze `postgres:16`
+przez `TEST_POSTGRES_DOCKER_CONTAINER`, a brak `age` kończy test błędem zamiast pominięcia.
+
+Czego test nie sprawdza: prawdziwego `docker compose` ani pliku compose wdrożenia, obrazu
+na Raspberry Pi/ARM, kopii `BUSINESS_STUDIO_DATA_ROOT` (rejestr wydań, klucze, tokeny,
+stan licencji, sekrety webhooków i integracji) ani przechowywania kopii poza serwerem.
+Klucz age leży na tym samym serwerze co kopie; jego utrata oznacza utratę wszystkich kopii.
+
 Kopie chronią bazę PostgreSQL. Katalog `BUSINESS_STUDIO_DATA_ROOT` zawiera również
 rejestr wydań, klucze konfiguracji i skróty tokenów — uwzględnij go w osobnej kopii
 serwera i zabezpiecz ją co najmniej tak samo jak kopie baz.
