@@ -197,17 +197,28 @@ na portach 443/8443 nie są zatrzymywane ani modyfikowane.
 Po zwolnieniu portów 8770 i 8790 zbuduj i uruchom Studio:
 
 ```bash
-sudo install -d -o 10001 -g 10001 /var/lib/business-studio/previews
 cd /opt/business-studio
+sudo bash deploy/studio/prepare-data-root.sh
 sudo docker compose --env-file deploy/studio/.env -f deploy/studio/compose.yaml up -d --build
 ```
 
-Sprawdź usługę:
+Helper ustawia właściciela `10001:10001` i tryb `0750` zarówno dla katalogu danych
+(`/var/lib/business-studio`), jak i `previews`. Nie zmienia rekurencyjnie właścicieli
+istniejących plików. Domyślna ścieżka jest celowo stała; opcjonalny argument helpera służy
+testom i dopuszcza wyłącznie `/var/lib/business-studio` albo katalog pod `/tmp`.
+
+Sprawdź usługę oraz dostęp Buildera do bazy projektów:
 
 ```bash
 curl --fail http://127.0.0.1:8770/healthz
+curl --fail http://127.0.0.1:8770/api/projects
 sudo docker compose --env-file deploy/studio/.env -f deploy/studio/compose.yaml logs --tail=80
 ```
+
+`/api/projects` powinno zwrócić HTTP 200 (przy świeżej instalacji pustą listę). Następnie
+utwórz pierwszy projekt w Builderze, odśwież listę i otwórz projekt ponownie. CI dodatkowo
+uruchamia obraz Studio na pustym katalogu z właścicielem `10001:10001`, zapisuje przykładowy
+Blueprint, restartuje kontener i sprawdza, że projekt nadal można odczytać.
 
 ## Przełączenie adresów Tailscale
 

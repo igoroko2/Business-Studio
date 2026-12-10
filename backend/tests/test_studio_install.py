@@ -1,0 +1,193 @@
+"""Świeża instalacja Studio: uprawnienia katalogu danych i trwały projekt Buildera."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import time
+import urllib.error
+import urllib.request
+import uuid
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+
+REPOSITORY = Path(__file__).resolve().parents[2]
+STUDIO_IMAGE = "business-studio-studio:ci"
+STUDIO_UID_GID = "10001:10001"
+PROJECT_BLUEPRINT = REPOSITORY / "blueprint" / "examples" / "mini-crm.json"
+BASE_URL = "http://127.0.0.1:8770"
+
+
+def _request(path: str, *, payload: dict[str, Any] | None = None) -> tuple[int, Any]:
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    request = urllib.request.Request(
+        f"{BASE_URL}{path}",
+        data=data,
+        headers={"Content-Type": "application/json"} if data is not None else {},
+        method="POST" if data is not None else "GET",
+    )
+    with urllib.request.urlopen(request, timeout=10) as response:
+        return response.status, json.load(response)
+
+
+def _wait_for_studio() -> None:
+    deadline = time.monotonic() + 90
+    last_error: Exception | None = None
+    while time.monotonic() < deadline:
+        try:
+            status, body = _request("/healthz")
+            if status == 200 and body == {"status": "ok"}:
+                return
+        except (OSError, urllib.error.URLError, json.JSONDecodeError) as error:
+            last_error = error
+        time.sleep(1)
+    pytest.fail(f"Studio nie osiągnęło /healthz w 90 s: {last_error}")
+
+
+def test_studio_compose_mounts_data_root_for_the_container_user() -> None:
+    compose_path = REPOSITORY / "deploy" / "studio" / "compose.yaml"
+    compose = yaml.safe_load(compose_path.read_text(encoding="utf-8"))
+    service = compose["services"]["studio"]
+
+    assert service["user"] == STUDIO_UID_GID
+    assert "/var/lib/business-studio:/var/lib/business-studio" in service["volumes"]
+    assert service["environment"]["BUSINESS_STUDIO_DATA_ROOT"] == "/var/lib/business-studio"
+    assert service["environment"]["BUSINESS_STUDIO_PREVIEW_ROOT"] == (
+        "/var/lib/business-studio/previews"
+    )
+
+
+@pytest.mark.skipif(
+    os.name == "nt" or os.environ.get("BUSINESS_STUDIO_STUDIO_DOCKER_SMOKE") != "1",
+    reason="Test kontenera Studio wykonuje CI Linux (BUSINESS_STUDIO_STUDIO_DOCKER_SMOKE=1).",
+)
+def test_fresh_studio_data_root_can_create_and_reopen_project() -> None:
+    if shutil.which("docker") is None:
+        pytest.fail("BUSINESS_STUDIO_STUDIO_DOCKER_SMOKE=1 wymaga Dockera.")
+    if shutil.which("bash") is None:
+        pytest.fail("Test wymaga Bash do uruchomienia helpera instalacyjnego.")
+
+    container_name = f"business-studio-install-{uuid.uuid4().hex[:12]}"
+    temporary_directory = tempfile.TemporaryDirectory(prefix="business-studio-install-")
+    os.chmod(temporary_directory.name, 0o755)
+    data_root = Path(temporary_directory.name) / "data"
+    container_started = False
+    try:
+        prepare = [
+            "bash",
+            str(REPOSITORY / "deploy" / "studio" / "prepare-data-root.sh"),
+            str(data_root),
+        ]
+        if os.geteuid() != 0:
+            prepare.insert(0, "sudo")
+        subprocess.run(prepare, check=True, capture_output=True, text=True, timeout=30)
+
+        for directory in (data_root, data_root / "previews"):
+            stat_command = ["stat", "-c", "%u:%g:%a", str(directory)]
+            if os.geteuid() != 0:
+                stat_command.insert(0, "sudo")
+            metadata = subprocess.run(
+                stat_command,
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            assert metadata.stdout.strip() == "10001:10001:750"
+
+        subprocess.run(
+            [
+                "docker",
+                "run",
+                "--detach",
+                "--name",
+                container_name,
+                "--network",
+                "host",
+                "--user",
+                STUDIO_UID_GID,
+                "--volume",
+                f"{data_root}:/var/lib/business-studio",
+                "--env",
+                "BUSINESS_STUDIO_PREVIEW_KEY=" + "a" * 64,
+                "--env",
+                "BUSINESS_STUDIO_PREVIEW_PUBLIC_URL=https://localhost:8445",
+                "--env",
+                "BUSINESS_STUDIO_PREVIEW_BIND_HOST=127.0.0.1",
+                "--env",
+                "BUSINESS_STUDIO_PREVIEW_PORT=8790",
+                "--env",
+                "BUSINESS_STUDIO_PREVIEW_ROOT=/var/lib/business-studio/previews",
+                "--env",
+                "BUSINESS_STUDIO_DATA_ROOT=/var/lib/business-studio",
+                STUDIO_IMAGE,
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        container_started = True
+        _wait_for_studio()
+        status, initial = _request("/api/projects")
+        assert status == 200
+        assert initial == {"projects": []}
+
+        blueprint = json.loads(PROJECT_BLUEPRINT.read_text(encoding="utf-8"))
+        status, created = _request("/api/projects", payload={"blueprint": blueprint})
+        assert status == 201
+        project_id = created["project"]["id"]
+
+        status, projects = _request("/api/projects")
+        assert status == 200
+        assert any(row["id"] == project_id for row in projects["projects"])
+        status, reopened = _request(f"/api/projects/{project_id}")
+        assert status == 200
+        assert reopened["blueprint"]["meta"]["name"] == blueprint["meta"]["name"]
+
+        subprocess.run(
+            ["docker", "restart", "--time", "3", container_name],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        _wait_for_studio()
+        status, projects_after_restart = _request("/api/projects")
+        assert status == 200
+        assert any(row["id"] == project_id for row in projects_after_restart["projects"])
+        status, reopened_after_restart = _request(f"/api/projects/{project_id}")
+        assert status == 200
+        assert reopened_after_restart["blueprint"] == reopened["blueprint"]
+    finally:
+        remove_result = subprocess.run(
+            ["docker", "rm", "--force", container_name],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        if container_started and remove_result.returncode != 0:
+            raise RuntimeError(
+                "Nie udało się zatrzymać testowego kontenera; "
+                "katalog danych pozostawiono bez zmian."
+            )
+        if data_root.exists():
+            owner = f"{os.getuid()}:{os.getgid()}"
+            restore_owner = ["chown", "-R", owner, temporary_directory.name]
+            if os.geteuid() != 0:
+                restore_owner.insert(0, "sudo")
+            subprocess.run(
+                restore_owner,
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+        temporary_directory.cleanup()

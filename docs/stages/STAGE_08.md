@@ -447,3 +447,11 @@ Wymaga ręcznego odbioru (nie wykonano): przejście całego App Shell klawiatur�
 - Konfiguracja E2E: `e2e/playwright.config.ts` generuje na przebieg klucz Ed25519 i magazyn zaufania (`python -m tools.deploy_simulation init`) w katalogu tymczasowym i uruchamia Studio w symulacji. `e2e/release-deploy.spec.ts` sprawdza teraz odmowę „Najpierw aktywuj licencję tej instalacji.”.
 - Kontrola mutacyjna (lokalnie, nieskomitowana): gdy „Przywróć tę wersję” nie wywołuje API, E2E nie przechodzi (aktywna zostaje v0.1.1).
 - Ograniczenia: symulacja nie uruchamia Runtime ani PostgreSQL, więc nie sprawdza prawdziwego startu kontenera, migracji ani odtworzenia danych. To wymaga osobnego testu na środowisku z Dockerem (Etap 12/13).
+
+### Uzupełnienie 8.7 — uprawnienia katalogu danych Studio
+
+- Problem na świeżej instalacji Raspberry Pi: obraz działa jako UID/GID `10001:10001`, a bind mount `/var/lib/business-studio` przykrywa właściciela ustawionego w obrazie. Właściciel hostowego katalogu był domyślnie `root`, przez co Studio nie mogło utworzyć `projects.sqlite3`; `/healthz` nie wykrywał błędu zapisu.
+- `deploy/studio/prepare-data-root.sh` jawnie przygotowuje katalog danych i `previews` jako `10001:10001`, tryb `0750`, bez rekurencyjnego zmieniania istniejących plików. Odrzuca ścieżki poza docelowym katalogiem produkcyjnym i tymczasowymi katalogami testowymi oraz dowiązania symboliczne.
+- Instrukcja wdrożenia uruchamia helper przed Compose i sprawdza oba endpointy: `/healthz` oraz `/api/projects`. Pierwszy projekt należy utworzyć i ponownie otworzyć w Builderze.
+- CI `runtime-image` uruchamia zbudowany obraz Studio jako UID `10001:10001` z pustym, testowym bind mountem; smoke test sprawdza właścicieli i tryby katalogów, HTTP 200 na `/api/projects`, utworzenie projektu Mini CRM oraz jego odczyt po restarcie kontenera.
+- Weryfikacja lokalna na Windowsie nie może wykonać testu kontenera ani zmiany właściciela Linux; wymagane są zielone Linux CI. Raspberry Pi nie jest dostępne z tego środowiska, więc fizyczny test instalacyjny nadal oczekuje.
