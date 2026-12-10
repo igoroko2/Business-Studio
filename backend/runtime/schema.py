@@ -179,6 +179,8 @@ def build_metadata(blueprint: Blueprint) -> MetaData:
         for field in entity.fields:
             if field.type is FieldType.RELATION and field.target and not field.unique:
                 Index(_index_name(entity.name, field.name), table.c[field.name])
+            elif field.indexed and not field.unique:
+                Index(_index_name(entity.name, field.name), table.c[field.name])
     return metadata
 
 

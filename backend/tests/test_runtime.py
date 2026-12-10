@@ -464,6 +464,30 @@ def test_apply_schema_adds_missing_indexes_to_existing_tables(blueprint, engine)
     assert ("created_by",) in _indexed_columns(engine, table_name)
 
 
+def test_apply_schema_adds_opt_in_analytics_index_to_existing_table(blueprint, engine):
+    indexed_blueprint = blueprint.model_copy(deep=True)
+    entity = indexed_blueprint.entity("customer")
+    field = next(
+        field
+        for field in entity.fields
+        if field.type in {FieldType.TEXT, FieldType.EMAIL, FieldType.PHONE}
+        and not field.unique
+        and (field.max_length or 255) <= 500
+    )
+    apply_schema(engine, indexed_blueprint)
+    assert (field.name,) not in _indexed_columns(engine, entity.name)
+
+    field.indexed = True
+    apply_schema(engine, indexed_blueprint)
+    apply_schema(engine, indexed_blueprint)
+
+    indexes = [
+        item for item in inspect(engine).get_indexes(entity.name)
+        if tuple(item.get("column_names") or ()) == (field.name,)
+    ]
+    assert len(indexes) == 1
+
+
 def _insert_run_log(engine, finished_at):
     from sqlalchemy import insert
 

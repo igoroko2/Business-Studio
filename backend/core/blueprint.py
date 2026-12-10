@@ -96,6 +96,7 @@ class EntityField(StrictModel):
     type: FieldType
     required: bool = False
     unique: bool = False
+    indexed: bool = False
     default: str | int | float | bool | list[str] | None = None
 
     # walidacje zależne od typu

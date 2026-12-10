@@ -24,6 +24,16 @@ const FIELD_TYPES: { value: FieldType; label: string }[] = [
 
 const TEXT_TYPES = new Set<FieldType>(["text", "long_text", "email", "phone"]);
 const NUMBER_TYPES = new Set<FieldType>(["integer", "decimal"]);
+const INDEXABLE_TYPES = new Set<FieldType>([
+  "text", "integer", "decimal", "boolean", "date", "datetime", "email", "phone", "enum",
+]);
+
+function canIndexField(field: EntityField): boolean {
+  if (!INDEXABLE_TYPES.has(field.type)) return false;
+  if (["text", "email", "phone"].includes(field.type)) return (field.max_length ?? 255) <= 500;
+  if (field.type === "enum") return (field.options ?? []).every((option) => option.length <= 500);
+  return true;
+}
 
 interface Props {
   blueprint: Pick<Blueprint, "entities" | "pages" | "roles" | "workflows">;
@@ -353,6 +363,7 @@ export function DataModelPanel({ blueprint, baselineEntities, onChange }: Props)
                         const updated: EntityField = { ...field, type };
                         if (type !== "enum") delete updated.options;
                         if (type !== "relation") { delete updated.target; delete updated.on_delete; }
+                        if (!INDEXABLE_TYPES.has(type)) delete updated.indexed;
                         if (type === "tags") { updated.unique = false; delete updated.default; }
                         if (type !== "tags" && Array.isArray(updated.default)) delete updated.default;
                         if (!TEXT_TYPES.has(type)) { delete updated.max_length; delete updated.pattern; }
@@ -377,10 +388,32 @@ export function DataModelPanel({ blueprint, baselineEntities, onChange }: Props)
                       type="checkbox"
                       checked={Boolean(field.unique)}
                       disabled={field.type === "tags"}
-                      onChange={(event) => updateField(index, { ...field, unique: event.target.checked })}
+                      onChange={(event) => updateField(index, {
+                        ...field,
+                        unique: event.target.checked,
+                        ...(event.target.checked ? { indexed: false } : {}),
+                      })}
                     />
                     Wartość unikalna
                   </label>
+                  <label className="bs-model-check" title="Indeks może przyspieszyć filtrowanie i raporty, ale zwiększa rozmiar bazy i koszt zapisów.">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(field.indexed) || Boolean(field.unique) || field.type === "relation"}
+                      disabled={!canIndexField(field) || Boolean(field.unique)}
+                      onChange={(event) => updateField(index, { ...field, indexed: event.target.checked })}
+                    />
+                    Indeks dla filtrów i raportów
+                  </label>
+                  <small>
+                    {field.unique
+                      ? "Pole unikalne otrzymuje indeks automatycznie."
+                      : field.type === "relation"
+                        ? "Pola relacji otrzymują indeks automatycznie."
+                        : canIndexField(field)
+                          ? "Indeks może przyspieszyć filtrowanie, ale zajmuje miejsce i spowalnia zapisy. Wyłączenie opcji nie usuwa istniejącego indeksu; wymaga on osobnej migracji."
+                          : "Indeks nie jest dostępny dla tagów, długiego tekstu ani tekstu dłuższego niż 500 znaków. Usunięcie istniejącego indeksu wymaga osobnej migracji."}
+                  </small>
                   {stringType && (
                     <label>
                       Maksymalna długość
@@ -392,6 +425,7 @@ export function DataModelPanel({ blueprint, baselineEntities, onChange }: Props)
                         onChange={(event) => updateField(index, {
                           ...field,
                           max_length: event.target.value ? Number(event.target.value) : null,
+                          ...(event.target.value && Number(event.target.value) > 500 ? { indexed: false } : {}),
                         })}
                       />
                     </label>
