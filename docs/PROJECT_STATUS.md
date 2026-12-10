@@ -4,9 +4,9 @@
 
 - **Stan na:** 2026-12-10.
 - **Etap:** 11 — Business Intelligence & Reporting (w toku; bez deklarowania ukończenia Etapu 10).
-- **Podetap:** 11.7c — opcjonalne indeksy analityczne. PR #111 pozostaje otwarty, gotowy do przeglądu, na bazie PR #110; jego CI przeszło **5/5**. PR #112 jest otwarty jako draft na bazie #111; pierwsze CI przeszło **5/5**, a kontrola ponownie uruchomi się po aktualizacji dokumentacji. Indeksy są tworzone tylko dla jawnie oznaczonych, obsługiwanych pól; migracja jest addytywna. Etap 11.7 pozostaje nieukończony: brakuje pomiarów wydajności na syntetycznym zbiorze i potwierdzenia alertów end-to-end.
-- **Ostatni scalony etap:** PR #109 dla względnych okresów raportów został scalony do `main` (`d33b309` po promocji). PR #110: 98 ukierunkowanych testów lokalnych, ale pełny backend na Windows wykazał **463 passed, 6 skipped, 7 failed, 10 errors** w istniejących testach ACL/kodowania wyjścia i procesów/ścieżek; GitHub Actions dla PR #110 przeszły **5/5**. Etap 11 pozostaje w toku.
-- **`origin/main`:** `d33b309` po scaleniu PR #109.
+- **Podetap:** 11.7c — opcjonalne indeksy analityczne. PR #110 został scalony do `main` (merge commit `b06680b`). PR #111 został scalony do gałęzi PR #110, a PR #112 do gałęzi PR #111; oba mają CI **5/5**, ale ich zmiany nie trafiły jeszcze do `main`. Ten PR promuje filtrowane odczyty workflow i indeksy analityczne jako jeden spójny stos. Etap 11.7 nadal wymaga syntetycznego benchmarku i testu alertów end-to-end.
+- **Ostatni scalony PR do `main`:** #110, limit czasu zapytań analitycznych SQLite. Pełny backend na Windows wykazał **463 passed, 6 skipped, 7 failed, 10 errors** w istniejących testach ACL/kodowania wyjścia i procesów/ścieżek; GitHub Actions PR #110 przeszły **5/5**. Etap 11 pozostaje w toku.
+- **`origin/main`:** `b06680b` po scaleniu PR #110.
 - **PR #75–#78:** scalone kolejno do gałęzi bazowych stosu; później promowane do `main` przez PR #79–#82.
 - **PR #79–#82:** scalone kolejno do `main` (REST Connector, REST Runtime, Webhooks, Email), każdy z GitHub Actions **5/5**.
 - **PR #83:** scalony do `main`; agregacje server-side, autoryzacja `own`, poprawne KPI/wykresy i ograniczenie pobieranych danych. GitHub CI **5/5**.
@@ -225,7 +225,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Kontynuować Etap 11.7 po PR #112: przygotować powtarzalny benchmark zapytań analitycznych na bazie i danych syntetycznych oraz sprawdzić, które alerty można obecnie zbudować przez Workflow bez twierdzenia, że jest dostępna wysyłka produkcyjnego e-mail/SMS. PR #111 ma zielone CI **5/5** i nie jest scalony. Nie deklarować ukończenia całego Etapu 11 przed kryteriami akceptacji. Etapy 8–10, SEC-02, test na fizycznym Raspberry Pi oraz wdrożenie pilota nadal wymagają formalnego odbioru.
+Najpierw promować PR #111 i #112 do `main` przez bieżący PR. Potem kontynuować Etap 11.7 od syntetycznego benchmarku i testów alertów end-to-end, bez deklarowania produkcyjnej wysyłki e-mail/SMS. Nie oznaczać całego Etapu 11 jako ukończonego przed kryteriami akceptacji. Etapy 8–10, SEC-02, test na fizycznym Raspberry Pi oraz wdrożenie pilota nadal wymagają formalnego odbioru.
 
 ## Postęp 9.1 — deklaratywny Module Registry (2026-12-09)
 
