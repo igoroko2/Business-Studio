@@ -15,6 +15,43 @@
   justify-content: var(--bs-justify-base, flex-start);
 }
 
+.bs-date-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px 14px;
+  min-width: 0;
+  margin: 0;
+  padding: 12px;
+  color: var(--app-text, #172033);
+  border: 1px solid var(--app-border, #cbd5e1);
+  border-radius: var(--app-radius, 8px);
+}
+
+.bs-date-filter legend { padding: 0 4px; font-weight: 600; }
+.bs-date-filter label { display: grid; gap: 4px; min-width: 150px; }
+.bs-date-filter label span,
+.bs-date-filter small { color: var(--app-muted, #64748b); font-size: 13px; }
+.bs-date-filter input,
+.bs-date-filter button {
+  min-height: 36px;
+  padding: 6px 9px;
+  color: var(--app-text, #172033);
+  background: var(--app-surface, #fff);
+  border: 1px solid var(--app-border, #cbd5e1);
+  border-radius: var(--app-radius, 8px);
+  font: inherit;
+}
+.bs-date-filter button { cursor: pointer; }
+.bs-date-filter button:disabled { opacity: .55; cursor: not-allowed; }
+.bs-date-filter [role="alert"] { flex-basis: 100%; color: var(--app-danger, #b91c1c); }
+
+@container bs-app-viewport (max-width: 600px) {
+  .bs-date-filter { align-items: stretch; }
+  .bs-date-filter label { min-width: min(100%, 220px); flex: 1 1 160px; }
+  .bs-date-filter button { flex: 0 0 auto; }
+}
+
 .runtime-app,
 .bs-canvas-device {
   container-type: inline-size;

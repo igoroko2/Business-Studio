@@ -250,6 +250,24 @@ export interface AnalyticsFilter {
   value: string;
 }
 
+export interface GlobalDateRange {
+  start: string;
+  end: string;
+}
+
+/** Adds the page-wide inclusive date bounds to a component's existing filters. */
+export function withGlobalDateRange(
+  filters: readonly AnalyticsFilter[],
+  field: string | undefined,
+  range: GlobalDateRange | undefined,
+): AnalyticsFilter[] {
+  if (!field || !range) return [...filters];
+  const result = [...filters];
+  if (range.start) result.push({ field, operator: "gte", value: range.start });
+  if (range.end) result.push({ field, operator: "lte", value: range.end });
+  return result;
+}
+
 /** Local, typed sample filtering for Builder Canvas; Runtime repeats this on the server. */
 export function filterAnalyticsRecords(
   records: DataRecord[],

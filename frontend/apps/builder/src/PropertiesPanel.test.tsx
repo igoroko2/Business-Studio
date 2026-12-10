@@ -604,4 +604,59 @@ describe("PropertiesPanel field picker", () => {
     expect(enabled).toContain("Utworzono · utworzono · Data i czas");
     expect(enabled).toContain("Europe/Warsaw");
   });
+
+  it("offers a date-only global filter binding and reserves its filter capacity", () => {
+    const blueprint = emptyBlueprint();
+    blueprint.entities = [{
+      name: "zamowienie",
+      label: "Zamówienie",
+      fields: [
+        { name: "utworzono", label: "Utworzono", type: "date" },
+        { name: "status", label: "Status", type: "text" },
+        { name: "wartosc", label: "Wartość", type: "decimal" },
+      ],
+    }];
+    const markup = renderToStaticMarkup(
+      <PropertiesPanel
+        registry={createBuiltinRegistry()}
+        blueprint={blueprint}
+        node={{
+          id: "orders-stat",
+          type: "stat",
+          props: { entity: "zamowienie", global_date_field: "utworzono", analytics_filters: [] },
+        }}
+        responsiveViewport="desktop"
+        onResponsiveChange={() => undefined}
+        onChange={() => undefined}
+        onChangeMany={() => undefined}
+      />,
+    );
+
+    expect(markup).toContain("Pole globalnego zakresu dat");
+    expect(markup).toContain('id="prop-global_date_field-search"');
+    expect(markup).toContain("Utworzono · utworzono · Data");
+    expect(markup).not.toContain("Status · status · Tekst</li>");
+    expect(markup).toContain("dostępny limit filtrów ręcznych wynosi 10");
+  });
+
+  it("hides global date bindings for workflow-output indicators", () => {
+    const blueprint = emptyBlueprint();
+    const markup = renderToStaticMarkup(
+      <PropertiesPanel
+        registry={createBuiltinRegistry()}
+        blueprint={blueprint}
+        node={{
+          id: "workflow-stat",
+          type: "stat",
+          props: { value_source: "workflow_output", global_date_field: "utworzono" },
+        }}
+        responsiveViewport="desktop"
+        onResponsiveChange={() => undefined}
+        onChange={() => undefined}
+        onChangeMany={() => undefined}
+      />,
+    );
+
+    expect(markup).not.toContain('id="prop-global_date_field-search"');
+  });
 });

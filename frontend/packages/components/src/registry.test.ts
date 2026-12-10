@@ -81,7 +81,7 @@ describe("ComponentRegistry", () => {
 describe("wbudowany katalog", () => {
   it("zawiera podstawowe komponenty", () => {
     const registry = createBuiltinRegistry();
-    for (const type of ["page", "container", "card", "text", "button", "table", "form", "chart", "stat"]) {
+    for (const type of ["page", "container", "card", "text", "button", "table", "form", "chart", "stat", "date_filter"]) {
       expect(registry.has(type), type).toBe(true);
     }
   });
@@ -105,5 +105,8 @@ describe("wbudowany katalog", () => {
     expect(registry.get("stat")?.props["analytics_filters"]?.type).toBe("analytics_filters");
     expect(registry.get("stat")?.props["comparison_enabled"]?.default).toBe(false);
     expect(registry.get("stat")?.props["comparison_date_field"]?.field_types).toEqual(["date", "datetime"]);
+    expect(registry.get("chart")?.props["global_date_field"]?.field_types).toEqual(["date"]);
+    expect(registry.get("stat")?.props["global_date_field"]?.field_types).toEqual(["date"]);
+    expect(registry.get("date_filter")?.container).toBe(false);
   });
 });

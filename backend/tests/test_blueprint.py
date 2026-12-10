@@ -501,6 +501,51 @@ def test_chart_analytics_filters_enforce_count_and_total_size_limits(doc):
     assert any("Łączny rozmiar" in item for item in messages(doc))
 
 
+def test_global_date_filter_binds_chart_to_a_page_scoped_date_control(doc):
+    chart = doc["pages"][0]["root"]["children"][1]["children"][0]
+    chart["props"]["global_date_field"] = "wazna_do"
+    assert any("Dodaj na stronie komponent „Zakres dat”" in item for item in messages(doc))
+
+    doc["pages"][0]["root"]["children"].append({
+        "id": "global-date-range",
+        "type": "date_filter",
+        "props": {"label": "Zakres dat"},
+    })
+    assert messages(doc) == []
+
+    chart["props"]["global_date_field"] = "stan"
+    assert any("musi mieć jeden z typów" in item for item in messages(doc))
+
+
+def test_global_date_filter_rejects_duplicate_controls_and_workflow_sources(doc):
+    page = doc["pages"][0]
+    page["root"]["children"].extend([
+        {"id": "global-date-range-1", "type": "date_filter", "props": {}},
+        {"id": "global-date-range-2", "type": "date_filter", "props": {}},
+    ])
+    chart = page["root"]["children"][1]["children"][0]
+    chart["props"].update({"global_date_field": "wazna_do", "data_source": "workflow_output"})
+    errors_found = messages(doc)
+    assert any("tylko jeden globalny komponent zakresu dat" in item for item in errors_found)
+    assert any(
+        "Globalny zakres dat wymaga źródła danych wskazującego encję" in item
+        for item in errors_found
+    )
+
+
+def test_global_date_filter_reserves_two_slots_in_the_analytics_filter_limit(doc):
+    page = doc["pages"][0]
+    page["root"]["children"].append({"id": "global-date-range", "type": "date_filter", "props": {}})
+    chart = page["root"]["children"][1]["children"][0]
+    chart["props"].update({
+        "global_date_field": "wazna_do",
+        "analytics_filters": [
+            {"field": "numer", "operator": "equals", "value": "test"} for _ in range(11)
+        ],
+    })
+    assert any("najwyżej 10 filtrów ręcznych" in item for item in messages(doc))
+
+
 @pytest.mark.parametrize("aggregate", ["sum", "avg", "min", "max"])
 def test_stat_aggregates_require_numeric_fields(doc, aggregate):
     stat = doc["pages"][0]["root"]["children"][0]["children"][1]

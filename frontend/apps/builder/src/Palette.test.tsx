@@ -1,0 +1,20 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+
+import { createBuiltinRegistry } from "@business-studio/components";
+
+import { Palette } from "./Palette";
+
+describe("biblioteka komponentów", () => {
+  it("oznacza globalny filtr dat jako komponent danych i blokuje jego duplikat", () => {
+    const markup = renderToStaticMarkup(
+      <Palette registry={createBuiltinRegistry()} onAdd={() => undefined} disabledComponents={["date_filter"]} />,
+    );
+
+    expect(markup).toContain("Zakres dat");
+    expect(markup).toContain("Filtruj kategorię komponentów");
+    expect(markup).toContain('aria-label="Dodaj Zakres dat"');
+    expect(markup).toContain('disabled=""');
+    expect(markup).toContain("Na stronie może być tylko jeden taki element.");
+  });
+});

@@ -9,7 +9,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 import type { Entity, EntityField, ResponsiveLayout, ViewNode, Workflow, WorkflowOutputValue, WorkflowParameter, WorkflowRecordCollectionValue } from "./blueprint";
-import { aggregate, buildRelationLookupRequests, filterAnalyticsRecords, formatMetricValue, groupAggregate, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, tableFilterConfig, type Aggregate, type AggregateComparisonQuery, type AggregateComparisonResult, type AggregateQuery, type AggregateResult, type AnalyticsFilter, type DataPage, type DataRecord, type DataSource, type RecordHistoryPage } from "./data";
+import { aggregate, buildRelationLookupRequests, filterAnalyticsRecords, formatMetricValue, groupAggregate, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, tableFilterConfig, withGlobalDateRange, type Aggregate, type AggregateComparisonQuery, type AggregateComparisonResult, type AggregateQuery, type AggregateResult, type AnalyticsFilter, type DataPage, type DataRecord, type DataSource, type GlobalDateRange, type RecordHistoryPage } from "./data";
 import { initialFormFieldValue, mergeUntouchedFormValues, resolveFormWorkflowDefaults, resolveWorkflowFormInputs, type WorkflowInputBindings } from "./formBindings";
 
 const EMPTY_COLUMNS: string[] = [];
@@ -26,6 +26,9 @@ export interface RenderContext {
   /** Current unsaved values of forms on the rendered page, scoped to this RenderView. */
   formValues?: Record<string, Record<string, unknown>>;
   onFormValuesChange?: (formId: string, values: Record<string, unknown>) => void;
+  /** One date range shared by analytics components on the current rendered page. */
+  globalDateRange?: GlobalDateRange;
+  onGlobalDateRangeChange?: (range: GlobalDateRange) => void;
   /** Tryb edycji: węzły można zaznaczać (Canvas). W aplikacji klienta wyłączony. */
   editing?: boolean;
   /** Runtime udostępnia interakcje i zapis; Canvas pozostaje podglądem projektu. */
@@ -111,9 +114,57 @@ function renderLeaf(node: ViewNode, ctx: RenderContext): ReactNode {
       return <StatView node={node} ctx={ctx} />;
     case "chart":
       return <ChartView node={node} ctx={ctx} />;
+    case "date_filter":
+      return <DateRangeFilterView node={node} ctx={ctx} />;
     default:
       return <div data-unknown={node.type}>Nieznany komponent: {node.type}</div>;
   }
+}
+
+const EMPTY_GLOBAL_DATE_RANGE: GlobalDateRange = { start: "", end: "" };
+
+function DateRangeFilterView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactNode {
+  const range = ctx.globalDateRange ?? EMPTY_GLOBAL_DATE_RANGE;
+  const label = prop(node, "label", "Zakres dat");
+  const invalidRange = Boolean(range.start && range.end && range.start > range.end);
+  const update = (patch: Partial<GlobalDateRange>) => {
+    ctx.onGlobalDateRangeChange?.({ ...range, ...patch });
+  };
+
+  return (
+    <fieldset className="bs-date-filter" aria-label={label}>
+      <legend>{label}</legend>
+      <label>
+        <span>Od</span>
+        <input
+          type="date"
+          aria-label={`${label}: od`}
+          value={range.start}
+          max={range.end || undefined}
+          onChange={(event) => update({ start: event.target.value })}
+        />
+      </label>
+      <label>
+        <span>Do</span>
+        <input
+          type="date"
+          aria-label={`${label}: do`}
+          value={range.end}
+          min={range.start || undefined}
+          onChange={(event) => update({ end: event.target.value })}
+        />
+      </label>
+      <button
+        type="button"
+        disabled={!range.start && !range.end}
+        onClick={() => ctx.onGlobalDateRangeChange?.(EMPTY_GLOBAL_DATE_RANGE)}
+      >
+        Wyczyść zakres
+      </button>
+      {invalidRange && <small role="alert">Data początkowa nie może być późniejsza niż końcowa.</small>}
+      <small>Zakres obejmuje oba dni i działa na wskaźnikach oraz wykresach z przypisanym polem daty.</small>
+    </fieldset>
+  );
 }
 
 function ButtonView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactNode {
@@ -1402,6 +1453,15 @@ function StatView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
   const kind = prop<Aggregate>(node, "aggregate", "count");
   const valueField = prop<string | undefined>(node, "value_field", undefined);
   const filters = prop<AnalyticsFilter[]>(node, "analytics_filters", EMPTY_ANALYTICS_FILTERS);
+  const globalDateField = prop<string | undefined>(node, "global_date_field", undefined);
+  const effectiveFilters = useMemo(
+    () => withGlobalDateRange(
+      filters,
+      valueSource === "workflow_output" ? undefined : globalDateField,
+      ctx.globalDateRange,
+    ),
+    [filters, globalDateField, valueSource, ctx.globalDateRange?.start, ctx.globalDateRange?.end],
+  );
   const comparisonEnabled = prop<boolean>(node, "comparison_enabled", false);
   const comparisonDateField = prop(node, "comparison_date_field", "");
   const comparisonWindowDays = prop(node, "comparison_window_days", 30);
@@ -1409,7 +1469,7 @@ function StatView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
   const remote = useRuntimeAggregate(
     ctx,
     entity,
-    { aggregate: kind, valueField, filters },
+    { aggregate: kind, valueField, filters: effectiveFilters },
     valueSource !== "workflow_output" && !comparisonEnabled,
   );
   const comparison = useRuntimeComparison(
@@ -1421,7 +1481,7 @@ function StatView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
       dateField: comparisonDateField,
       windowDays: comparisonWindowDays,
       timezone: comparisonTimezone,
-      filters,
+      filters: effectiveFilters,
     },
     valueSource !== "workflow_output" && comparisonEnabled,
   );
@@ -1488,7 +1548,7 @@ function StatView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
       </div>
     );
   }
-  const value = aggregate(filterAnalyticsRecords(ctx.data.list(entity), filters), kind, valueField);
+  const value = aggregate(filterAnalyticsRecords(ctx.data.list(entity), effectiveFilters), kind, valueField);
   return (
     <div className="bs-stat">
       <div className="bs-stat-value">{formatMetricValue(value, { fixedFractionForNonInteger: true })}</div>
@@ -1651,20 +1711,29 @@ function ChartView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   const workflowId = node.props?.workflow_id;
   const workflowOutputName = node.props?.workflow_output;
   const filters = prop<AnalyticsFilter[]>(node, "analytics_filters", EMPTY_ANALYTICS_FILTERS);
+  const globalDateField = prop<string | undefined>(node, "global_date_field", undefined);
+  const effectiveFilters = useMemo(
+    () => withGlobalDateRange(
+      filters,
+      workflowOutputSource ? undefined : globalDateField,
+      ctx.globalDateRange,
+    ),
+    [filters, globalDateField, workflowOutputSource, ctx.globalDateRange?.start, ctx.globalDateRange?.end],
+  );
   const workflowValue = typeof workflowId === "string" && typeof workflowOutputName === "string"
     ? ctx.workflowOutputs?.[workflowId]?.[workflowOutputName]
     : undefined;
   const workflowCollection = workflowOutputSource ? workflowRecordCollection(workflowValue) : undefined;
   const sourceRecords = workflowOutputSource
     ? (workflowCollection?.records as DataRecord[] | undefined) ?? EMPTY_RECORDS
-    : filterAnalyticsRecords(ctx.data.list(entity), filters);
+    : filterAnalyticsRecords(ctx.data.list(entity), effectiveFilters);
   const groupBy = prop(node, "group_by", "");
   const valueField = prop<string | undefined>(node, "value_field", undefined);
   const aggregateKind = prop<Aggregate>(node, "aggregate", valueField ? "sum" : "count");
   const remote = useRuntimeAggregate(
     ctx,
     entity,
-    { aggregate: aggregateKind, valueField, groupBy, limit: 50, filters },
+    { aggregate: aggregateKind, valueField, groupBy, limit: 50, filters: effectiveFilters },
     !workflowOutputSource && Boolean(groupBy),
   );
   const serverBacked = ctx.mode === "runtime" && !workflowOutputSource &&
@@ -1946,6 +2015,8 @@ export function RenderView({ root, ctx, scopeKey }: { root: ViewNode; ctx: Rende
 
 function RenderViewPage({ root, ctx }: { root: ViewNode; ctx: RenderContext }): ReactNode {
   const [formValues, setFormValues] = useState<Record<string, Record<string, unknown>>>({});
+  const [globalDateRange, setGlobalDateRange] = useState<GlobalDateRange>(EMPTY_GLOBAL_DATE_RANGE);
+  const hasGlobalDateFilter = nodeTreeContainsType(root, "date_filter");
   const onFormValuesChange = useCallback((formId: string, values: Record<string, unknown>) => {
     setFormValues((current) => {
       const previous = current[formId];
@@ -1954,9 +2025,19 @@ function RenderViewPage({ root, ctx }: { root: ViewNode; ctx: RenderContext }): 
       return same ? current : { ...current, [formId]: values };
     });
   }, []);
+  useEffect(() => {
+    if (!hasGlobalDateFilter) setGlobalDateRange(EMPTY_GLOBAL_DATE_RANGE);
+  }, [hasGlobalDateFilter]);
+  const onGlobalDateRangeChange = useCallback((range: GlobalDateRange) => {
+    setGlobalDateRange((current) => current.start === range.start && current.end === range.end ? current : range);
+  }, []);
   const pageContext = useMemo(
-    () => ({ ...ctx, formValues, onFormValuesChange }),
-    [ctx, formValues, onFormValuesChange],
+    () => ({ ...ctx, formValues, onFormValuesChange, globalDateRange, onGlobalDateRangeChange }),
+    [ctx, formValues, onFormValuesChange, globalDateRange, onGlobalDateRangeChange],
   );
   return <RenderNode node={root} ctx={pageContext} />;
+}
+
+function nodeTreeContainsType(root: ViewNode, type: string): boolean {
+  return root.type === type || (root.children ?? []).some((child) => nodeTreeContainsType(child, type));
 }
