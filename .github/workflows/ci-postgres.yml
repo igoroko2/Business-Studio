@@ -53,4 +53,4 @@ jobs:
           echo "TEST_POSTGRES_DOCKER_CONTAINER=$container_id" >> "$GITHUB_ENV"
       - name: Install age for the encrypted backup/restore drill
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends age
-      - run: python -m pytest -q backend/tests/test_runtime.py backend/tests/test_postgres_integration.py backend/tests/test_backup_restore_postgres.py
+      - run: python -m pytest -q backend/tests/test_runtime.py backend/tests/test_postgres_integration.py backend/tests/test_backup_restore_postgres.py backend/tests/test_workflow_crash_recovery.py
