@@ -143,13 +143,13 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Lokalna weryfikacja bieżącego drzewa: pełny Vitest **307 passed** w 41 plikach; TypeScript wszystkich czterech projektów; produkcyjne buildy Buildera i Runtime UI; testy ukierunkowane raportu (37 passed) i `git diff --check` zaliczone. Lokalne Vite/Vitest (`5.4.11`/`2.1.8`) różnią się od lockfile (`8.4.2`/`5.1.2`); GitHub Actions weryfikuje wersje lockfile. Nie wykonano odbioru w przeglądarce ani testu na Raspberry Pi.
 - GitHub Actions oraz PostgreSQL CI przeszły **5/5** dla commita `665dc29`. PR #93 jest ułożony na PR #92; nie został scalony.
 
-## 11.6c — eksport XLSX raportu grupowanego (lokalnie zweryfikowany; PR do otwarcia)
+## 11.6c — eksport XLSX raportu grupowanego (PR #94)
 
 - Runtime udostępnia `GET /api/runtime/analytics/{entity}/export` i generuje arkusz `Raport` po stronie serwera. Zapytanie korzysta z typowanych filtrów, dozwolonych agregacji i pól Blueprintu oraz ponownie egzekwuje `READ` i zakres `own`.
 - Eksport obejmuje najwyżej 100 grup, zgodnie z ograniczeniem widoku raportu. Wartości etykiet i agregatów dziesiętnych zapisuje jako tekst, aby zachować dokładność i uniemożliwić wykonanie tekstu formułą arkusza; agregaty liczbowe pozostają liczbowe.
 - Runtime UI przekazuje aktywne filtry i rolę do endpointu, sprawdza MIME odpowiedzi, pobiera plik z bezpieczną nazwą i pokazuje komunikat przy błędzie. Nie ma niekontrolowanego SQL po stronie klienta.
 - Lokalna weryfikacja bieżącego drzewa: pełny backend **470 passed, 6 skipped** (pominięte testy wymagają PostgreSQL); Vitest **309 passed** w 41 plikach; Ruff, TypeScript czterech projektów, produkcyjne buildy Buildera i Runtime UI oraz `git diff --check` zaliczone. Pełny lokalny pytest uruchomiono poza sandboxem z powodu testów ACL Windows i lokalnych procesów. Lokalny Vite/Vitest (`5.4.11`/`2.1.8`) różni się od lockfile (`8.4.2`/`5.1.2`), więc wersje lockfile zweryfikuje GitHub CI.
-- PR i PostgreSQL CI dla tej zmiany nie zostały jeszcze otwarte/uruchomione. Nie wykonano odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.
+- PR #94 jest ułożony na PR #93. GitHub Actions i PostgreSQL CI przeszły **5/5** dla implementacji `f8adcdf`; uzupełnienie dokumentacji uruchamia kontrole ponownie przed oznaczeniem PR jako gotowego. Nie wykonano odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.
 
 ## 11.4b — globalny zakres dat dla tabel Runtime (PR #89)
 
