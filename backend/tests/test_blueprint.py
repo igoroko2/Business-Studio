@@ -516,6 +516,27 @@ def test_stacked_chart_requires_distinct_series_field_and_supported_aggregate(do
     assert any("wymaga wskazania pola podziału" in message for message in messages(doc))
 
 
+def test_funnel_chart_accepts_only_count_or_sum(doc):
+    chart = doc["pages"][0]["root"]["children"][1]["children"][0]
+    chart["props"].update(
+        {
+            "entity": "oferta",
+            "kind": "funnel",
+            "group_by": "stan",
+            "aggregate": "count",
+        }
+    )
+    chart["props"].pop("series_field", None)
+    chart["props"].pop("value_field", None)
+    assert messages(doc) == []
+
+    chart["props"].update({"aggregate": "sum", "value_field": "wartosc"})
+    assert messages(doc) == []
+
+    chart["props"]["aggregate"] = "avg"
+    assert any("Wykres lejkowy obsługuje" in message for message in messages(doc))
+
+
 def test_grouped_report_is_valid_and_numeric_aggregates_require_numeric_values(doc):
     report = {
         "id": "offers-by-status",

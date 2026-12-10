@@ -140,7 +140,7 @@
           "type": "enum",
           "label": "Rodzaj",
           "default": "bar",
-          "options": ["bar", "line", "area", "pie", "donut", "progress", "stacked"]
+          "options": ["bar", "line", "area", "pie", "donut", "progress", "stacked", "funnel"]
         },
         "target_value": {
           "type": "number",

@@ -43,6 +43,32 @@ describe("PropertiesPanel field picker", () => {
     expect(renderChart("bar")).not.toContain('id="prop-target_value"');
   });
 
+  it("limits funnel chart aggregation to record count and sum", () => {
+    const blueprint = emptyBlueprint();
+    blueprint.entities = [entity];
+    const markup = renderToStaticMarkup(
+      <PropertiesPanel
+        registry={createBuiltinRegistry()}
+        blueprint={blueprint}
+        node={{
+          id: "funnel-chart",
+          type: "chart",
+          props: { entity: "klient", kind: "funnel", group_by: "nazwa", aggregate: "sum", value_field: "wartosc" },
+        }}
+        responsiveViewport="desktop"
+        onResponsiveChange={() => undefined}
+        onChange={() => undefined}
+        onChangeMany={() => undefined}
+      />,
+    );
+    const aggregateOptions = markup.match(/<select id="prop-aggregate"[\s\S]*?<\/select>/)?.[0] ?? "";
+    expect(aggregateOptions).toContain('<option value="count">Liczba rekordów</option>');
+    expect(aggregateOptions).toContain('<option value="sum" selected="">Suma</option>');
+    expect(aggregateOptions).not.toContain('value="avg"');
+    expect(aggregateOptions).not.toContain('value="min"');
+    expect(aggregateOptions).not.toContain('value="max"');
+  });
+
   it("configures grouped report fields and a same-page enum filter", () => {
     const blueprint = emptyBlueprint();
     blueprint.entities = [{
@@ -328,8 +354,8 @@ describe("PropertiesPanel field picker", () => {
     );
 
     expect(markup).toContain('id="prop-aggregate"');
-    expect(markup).toContain('<option value="count" selected="">count</option>');
-    expect(markup).toContain('<option value="avg">avg</option>');
+    expect(markup).toContain('<option value="count" selected="">Liczba rekordów</option>');
+    expect(markup).toContain('<option value="avg">Średnia</option>');
     expect(markup).toContain("Liczba rekordów w każdej grupie nie wymaga pola wartości.");
     expect(markup).not.toContain('id="prop-value_field-search"');
   });

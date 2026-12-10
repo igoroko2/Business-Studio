@@ -1128,6 +1128,11 @@ class Validator:
                         f"{where}.aggregate",
                         "Wykres skumulowany obsługuje agregację liczby rekordów albo sumy.",
                     )
+            elif chart_kind == "funnel" and aggregate not in {None, "count", "sum"}:
+                self._error(
+                    f"{where}.aggregate",
+                    "Wykres lejkowy obsługuje agregację liczby rekordów albo sumy.",
+                )
             elif series_field is not None:
                 self._error(
                     f"{where}.series_field",

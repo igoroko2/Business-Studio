@@ -611,14 +611,19 @@ function PropEditor({
     case "entity":
     case "field":
     case "workflow": {
+      const enumOptions = name === "aggregate" && node.type === "chart" && node.props?.kind === "funnel"
+        ? def.options?.filter((option) => option === "count" || option === "sum")
+        : def.options;
       const options: { value: string; label: string }[] =
         def.type === "enum"
-          ? [...(def.options ?? [])].map((option) => ({
+          ? [...(enumOptions ?? [])].map((option) => ({
               value: option,
               label: name === "number_format"
                 ? ({ number: "Liczba", currency: "Waluta" }[option] ?? option)
+                : name === "aggregate" && node.type === "chart"
+                  ? ({ count: "Liczba rekordów", sum: "Suma", avg: "Średnia", min: "Minimum", max: "Maksimum" }[option] ?? option)
                 : name === "kind" && node.type === "chart"
-                  ? ({ bar: "Słupkowy", line: "Liniowy", area: "Obszarowy", pie: "Kołowy", donut: "Pierścieniowy", progress: "Postęp", stacked: "Słupkowy skumulowany" }[option] ?? option)
+                  ? ({ bar: "Słupkowy", line: "Liniowy", area: "Obszarowy", pie: "Kołowy", donut: "Pierścieniowy", progress: "Postęp", stacked: "Słupkowy skumulowany", funnel: "Lejkowy" }[option] ?? option)
                 : name === "number_locale"
                   ? ({ "pl-PL": "Polski (Polska)", "en-GB": "English (UK)", "en-US": "English (US)" }[option] ?? option)
                   : name === "currency_code"
@@ -716,7 +721,20 @@ function PropEditor({
             onChange={(event) => {
               const nextValue = event.target.value;
               if (node.type === "chart" && name === "kind") {
-                if (nextValue !== "stacked") {
+                if (nextValue === "funnel") {
+                  const numericFields = componentFieldOptions(blueprint, node, ["integer", "decimal"]);
+                  const currentValueField = numericFields.find((field) => field.name === node.props?.value_field)?.name;
+                  const currentAggregate = node.props?.aggregate;
+                  const nextAggregate = currentAggregate === "count" || (currentAggregate === "sum" && currentValueField)
+                    ? currentAggregate
+                    : currentValueField || numericFields[0] ? "sum" : "count";
+                  onChangeMany({
+                    kind: nextValue,
+                    series_field: undefined,
+                    aggregate: nextAggregate,
+                    value_field: nextAggregate === "count" ? undefined : currentValueField ?? numericFields[0]?.name,
+                  });
+                } else if (nextValue !== "stacked") {
                   onChangeMany({ kind: nextValue, series_field: undefined });
                 } else {
                   const numericFields = componentFieldOptions(blueprint, node, ["integer", "decimal"]);

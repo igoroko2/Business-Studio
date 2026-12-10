@@ -4195,6 +4195,14 @@ fieldset.bs-prop {
 .bs-chart-stacked-segment { display: block; min-width: 0; height: 100%; }
 .bs-chart-stacked-legend-item { grid-template-columns: 12px minmax(0, 1fr); }
 
+.bs-chart-funnel-stages { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.bs-chart-funnel-stage { display: grid; gap: 6px; min-width: 0; }
+.bs-chart-funnel-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; align-items: baseline; min-width: 0; }
+.bs-chart-funnel-value { flex: 0 0 auto; font-size: .9em; font-variant-numeric: tabular-nums; }
+.bs-chart-funnel-track { display: flex; justify-content: center; min-width: 0; height: 18px; overflow: hidden; border-radius: 999px; background: var(--app-surface-muted, #eef2ff); }
+.bs-chart-funnel-band { display: block; height: 100%; border-radius: inherit; background: var(--app-primary, var(--accent)); }
+.bs-chart-funnel-note { color: var(--app-muted, var(--muted)); }
+
 .bs-chart-progress {
   display: grid;
   gap: 14px;
