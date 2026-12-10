@@ -1575,6 +1575,41 @@ def test_manual_workflow_endpoint_is_admin_only_and_logs_runs(blueprint, engine)
     assert reader.get("/api/runtime/workflows/runs").status_code == 403
 
 
+def test_manual_workflow_endpoint_returns_failed_execution_details(blueprint, engine):
+    blueprint.workflows = [
+        Workflow(
+            id="invalid_customer",
+            name="Niepoprawny klient",
+            trigger=WorkflowTrigger(event="manual"),
+            steps=[
+                {
+                    "type": "create_record",
+                    "entity": "customer",
+                    "values": {"name": "Klient testowy", "email": "niepoprawny-email"},
+                }
+            ],
+        )
+    ]
+    apply_schema(engine, blueprint)
+    admin = TestClient(
+        create_app(
+            RuntimeConfig(
+                blueprint,
+                engine,
+                principal_dependency=lambda: RuntimePrincipal("admin", "u-admin"),
+                migrate_on_startup=False,
+            )
+        )
+    )
+
+    response = admin.post("/api/runtime/workflows/invalid_customer/run")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "failed"
+    assert response.json()["error"] == "Pole 'email' nie jest poprawnym adresem e-mail."
+    assert admin.get("/api/runtime/customer").json() == []
+
+
 def test_manual_workflow_outputs_are_bounded_and_exclude_structured_values():
     from decimal import Decimal
 
