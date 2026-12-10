@@ -52,7 +52,7 @@ test("Live Preview renders a text component from a manual workflow output", asyn
     await page.getByRole("button", { name: "Dodaj Tekst" }).click();
 
     const layers = page.getByRole("list", { name: "Warstwy strony" });
-    await layers.getByRole("button", { name: /Tekst/ }).click();
+    await layers.getByRole("button", { name: /^Tekst\b/ }).click();
     const inspector = page.getByRole("complementary", { name: "Inspektor" });
     await inspector.getByRole("tab", { name: "Dane", exact: true }).click();
     await inspector.getByLabel("Źródło treści").selectOption("workflow_output");
