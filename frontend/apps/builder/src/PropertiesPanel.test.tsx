@@ -68,7 +68,7 @@ describe("PropertiesPanel field picker", () => {
         node={{
           id: "client-report",
           type: "report",
-        props: { entity: "klient", title: "Klienci według statusu", group_by: "status", series_field: "nazwa", aggregate: "sum", value_field: "wartosc", global_filter_id: "status-filter" },
+        props: { entity: "klient", title: "Klienci według statusu", group_by: "status", series_field: "nazwa", aggregate: "sum", value_field: "wartosc", global_filter_id: "status-filter", show_total: true },
         }}
         pageRoot={pageRoot}
         responsiveViewport="desktop"
@@ -89,6 +89,8 @@ describe("PropertiesPanel field picker", () => {
     expect(markup).toContain('<option value="value">Wartość agregatu</option>');
     expect(markup).toContain('id="prop-sort_direction"');
     expect(markup).toContain('<option value="desc">Malejąco</option>');
+    expect(markup).toContain('id="prop-show_total" type="checkbox" checked=""');
+    expect(markup).toContain("Pokaż wiersz podsumowania");
     expect(markup).toContain('<option value="sum" selected="">Suma</option>');
     expect(markup).toContain('id="prop-value_field-search"');
     expect(markup).toContain('id="prop-global_filter_id"');

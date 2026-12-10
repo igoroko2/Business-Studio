@@ -4,8 +4,8 @@
 
 - **Stan na:** 2026-12-10.
 - **Etap:** 11 — Business Intelligence & Reporting (w toku; bez deklarowania ukończenia Etapu 10).
-- **Podetap:** 11.5c — sortowanie raportów po grupie albo wartości agregatu. PR #98 pozostaje pierwszym do scalenia na `main`; PR #99 jest gotowy do przeglądu, jego CI przeszło, i bazuje na #98; kolejny PR będzie bazował na #99. Lokalnie: pełne suite'y backendu Blueprint/Runtime **224 passed** i frontendu **322 passed** (41 plików), TypeScript wszystkich czterech projektów, produkcyjne buildy Buildera i Runtime UI, Ruff, walidacja JSON katalogu i `git diff --check` — zaliczone. Testy TypeScript/buildy użyły tymczasowych aliasów do źródeł worktree, bo lokalne `node_modules` jest współdzielone ze starszym checkoutem. Wersje lokalnego Vite/Vitest (`5.4.11`/`2.1.8`) różnią się od lockfile (`8.4.2`/`5.1.2`); GitHub CI weryfikuje zależności z lockfile. Nie wykonano odbioru w przeglądarce ani testu na Raspberry Pi.
-- **`origin/main`:** `b60e25b` po scaleniu PR #97; PR #95–#97 są scalone do `main`.
+- **Podetap:** 11.5d — opcjonalny wiersz podsumowania raportu. PR #98 jest scalony do `main`; PR #99 scalono do gałęzi bazowej #98, a PR #100 pozostaje otwarty i bazuje na #99. CI oraz PostgreSQL integration dla #100 zakończyły się powodzeniem. [PR #101](https://github.com/igoroko2/Business-Studio/pull/101) jest gotowy do przeglądu i bazuje na #100; GitHub CI oraz PostgreSQL integration przeszły na commicie `1159220`. Dla tej zmiany lokalnie: backendowe testy Runtime/Blueprint **224 passed**, pełny Vitest **324 passed** (41 plików), TypeScript wszystkich czterech projektów, produkcyjne buildy Buildera i Runtime UI, Ruff, walidacja katalogu JSON i `git diff --check` — zaliczone. Test porównuje wynik średniej numerycznie, ponieważ PostgreSQL i SQLite formatują tę samą wartość dziesiętną z różną liczbą końcowych zer. Lokalne Vite/Vitest (`5.4.11`/`2.1.8`) różnią się od wersji lockfile (`8.4.2`/`5.1.2`); GitHub Actions sprawdza zależności przypięte w repozytorium. Nie wykonano odbioru w przeglądarce ani testu na Raspberry Pi.
+- **`origin/main`:** `2009745` po scaleniu PR #98; kolejne PR-y Etapu 11 są układane jako mały stos zmian.
 - **PR #75–#78:** scalone kolejno do gałęzi bazowych stosu; później promowane do `main` przez PR #79–#82.
 - **PR #79–#82:** scalone kolejno do `main` (REST Connector, REST Runtime, Webhooks, Email), każdy z GitHub Actions **5/5**.
 - **PR #83:** scalony do `main`; agregacje server-side, autoryzacja `own`, poprawne KPI/wykresy i ograniczenie pobieranych danych. GitHub CI **5/5**.
@@ -224,7 +224,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-PR #98 (wykresy skumulowane) czeka na scalenie użytkownika do `main`. PR #99 (drugie pole grupowania raportu) jest ułożony na PR #98 i można go scalać po nim po przejściu CI. Następne prace Etapu 11 realizować w małych PR-ach; etap nie jest zakończony. Pełny odbiór etapów 8–10, SEC-02, test na fizycznym Raspberry Pi oraz wdrożenie pilota pozostają otwarte.
+PR #100 (sortowanie raportu grupowanego) jest otwarty po scaleniu #99 do gałęzi #98; jego CI i PostgreSQL integration przeszły. [PR #101](https://github.com/igoroko2/Business-Studio/pull/101) dodaje sumę raportu i bazuje na #100; lokalna weryfikacja przeszła, a CI jest oczekiwane. Kolejne przyrosty Etapu 11 przygotuję osobno po sprawdzeniu tego CI. Etap 11 nie jest zakończony; pełny odbiór etapów 8–10, SEC-02, test na fizycznym Raspberry Pi oraz wdrożenie pilota pozostają otwarte.
 
 ## Postęp 9.1 — deklaratywny Module Registry (2026-12-09)
 

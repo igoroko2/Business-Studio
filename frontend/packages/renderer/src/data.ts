@@ -354,6 +354,7 @@ export interface AggregateQuery {
   seriesField?: string;
   sortBy?: "group" | "value";
   sortDirection?: "asc" | "desc";
+  includeTotal?: boolean;
   limit?: number;
   filters?: AnalyticsFilter[];
 }
@@ -368,6 +369,7 @@ export interface AggregateResult {
   value: number | string | null;
   groups: AggregateGroup[];
   truncated: boolean;
+  total?: number | string | null;
 }
 
 export interface AggregateComparisonQuery {

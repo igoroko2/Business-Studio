@@ -135,6 +135,7 @@ describe("RuntimeDataSource.queryAggregate", () => {
         value: null,
         groups: [{ key: "open", series_key: "retail", value: "30.5000" }],
         truncated: false,
+        total: "30.5000",
       }), { status: 200, headers: { "Content-Type": "application/json" } });
     };
     const source = new RuntimeDataSource({}, () => ({ "X-Preview-Role": "owner" }), fetcher);
@@ -147,6 +148,7 @@ describe("RuntimeDataSource.queryAggregate", () => {
       seriesField: "channel",
       sortBy: "value",
       sortDirection: "desc",
+      includeTotal: true,
       limit: 50,
       filters: [
         { field: "status", operator: "equals", value: "open" },
@@ -156,6 +158,7 @@ describe("RuntimeDataSource.queryAggregate", () => {
       value: null,
       groups: [{ key: "open", series_key: "retail", value: "30.5000" }],
       truncated: false,
+      total: "30.5000",
     });
 
     const url = new URL(requestedUrl, "http://localhost");
@@ -166,6 +169,7 @@ describe("RuntimeDataSource.queryAggregate", () => {
     expect(url.searchParams.get("series_field")).toBe("channel");
     expect(url.searchParams.get("sort_by")).toBe("value");
     expect(url.searchParams.get("sort_direction")).toBe("desc");
+    expect(url.searchParams.get("include_total")).toBe("true");
     expect(url.searchParams.get("limit")).toBe("50");
     expect(url.searchParams.getAll("filter")).toEqual([
       JSON.stringify({ field: "status", operator: "equals", value: "open" }),
@@ -182,6 +186,19 @@ describe("RuntimeDataSource.queryAggregate", () => {
     const source = new RuntimeDataSource({}, () => ({}), fetcher);
 
     await expect(source.queryAggregate("task", { aggregate: "count" }))
+      .rejects.toThrow("nieprawidłowy wynik agregacji");
+  });
+
+  it("rejects an invalid grand total in the aggregate response", async () => {
+    const fetcher: typeof fetch = async () => new Response(JSON.stringify({
+      value: null,
+      groups: [{ key: "open", value: 1 }],
+      truncated: false,
+      total: "NaN",
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+    const source = new RuntimeDataSource({}, () => ({}), fetcher);
+
+    await expect(source.queryAggregate("task", { aggregate: "count", groupBy: "status", includeTotal: true }))
       .rejects.toThrow("nieprawidłowy wynik agregacji");
   });
 
@@ -209,6 +226,7 @@ describe("RuntimeDataSource.queryAggregate", () => {
       seriesField: "department",
       sortBy: "value" as const,
       sortDirection: "asc" as const,
+      includeTotal: true,
       limit: 100,
       filters: [
         { field: "status", operator: "equals" as const, value: "open" },
@@ -227,6 +245,7 @@ describe("RuntimeDataSource.queryAggregate", () => {
     expect(url.searchParams.get("series_field")).toBe("department");
     expect(url.searchParams.get("sort_by")).toBe("value");
     expect(url.searchParams.get("sort_direction")).toBe("asc");
+    expect(url.searchParams.get("include_total")).toBe("true");
     expect(url.searchParams.get("limit")).toBe("100");
     expect(url.searchParams.getAll("filter")).toEqual([
       JSON.stringify({ field: "status", operator: "equals", value: "open" }),

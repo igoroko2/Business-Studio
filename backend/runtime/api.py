@@ -422,6 +422,7 @@ def create_runtime_router(
         series_field: str | None = Query(default=None, max_length=63),
         sort_by: Literal["group", "value"] = Query(default="group"),
         sort_direction: Literal["asc", "desc"] = Query(default="asc"),
+        include_total: bool = Query(default=False),
         limit: int = Query(default=50, ge=1, le=MAX_ANALYTICS_GROUPS),
         filter_values: Annotated[list[str] | None, Query(alias="filter")] = None,
     ) -> dict[str, Any]:
@@ -439,6 +440,7 @@ def create_runtime_router(
                 series_field=series_field,
                 sort_by=sort_by,
                 sort_direction=sort_direction,
+                include_total=include_total,
                 limit=limit,
                 filters=filters,
             )
@@ -471,6 +473,7 @@ def create_runtime_router(
         series_field: str | None = Query(default=None, max_length=63),
         sort_by: Literal["group", "value"] = Query(default="group"),
         sort_direction: Literal["asc", "desc"] = Query(default="asc"),
+        include_total: bool = Query(default=False),
         limit: int = Query(default=MAX_ANALYTICS_GROUPS, ge=1, le=MAX_ANALYTICS_GROUPS),
         filter_values: Annotated[list[str] | None, Query(alias="filter")] = None,
     ) -> StreamingResponse:
@@ -488,6 +491,7 @@ def create_runtime_router(
                 series_field=series_field,
                 sort_by=sort_by,
                 sort_direction=sort_direction,
+                include_total=include_total,
                 limit=limit,
                 filters=filters,
             )
@@ -521,6 +525,8 @@ def create_runtime_router(
                 group_label=group_label,
                 aggregate_label=aggregate_label,
                 series_label=series_label,
+                total_value=result.get("total"),
+                include_total=include_total,
             ),
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             headers={

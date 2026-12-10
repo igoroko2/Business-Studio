@@ -51,6 +51,20 @@ describe("grouped report CSV export", () => {
     expect(html).toContain('<th scope="row">Serwis</th><td>Nowe</td><td>120.50</td>');
   });
 
+  it("includes the server-computed grand total in CSV and print output", () => {
+    const report = {
+      title: "Sprzedaż",
+      groupLabel: "Dział",
+      seriesLabel: "Status",
+      aggregateLabel: "Suma",
+      groups: [{ key: "Serwis", series_key: "Nowe", value: "120.50" }],
+      total: "120.50",
+    };
+
+    expect(buildGroupedReportCsv(report)).toContain('"Serwis","Nowe","120.50"\r\n"Ogółem","","120.50"');
+    expect(buildGroupedReportPrintHtml(report)).toContain('<tfoot><tr class="report-total"><th scope="row">Ogółem</th><td></td><td>120.50</td></tr></tfoot>');
+  });
+
   it("uses a bounded, filesystem-safe filename", () => {
     expect(groupedReportFilename("Sprzedaż miesięczna / 2026")).toBe("Sprzedaz-miesieczna-2026.csv");
     expect(groupedReportFilename("!!!")).toBe("raport.csv");
