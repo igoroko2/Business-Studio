@@ -50,7 +50,16 @@ i publiczną domenę należy skonfigurować przed wystawieniem aplikacji do Inte
    Po pierwszym wdrożeniu odpowiedź zawiera jednorazowe linki logowania dla ról. Zapisz je
    w menedżerze haseł. Studio przechowuje tylko skróty tokenów.
 5. `GET /api/deployment/apps/{id}` zwraca aktualny adres, wersje Blueprintu i Runtime,
-   stan licencji, health check oraz historię wdrożeń.
+   stan licencji, ostatni zapisany wynik kontroli zdrowia (`health`, `health_checked_at`)
+   oraz historię wdrożeń. Odczyt nie odpytuje Runtime; świeżą kontrolę wykonuje
+   `POST /api/deployment/apps/{id}/health-check` (zapisuje wynik `healthy`/`unhealthy`,
+   404, gdy brak aktywnego wdrożenia).
+
+Odpowiedzi API (`GET /apps/{id}`, `deployments`, `deployment-rollback`, `health-check`)
+zawierają publiczny widok wdrożenia: `deployment_id`, `version`, `app_version`, `status`,
+`health`, `health_checked_at`, `license_state`, `url`, `runtime_version`, `has_backup`,
+`last_update`. Ścieżki plików Compose/`.env`/kopii, nazwy projektu i usługi Compose oraz
+znacznik aktywacji zostają tylko w rejestrze Studio.
 
 Endpointy wersjonowania:
 
@@ -58,9 +67,27 @@ Endpointy wersjonowania:
 - `GET /api/deployment/apps/{id}/versions` zwraca historię, sumy SHA-256, notatki,
   wersje Blueprintu i komponentów oraz statusy Draft/Published.
 - `POST /api/deployment/apps/{id}/rollback/{version}` tworzy nowy Draft z treścią
-  wcześniejszej opublikowanej wersji.
+  wcześniejszej opublikowanej wersji (`change_type: "rollback"`); po publikacji (z ponowną
+  walidacją) można go wdrożyć jak każdą wersję.
 - `POST /api/deployment/apps/{id}/deployment-rollback/{version}` przełącza na
   poprzednie wdrożenie i jego zachowaną bazę.
+
+### Tryb symulacji (tylko testy E2E)
+
+`BUSINESS_STUDIO_DEPLOY_SIMULATION=1` przełącza Deployment Manager w tryb bez Dockera:
+polecenia `docker compose` są tylko zapisywane w
+`$BUSINESS_STUDIO_DATA_ROOT/simulation/commands.jsonl`, kopie PostgreSQL nie są tworzone
+(wynik oznaczony `simulated`), a kontrola zdrowia zwraca `healthy`, chyba że istnieje plik
+`$BUSINESS_STUDIO_DATA_ROOT/simulation/unhealthy` (wtedy wdrożenie kończy się błędem
+kontroli zdrowia z automatycznym powrotem do poprzedniego Runtime, a `health-check` zwraca
+`unhealthy`). Odpowiedzi mają `"simulated": true`.
+
+Zabezpieczenia: Studio nie startuje w symulacji bez `BUSINESS_STUDIO_DEPLOYMENT_KEY`, a
+`BUSINESS_STUDIO_DEPLOY_BIND_HOST` i `BUSINESS_STUDIO_DEPLOY_PUBLIC_HOST` muszą być adresami
+loopback. Licencja jest weryfikowana normalnie: test generuje własny klucz Ed25519 i magazyn
+zaufania (`BUSINESS_STUDIO_LICENSE_TRUST_STORE`). Jedyne złagodzenie to pominięcie wymogu
+grupy innej niż root dla pliku sekretów webhooków, bo w symulacji nic go nie montuje.
+Nigdy nie włączaj symulacji na serwerze z prawdziwymi aplikacjami.
 
 ## Integracje REST we wdrożeniu
 

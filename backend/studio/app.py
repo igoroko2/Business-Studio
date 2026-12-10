@@ -105,6 +105,16 @@ def create_app(
                 ),
             )
 
+    deploy_simulation = os.environ.get("BUSINESS_STUDIO_DEPLOY_SIMULATION") == "1"
+    if (
+        include_builder_api
+        and deploy_simulation
+        and deployment_manager is None
+        and not os.environ.get("BUSINESS_STUDIO_DEPLOYMENT_KEY")
+    ):
+        raise RuntimeError(
+            "BUSINESS_STUDIO_DEPLOY_SIMULATION wymaga BUSINESS_STUDIO_DEPLOYMENT_KEY."
+        )
     if (
         include_builder_api
         and deployment_manager is None
@@ -122,6 +132,7 @@ def create_app(
             bind_host=os.environ.get("BUSINESS_STUDIO_DEPLOY_BIND_HOST", "127.0.0.1"),
             public_host=os.environ.get("BUSINESS_STUDIO_DEPLOY_PUBLIC_HOST"),
             integration_registry=integration_registry,
+            simulation=deploy_simulation,
         )
     elif deployment_manager is not None:
         deployment_manager.integration_registry = integration_registry
