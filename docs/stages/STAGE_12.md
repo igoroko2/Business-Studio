@@ -121,6 +121,16 @@ Weryfikacja lokalna (Linux, Python 3.13, `age` z Ubuntu): nowy plik **11 passed*
 
 Ograniczenia: brak wysyłki poza serwer, retencji i harmonogramu; właściciel i grupa plików nie są odtwarzane; pliki inne niż SQLite zmieniane w trakcie kopii mogą być w stanie pośrednim; odzyskanie klucza `age` pozostaje procedurą operatora.
 
+## 12.x — utwardzenie generowanego Compose (SEC-06, częściowe)
+
+Stan przed zmianą: generowany Compose nie ograniczał kontenerów (brak `read_only`, `cap_drop`, `no-new-privileges`, limitów pamięci i PID, rotacji logów). Dodatkowo wpisy montowania plików konfiguracji miały postać `"ścieżka":/config/plik:ro`, która nie jest poprawnym YAML-em (PyYAML jej nie parsuje); żaden test nie uruchamiał wygenerowanego Compose w Dockerze, więc nie było to sprawdzane.
+
+Zmiana (`backend/studio/deployments.py`): ograniczenia z `deploy/README.md` („Obraz Runtime”) oraz każdy wpis montowania jako jeden skalar YAML.
+
+Testy: `backend/tests/test_compose_hardening.py` — treść Compose parsowana jako YAML; test dymny z prawdziwym `docker compose build/up` w zadaniu CI `runtime-image` (dane syntetyczne, tylko 127.0.0.1): wdrożenie aktywne i zdrowe, `docker inspect` potwierdza ograniczenia, uwierzytelnione `GET /api/runtime/<encja>` zwraca 200, stan licencji zapisany na `/state`, zapis do `/app` odrzucony.
+
+Ograniczenia: limit pamięci nie był mierzony na Raspberry Pi; obrazy bazowe bez digestów; PostgreSQL bez `cap_drop`.
+
 Pozostałe prace Etapu 12:
 
 - Ta zmiana odcina API Buildera od aplikacji klienta, ale nie zastępuje pełnego audytu bezpieczeństwa, weryfikacji RBAC i izolacji klientów, cyklu życia tożsamości/sesji/tokenów ani przeglądu pozostałych ścieżek licencyjnych (np. wydawania i rotacji kluczy), wdrożeń oraz backupu poza bazą PostgreSQL (`BUSINESS_STUDIO_DATA_ROOT`, kopie poza serwerem, odzyskanie klucza age). Indywidualne konta i cykl życia tokenów (SEC-02) nie są częścią tej zmiany.
