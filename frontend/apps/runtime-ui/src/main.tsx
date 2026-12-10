@@ -18,7 +18,13 @@ import { previewRoleOptions } from "./preview-roles";
 import { RuntimeDataSource } from "./runtime-data";
 import { DataTransferDialog } from "./DataTransferDialog";
 import { transferCapabilities } from "./data-transfer";
-import { buildGroupedReportCsv, buildGroupedReportPrintHtml, groupedReportFilename, type GroupedReportCsv } from "./report-export";
+import {
+  buildGroupedReportCsv,
+  buildGroupedReportPrintHtml,
+  groupedReportFilename,
+  type GroupedReportCsv,
+  type ReportPrintContext,
+} from "./report-export";
 import { createReportScheduleApi } from "./report-schedules";
 import { parseWorkflowOutputs } from "./workflow-outputs";
 import "../../../packages/renderer/src/responsive.css";
@@ -72,14 +78,17 @@ function downloadBlob(blob: Blob, filename: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
-function openGroupedReportPrintView(report: GroupedReportCsv, onBlocked: () => void): void {
+function openGroupedReportPrintView(report: GroupedReportCsv, context: ReportPrintContext, onBlocked: () => void): void {
   const printWindow = window.open("", "_blank", "popup,width=900,height=700");
   if (!printWindow) {
     onBlocked();
     return;
   }
   printWindow.document.open();
-  printWindow.document.write(buildGroupedReportPrintHtml(report));
+  printWindow.document.write(buildGroupedReportPrintHtml(report, {
+    ...context,
+    printedAt: new Date().toLocaleString("pl-PL", { dateStyle: "medium", timeStyle: "short" }),
+  }));
   printWindow.document.close();
   printWindow.document.getElementById("print-action")?.addEventListener("click", () => printWindow.print());
   printWindow.opener = null;
@@ -310,6 +319,7 @@ function RuntimeApp() {
   }
   if (!runtime) return null;
   const theme = runtime.blueprint.theme;
+  const printContext: ReportPrintContext = { appName: runtime.blueprint.meta.name, logoText: theme?.logo_text };
 
   return (
     <div
@@ -407,10 +417,10 @@ function RuntimeApp() {
                     setNotice(reason instanceof Error ? reason.message : "Nie udało się pobrać raportu XLSX.");
                   }
                 },
-                onPrintGroupedReport: (report) => openGroupedReportPrintView(report, () => {
+                onPrintGroupedReport: (report) => openGroupedReportPrintView(report, printContext, () => {
                   setNotice("Przeglądarka zablokowała wyskakujące okno. Zezwól na nie, aby otworzyć widok do druku.");
                 }),
-                onPrintReportScheduleRun: (report) => openGroupedReportPrintView(report, () => {
+                onPrintReportScheduleRun: (report) => openGroupedReportPrintView(report, printContext, () => {
                   setNotice("Przeglądarka zablokowała wyskakujące okno. Zezwól na nie, aby otworzyć widok do druku.");
                 }),
               }}
