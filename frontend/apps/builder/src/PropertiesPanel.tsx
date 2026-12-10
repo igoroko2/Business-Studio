@@ -543,7 +543,7 @@ function PropEditor({
             </div>
           );
         }
-        if ((node.type === "stat" || node.type === "chart") && name === "global_date_field" && fields.length === 0) {
+        if ((node.type === "stat" || node.type === "chart" || node.type === "table") && name === "global_date_field" && fields.length === 0) {
           return (
             <div className="bs-prop" role="status">
               <span>{def.label}</span>
@@ -582,7 +582,7 @@ function PropEditor({
                 onChangeMany({
                   ...(entity ? getEntityBindingDefaults(node.type, entity) : clearedEntityBindings(node.type)),
                   ...(node.type === "chart" ? { analytics_filters: [] } : {}),
-                  ...(node.type === "chart" || node.type === "stat" ? { global_date_field: undefined } : {}),
+                  ...(node.type === "chart" || node.type === "stat" || node.type === "table" ? { global_date_field: undefined } : {}),
                   ...(node.type === "form" ? { workflow_defaults: {} } : {}),
                 });
               } else if (node.type === "chart" && name === "aggregate") {
@@ -604,6 +604,11 @@ function PropEditor({
                   ...(nextValue === "workflow_output"
                     ? { analytics_filters: [], comparison_enabled: false, global_date_field: undefined }
                     : {}),
+                });
+              } else if (node.type === "table" && name === "data_source") {
+                onChangeMany({
+                  data_source: nextValue,
+                  ...(nextValue === "workflow_output" ? { global_date_field: undefined } : {}),
                 });
               } else if (node.type === "button" && name === "workflow_id") {
                 onChangeMany({ workflow_id: nextValue || undefined, workflow_bindings: {} });
@@ -1135,7 +1140,7 @@ export function PropertiesPanel({
       )) &&
       (name !== "global_date_field" || (
         (node.type === "stat" && node.props?.value_source !== "workflow_output") ||
-        (node.type === "chart" && node.props?.data_source !== "workflow_output")
+        ((node.type === "chart" || node.type === "table") && node.props?.data_source !== "workflow_output")
       )) &&
       (!name.startsWith("comparison_") || (
         node.type === "stat" &&
@@ -1188,10 +1193,10 @@ export function PropertiesPanel({
       )}
       {node.type === "date_filter" && (
         <p className="bs-feature-note" role="note">
-          Na stronie może być jeden taki filtr. Wskaźniki i wykresy korzystają z niego po wskazaniu pola typu Data w ustawieniu „Pole globalnego zakresu dat”.
+          Na stronie może być jeden taki filtr. Wskaźniki, wykresy i tabele korzystają z niego po wskazaniu pola typu Data w ustawieniu „Pole globalnego zakresu dat”.
         </p>
       )}
-      {(node.type === "stat" || node.type === "chart") &&
+      {(node.type === "stat" || node.type === "chart" || node.type === "table") &&
         typeof node.props?.global_date_field === "string" && node.props.global_date_field &&
         pageRoot && !containsNodeType(pageRoot, "date_filter") && (
           <p className="bs-feature-note" role="alert">

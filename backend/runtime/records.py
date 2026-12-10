@@ -543,6 +543,7 @@ class RecordStore:
         filter_field: str | None = None,
         filter_operator: str = "contains",
         filter_value: str | None = None,
+        analytics_filters: list[AnalyticsFilter] | None = None,
         sort_field: str | None = None,
         sort_order: str = "asc",
         record_ids: list[int] | None = None,
@@ -555,11 +556,9 @@ class RecordStore:
         entity = self._entity(entity_name)
         table = self.metadata.tables[entity_name]
         fields = {field.name: field for field in entity.fields}
-        conditions = []
-
-        if scope is Scope.OWN:
-            assert_record_owner(principal, scope, principal.user_id)
-            conditions.append(table.c.created_by == principal.user_id)
+        conditions = _analytics_filter_conditions(
+            entity, table, principal, scope, analytics_filters or []
+        )
 
         if record_ids is not None:
             invalid_ids = len(record_ids) > 200 or any(

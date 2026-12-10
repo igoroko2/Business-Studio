@@ -43,6 +43,32 @@ describe("RuntimeDataSource.queryPage", () => {
     expect(result).toEqual({ records: [{ id: 21, name: "Żuraw" }], total: 31 });
   });
 
+  it("sends page-wide date bounds as typed query filters", async () => {
+    let requestedUrl = "";
+    const fetcher: typeof fetch = async (input) => {
+      requestedUrl = String(input);
+      return new Response("[]", { status: 200, headers: { "X-Total-Count": "0" } });
+    };
+    const source = new RuntimeDataSource({}, () => ({}), fetcher);
+
+    await source.queryPage("customer", {
+      columns: ["name"],
+      search: "",
+      limit: 25,
+      offset: 0,
+      analyticsFilters: [
+        { field: "created_on", operator: "gte", value: "2026-03-01" },
+        { field: "created_on", operator: "lte", value: "2026-03-31" },
+      ],
+    });
+
+    const url = new URL(requestedUrl, "http://localhost");
+    expect(url.searchParams.getAll("filter")).toEqual([
+      JSON.stringify({ field: "created_on", operator: "gte", value: "2026-03-01" }),
+      JSON.stringify({ field: "created_on", operator: "lte", value: "2026-03-31" }),
+    ]);
+  });
+
   it("uses the returned page length if an older Runtime omits the total header", async () => {
     const fetcher: typeof fetch = async () => new Response(JSON.stringify([{ id: 1 }]), {
       status: 200,

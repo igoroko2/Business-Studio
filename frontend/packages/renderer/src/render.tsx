@@ -308,6 +308,11 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   const filterValue = prop(node, "filter_value", "");
   const filterInteractive = prop<boolean>(node, "filter_interactive", false);
   const filterRequired = prop<boolean>(node, "filter_required", false);
+  const globalDateField = prop<string | undefined>(node, "global_date_field", undefined);
+  const globalDateFilters = useMemo(
+    () => withGlobalDateRange([], globalDateField, ctx.globalDateRange),
+    [globalDateField, ctx.globalDateRange?.start, ctx.globalDateRange?.end],
+  );
   const entityDefinition = ctx.entities.find((item) => item.name === entity);
   const filterFieldDefinition = entityDefinition?.fields.find((field) => field.name === filterField);
   const relationFilterField = filterInteractive && filterFieldDefinition?.type === "relation" && filterFieldDefinition.target
@@ -392,6 +397,7 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
     setServerError(null);
     void queryPage(entity, {
       columns,
+      analyticsFilters: globalDateFilters,
       filterField,
       ...activeFilter,
       sortField,
@@ -417,6 +423,7 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
     queryPage,
     entity,
     columns,
+    globalDateFilters,
     filterField,
     requiredFilterMissing,
     activeFilter.filterOperator,
@@ -429,7 +436,7 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
     pageSize,
   ]);
 
-  const filtered = queryPage || requiredFilterMissing ? [] : queryTableRecords(sourceRecords, {
+  const filtered = queryPage || requiredFilterMissing ? [] : queryTableRecords(filterAnalyticsRecords(sourceRecords, globalDateFilters), {
     columns,
     filterField,
     ...activeFilter,

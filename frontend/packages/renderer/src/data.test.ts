@@ -230,6 +230,18 @@ describe("withGlobalDateRange", () => {
     expect(filters).toEqual([{ field: "status", operator: "equals", value: "open" }]);
     expect(withGlobalDateRange(filters, undefined, { start: "2026-01-01", end: "2026-01-31" })).toEqual(filters);
   });
+
+  it("filters Builder table sample rows with the shared date range", () => {
+    const records = [
+      { id: 1, created_on: "2026-03-01" },
+      { id: 2, created_on: "2026-03-31" },
+      { id: 3, created_on: "2026-04-01" },
+    ];
+    const filters = withGlobalDateRange([], "created_on", { start: "2026-03-01", end: "2026-03-31" });
+
+    expect(queryTableRecords(filterAnalyticsRecords(records, filters), { columns: ["created_on"] }))
+      .toEqual(records.slice(0, 2));
+  });
 });
 
 describe("queryTableRecords", () => {
