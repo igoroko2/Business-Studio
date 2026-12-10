@@ -35,6 +35,7 @@ function render(props: Partial<ReleaseDeploymentsProps>) {
       error={null}
       message={null}
       onRefresh={() => undefined}
+      onCheckHealth={() => undefined}
       onDeploy={() => undefined}
       onRollback={() => undefined}
       {...props}
@@ -45,6 +46,8 @@ function render(props: Partial<ReleaseDeploymentsProps>) {
 describe("release deployments", () => {
   const status = {
     app_id: "crm",
+    installation_id: "inst-1",
+    simulated: false,
     active_deployment: deployment("d3", 2, "active"),
     deployments: [deployment("d3", 2, "active"), deployment("d2", 1, "inactive"), deployment("d1", 1, "inactive"), deployment("d0", 3, "failed", "failed")],
   };
@@ -71,13 +74,29 @@ describe("release deployments", () => {
     expect(markup).toContain("Stan wdrożeń nie został jeszcze wczytany.");
     expect(markup).toContain("Opublikuj wydanie, aby można je było wdrożyć testowo.");
     expect(markup).not.toContain("Wdróż testowo</button>");
-    expect(render({ status: { app_id: "crm", active_deployment: null, deployments: [] } })).toContain("Brak aktywnego wdrożenia.");
+    expect(render({ status: { app_id: "crm", installation_id: "inst-1", simulated: false, active_deployment: null, deployments: [] } })).toContain("Brak aktywnego wdrożenia.");
   });
 
   it("announces errors and blocks actions while busy", () => {
     const markup = render({ status, busy: true, error: "Wdrożenie nie powiodło się." });
     expect(markup).toContain('role="alert">Wdrożenie nie powiodło się.</p>');
-    expect(markup).toContain("Sprawdzam…");
+    expect(markup).toContain("Wczytuję…");
     expect(markup).toMatch(/<button type="button" class="bs-primary" disabled="">Wdróż testowo<\/button>/);
+  });
+});
+
+describe("simulated deployments and licenses", () => {
+  it("marks simulation, shows the installation id and offers a health check for the active deployment", () => {
+    const markup = render({
+      status: { app_id: "crm", installation_id: "inst-42", simulated: true, active_deployment: deployment("d1", 1, "active"), deployments: [deployment("d1", 1, "active")] },
+    });
+    expect(markup).toContain("Tryb symulacji: Deployment Manager nie uruchamia Dockera");
+    expect(markup).toContain("<code>inst-42</code>");
+    expect(markup).toContain(">Sprawdź zdrowie</button>");
+    expect(markup).toContain('for="bs-deployment-license">Licencja (JSON)</label>');
+  });
+
+  it("shows no simulation banner for a real Deployment Manager", () => {
+    expect(render({ status: { app_id: "crm", installation_id: "i", simulated: false, active_deployment: null, deployments: [] } })).not.toContain("Tryb symulacji");
   });
 });

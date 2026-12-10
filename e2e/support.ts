@@ -1,7 +1,12 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
+
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
 
 // Shared Builder steps for the headless E2E suite. Every step goes through the real
-// Builder UI; nothing here writes to the Studio or Runtime APIs directly.
+// Builder UI; nothing here writes to the Studio or Runtime APIs directly. The deployment
+// simulation helpers at the end only sign a test license and toggle a test-only marker file.
 
 export function previewKey(): string {
   const key = process.env.BS_E2E_PREVIEW_KEY;
@@ -96,4 +101,31 @@ export async function startLivePreview(page: Page): Promise<string> {
   const previewUrl = await openPreview.getAttribute("href");
   expect(previewUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/#token=/);
   return previewUrl!;
+}
+
+// Signs a license for the simulated Deployment Manager with this run's test key (see
+// e2e/playwright.config.ts). The key exists only in the run's temporary directory.
+export function simulationLicense(appId: string, installationId: string): string {
+  const keys = process.env.BS_E2E_SIMULATION_KEYS;
+  if (!keys) throw new Error("BS_E2E_SIMULATION_KEYS is set by e2e/playwright.config.ts.");
+  const repositoryRoot = path.resolve(__dirname, "..");
+  const python = process.env.BS_E2E_PYTHON ?? (process.platform === "win32" ? "python" : "python3");
+  return execFileSync(
+    python,
+    ["-m", "tools.deploy_simulation", "license", keys, "--app-id", appId, "--installation-id", installationId],
+    { cwd: repositoryRoot, env: { ...process.env, PYTHONPATH: path.join(repositoryRoot, "backend") }, encoding: "utf-8" },
+  ).trim();
+}
+
+// Toggles the simulated health check failure of the run's Deployment Manager.
+export function setSimulatedHealth(healthy: boolean): void {
+  const dataRoot = process.env.BS_E2E_DATA_ROOT;
+  if (!dataRoot) throw new Error("BS_E2E_DATA_ROOT is set by e2e/playwright.config.ts.");
+  const marker = path.join(dataRoot, "simulation", "unhealthy");
+  if (healthy) {
+    rmSync(marker, { force: true });
+  } else {
+    mkdirSync(path.dirname(marker), { recursive: true });
+    writeFileSync(marker, "e2e\n");
+  }
 }
