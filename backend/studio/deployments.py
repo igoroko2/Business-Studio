@@ -152,6 +152,13 @@ class ReleaseStore:
             }
             if "source_project_id" not in app_columns:
                 connection.execute("ALTER TABLE release_apps ADD COLUMN source_project_id TEXT")
+            deployment_columns = {
+                row["name"] for row in connection.execute("PRAGMA table_info(release_deployments)")
+            }
+            if "health_checked_at" not in deployment_columns:
+                connection.execute(
+                    "ALTER TABLE release_deployments ADD COLUMN health_checked_at TEXT"
+                )
             connection.execute(
                 "CREATE UNIQUE INDEX IF NOT EXISTS idx_release_apps_source_project "
                 "ON release_apps(source_project_id) WHERE source_project_id IS NOT NULL"
@@ -381,7 +388,7 @@ class ReleaseStore:
         columns = (
             "deployment_id,app_id,version,status,health,license_state,url,bind_host,port,"
             "service_name,project_name,runtime_version,activation_marker,compose_path,"
-            "env_path,backup_path,last_update"
+            "env_path,backup_path,last_update,health_checked_at"
         )
         with self._lock, self._session() as connection:
             if value["status"] == "active":
@@ -392,9 +399,24 @@ class ReleaseStore:
                 )
             connection.execute(
                 f"INSERT OR REPLACE INTO release_deployments ({columns}) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                tuple(value[key] for key in columns.split(",")),
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                tuple(value.get(key) for key in columns.split(",")),
             )
+
+    def record_health(self, deployment_id: str, health: str, checked_at: str) -> None:
+        with self._lock, self._session() as connection:
+            connection.execute(
+                "UPDATE release_deployments SET health=?, health_checked_at=? "
+                "WHERE deployment_id=?",
+                (health, checked_at, deployment_id),
+            )
+
+    def get_deployment(self, deployment_id: str) -> dict[str, Any] | None:
+        with self._session() as connection:
+            row = connection.execute(
+                "SELECT * FROM release_deployments WHERE deployment_id=?", (deployment_id,)
+            ).fetchone()
+        return dict(row) if row else None
 
 
 class BackupManager:
@@ -661,6 +683,56 @@ class BackupManager:
                 continue
 
 
+class SimulatedBackupManager:
+    """Kopie w trybie symulacji: nic nie jest zrzucane ani zapisywane, wynik jest oznaczony."""
+
+    def create(self, deployment: dict[str, Any], root: Path) -> dict[str, Any]:
+        return {
+            "file": f"simulated-{deployment['deployment_id'][:8]}.dump.age",
+            "created_at": _now(),
+            "simulated": True,
+        }
+
+    def restore(self, manifest: dict[str, Any], directory: Path, target: dict[str, Any]) -> None:
+        return None
+
+    @staticmethod
+    def list_verified(directory: Path) -> list[dict[str, Any]]:
+        return []
+
+
+class DeploymentNotFound(DeploymentError):
+    """Brak zasobu wdrożenia (mapowany na HTTP 404)."""
+
+
+SIMULATION_UNHEALTHY_MARKER = Path("simulation") / "unhealthy"
+_LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+PUBLIC_DEPLOYMENT_FIELDS = (
+    "deployment_id",
+    "version",
+    "status",
+    "health",
+    "health_checked_at",
+    "license_state",
+    "url",
+    "runtime_version",
+    "last_update",
+)
+
+
+def public_deployment(
+    deployment: dict[str, Any] | None, app_versions: dict[int, str] | None = None
+) -> dict[str, Any] | None:
+    """Widok wdrożenia dla API i UI, bez ścieżek serwera Studio i nazw Compose."""
+    if deployment is None:
+        return None
+    view = {key: deployment.get(key) for key in PUBLIC_DEPLOYMENT_FIELDS}
+    if app_versions and deployment.get("version") in app_versions:
+        view["app_version"] = app_versions[deployment["version"]]
+    view["has_backup"] = bool(deployment.get("backup_path"))
+    return view
+
 # SEC-06: ograniczenia kontenerów generowanego Compose. Runtime działa jako
 # użytkownik 10001, zapisuje tylko do woluminu /state i plików tymczasowych w /tmp,
 # więc może mieć system plików tylko do odczytu i nie potrzebuje żadnych capabilities.
@@ -723,6 +795,7 @@ class DeploymentManager:
         command_runner=None,
         health_check=None,
         integration_registry: IntegrationRegistry | None = None,
+        simulation: bool = False,
     ) -> None:
         if len(access_key) < 32:
             raise ValueError("BUSINESS_STUDIO_DEPLOYMENT_KEY musi mieć co najmniej 32 znaki.")
@@ -747,7 +820,27 @@ class DeploymentManager:
         )
         self._command_runner = command_runner or self._run_command
         self._health_check = health_check or self._check_health
+        self.simulation = simulation
+        if simulation:
+            if bind_host not in _LOOPBACK_HOSTS or self.public_host not in _LOOPBACK_HOSTS:
+                raise ValueError(
+                    "Tryb symulacji wdrożeń działa tylko z adresami loopback "
+                    "(BUSINESS_STUDIO_DEPLOY_BIND_HOST i BUSINESS_STUDIO_DEPLOY_PUBLIC_HOST)."
+                )
+            self._command_runner = self._simulated_command
+            self._health_check = self._simulated_health
+            self.backups = SimulatedBackupManager()
         self._lock = threading.RLock()
+
+    def _simulated_command(self, args: list[str], cwd: Path, timeout: int = 300) -> None:
+        """Symulacja: zapisuje polecenie do dziennika zamiast je uruchamiać."""
+        log = self.root / "simulation" / "commands.jsonl"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with log.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps({"at": _now(), "args": args}) + "\n")
+
+    def _simulated_health(self, url: str, timeout: float = 90) -> bool:
+        return not (self.root / SIMULATION_UNHEALTHY_MARKER).exists()
 
     @staticmethod
     def _run_command(args: list[str], cwd: Path, timeout: int = 300) -> None:
@@ -957,7 +1050,8 @@ class DeploymentManager:
             if os.name != "nt":
                 webhook_secrets.chmod(0o640)
                 webhook_secret_gid = webhook_secrets.stat().st_gid
-                if webhook_secret_gid == 0:
+                # W symulacji Runtime nie startuje i plik nie jest montowany.
+                if webhook_secret_gid == 0 and not self.simulation:
                     raise DeploymentError(
                         "Plik sekretów webhooków musi należeć do prywatnej grupy innej niż root."
                     )
@@ -1062,6 +1156,7 @@ class DeploymentManager:
                 "env_path": str(env_path),
                 "backup_path": None,
                 "last_update": _now(),
+                "health_checked_at": None,
             }
             self.store.save_deployment(deployment)
             previous_paused = False
@@ -1200,7 +1295,9 @@ class DeploymentManager:
                             raise DeploymentError("Poprzedni Runtime nie wrócił do zdrowego stanu.")
                     except Exception as restore_error:
                         recovery_error = restore_error
-                deployment.update(status="failed", health="failed", last_update=_now())
+                deployment.update(
+                    status="failed", health="failed", last_update=_now(), health_checked_at=_now()
+                )
                 self.store.save_deployment(deployment)
                 if recovery_error is not None:
                     raise DeploymentError(
@@ -1216,7 +1313,9 @@ class DeploymentManager:
                     raise
                 raise DeploymentError(f"Wdrożenie nie powiodło się: {error}") from error
 
-            deployment.update(status="active", health="healthy", last_update=_now())
+            deployment.update(
+                status="active", health="healthy", last_update=_now(), health_checked_at=_now()
+            )
             self.store.save_deployment(deployment)
             self._write_private(
                 app_root / "runtime-token-registry.json", json.dumps(token_registry, indent=2)
@@ -1327,6 +1426,7 @@ class DeploymentManager:
                 "compose_path": str(rollback_compose),
                 "backup_path": str(self.root / "apps" / app_id / "backups" / backup["file"]),
                 "last_update": _now(),
+                "health_checked_at": None,
             }
             self.store.save_deployment(rollback)
             active_paused = False
@@ -1408,7 +1508,9 @@ class DeploymentManager:
                             )
                     except Exception as restore_error:
                         recovery_error = restore_error
-                rollback.update(status="failed", health="failed", last_update=_now())
+                rollback.update(
+                    status="failed", health="failed", last_update=_now(), health_checked_at=_now()
+                )
                 self.store.save_deployment(rollback)
                 if recovery_error is not None:
                     raise DeploymentError(
@@ -1418,7 +1520,9 @@ class DeploymentManager:
                 if isinstance(error, DeploymentError):
                     raise
                 raise DeploymentError(f"Rollback wdrożenia nie powiódł się: {error}") from error
-            rollback.update(status="active", health="healthy", last_update=_now())
+            rollback.update(
+                status="active", health="healthy", last_update=_now(), health_checked_at=_now()
+            )
             self.store.save_deployment(rollback)
             stop_warning = None
             try:
@@ -1449,16 +1553,14 @@ class DeploymentManager:
         app = self.store.get_app(app_id)
         if app is None:
             raise DeploymentError("Nie znaleziono aplikacji.")
+        # Stan zdrowia pochodzi z ostatniej zapisanej kontroli (wdrożenie, rollback albo
+        # check_health); odczyt statusu nie blokuje się na zapytaniu do Runtime.
         active = self.store.active_deployment(app_id)
-        if active is not None:
-            active["health"] = (
-                "healthy" if self._health_check(active["url"], timeout=3) else "unhealthy"
-            )
-            active["last_update"] = _now()
         return {
             "app_id": app_id,
             "name": app["name"],
             "installation_id": app["installation_id"],
+            "simulated": self.simulation,
             "active_deployment": active,
             "deployments": self.store.list_deployments(app_id),
             "versions": [
@@ -1466,6 +1568,17 @@ class DeploymentManager:
                 for item in self.store.list_versions(app_id)
             ],
         }
+
+    def check_health(self, app_id: str, timeout: float = 5) -> dict[str, Any]:
+        """Jawna kontrola zdrowia aktywnego wdrożenia; wynik jest zapisywany w rejestrze."""
+        if self.store.get_app(app_id) is None:
+            raise DeploymentNotFound("Nie znaleziono aplikacji.")
+        active = self.store.active_deployment(app_id)
+        if active is None:
+            raise DeploymentNotFound("Aplikacja nie ma aktywnego wdrożenia.")
+        health = "healthy" if self._health_check(active["url"], timeout=timeout) else "unhealthy"
+        self.store.record_health(active["deployment_id"], health, _now())
+        return self.store.get_deployment(active["deployment_id"]) or active
 
     def _write_compose(
         self,
@@ -1799,8 +1912,24 @@ def create_deployment_router(
     def call(function, *args, **kwargs):
         try:
             return function(*args, **kwargs)
+        except DeploymentNotFound as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
         except DeploymentError as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
+
+    def app_versions(app_id: str) -> dict[int, str]:
+        return {
+            item["version"]: item["app_version"] for item in manager.store.list_versions(app_id)
+        }
+
+    def deployment_result(app_id: str, result: dict[str, Any]) -> dict[str, Any]:
+        view = public_deployment(result, app_versions(app_id)) or {}
+        view["simulated"] = manager.simulation
+        view["previous_runtime_stop_warning"] = result.get("previous_runtime_stop_warning")
+        if "login_urls" in result:
+            view["login_urls"] = result["login_urls"]
+            view["credentials_returned_once"] = result.get("credentials_returned_once", False)
+        return view
 
     @router.post("/apps", dependencies=auth, status_code=201)
     def create_app(request: CreateReleaseRequest) -> dict[str, Any]:
@@ -1825,7 +1954,20 @@ def create_deployment_router(
 
     @router.get("/apps/{app_id}", dependencies=auth)
     def get_status(app_id: str) -> dict[str, Any]:
-        return call(manager.status, app_id)
+        result = call(manager.status, app_id)
+        versions = {item["version"]: item["app_version"] for item in result["versions"]}
+        result["active_deployment"] = public_deployment(result["active_deployment"], versions)
+        result["deployments"] = [
+            public_deployment(item, versions) for item in result["deployments"]
+        ]
+        return result
+
+    @router.post("/apps/{app_id}/health-check", dependencies=auth)
+    def health_check(app_id: str) -> dict[str, Any]:
+        result = call(manager.check_health, app_id)
+        view = public_deployment(result, app_versions(app_id)) or {}
+        view["simulated"] = manager.simulation
+        return view
 
     @router.post("/apps/{app_id}/versions", dependencies=auth, status_code=201)
     def create_version(app_id: str, request: CreateReleaseRequest) -> dict[str, Any]:
@@ -1859,7 +2001,7 @@ def create_deployment_router(
         status_code=201,
     )
     def rollback_deployment(app_id: str, version: int) -> dict[str, Any]:
-        return call(manager.rollback_deployment, app_id, version)
+        return deployment_result(app_id, call(manager.rollback_deployment, app_id, version))
 
     @router.post("/apps/{app_id}/deployments", dependencies=auth, status_code=201)
     def deploy(app_id: str, version: int, request: DeployRequest) -> dict[str, Any]:
@@ -1875,12 +2017,15 @@ def create_deployment_router(
                 )
             except DeploymentError as error:
                 raise HTTPException(status_code=422, detail=str(error)) from error
-        return call(
-            manager.deploy,
+        return deployment_result(
             app_id,
-            version,
-            request.license,
-            integration_runtime,
+            call(
+                manager.deploy,
+                app_id,
+                version,
+                request.license,
+                integration_runtime,
+            ),
         )
 
     @router.post("/apps/{app_id}/backups", dependencies=auth, status_code=201)
