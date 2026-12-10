@@ -1762,7 +1762,7 @@ function StatView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
   );
 }
 
-type ChartKind = "bar" | "line" | "area" | "pie" | "donut" | "progress" | "stacked";
+type ChartKind = "bar" | "line" | "area" | "pie" | "donut" | "progress" | "stacked" | "funnel";
 type ChartGroup = { key: string; value: number; displayValue?: number | string; series_key?: string };
 
 const PIE_CHART_COLORS = [
@@ -1904,6 +1904,38 @@ function StackedChart({ groups, formatOptions }: { groups: ChartGroup[]; formatO
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+function FunnelChart({ groups, formatOptions }: { groups: ChartGroup[]; formatOptions: MetricFormatOptions }): ReactNode {
+  const maximum = Math.max(0, ...groups.map((group) => group.value));
+  const percentageFormatter = new Intl.NumberFormat(formatOptions.locale ?? "pl-PL", {
+    style: "percent",
+    maximumFractionDigits: 1,
+  });
+
+  return (
+    <div className="bs-chart-funnel">
+      <ol className="bs-chart-funnel-stages" aria-label="Etapy posortowane malejąco według wartości agregatu">
+        {groups.map((group) => {
+          const ratio = maximum > 0 ? Math.max(0, group.value) / maximum : 0;
+          const formattedValue = formatChartValue(group.displayValue ?? group.value, formatOptions);
+          const percentage = percentageFormatter.format(ratio);
+          return (
+            <li key={group.key} className="bs-chart-funnel-stage">
+              <div className="bs-chart-funnel-heading">
+                <span className="bs-chart-key" title={group.key}>{group.key}</span>
+                <span className="bs-chart-funnel-value">{formattedValue} · {percentage} największej grupy</span>
+              </div>
+              <span className="bs-chart-funnel-track" aria-hidden="true">
+                <span className="bs-chart-funnel-band" style={{ width: `${ratio * 100}%` }} />
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+      <small className="bs-chart-funnel-note">Etapy są sortowane malejąco. Procent oznacza udział względem największej grupy, a nie współczynnik konwersji.</small>
     </div>
   );
 }
@@ -2071,15 +2103,24 @@ function ChartView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   const remote = useRuntimeAggregate(
     ctx,
     entity,
-    { aggregate: aggregateKind, valueField, groupBy, seriesField: configuredKind === "stacked" ? seriesField : undefined, limit: 50, filters: effectiveFilters },
+    {
+      aggregate: aggregateKind,
+      valueField,
+      groupBy,
+      seriesField: configuredKind === "stacked" ? seriesField : undefined,
+      sortBy: configuredKind === "funnel" ? "value" : undefined,
+      sortDirection: configuredKind === "funnel" ? "desc" : undefined,
+      limit: 50,
+      filters: effectiveFilters,
+    },
     !workflowOutputSource && Boolean(groupBy) && (configuredKind !== "stacked" || Boolean(seriesField)),
   );
   const serverBacked = ctx.mode === "runtime" && !workflowOutputSource &&
     Boolean(entity && groupBy && ctx.data.queryAggregate && (configuredKind !== "stacked" || seriesField));
-  const chartKinds: ChartKind[] = ["bar", "line", "area", "pie", "donut", "progress", "stacked"];
+  const chartKinds: ChartKind[] = ["bar", "line", "area", "pie", "donut", "progress", "stacked", "funnel"];
   const kind: ChartKind = chartKinds.includes(configuredKind as ChartKind) ? configuredKind as ChartKind : "bar";
   const targetValue = prop<number>(node, "target_value", 100);
-  const groups: ChartGroup[] = serverBacked
+  const groupedValues: ChartGroup[] = serverBacked
     ? remote?.status === "loaded"
       ? remote.result.groups.map((group) => ({ key: group.key, value: Number(group.value), displayValue: group.value, series_key: group.series_key }))
           .filter((group) => Number.isFinite(group.value))
@@ -2088,9 +2129,13 @@ function ChartView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
       ? groupStackedAggregate(sourceRecords, groupBy, seriesField, aggregateKind, valueField)
       : groupAggregate(sourceRecords, groupBy, aggregateKind, valueField)
     : [];
-  const label = { bar: "słupkowy", line: "liniowy", area: "obszarowy", pie: "kołowy", donut: "pierścieniowy", progress: "postępu", stacked: "słupkowy skumulowany" }[kind];
+  const groups = kind === "funnel"
+    ? [...groupedValues].sort((left, right) => right.value - left.value || (left.key < right.key ? -1 : left.key > right.key ? 1 : 0))
+    : groupedValues;
+  const label = { bar: "słupkowy", line: "liniowy", area: "obszarowy", pie: "kołowy", donut: "pierścieniowy", progress: "postępu", stacked: "słupkowy skumulowany", funnel: "lejkowy" }[kind];
   const hasNegativePieValue = (kind === "pie" || kind === "donut" || kind === "progress") && groups.some((group) => group.value < 0);
   const hasNegativeStackedValue = kind === "stacked" && groups.some((group) => group.value < 0);
+  const hasNegativeFunnelValue = kind === "funnel" && groups.some((group) => group.value < 0);
   const hasPositivePieValue = groups.some((group) => group.value > 0);
   let emptyMessage = "";
   if (serverBacked && remote?.status === "error") emptyMessage = remote.message;
@@ -2106,10 +2151,11 @@ function ChartView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
     : `Wykres ${kind === "donut" ? "pierścieniowy" : "kołowy"} wymaga wartości nieujemnych; wybierz wykres słupkowy, liniowy lub obszarowy dla danych ujemnych.`;
   else if ((kind === "pie" || kind === "donut") && !hasPositivePieValue) emptyMessage = "Brak dodatnich wartości do wyświetlenia.";
   else if (hasNegativeStackedValue) emptyMessage = "Wykres skumulowany wymaga nieujemnych wartości. Wybierz inny rodzaj wykresu dla danych ujemnych.";
+  else if (hasNegativeFunnelValue) emptyMessage = "Wykres lejkowy wymaga wartości nieujemnych. Wybierz inny rodzaj wykresu dla danych ujemnych.";
 
   return (
     <div className={`bs-chart bs-chart-${kind}`} data-chart-kind={kind}>
-      {emptyMessage ? <ChartEmptyState>{emptyMessage}</ChartEmptyState> : kind === "line" || kind === "area" ? <LineChart groups={groups} formatOptions={formatOptions} area={kind === "area"} /> : kind === "pie" || kind === "donut" ? <PieChart groups={groups} formatOptions={formatOptions} donut={kind === "donut"} /> : kind === "progress" ? <ProgressChart groups={groups} target={targetValue} formatOptions={formatOptions} /> : kind === "stacked" ? <StackedChart groups={groups} formatOptions={formatOptions} /> : <BarChart groups={groups} formatOptions={formatOptions} />}
+      {emptyMessage ? <ChartEmptyState>{emptyMessage}</ChartEmptyState> : kind === "line" || kind === "area" ? <LineChart groups={groups} formatOptions={formatOptions} area={kind === "area"} /> : kind === "pie" || kind === "donut" ? <PieChart groups={groups} formatOptions={formatOptions} donut={kind === "donut"} /> : kind === "progress" ? <ProgressChart groups={groups} target={targetValue} formatOptions={formatOptions} /> : kind === "stacked" ? <StackedChart groups={groups} formatOptions={formatOptions} /> : kind === "funnel" ? <FunnelChart groups={groups} formatOptions={formatOptions} /> : <BarChart groups={groups} formatOptions={formatOptions} />}
       {(workflowCollection?.truncated || (serverBacked && remote?.status === "loaded" && remote.result.truncated)) && (
         <small role="status">Wyniki ograniczono do limitu grup wykresu.</small>
       )}

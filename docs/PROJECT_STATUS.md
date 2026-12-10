@@ -4,9 +4,9 @@
 
 - **Stan na:** 2026-12-10.
 - **Etap:** 11 — Business Intelligence & Reporting (w toku; bez deklarowania ukończenia Etapu 10).
-- **Podetap:** 11.7f — globalne filtry dashboardu i raportu po relacji. PR #113–#115 są scalone, a PR #116 jest otwarty, gotowy do przeglądu i bazuje na `main`. Wszystkie pięć kontroli GitHub Actions przeszło na commicie funkcjonalnym PR #116; po aktualizacji dokumentacji sprawdzany jest nowy commit. Lokalnie: testy Blueprint + Runtime **240 passed**, pełny Vitest **341 passed**, TypeScript czterech projektów, pełny Ruff i `git diff --check` zaliczone. Pełny backend na Windows: **479 passed, 7 skipped, 7 failed, 10 errors** z powodu lokalnych ograniczeń ACL/procesów/Preview; szczegóły są w `STAGE_11.md`. Funkcjonalność używa syntetycznych danych; brak testu na fizycznym Raspberry Pi.
-- **Ostatni PR promujący stos do `main`:** #113 (`408dc817`), zawierający zmiany z PR #114 i #115, scalonych wcześniej do gałęzi stosu. PR #116 oczekuje na ręczne scalenie.
-- **`origin/main`:** `408dc8174de7de22d94b1673ba0843203883c043` po scaleniu PR #113.
+- **Podetap:** 11.4g — wykres lejkowy zaimplementowany; lokalne testy, typechecki i buildy przeszły. Draft PR i GitHub Actions są następne; Etap 11 pozostaje w toku.
+- **Ostatni PR promujący zmiany do `main`:** #116 — globalne filtry raportów i dashboardów po relacjach.
+- **`origin/main`:** `8a67494f64f8377520ca6596cb59ee5119c7b927` po scaleniu PR #116.
 - **PR #75–#78:** scalone kolejno do gałęzi bazowych stosu; później promowane do `main` przez PR #79–#82.
 - **PR #79–#82:** scalone kolejno do `main` (REST Connector, REST Runtime, Webhooks, Email), każdy z GitHub Actions **5/5**.
 - **PR #83:** scalony do `main`; agregacje server-side, autoryzacja `own`, poprawne KPI/wykresy i ograniczenie pobieranych danych. GitHub CI **5/5**.
@@ -225,7 +225,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Scalić PR #116 do `main` ręcznie. Następnie kontynuować audyt i realizację braków Etapów 8–15; nie oznaczać Etapu 11 ani wcześniejszych etapów jako ukończonych bez spełnienia ich kryteriów akceptacji. Ręczny odbiór UI, SEC-02, test na fizycznym Raspberry Pi i wdrożenie pilota pozostają niewykonane.
+Wypchnąć i przygotować draft PR dla wykresu lejkowego 11.4g, następnie analizować GitHub Actions i poprawić ewentualne błędy. Po ręcznym scaleniu kontynuować pozostałe kryteria Etapu 11; nie oznaczać go ani wcześniejszych etapów jako ukończonych przed odbiorem. Ręczny odbiór UI, SEC-02, test na fizycznym Raspberry Pi i wdrożenie pilota pozostają niewykonane.
 
 ## Postęp 9.1 — deklaratywny Module Registry (2026-12-09)
 

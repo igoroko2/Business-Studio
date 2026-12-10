@@ -194,6 +194,13 @@ button:disabled { opacity: .6; cursor: default; }
 .bs-chart-stacked-track { display: flex; min-width: 0; height: 20px; overflow: hidden; border-radius: 999px; background: color-mix(in srgb, var(--app-primary, #4f46e5) 10%, transparent); }
 .bs-chart-stacked-segment { display: block; min-width: 0; height: 100%; }
 .bs-chart-stacked-legend-item { grid-template-columns: 12px minmax(0, 1fr); }
+.bs-chart-funnel-stages { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.bs-chart-funnel-stage { display: grid; gap: 6px; min-width: 0; }
+.bs-chart-funnel-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; align-items: baseline; min-width: 0; }
+.bs-chart-funnel-value { flex: 0 0 auto; font-size: .9em; font-variant-numeric: tabular-nums; }
+.bs-chart-funnel-track { display: flex; justify-content: center; min-width: 0; height: 18px; overflow: hidden; border-radius: 999px; background: color-mix(in srgb, var(--app-primary, #4f46e5) 10%, transparent); }
+.bs-chart-funnel-band { display: block; height: 100%; border-radius: inherit; background: var(--app-primary, #4f46e5); }
+.bs-chart-funnel-note { color: var(--app-muted, #64748b); }
 .bs-chart-progress { display: grid; gap: 14px; min-width: 0; }
 .bs-chart-progress-item { display: grid; gap: 6px; min-width: 0; }
 .bs-chart-progress-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; min-width: 0; align-items: baseline; }

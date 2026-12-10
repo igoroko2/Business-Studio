@@ -507,6 +507,48 @@ describe("layout rendered from Blueprint", () => {
     expect(html).toContain("Sty — Nowa: 15");
   });
 
+  it("renders funnel groups by descending value and reports share of the largest group", () => {
+    const root: ViewNode = {
+      id: "sales-funnel",
+      type: "chart",
+      props: { entity: "orders", kind: "funnel", group_by: "status", value_field: "amount", aggregate: "sum" },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView root={root} ctx={{ data: { list: () => [
+        { id: 1, status: "Zakwalifikowany", amount: 40 },
+        { id: 2, status: "Wygrany", amount: 20 },
+        { id: 3, status: "Nowy", amount: 100 },
+      ] }, entities: [] }} />,
+    );
+
+    expect(html).toContain('data-chart-kind="funnel"');
+    expect(html.indexOf("Nowy")).toBeLessThan(html.indexOf("Zakwalifikowany"));
+    expect(html.indexOf("Zakwalifikowany")).toBeLessThan(html.indexOf("Wygrany"));
+    expect(html).toContain("100 · 100% największej grupy");
+    expect(html).toContain("40 · 40% największej grupy");
+    expect(html).toContain("20 · 20% największej grupy");
+    expect(html).toContain('style="width:40%"');
+    expect(html).toContain("a nie współczynnik konwersji");
+  });
+
+  it("explains why funnel charts cannot display negative values", () => {
+    const root: ViewNode = {
+      id: "negative-funnel",
+      type: "chart",
+      props: { entity: "orders", kind: "funnel", group_by: "status", value_field: "amount", aggregate: "sum" },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView root={root} ctx={{ data: { list: () => [
+        { id: 1, status: "Zwrot", amount: -5 },
+      ] }, entities: [] }} />,
+    );
+
+    expect(html).toContain("Wykres lejkowy wymaga wartości nieujemnych");
+    expect(html).not.toContain("bs-chart-funnel-stage");
+  });
+
   it("formats chart labels with the configured currency", () => {
     const root: ViewNode = {
       id: "revenue-chart",
