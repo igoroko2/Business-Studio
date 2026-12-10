@@ -211,6 +211,17 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Weryfikacja lokalna: Vitest **320 passed** (41 plików); backendowe testy Blueprint i Runtime **224 passed**; Ruff, TypeScript czterech projektów, produkcyjne buildy Buildera i Runtime UI oraz `git diff --check` zaliczone. Worktree korzystał z lokalnych zależności Vite/Vitest (`5.4.11`/`2.1.8`), innych niż wersje lockfile; CI rozstrzyga wynik na zależnościach repozytorium.
 - [PR #98](https://github.com/igoroko2/Business-Studio/pull/98) został scalony do `main`; implementacyjny commit `def113c` przeszedł GitHub Actions **5/5**, w tym PostgreSQL integration. Nie wykonano wizualnego odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.
 
+## 11.4g — wykres lejkowy
+
+- Dodano wykres lejkowy do katalogu komponentów i współdzielonego renderera, więc ten sam Blueprint jest wyświetlany spójnie w Builderze oraz aplikacji Runtime.
+- Grupy są sortowane malejąco według wartości agregatu przed ograniczeniem wyników po stronie Runtime; lokalny podgląd stosuje to samo sortowanie. Kategorie z równą wartością mają stabilny porządek według klucza.
+- Wykres pokazuje wartość i udział względem największej grupy. Etykieta wyjaśnia, że jest to porównanie grup, a nie współczynnik konwersji. Wykres obsługuje agregacje `count` i `sum`; Inspector ukrywa pozostałe agregacje.
+- Ujemne wartości sumy są jawnie odrzucane w widoku z objaśnieniem. Nie dodano semantyki etapów sprzedaży ani pozornej konwersji — nazwy grup i ich kolejność pochodzą z danych aplikacji.
+- Dodano testy walidacji Blueprintu, biblioteki komponentów, Inspectora i renderowania kolejności/procentów oraz zachowania dla wartości ujemnych.
+- Weryfikacja lokalna: `backend/tests/test_blueprint.py` **147 passed**; pełny Vitest **344 passed** w 44 plikach; TypeScript czterech projektów; produkcyjne buildy Buildera i Runtime UI; `ruff check` zmienionych plików backendu i `git diff --check` zaliczone. Vitest lokalny ma wersję 2.1.8, inną niż lockfile; GitHub Actions pozostają do sprawdzenia po utworzeniu PR.
+- Nie wykonano odbioru w przeglądarce ani na fizycznym Raspberry Pi. Build Buildera zgłasza istniejące ostrzeżenie o bundlu JavaScript ponad 500 kB; build zakończył się powodzeniem.
+- Gałąź `codex/stage-11-funnel-chart` została wypchnięta. Tworzenie PR przez integrację GitHub zwróciło 403, a lokalny GitHub CLI ma nieprawidłowy token; draft PR i CI pozostają do uruchomienia.
+
 ## 11.5b — drugie pole grupowania raportu
 
 - Raport może grupować według pola głównego i opcjonalnego pola dodatkowego. Builder pokazuje drugi wybór dopiero po ustawieniu głównego pola i wyklucza powtórzenie tego samego pola.
@@ -375,13 +386,3 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Weryfikacja lokalna: `test_blueprint.py` + `test_runtime.py` **240 passed**; pełny Vitest **341 passed** w 44 plikach z tymczasową konfiguracją aliasującą oba pakiety workspace do źródeł worktree; TypeScript wszystkich czterech projektów z tymi samymi aliasami; pełny Ruff backendu i `git diff --check` zaliczone. Pełny backend: **479 passed, 7 skipped, 7 failed, 10 errors**. Niepowodzenia dotyczą lokalnego Windows/Sandbox (`icacls` bez przechwyconego stdout, dekodowanie wyjścia procesów Windows oraz ograniczenia ścieżek/porządkowania Preview); oba zmienione moduły backendu przechodzą w zestawie **240 testów**. Lokalny Vitest **2.1.8** odbiega od lockfile; CI na wersjach z lockfile pozostaje wymagane. Nie wykonano odbioru przeglądarkowego ani testu na fizycznym Raspberry Pi.
 - Nie potwierdzono wysyłki do zewnętrznych usług ani eksportowania raportów do produkcji. Funkcja pracuje wyłącznie na kontrolowanych odczytach Runtime.
 - PR #116: [feat(analytics): support global relation filters](https://github.com/igoroko2/Business-Studio/pull/116) został scalony do `main`; na commicie funkcjonalnym przeszło **5/5** kontroli GitHub Actions.
-
-## 11.4g — wykres lejkowy
-
-- Dodano wykres lejkowy do katalogu komponentów i współdzielonego renderera, więc ten sam Blueprint jest wyświetlany spójnie w Builderze oraz aplikacji Runtime.
-- Grupy są sortowane malejąco według wartości agregatu przed ograniczeniem wyników po stronie Runtime; lokalny podgląd stosuje to samo sortowanie. Kategorie z równą wartością mają stabilny porządek według klucza.
-- Wykres pokazuje wartość i udział względem największej grupy. Etykieta wyjaśnia, że jest to porównanie grup, a nie współczynnik konwersji. Wykres obsługuje agregacje `count` i `sum`; Inspector ukrywa pozostałe agregacje.
-- Ujemne wartości sumy są jawnie odrzucane w widoku z objaśnieniem. Nie dodano semantyki etapów sprzedaży ani pozornej konwersji — nazwy grup i ich kolejność pochodzą z danych aplikacji.
-- Dodano testy walidacji Blueprintu, biblioteki komponentów, Inspectora i renderowania kolejności/procentów oraz zachowania dla wartości ujemnych.
-- Weryfikacja lokalna: `backend/tests/test_blueprint.py` **147 passed**; pełny Vitest **344 passed** w 44 plikach; TypeScript czterech projektów; produkcyjne buildy Buildera i Runtime UI; `ruff check` zmienionych plików backendu i `git diff --check` zaliczone. Vitest lokalny ma wersję 2.1.8, inną niż lockfile; GitHub Actions pozostają do sprawdzenia po utworzeniu PR.
-- Nie wykonano odbioru w przeglądarce ani na fizycznym Raspberry Pi. Build Buildera zgłasza istniejące ostrzeżenie o bundlu JavaScript ponad 500 kB; build zakończył się powodzeniem.

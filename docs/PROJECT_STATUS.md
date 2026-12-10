@@ -4,7 +4,7 @@
 
 - **Stan na:** 2026-12-10.
 - **Etap:** 11 — Business Intelligence & Reporting (w toku; bez deklarowania ukończenia Etapu 10).
-- **Podetap:** 11.4g — wykres lejkowy zaimplementowany; lokalne testy, typechecki i buildy przeszły. Draft PR i GitHub Actions są następne; Etap 11 pozostaje w toku.
+- **Podetap:** 11.4g — wykres lejkowy zaimplementowany i wypchnięty na `codex/stage-11-funnel-chart`; lokalne testy, typechecki i buildy przeszły. PR trzeba utworzyć ręcznie; Etap 11 pozostaje w toku.
 - **Ostatni PR promujący zmiany do `main`:** #116 — globalne filtry raportów i dashboardów po relacjach.
 - **`origin/main`:** `8a67494f64f8377520ca6596cb59ee5119c7b927` po scaleniu PR #116.
 - **PR #75–#78:** scalone kolejno do gałęzi bazowych stosu; później promowane do `main` przez PR #79–#82.
@@ -225,7 +225,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Wypchnąć i przygotować draft PR dla wykresu lejkowego 11.4g, następnie analizować GitHub Actions i poprawić ewentualne błędy. Po ręcznym scaleniu kontynuować pozostałe kryteria Etapu 11; nie oznaczać go ani wcześniejszych etapów jako ukończonych przed odbiorem. Ręczny odbiór UI, SEC-02, test na fizycznym Raspberry Pi i wdrożenie pilota pozostają niewykonane.
+Utworzyć draft PR dla wykresu lejkowego 11.4g z wypchniętej gałęzi, następnie analizować GitHub Actions i poprawić ewentualne błędy. Integracja GitHub zwraca 403 przy tworzeniu PR, a lokalny `gh` ma nieprawidłowy token; link porównania gałęzi jest w raporcie tej sesji. Po ręcznym scaleniu kontynuować pozostałe kryteria Etapu 11; nie oznaczać go ani wcześniejszych etapów jako ukończonych przed odbiorem. Ręczny odbiór UI, SEC-02, test na fizycznym Raspberry Pi i wdrożenie pilota pozostają niewykonane.
 
 ## Postęp 9.1 — deklaratywny Module Registry (2026-12-09)
 

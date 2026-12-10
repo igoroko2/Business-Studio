@@ -518,12 +518,14 @@ def test_stacked_chart_requires_distinct_series_field_and_supported_aggregate(do
 
 def test_funnel_chart_accepts_only_count_or_sum(doc):
     chart = doc["pages"][0]["root"]["children"][1]["children"][0]
-    chart["props"].update({
-        "entity": "oferta",
-        "kind": "funnel",
-        "group_by": "stan",
-        "aggregate": "count",
-    })
+    chart["props"].update(
+        {
+            "entity": "oferta",
+            "kind": "funnel",
+            "group_by": "stan",
+            "aggregate": "count",
+        }
+    )
     chart["props"].pop("series_field", None)
     chart["props"].pop("value_field", None)
     assert messages(doc) == []
