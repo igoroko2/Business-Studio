@@ -427,7 +427,13 @@ describe("WorkflowPanel visual configuration", () => {
             parameters: [{ name: "customer_name", label: "Nazwa klienta", type: "text" }],
           },
           steps: [
-            { type: "query_records", entity: "customer", variable: "customers", limit: 10 },
+            {
+              type: "query_records",
+              entity: "customer",
+              variable: "customers",
+              limit: 10,
+              filters: [{ field: "active", operator: "equals", value: true }],
+            },
             { type: "set_variable", name: "result", value: { ref: "variables.customers" } },
             { type: "branch", condition: { ref: "variables.customers", operator: "is_set" }, then_steps: [], else_steps: [] },
           ],
@@ -442,6 +448,10 @@ describe("WorkflowPanel visual configuration", () => {
     );
 
     expect(markup).toContain('aria-label="Wartość — wybierz referencję"');
+    expect(markup).toContain("Filtry rekordów");
+    expect(markup).toContain('aria-label="Pole filtra 1"');
+    expect(markup).toContain('aria-label="Warunek filtra 1"');
+    expect(markup).toContain("Wartość filtra 1");
     expect(markup).toContain('value="variables.customers"');
     expect(markup).toContain("Zmienna workflow: customers");
     expect(markup).toContain("Wyzwalacz: typ zdarzenia");

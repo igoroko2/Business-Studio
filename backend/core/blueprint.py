@@ -337,11 +337,26 @@ class DeleteRecordStep(StrictModel):
     record_id: WorkflowValue
 
 
+class WorkflowQueryFilter(StrictModel):
+    field: str = Field(pattern=IDENTIFIER)
+    operator: Literal["equals", "contains", "gt", "gte", "lt", "lte"]
+    value: str | int | float | bool | WorkflowValueReference
+
+    @model_validator(mode="after")
+    def validate_value(self) -> WorkflowQueryFilter:
+        if isinstance(self.value, str) and (not self.value.strip() or len(self.value) > 1000):
+            raise ValueError("Wartość filtra musi zawierać od 1 do 1000 znaków.")
+        if isinstance(self.value, float) and not math.isfinite(self.value):
+            raise ValueError("Wartość filtra musi być skończona.")
+        return self
+
+
 class QueryRecordsStep(StrictModel):
     type: Literal["query_records"]
     entity: str = Field(pattern=IDENTIFIER)
     variable: str = Field(pattern=IDENTIFIER)
     limit: int = Field(default=100, ge=1, le=100)
+    filters: list[WorkflowQueryFilter] = Field(default_factory=list, max_length=12)
 
 
 class ForEachStep(StrictModel):

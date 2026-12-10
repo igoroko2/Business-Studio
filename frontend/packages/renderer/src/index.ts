@@ -15,6 +15,7 @@ export type {
   Workflow,
   WorkflowCondition,
   WorkflowParameter,
+  WorkflowQueryFilter,
   WorkflowOutput,
   WorkflowOutputScalar,
   WorkflowOutputValue,
