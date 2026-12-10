@@ -269,6 +269,26 @@ def test_api_rejects_disabled_pin_with_invalid_runtime_without_creating_a_projec
         assert store.list() == []
 
 
+@pytest.mark.parametrize(
+    "corruption",
+    [{"contributions": None}, {"version": "9.9.9"}],
+    ids=["legacy-pin-without-inventory", "unavailable-manifest"],
+)
+def test_api_export_refuses_package_that_import_would_reject(tmp_path, corruption):
+    store = ProjectStore(tmp_path / "projects.sqlite3")
+    document = crm_blueprint().model_dump(mode="json")
+    document["modules"][0].update(corruption)
+    project = store.create(document, "Projekt z niezweryfikowanym pinem")
+
+    with TestClient(create_app(project_store=store, serve_builder_ui=False)) as client:
+        response = client.post(
+            f"/api/projects/{project['project']['id']}/template-package/export",
+            json={"name": "CRM", "description": "", "confirm_review": True},
+        )
+        assert response.status_code == 422
+        assert "package" not in response.json()
+
+
 def test_api_exports_reviewed_package_and_imports_it_as_a_new_project(tmp_path):
     store = ProjectStore(tmp_path / "projects.sqlite3")
     source_blueprint = crm_blueprint(name="Dane syntetyczne CRM")
