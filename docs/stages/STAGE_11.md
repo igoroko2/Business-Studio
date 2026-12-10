@@ -104,14 +104,14 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Formatowanie wartości i walut opisuje następny podetap 11.3c. Odbiór wizualny w przeglądarce i Raspberry Pi pozostaje niewykonany.
 - Nie wykonano odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.
 
-## 11.3c — formatowanie prezentacji metryk (PR #95 w przygotowaniu)
+## 11.3c — formatowanie prezentacji metryk (PR #95 otwarty)
 
 - Inspector `stat`, `chart` i `report` pozwala wybrać prezentację liczby albo waluty, lokalizację `pl-PL`, `en-GB` lub `en-US` oraz — dla waluty — kod ISO `PLN`, `EUR`, `USD` lub `GBP`. Ustawienia waluty są widoczne dopiero po wybraniu formatu „Waluta”.
 - Wspólny renderer Buildera i Runtime grupuje tysiące, używa separatora dziesiętnego właściwego dla lokalizacji i prezentuje walutę jako kod ISO. Wartości dziesiętne są nadal zaokrąglane bez przejścia przez niedokładną arytmetykę `Number`; waluty pokazują dwie cyfry ułamkowe.
 - Formatowanie jest wyłącznie wizualne: nie przelicza kursów, nie zmienia danych źródłowych ani wyeksportowanych wartości CSV/XLSX. Kod waluty nie potwierdza waluty zapisanej w modelu danych.
 - Blueprint ogranicza ustawienia do wartości wymienionych w katalogu komponentów; nieprawidłowa lokalizacja i waluta są odrzucane.
 - Weryfikacja lokalna: pełny Vitest **312 passed**; backend **471 passed, 6 skipped** (pominęte testy wymagają PostgreSQL); TypeScript wszystkich czterech projektów; produkcyjne buildy Buildera i Runtime UI; Ruff, walidacja JSON katalogu i `git diff --check` zaliczone. Lokalne Vite/Vitest (`5.4.11`/`2.1.8`) różnią się od lockfile (`8.4.2`/`5.1.2`), więc GitHub Actions pozostaje autorytatywne dla wersji lockfile. Nie wykonano odbioru wizualnego w przeglądarce ani testu na fizycznym Raspberry Pi.
-- PR #95 będzie kontynuacją stosu na bazie `codex/stage-11-grouped-report-print`; PR #94 (merge `d9b786d`) jest już w tej gałęzi bazowej, ale nie jest przez to scalony do `main`.
+- PR #95 kontynuuje stos na bazie `codex/stage-11-grouped-report-print`; PR #94 (merge `d9b786d`) jest już w tej gałęzi bazowej, ale nie jest przez to scalony do `main`. GitHub Actions i PostgreSQL CI przeszły dla commita implementacji `90319df`; po aktualizacji tej dokumentacji workflow sprawdzą też końcowy commit.
 
 ## 11.4a — globalny zakres dat dla KPI i wykresów (PR #88)
 
