@@ -14,6 +14,7 @@ import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from "r
 import { createRoot } from "react-dom/client";
 
 import { buildNavigationTree, findPageForPath, type NavigationNode } from "./navigation";
+import { previewRoleOptions } from "./preview-roles";
 import { RuntimeDataSource } from "./runtime-data";
 import { DataTransferDialog } from "./DataTransferDialog";
 import { transferCapabilities } from "./data-transfer";
@@ -322,8 +323,8 @@ function RuntimeApp() {
                 setPreviewRole(nextRole);
               }}
             >
-              {runtime.blueprint.roles.map((role) => (
-                <option key={role.name} value={role.name}>{role.name}</option>
+              {previewRoleOptions(runtime.blueprint.roles).map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
               ))}
             </select>
           </label>

@@ -374,3 +374,9 @@ Wymaga ręcznego odbioru (nie wykonano): przejście całego App Shell klawiatur�
 - Weryfikacja lokalna: `npm run test:e2e` — **2 passed** (Chrome for Testing 158 przez `BS_E2E_CHROMIUM_EXECUTABLE`); osobno `preview-roles` na pustym katalogu danych — **1 passed**; po przebiegach brak procesu `preview_worker` i katalogu `bs-e2e-*`. `npm run typecheck` (pięć projektów), `npm test` — **357 passed** w 45 plikach, `npm run build` i `git diff --check` — zaliczone. Kod aplikacji i backend bez zmian.
 - Obserwacje do decyzji (bez zmian w tym PR): selektor „Testuj jako” pokazuje identyfikatory ról (`rola_2`), a nie nazwy wyświetlane; Runtime UI pokazuje formularz oraz przyciski Edytuj/Usuń także roli bez tych uprawnień — ochrona działa po stronie API, ale użytkownik dowiaduje się o braku prawa dopiero z błędu.
 - Nadal poza automatycznym pokryciem: workflow i jego wynik/historia błędu (kryterium 4), motyw i układ urządzeń (5), walidacja przed publikacją (7), wydanie, testowe wdrożenie, health check i rollback (8), ręczny odbiór przez Igora i test na Raspberry Pi.
+
+### Live Preview — „Testuj jako” pokazuje nazwy ról
+
+- Selektor roli w Live Preview pokazywał identyfikatory (`admin`, `rola_2`) zamiast nazw wyświetlanych nadanych w Builderze. Teraz opcje mają nazwę wyświetlaną; identyfikator pozostaje wartością wysyłaną w `X-Preview-Role` i jest dopisywany w nawiasie tylko przy pustej albo powtórzonej nazwie (`frontend/apps/runtime-ui/src/preview-roles.ts`).
+- Testy: `preview-roles.test.ts` (2 testy jednostkowe); E2E `preview-roles.spec.ts` sprawdza listę „Administrator”, „Przeglądający” i wybiera rolę po nazwie.
+- Weryfikacja lokalna: `npm run test:e2e` — **2 passed**; `npm run typecheck` (pięć projektów), `npm test` — **359 passed** w 46 plikach, `npm run build`, `git diff --check` — zaliczone. Backend bez zmian. Wygląd selektora wymaga ręcznego odbioru.
