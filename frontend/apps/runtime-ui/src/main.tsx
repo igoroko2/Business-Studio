@@ -18,6 +18,7 @@ import { RuntimeDataSource } from "./runtime-data";
 import { DataTransferDialog } from "./DataTransferDialog";
 import { transferCapabilities } from "./data-transfer";
 import { buildGroupedReportCsv, buildGroupedReportPrintHtml, groupedReportFilename, type GroupedReportCsv } from "./report-export";
+import { createReportScheduleApi } from "./report-schedules";
 import { parseWorkflowOutputs } from "./workflow-outputs";
 import "../../../packages/renderer/src/responsive.css";
 import "./runtime.css";
@@ -51,6 +52,18 @@ function downloadGroupedReport(report: GroupedReportCsv): void {
   const link = document.createElement("a");
   link.href = url;
   link.download = groupedReportFilename(report.title);
+  link.hidden = true;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+function downloadBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
   link.hidden = true;
   document.body.append(link);
   link.click();
@@ -190,6 +203,10 @@ function RuntimeApp() {
   const data = useMemo(
     () => new RuntimeDataSource(runtime?.records ?? {}, () => requestHeaders(previewRole)),
     [runtime?.records, previewRole],
+  );
+  const reportScheduleApi = useMemo(
+    () => createReportScheduleApi(fetch, () => requestHeaders(previewRole)),
+    [previewRole],
   );
   const page = runtime?.blueprint.pages.find((item) => item.id === pageId);
   const navigationTree = useMemo(() => buildNavigationTree(runtime?.blueprint.pages ?? []), [runtime?.blueprint.pages]);
@@ -345,6 +362,16 @@ function RuntimeApp() {
                 workflows: runtime.blueprint.workflows ?? [],
                 workflowOutputs,
                 mode: "runtime",
+                reportSchedulePageId: page.id,
+                onListReportSchedules: reportScheduleApi.list,
+                onCreateReportSchedule: reportScheduleApi.create,
+                onListReportScheduleRuns: reportScheduleApi.runs,
+                onDisableReportSchedule: reportScheduleApi.disable,
+                onExportReportScheduleRun: downloadGroupedReport,
+                onExportReportScheduleRunXlsx: async (scheduleId, runId) => {
+                  const blob = await reportScheduleApi.exportRunXlsx(scheduleId, runId);
+                  downloadBlob(blob, `migawka-raportu-${runId}.xlsx`);
+                },
                 onSubmit: submit,
                 onUpdate: updateRecord,
                 onDelete: deleteRecord,
@@ -372,6 +399,9 @@ function RuntimeApp() {
                   }
                 },
                 onPrintGroupedReport: (report) => openGroupedReportPrintView(report, () => {
+                  setNotice("Przeglądarka zablokowała wyskakujące okno. Zezwól na nie, aby otworzyć widok do druku.");
+                }),
+                onPrintReportScheduleRun: (report) => openGroupedReportPrintView(report, () => {
                   setNotice("Przeglądarka zablokowała wyskakujące okno. Zezwól na nie, aby otworzyć widok do druku.");
                 }),
               }}

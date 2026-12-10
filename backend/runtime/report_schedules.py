@@ -1,0 +1,600 @@
+"""Durable, permission-scoped schedules and snapshots for Runtime reports."""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from uuid import uuid4
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from pydantic import Field, ValidationError, field_validator
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Column,
+    DateTime,
+    Integer,
+    MetaData,
+    String,
+    Table,
+    Text,
+    UniqueConstraint,
+    and_,
+    delete,
+    func,
+    insert,
+    or_,
+    select,
+    true,
+    update,
+)
+from sqlalchemy.dialects.postgresql import insert as postgres_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.engine import Engine
+from sqlalchemy.exc import SQLAlchemyError
+
+from core.blueprint import IDENTIFIER, Action, Blueprint, Page, StrictModel, ViewNode
+from runtime.permissions import RuntimePrincipal, authorize, can_access_page
+from runtime.records import (
+    MAX_ANALYTICS_GROUPS,
+    AnalyticsFilter,
+    RecordStore,
+    RecordValidationError,
+)
+from runtime.workflows import _latest_daily_run, _next_daily_run
+
+SCHEDULE_TABLE = "business_studio_report_schedules"
+RUN_TABLE = "business_studio_report_runs"
+REPORT_RUN_MAX_ATTEMPTS = 5
+REPORT_RUN_LEASE_SECONDS = 120
+REPORT_RUN_RETRY_BASE_SECONDS = 30
+REPORT_RUN_RETRY_MAX_SECONDS = 1800
+REPORT_RUN_RETENTION_DAYS = 90
+REPORT_RUN_MAX_RESULT_BYTES = 1_000_000
+MAX_REPORT_SCHEDULES = 100
+
+_metadata = MetaData()
+_schedules = Table(
+    SCHEDULE_TABLE,
+    _metadata,
+    Column("id", String(36), primary_key=True),
+    Column("report_id", String(64), nullable=False, index=True),
+    Column("page_id", String(63), nullable=False),
+    Column("report_config", Text, nullable=False),
+    Column("owner_role", String(128), nullable=False),
+    Column("owner_user_id", String(255), nullable=True),
+    Column("daily_time", String(5), nullable=False),
+    Column("timezone", String(64), nullable=False),
+    Column("next_run_at", DateTime(timezone=True), nullable=False, index=True),
+    Column("enabled", Boolean, nullable=False, default=True, server_default=true()),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+)
+_runs = Table(
+    RUN_TABLE,
+    _metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("schedule_id", String(36), nullable=False, index=True),
+    Column("report_id", String(64), nullable=False),
+    Column("scheduled_for", DateTime(timezone=True), nullable=False),
+    Column("status", String(16), nullable=False),
+    Column("attempts", Integer, nullable=False, default=0, server_default="0"),
+    Column("available_at", DateTime(timezone=True), nullable=False),
+    Column("lease_owner", String(64), nullable=True),
+    Column("lease_until", DateTime(timezone=True), nullable=True),
+    Column("result", Text, nullable=True),
+    Column("last_error", String(500), nullable=True),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("finished_at", DateTime(timezone=True), nullable=True),
+    CheckConstraint(
+        "status IN ('pending', 'running', 'completed', 'failed')",
+        name="ck_report_run_status",
+    ),
+    CheckConstraint("attempts >= 0 AND attempts <= 5", name="ck_report_run_attempts"),
+    CheckConstraint(
+        "(status = 'running' AND lease_owner IS NOT NULL AND lease_until IS NOT NULL) "
+        "OR (status != 'running' AND lease_owner IS NULL AND lease_until IS NULL)",
+        name="ck_report_run_lease",
+    ),
+    # One occurrence can be queued only once, even if multiple workers poll it.
+    UniqueConstraint("schedule_id", "scheduled_for", name="uq_report_schedule_occurrence"),
+)
+
+
+def ensure_report_schedule_tables(engine: Engine) -> None:
+    """Create the additive Runtime tables for scheduled report snapshots."""
+    _metadata.create_all(engine, tables=[_schedules, _runs], checkfirst=True)
+
+
+def blueprint_has_reports(blueprint: Blueprint) -> bool:
+    """Whether the deployed Blueprint contains any report to schedule."""
+    for page in blueprint.pages:
+        pending = [page.root]
+        while pending:
+            node = pending.pop()
+            if node.type == "report":
+                return True
+            pending.extend(node.children)
+    return False
+
+
+def find_report(blueprint: Blueprint, page_id: str, report_id: str) -> tuple[Page, ViewNode] | None:
+    page = next((item for item in blueprint.pages if item.id == page_id), None)
+    if page is None:
+        return None
+    pending = [page.root]
+    while pending:
+        node = pending.pop()
+        if node.id == report_id and node.type == "report":
+            return page, node
+        pending.extend(reversed(node.children))
+    return None
+
+
+def report_for_schedule(blueprint: Blueprint, schedule: dict[str, Any]) -> tuple[Page, ViewNode]:
+    found = find_report(blueprint, schedule["page_id"], schedule["report_id"])
+    if found is None:
+        raise RecordValidationError("Raport przypisany do harmonogramu już nie istnieje.")
+    return found
+
+
+def report_snapshot(
+    blueprint: Blueprint,
+    store: RecordStore,
+    page: Page,
+    report: ViewNode,
+    principal: RuntimePrincipal,
+    *,
+    generated_at: datetime | None = None,
+) -> dict[str, Any]:
+    """Execute a Blueprint report through the same READ/own analytics path as Runtime."""
+    if report.type != "report":
+        raise RecordValidationError("Wskazany komponent nie jest raportem.")
+    props = report.props
+    if props.get("global_date_field") or props.get("global_filter_id"):
+        raise RecordValidationError(
+            "Raport z filtrem strony nie ma zapisanej wartości filtra dla harmonogramu."
+        )
+    entity_name = props.get("entity")
+    entity = blueprint.entity(entity_name) if isinstance(entity_name, str) else None
+    if entity is None:
+        raise RecordValidationError("Raport wskazuje nieznaną encję.")
+    scope = authorize(blueprint, principal, entity.name, Action.READ)
+    raw_filters = props.get("analytics_filters", [])
+    if not isinstance(raw_filters, list) or len(raw_filters) > 12:
+        raise RecordValidationError("Filtry raportu są nieprawidłowe.")
+    try:
+        filters = [AnalyticsFilter.model_validate(value) for value in raw_filters]
+    except ValidationError as error:
+        raise RecordValidationError("Filtry raportu są nieprawidłowe.") from error
+    result = store.aggregate(
+        entity.name,
+        principal,
+        scope,
+        aggregate=props.get("aggregate", "count"),
+        value_field=props.get("value_field"),
+        group_by=props.get("group_by"),
+        series_field=props.get("series_field"),
+        sort_by=props.get("sort_by", "group"),
+        sort_direction=props.get("sort_direction", "asc"),
+        include_total=props.get("show_total", False),
+        limit=MAX_ANALYTICS_GROUPS,
+        filters=filters,
+    )
+    group_by = props.get("group_by")
+    series_field = props.get("series_field")
+    group = next(
+        (field for field in entity.fields if isinstance(group_by, str) and field.name == group_by),
+        None,
+    )
+    series = next(
+        (
+            field
+            for field in entity.fields
+            if isinstance(series_field, str) and field.name == series_field
+        ),
+        None,
+    )
+    aggregate_labels = {
+        "count": "Liczba rekordów",
+        "sum": "Suma",
+        "avg": "Średnia",
+        "min": "Minimum",
+        "max": "Maksimum",
+    }
+    aggregate_name = props.get("aggregate", "count")
+    return {
+        "report_id": report.id,
+        "page_id": page.id,
+        "title": str(props.get("title") or report.id)[:120],
+        "entity": entity.name,
+        "group_label": group.label if group is not None else "Grupa",
+        "series_label": series.label if series is not None else None,
+        "aggregate_label": aggregate_labels.get(aggregate_name, "Wartość"),
+        "generated_at": (generated_at or datetime.now(UTC)).isoformat(),
+        **result,
+    }
+
+
+def report_query_config(report: ViewNode) -> dict[str, Any]:
+    """Return only the data/query settings pinned by a scheduled report."""
+    keys = (
+        "title",
+        "entity",
+        "group_by",
+        "series_field",
+        "aggregate",
+        "value_field",
+        "analytics_filters",
+        "sort_by",
+        "sort_direction",
+        "show_total",
+    )
+    return {key: report.props[key] for key in keys if key in report.props}
+
+
+class DailyReportScheduleCreate(StrictModel):
+    """Request body for a daily, timezone-aware Runtime report schedule."""
+
+    report_id: str = Field(min_length=1, max_length=64)
+    page_id: str = Field(pattern=IDENTIFIER)
+    daily_time: str = Field(pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$")
+    timezone: str = Field(min_length=1, max_length=64)
+
+    @field_validator("timezone")
+    @classmethod
+    def timezone_must_exist(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError) as error:
+            raise ValueError("Nieznana strefa czasowa IANA.") from error
+        return value
+
+
+class ReportScheduleLimitError(ValueError):
+    """The Runtime has reached its bounded number of daily report schedules."""
+
+
+def _utc(value: datetime) -> datetime:
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
+def _dialect_insert(connection: Any, table: Table) -> Any:
+    if connection.dialect.name == "postgresql":
+        return postgres_insert(table)
+    if connection.dialect.name == "sqlite":
+        return sqlite_insert(table)
+    raise RuntimeError(f"Nieobsługiwana baza danych: {connection.dialect.name}")
+
+
+class ReportScheduleManager:
+    """Owns daily report schedules, durable run history, and bounded retries."""
+
+    def __init__(self, blueprint: Blueprint, engine: Engine) -> None:
+        self.blueprint = blueprint
+        self.engine = engine
+        self.store = RecordStore(blueprint, engine)
+        self.worker_id = str(uuid4())
+        self._last_prune: datetime | None = None
+        ensure_report_schedule_tables(engine)
+
+    def create(
+        self,
+        *,
+        report_id: str,
+        page_id: str,
+        report_config: dict[str, Any],
+        principal: RuntimePrincipal,
+        daily_time: str,
+        timezone: str,
+        now: datetime | None = None,
+    ) -> dict[str, Any]:
+        current = _utc(now or datetime.now(UTC))
+        next_run = _next_daily_run(current, daily_time, timezone)
+        schedule_id = str(uuid4())
+        schedule = {
+            "id": schedule_id,
+            "report_id": report_id,
+            "page_id": page_id,
+            "report_config": json.dumps(
+                report_config, ensure_ascii=False, separators=(",", ":")
+            ),
+            "owner_role": principal.role,
+            "owner_user_id": principal.user_id,
+            "daily_time": daily_time,
+            "timezone": timezone,
+            "next_run_at": next_run,
+            "enabled": True,
+            "created_at": current,
+            "updated_at": current,
+        }
+        with self.engine.begin() as connection:
+            active_count = connection.execute(
+                select(func.count())
+                .select_from(_schedules)
+                .where(_schedules.c.enabled.is_(True))
+            ).scalar_one()
+            if active_count >= MAX_REPORT_SCHEDULES:
+                raise ReportScheduleLimitError(
+                    f"Runtime obsługuje maksymalnie {MAX_REPORT_SCHEDULES} aktywnych harmonogramów."
+                )
+            connection.execute(insert(_schedules).values(**schedule))
+        # Return the values committed by this transaction directly. A second
+        # read is unnecessary and can make the create response depend on a
+        # separate read-after-write path.
+        return schedule
+
+    def get(self, schedule_id: str) -> dict[str, Any] | None:
+        with self.engine.connect() as connection:
+            row = connection.execute(
+                select(_schedules).where(_schedules.c.id == schedule_id)
+            ).mappings().first()
+        return dict(row) if row is not None else None
+
+    def list(self, principal: RuntimePrincipal, *, is_admin: bool) -> list[dict[str, Any]]:
+        statement = select(_schedules).order_by(_schedules.c.created_at.desc())
+        if not is_admin:
+            statement = statement.where(
+                _schedules.c.owner_user_id == principal.user_id,
+                _schedules.c.owner_role == principal.role,
+            )
+        with self.engine.connect() as connection:
+            rows = connection.execute(statement).mappings().all()
+        return [dict(row) for row in rows]
+
+    def disable(self, schedule_id: str, *, now: datetime | None = None) -> bool:
+        with self.engine.begin() as connection:
+            result = connection.execute(
+                update(_schedules)
+                .where(_schedules.c.id == schedule_id, _schedules.c.enabled.is_(True))
+                .values(enabled=False, updated_at=_utc(now or datetime.now(UTC)))
+            )
+        return result.rowcount == 1
+
+    def enqueue_due(self, *, now: datetime | None = None) -> list[int]:
+        current = _utc(now or datetime.now(UTC))
+        run_ids: list[int] = []
+        with self.engine.begin() as connection:
+            due_rows = (
+                connection.execute(
+                    select(_schedules)
+                    .where(_schedules.c.enabled.is_(True), _schedules.c.next_run_at <= current)
+                    .order_by(_schedules.c.next_run_at)
+                    .with_for_update(skip_locked=True)
+                )
+                .mappings()
+                .all()
+            )
+            for schedule in due_rows:
+                latest_due = _latest_daily_run(
+                    current, schedule["daily_time"], schedule["timezone"]
+                )
+                if latest_due is None:
+                    continue
+                next_run = _next_daily_run(
+                    latest_due, schedule["daily_time"], schedule["timezone"]
+                )
+                updated = connection.execute(
+                    update(_schedules)
+                    .where(
+                        _schedules.c.id == schedule["id"],
+                        _schedules.c.enabled.is_(True),
+                        _schedules.c.next_run_at == schedule["next_run_at"],
+                    )
+                    .values(next_run_at=next_run, updated_at=current)
+                )
+                if updated.rowcount != 1:
+                    continue
+                values = {
+                    "schedule_id": schedule["id"],
+                    "report_id": schedule["report_id"],
+                    "scheduled_for": latest_due,
+                    "status": "pending",
+                    "attempts": 0,
+                    "available_at": current,
+                    "created_at": current,
+                }
+                statement = (
+                    _dialect_insert(connection, _runs)
+                    .values(**values)
+                    .on_conflict_do_nothing(
+                        index_elements=[_runs.c.schedule_id, _runs.c.scheduled_for]
+                    )
+                    .returning(_runs.c.id)
+                )
+                inserted_id = connection.execute(statement).scalar_one_or_none()
+                if inserted_id is not None:
+                    run_ids.append(int(inserted_id))
+        self._prune_if_due(current)
+        return run_ids
+
+    def run_next(self, *, now: datetime | None = None) -> dict[str, Any] | None:
+        current = _utc(now or datetime.now(UTC))
+        run = self._claim(current)
+        if run is None:
+            self._prune_if_due(current)
+            return None
+        try:
+            schedule = self.get(run["schedule_id"])
+            if schedule is None or not schedule["enabled"]:
+                raise RecordValidationError("Harmonogram został wyłączony.")
+            principal = RuntimePrincipal(
+                role=schedule["owner_role"], user_id=schedule["owner_user_id"]
+            )
+            found = report_for_schedule(self.blueprint, schedule)
+            page, report = found
+            if report_query_config(report) != json.loads(schedule["report_config"]):
+                raise RecordValidationError(
+                    "Konfiguracja raportu zmieniła się; utwórz harmonogram ponownie."
+                )
+            if not can_access_page(self.blueprint, principal, page.id):
+                raise RecordValidationError("Rola nie ma już dostępu do strony raportu.")
+            snapshot = report_snapshot(
+                self.blueprint,
+                self.store,
+                page,
+                report,
+                principal,
+                generated_at=current,
+            )
+            encoded = json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"))
+            if len(encoded.encode("utf-8")) > REPORT_RUN_MAX_RESULT_BYTES:
+                raise RecordValidationError("Wynik raportu przekracza limit przechowywania 1 MiB.")
+        except Exception as error:
+            retryable = isinstance(error, (SQLAlchemyError, TimeoutError, ConnectionError, OSError))
+            message = (
+                str(error)
+                if isinstance(error, RecordValidationError)
+                else "Błąd Runtime podczas generowania raportu."
+            )
+            status = self._fail(run, message, retryable=retryable, now=current)
+            return {"run_id": run["id"], "status": status}
+        with self.engine.begin() as connection:
+            completed = connection.execute(
+                update(_runs)
+                .where(
+                    _runs.c.id == run["id"],
+                    _runs.c.status == "running",
+                    _runs.c.lease_owner == self.worker_id,
+                )
+                .values(
+                    status="completed",
+                    result=encoded,
+                    last_error=None,
+                    lease_owner=None,
+                    lease_until=None,
+                    finished_at=current,
+                )
+            )
+        status = "completed" if completed.rowcount == 1 else "lost_lease"
+        return {"run_id": run["id"], "status": status}
+
+    def history(self, schedule_id: str, *, limit: int = 50) -> list[dict[str, Any]]:
+        with self.engine.connect() as connection:
+            rows = connection.execute(
+                select(_runs)
+                .where(_runs.c.schedule_id == schedule_id)
+                .order_by(_runs.c.scheduled_for.desc(), _runs.c.id.desc())
+                .limit(limit)
+            ).mappings().all()
+        results = []
+        for row in rows:
+            item = dict(row)
+            item["result"] = json.loads(item["result"]) if item["result"] else None
+            results.append(item)
+        return results
+
+    def get_run(self, schedule_id: str, run_id: int) -> dict[str, Any] | None:
+        """Fetch one saved run, always binding it to its owning schedule."""
+        with self.engine.connect() as connection:
+            row = connection.execute(
+                select(_runs).where(
+                    _runs.c.id == run_id,
+                    _runs.c.schedule_id == schedule_id,
+                )
+            ).mappings().first()
+        if row is None:
+            return None
+        item = dict(row)
+        try:
+            item["result"] = json.loads(item["result"]) if item["result"] else None
+        except (json.JSONDecodeError, TypeError):
+            item["result"] = None
+        return item
+
+    def _claim(self, now: datetime) -> dict[str, Any] | None:
+        eligible = or_(
+            and_(_runs.c.status == "pending", _runs.c.available_at <= now),
+            and_(_runs.c.status == "running", _runs.c.lease_until <= now),
+        )
+        with self.engine.begin() as connection:
+            candidate = connection.execute(
+                select(_runs.c.id)
+                .where(eligible, _runs.c.attempts < REPORT_RUN_MAX_ATTEMPTS)
+                .order_by(_runs.c.available_at, _runs.c.id)
+                .limit(1)
+                .with_for_update(skip_locked=True)
+            ).scalar_one_or_none()
+            if candidate is None:
+                connection.execute(
+                    update(_runs)
+                    .where(
+                        _runs.c.status == "running",
+                        _runs.c.lease_until <= now,
+                        _runs.c.attempts >= REPORT_RUN_MAX_ATTEMPTS,
+                    )
+                    .values(
+                        status="failed",
+                        lease_owner=None,
+                        lease_until=None,
+                        last_error="Worker utracił dzierżawę po wykorzystaniu limitu prób.",
+                        finished_at=now,
+                    )
+                )
+                return None
+            result = connection.execute(
+                update(_runs)
+                .where(_runs.c.id == candidate, eligible)
+                .values(
+                    status="running",
+                    attempts=_runs.c.attempts + 1,
+                    lease_owner=self.worker_id,
+                    lease_until=now + timedelta(seconds=REPORT_RUN_LEASE_SECONDS),
+                )
+            )
+            if result.rowcount != 1:
+                return None
+            row = connection.execute(select(_runs).where(_runs.c.id == candidate)).mappings().one()
+            return dict(row)
+
+    def _fail(
+        self,
+        run: dict[str, Any],
+        error: str,
+        *,
+        retryable: bool,
+        now: datetime,
+    ) -> str:
+        attempts = int(run["attempts"])
+        retry = retryable and attempts < REPORT_RUN_MAX_ATTEMPTS
+        delay = min(
+            REPORT_RUN_RETRY_MAX_SECONDS,
+            REPORT_RUN_RETRY_BASE_SECONDS * 2 ** (attempts - 1),
+        )
+        message = (
+            "Nie udało się wygenerować raportu z powodu błędu bazy danych."
+            if retryable
+            else str(error)
+        )
+        with self.engine.begin() as connection:
+            connection.execute(
+                update(_runs)
+                .where(
+                    _runs.c.id == run["id"],
+                    _runs.c.status == "running",
+                    _runs.c.lease_owner == self.worker_id,
+                )
+                .values(
+                    status="pending" if retry else "failed",
+                    available_at=now + timedelta(seconds=delay) if retry else now,
+                    lease_owner=None,
+                    lease_until=None,
+                    last_error=message[:500],
+                    finished_at=None if retry else now,
+                )
+            )
+        return "pending" if retry else "failed"
+
+    def _prune_if_due(self, now: datetime) -> None:
+        if self._last_prune is not None and (now - self._last_prune).total_seconds() < 3600:
+            return
+        cutoff = now - timedelta(days=REPORT_RUN_RETENTION_DAYS)
+        with self.engine.begin() as connection:
+            connection.execute(
+                delete(_runs).where(
+                    _runs.c.created_at < cutoff,
+                    _runs.c.status.in_(["completed", "failed"]),
+                )
+            )
+        self._last_prune = now

@@ -50,7 +50,10 @@ export type { Aggregate, AggregateComparisonQuery, AggregateComparisonResult, Ag
 export { formFieldWorkflowOutputs, formWorkflowValueIsCompatible, mergeUntouchedFormValues, outputTypeForFormField, resolveFormWorkflowDefaults, retainFormWorkflowDefaults, resolveWorkflowFormInputs, workflowFormInputOptions } from "./formBindings";
 export type { WorkflowFieldBinding, WorkflowFieldBindings, WorkflowFormInputBinding, WorkflowFormInputOption, WorkflowInputBindings } from "./formBindings";
 
+export { normalizeReportScheduleSnapshot } from "./reportScheduleSnapshot";
+export type { ReportScheduleSnapshotOutput } from "./reportScheduleSnapshot";
+
 export { RenderNode, RenderView } from "./render";
-export type { GroupedReportActionData, GroupedReportOutputData, RenderContext } from "./render";
+export type { CreateReportScheduleInput, GroupedReportActionData, GroupedReportOutputData, RenderContext, ReportSchedule, ReportScheduleRun } from "./render";
 export { applicationThemeStyle, contrastRatio, resolveApplicationTheme } from "./theme";
 export type { ApplicationThemeStyles } from "./theme";

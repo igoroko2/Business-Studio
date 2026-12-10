@@ -26,6 +26,7 @@ from core.template_registry import TemplateRegistry
 from core.validation import is_publishable
 from runtime.api import RuntimeConfig, create_runtime_router, prepare_runtime
 from runtime.licensing import LicenseManager, load_trust_store_from_env
+from runtime.report_schedules import ReportScheduleManager, blueprint_has_reports
 from runtime.rest_integrations import RestOriginAllowlist
 from runtime.workflows import WorkflowExecutor
 from studio.connections import ConnectionManager, create_connections_router
@@ -105,9 +106,11 @@ def create_app(
             prepare_runtime(runtime)
 
         scheduler = None
-        if runtime is not None and any(
+        has_workflows = runtime is not None and any(
             workflow.enabled for workflow in runtime.effective_blueprint.workflows
-        ):
+        )
+        has_reports = runtime is not None and blueprint_has_reports(runtime.effective_blueprint)
+        if runtime is not None and (has_workflows or has_reports):
             executor = WorkflowExecutor(
                 runtime.effective_blueprint,
                 runtime.engine,
@@ -115,11 +118,17 @@ def create_app(
                 runtime.integration_actions,
                 runtime.integration_registry or integration_registry,
             )
+            report_scheduler = (
+                ReportScheduleManager(runtime.effective_blueprint, runtime.engine)
+                if has_reports
+                else None
+            )
             scheduler = asyncio.create_task(
                 _workflow_scheduler_loop(
                     executor,
                     runtime.license_manager,
                     runtime.workflow_activation_file,
+                    report_scheduler,
                 )
             )
             app.state.workflow_scheduler = scheduler
@@ -285,8 +294,9 @@ async def _workflow_scheduler_loop(
     executor: WorkflowExecutor,
     license_manager: LicenseManager | None = None,
     activation_file: Path | None = None,
+    report_scheduler: ReportScheduleManager | None = None,
 ) -> None:
-    """Poll durable schedules and process one queue job without blocking ASGI."""
+    """Poll durable workflow/report schedules without blocking ASGI."""
     while True:
         try:
             activated = activation_file is None or activation_file.is_file()
@@ -294,8 +304,11 @@ async def _workflow_scheduler_loop(
             if activated and licensed:
                 await asyncio.to_thread(executor.run_due_schedules)
                 await asyncio.to_thread(executor.run_next_job)
+                if report_scheduler is not None:
+                    await asyncio.to_thread(report_scheduler.enqueue_due)
+                    await asyncio.to_thread(report_scheduler.run_next)
         except Exception:
-            logger.exception("Błąd workera kolejki workflow.")
+            logger.exception("Błąd harmonogramu Runtime.")
         await asyncio.sleep(1)
 
 

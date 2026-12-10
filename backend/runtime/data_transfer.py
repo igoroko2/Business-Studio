@@ -669,12 +669,28 @@ def export_grouped_xlsx(
     *,
     group_label: str,
     aggregate_label: str,
+    series_label: str | None = None,
+    total_value: int | float | str | None = None,
+    include_total: bool = False,
+    title: str | None = None,
+    generated_at: str | None = None,
 ) -> Iterator[bytes]:
     """Export bounded aggregate rows, preserving decimal text and safe string cells."""
     workbook = Workbook(write_only=True)
     worksheet = workbook.create_sheet(title="Raport")
 
-    headers = [group_label, aggregate_label]
+    if title is not None:
+        title_cell = WriteOnlyCell(worksheet, value=title)
+        title_cell.data_type = "s"
+        worksheet.append([title_cell])
+    if generated_at is not None:
+        label_cell = WriteOnlyCell(worksheet, value="Wygenerowano")
+        label_cell.data_type = "s"
+        generated_at_cell = WriteOnlyCell(worksheet, value=generated_at)
+        generated_at_cell.data_type = "s"
+        worksheet.append([label_cell, generated_at_cell])
+
+    headers = [group_label, *([series_label] if series_label else []), aggregate_label]
     header_cells = []
     for label in headers:
         cell = WriteOnlyCell(worksheet, value=label)
@@ -685,19 +701,49 @@ def export_grouped_xlsx(
     for group in groups:
         group_cell = WriteOnlyCell(worksheet, value=str(group.get("key", "")))
         group_cell.data_type = "s"
+        series_cell = None
+        if series_label:
+            series_cell = WriteOnlyCell(worksheet, value=str(group.get("series_key", "—")))
+            series_cell.data_type = "s"
         value = group.get("value")
         if isinstance(value, str):
             value_cell = WriteOnlyCell(worksheet, value=value)
             # Decimal aggregates arrive as strings so spreadsheet precision is preserved.
             value_cell.data_type = "s"
         elif isinstance(value, int | float) and not isinstance(value, bool):
-            value_cell = value
+            if isinstance(value, int) and len(str(abs(value))) > 15:
+                value_cell = WriteOnlyCell(worksheet, value=str(value))
+                value_cell.data_type = "s"
+            else:
+                value_cell = value
         elif value is None:
             value_cell = None
         else:
             value_cell = WriteOnlyCell(worksheet, value=str(value))
             value_cell.data_type = "s"
-        worksheet.append([group_cell, value_cell])
+        worksheet.append([group_cell, *([series_cell] if series_label else []), value_cell])
+
+    if include_total:
+        total_group = WriteOnlyCell(worksheet, value="Ogółem")
+        total_group.data_type = "s"
+        total_series = WriteOnlyCell(worksheet, value="") if series_label else None
+        if total_series is not None:
+            total_series.data_type = "s"
+        if isinstance(total_value, str):
+            total_cell = WriteOnlyCell(worksheet, value=total_value)
+            total_cell.data_type = "s"
+        elif isinstance(total_value, int | float) and not isinstance(total_value, bool):
+            if isinstance(total_value, int) and len(str(abs(total_value))) > 15:
+                total_cell = WriteOnlyCell(worksheet, value=str(total_value))
+                total_cell.data_type = "s"
+            else:
+                total_cell = total_value
+        elif total_value is None:
+            total_cell = None
+        else:
+            total_cell = WriteOnlyCell(worksheet, value=str(total_value))
+            total_cell.data_type = "s"
+        worksheet.append([total_group, *([total_series] if series_label else []), total_cell])
 
     temporary = SpooledTemporaryFile(max_size=1024 * 1024, mode="w+b")
     try:

@@ -9,6 +9,7 @@ import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -45,6 +46,14 @@ from runtime.records import (
     RecordStore,
     RecordValidationError,
     parse_analytics_filters,
+)
+from runtime.report_schedules import (
+    DailyReportScheduleCreate,
+    ReportScheduleLimitError,
+    ReportScheduleManager,
+    find_report,
+    report_query_config,
+    report_snapshot,
 )
 from runtime.schema import apply_schema
 from runtime.webhooks import (
@@ -103,6 +112,23 @@ def _scope(blueprint: Blueprint, principal: RuntimePrincipal, entity: str, actio
         return authorize(blueprint, principal, entity, action)
     except PermissionDenied as error:
         raise HTTPException(status_code=403, detail=str(error)) from error
+
+
+def _is_snapshot_metric(value: Any) -> bool:
+    if value is None:
+        return True
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, int):
+        return True
+    if isinstance(value, float):
+        return math.isfinite(value)
+    if isinstance(value, str) and len(value) <= 128:
+        try:
+            return Decimal(value).is_finite()
+        except InvalidOperation:
+            return False
+    return False
 
 
 def _not_found(error: Exception) -> HTTPException:
@@ -225,6 +251,7 @@ def create_runtime_router(
         config.integration_registry or integration_registry,
     )
     store = RecordStore(blueprint, config.engine, workflow_enqueuer=workflows)
+    report_schedules = ReportScheduleManager(blueprint, config.engine)
     webhook_receiver = (
         InboundWebhookReceiver(blueprint, config.engine, workflows.queue, config.inbound_webhooks)
         if config.inbound_webhooks
@@ -409,6 +436,219 @@ def create_runtime_router(
             )
         return {"job_id": job_id, "status": outcome}
 
+    def report_schedule_access(
+        schedule_id: str,
+        active: RuntimePrincipal,
+    ) -> dict[str, Any]:
+        schedule = report_schedules.get(schedule_id)
+        if schedule is None:
+            raise HTTPException(status_code=404, detail="Nie znaleziono harmonogramu raportu.")
+        role = next((item for item in blueprint.roles if item.name == active.role), None)
+        if role is None:
+            raise HTTPException(status_code=403, detail="Rola użytkownika nie istnieje.")
+        is_admin = role.admin
+        if not is_admin and (
+            active.user_id is None
+            or schedule["owner_user_id"] != active.user_id
+            or schedule["owner_role"] != active.role
+        ):
+            raise HTTPException(status_code=404, detail="Nie znaleziono harmonogramu raportu.")
+        found = find_report(blueprint, schedule["page_id"], schedule["report_id"])
+        if found is not None:
+            page, report = found
+            if not can_access_page(blueprint, active, page.id):
+                raise HTTPException(status_code=404, detail="Nie znaleziono harmonogramu raportu.")
+            pinned_report = json.loads(schedule["report_config"])
+            entity_name = pinned_report.get("entity")
+            if isinstance(entity_name, str):
+                _scope(blueprint, active, entity_name, Action.READ)
+        elif not is_admin:
+            # A removed or disabled report can leave its schedule history visible only to admins.
+            raise HTTPException(status_code=404, detail="Nie znaleziono harmonogramu raportu.")
+        return schedule
+
+    def public_report_schedule(schedule: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "id": schedule["id"],
+            "report_id": schedule["report_id"],
+            "page_id": schedule["page_id"],
+            "daily_time": schedule["daily_time"],
+            "timezone": schedule["timezone"],
+            "next_run_at": schedule["next_run_at"],
+            "enabled": schedule["enabled"],
+            "created_at": schedule["created_at"],
+        }
+
+    def ensure_report_schedules_writable() -> None:
+        if (
+            config.workflow_activation_file is not None
+            and not config.workflow_activation_file.is_file()
+        ):
+            raise HTTPException(status_code=423, detail="Zaplanowane raporty są wyłączone.")
+        if config.license_manager is not None and config.license_manager.current_status().read_only:
+            raise HTTPException(
+                status_code=423,
+                detail="Licencja działa w trybie tylko do odczytu.",
+            )
+
+    @router.post("/reports/schedules", status_code=status.HTTP_201_CREATED)
+    def create_report_schedule(
+        payload: DailyReportScheduleCreate,
+        response: Response,
+        active: RuntimePrincipal = principal,
+    ) -> dict[str, Any]:
+        ensure_report_schedules_writable()
+        role = next((item for item in blueprint.roles if item.name == active.role), None)
+        if role is None:
+            raise HTTPException(status_code=403, detail="Rola użytkownika nie istnieje.")
+        if not role.admin and active.user_id is None:
+            raise HTTPException(
+                status_code=403,
+                detail="Harmonogram wymaga indywidualnego identyfikatora użytkownika.",
+            )
+        found = find_report(blueprint, payload.page_id, payload.report_id)
+        if found is None:
+            raise HTTPException(status_code=404, detail="Nie znaleziono raportu.")
+        page, report = found
+        if not can_access_page(blueprint, active, page.id):
+            raise HTTPException(status_code=403, detail="Brak dostępu do strony raportu.")
+        try:
+            report_snapshot(blueprint, store, page, report, active)
+            schedule = report_schedules.create(
+                report_id=report.id,
+                page_id=page.id,
+                report_config=report_query_config(report),
+                principal=active,
+                daily_time=payload.daily_time,
+                timezone=payload.timezone,
+            )
+        except PermissionDenied as error:
+            raise HTTPException(status_code=403, detail=str(error)) from error
+        except RecordValidationError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        except ReportScheduleLimitError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        except (ValueError, KeyError) as error:
+            raise HTTPException(
+                status_code=422,
+                detail="Konfiguracja harmonogramu jest nieprawidłowa.",
+            ) from error
+        response.headers["Cache-Control"] = "no-store"
+        return public_report_schedule(schedule)
+
+    @router.get("/reports/schedules")
+    def list_report_schedules(
+        response: Response,
+        active: RuntimePrincipal = principal,
+    ) -> list[dict[str, Any]]:
+        role = next((item for item in blueprint.roles if item.name == active.role), None)
+        if role is None:
+            raise HTTPException(status_code=403, detail="Rola użytkownika nie istnieje.")
+        schedules = report_schedules.list(active, is_admin=role.admin)
+        response.headers["Cache-Control"] = "no-store"
+        return [public_report_schedule(item) for item in schedules]
+
+    @router.get("/reports/schedules/{schedule_id}/runs")
+    def report_schedule_runs(
+        schedule_id: str,
+        response: Response,
+        active: RuntimePrincipal = principal,
+        limit: int = Query(default=50, ge=1, le=100),
+    ) -> list[dict[str, Any]]:
+        report_schedule_access(schedule_id, active)
+        response.headers["Cache-Control"] = "no-store"
+        return report_schedules.history(schedule_id, limit=limit)
+
+    @router.get("/reports/schedules/{schedule_id}/runs/{run_id}/export")
+    def export_report_schedule_run_xlsx(
+        schedule_id: str,
+        run_id: int,
+        response: Response,
+        active: RuntimePrincipal = principal,
+    ) -> StreamingResponse:
+        schedule = report_schedule_access(schedule_id, active)
+        run = report_schedules.get_run(schedule_id, run_id)
+        if run is None or run["report_id"] != schedule["report_id"]:
+            raise HTTPException(status_code=404, detail="Nie znaleziono wykonania raportu.")
+        snapshot = run["result"]
+        if run["status"] != "completed" or not isinstance(snapshot, dict):
+            raise HTTPException(
+                status_code=409,
+                detail="Eksport jest dostępny wyłącznie dla ukończonej migawki raportu.",
+            )
+
+        groups = snapshot.get("groups")
+        group_label = snapshot.get("group_label", "Grupa")
+        series_label = snapshot.get("series_label")
+        aggregate_label = snapshot.get("aggregate_label", "Wartość")
+        total_value = snapshot.get("total")
+        title = snapshot.get("title", "Raport")
+        generated_at = snapshot.get("generated_at")
+        valid_labels = (
+            isinstance(title, str)
+            and len(title) <= 120
+            and isinstance(group_label, str)
+            and len(group_label) <= 120
+            and isinstance(aggregate_label, str)
+            and len(aggregate_label) <= 120
+            and (
+                series_label is None
+                or isinstance(series_label, str) and len(series_label) <= 120
+            )
+            and isinstance(generated_at, str)
+            and len(generated_at) <= 64
+        )
+        valid_groups = (
+            isinstance(groups, list)
+            and len(groups) <= MAX_ANALYTICS_GROUPS
+            and all(
+                isinstance(group, dict)
+                and isinstance(group.get("key"), str)
+                and len(group["key"]) <= 1_000
+                and _is_snapshot_metric(group.get("value"))
+                and (
+                    "series_key" not in group
+                    or isinstance(group["series_key"], str)
+                    and len(group["series_key"]) <= 1_000
+                )
+                for group in groups
+            )
+        )
+        include_total = "total" in snapshot
+        valid_total = not include_total or total_value is None or _is_snapshot_metric(total_value)
+        if not (valid_labels and valid_groups and valid_total):
+            raise HTTPException(status_code=409, detail="Migawka raportu ma nieprawidłowy format.")
+
+        response.headers["Cache-Control"] = "no-store"
+        return StreamingResponse(
+            export_grouped_xlsx(
+                groups,
+                group_label=group_label,
+                aggregate_label=aggregate_label,
+                series_label=series_label,
+                total_value=total_value,
+                include_total=include_total,
+                title=title,
+                generated_at=generated_at,
+            ),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={
+                "Content-Disposition": 'attachment; filename="migawka-raportu.xlsx"',
+                "X-Content-Type-Options": "nosniff",
+                "Cache-Control": "no-store",
+            },
+        )
+
+    @router.delete("/reports/schedules/{schedule_id}", status_code=status.HTTP_204_NO_CONTENT)
+    def disable_report_schedule(
+        schedule_id: str,
+        active: RuntimePrincipal = principal,
+    ) -> Response:
+        ensure_report_schedules_writable()
+        report_schedule_access(schedule_id, active)
+        report_schedules.disable(schedule_id)
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
     @router.get("/analytics/{entity}")
     def aggregate_records(
         entity: str,
@@ -420,6 +660,9 @@ def create_runtime_router(
         value_field: str | None = Query(default=None, max_length=63),
         group_by: str | None = Query(default=None, max_length=63),
         series_field: str | None = Query(default=None, max_length=63),
+        sort_by: Literal["group", "value"] = Query(default="group"),
+        sort_direction: Literal["asc", "desc"] = Query(default="asc"),
+        include_total: bool = Query(default=False),
         limit: int = Query(default=50, ge=1, le=MAX_ANALYTICS_GROUPS),
         filter_values: Annotated[list[str] | None, Query(alias="filter")] = None,
     ) -> dict[str, Any]:
@@ -435,6 +678,9 @@ def create_runtime_router(
                 value_field=value_field,
                 group_by=group_by,
                 series_field=series_field,
+                sort_by=sort_by,
+                sort_direction=sort_direction,
+                include_total=include_total,
                 limit=limit,
                 filters=filters,
             )
@@ -445,6 +691,8 @@ def create_runtime_router(
                 "value_field": value_field,
                 "group_by": group_by,
                 "series_field": series_field,
+                "sort_by": sort_by,
+                "sort_direction": sort_direction,
                 "filter_count": len(filters),
                 **result,
             }
@@ -462,6 +710,10 @@ def create_runtime_router(
         ),
         value_field: str | None = Query(default=None, max_length=63),
         group_by: str = Query(min_length=1, max_length=63),
+        series_field: str | None = Query(default=None, max_length=63),
+        sort_by: Literal["group", "value"] = Query(default="group"),
+        sort_direction: Literal["asc", "desc"] = Query(default="asc"),
+        include_total: bool = Query(default=False),
         limit: int = Query(default=MAX_ANALYTICS_GROUPS, ge=1, le=MAX_ANALYTICS_GROUPS),
         filter_values: Annotated[list[str] | None, Query(alias="filter")] = None,
     ) -> StreamingResponse:
@@ -476,6 +728,10 @@ def create_runtime_router(
                 aggregate=aggregate_name,
                 value_field=value_field,
                 group_by=group_by,
+                series_field=series_field,
+                sort_by=sort_by,
+                sort_direction=sort_direction,
+                include_total=include_total,
                 limit=limit,
                 filters=filters,
             )
@@ -488,6 +744,14 @@ def create_runtime_router(
         assert definition is not None
         field = next((item for item in definition.fields if item.name == group_by), None)
         group_label = (field.label or field.name) if field is not None else group_by
+        series_definition = next(
+            (item for item in definition.fields if item.name == series_field), None
+        ) if series_field is not None else None
+        series_label = (
+            (series_definition.label or series_definition.name)
+            if series_definition
+            else None
+        )
         aggregate_label = {
             "count": "Liczba rekordów",
             "sum": "Suma",
@@ -500,6 +764,9 @@ def create_runtime_router(
                 result["groups"],
                 group_label=group_label,
                 aggregate_label=aggregate_label,
+                series_label=series_label,
+                total_value=result.get("total"),
+                include_total=include_total,
             ),
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             headers={

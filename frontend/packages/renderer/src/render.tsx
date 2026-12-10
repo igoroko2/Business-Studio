@@ -9,8 +9,9 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 import type { Entity, EntityField, ResponsiveLayout, ViewNode, Workflow, WorkflowOutputValue, WorkflowParameter, WorkflowRecordCollectionValue } from "./blueprint";
-import { aggregate, buildRelationLookupRequests, filterAnalyticsRecords, formatMetricValue, groupAggregate, groupStackedAggregate, hasSupportedGlobalSelectFilterOptions, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, tableFilterConfig, withGlobalDateRange, withGlobalSelectFilter, type Aggregate, type AggregateComparisonQuery, type AggregateComparisonResult, type AggregateQuery, type AggregateResult, type AnalyticsFilter, type DataPage, type DataRecord, type DataSource, type GlobalDateRange, type GlobalSelectFilterDefinition, type MetricFormatOptions, type RecordHistoryPage } from "./data";
+import { aggregate, buildRelationLookupRequests, filterAnalyticsRecords, formatMetricValue, groupAggregate, groupStackedAggregate, hasSupportedGlobalSelectFilterOptions, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, tableFilterConfig, withGlobalDateRange, withGlobalSelectFilter, type Aggregate, type AggregateComparisonQuery, type AggregateComparisonResult, type AggregateGroup, type AggregateQuery, type AggregateResult, type AnalyticsFilter, type DataPage, type DataRecord, type DataSource, type GlobalDateRange, type GlobalSelectFilterDefinition, type MetricFormatOptions, type RecordHistoryPage } from "./data";
 import { initialFormFieldValue, mergeUntouchedFormValues, resolveFormWorkflowDefaults, resolveWorkflowFormInputs, type WorkflowInputBindings } from "./formBindings";
+import { normalizeReportScheduleSnapshot } from "./reportScheduleSnapshot";
 
 const EMPTY_COLUMNS: string[] = [];
 const EMPTY_RECORDS: DataRecord[] = [];
@@ -55,18 +56,61 @@ export interface RenderContext {
   onExportGroupedReport?: (report: GroupedReportOutputData) => void;
   onPrintGroupedReport?: (report: GroupedReportOutputData) => void;
   onExportGroupedReportXlsx?: (report: GroupedReportActionData) => void | Promise<void>;
+  /** Runtime-only report schedule operations. Builder never receives these callbacks. */
+  reportSchedulePageId?: string;
+  onListReportSchedules?: () => Promise<ReportSchedule[]>;
+  onCreateReportSchedule?: (input: CreateReportScheduleInput) => Promise<ReportSchedule>;
+  onListReportScheduleRuns?: (scheduleId: string) => Promise<ReportScheduleRun[]>;
+  onDisableReportSchedule?: (scheduleId: string) => Promise<void>;
+  onExportReportScheduleRun?: (report: GroupedReportOutputData) => void;
+  onPrintReportScheduleRun?: (report: GroupedReportOutputData) => void;
+  onExportReportScheduleRunXlsx?: (scheduleId: string, runId: number) => Promise<void>;
 }
 
 export interface GroupedReportOutputData {
   title: string;
   groupLabel: string;
+  seriesLabel?: string;
   aggregateLabel: string;
   groups: AggregateResult["groups"];
+  total?: number | string | null;
+  generatedAt?: string;
 }
 
 export interface GroupedReportActionData extends GroupedReportOutputData {
   entity: string;
   query: AggregateQuery;
+}
+
+export interface ReportSchedule {
+  id: string;
+  report_id: string;
+  page_id: string;
+  daily_time: string;
+  timezone: string;
+  next_run_at: string;
+  enabled: boolean;
+  created_at: string;
+}
+
+export interface ReportScheduleRun {
+  id: number;
+  schedule_id: string;
+  report_id: string;
+  scheduled_for: string;
+  status: "pending" | "running" | "completed" | "failed";
+  attempts: number;
+  result: Record<string, unknown> | null;
+  last_error: string | null;
+  created_at: string;
+  finished_at: string | null;
+}
+
+export interface CreateReportScheduleInput {
+  page_id: string;
+  report_id: string;
+  daily_time: string;
+  timezone: string;
 }
 
 function prop<T>(node: ViewNode, name: string, fallback: T): T {
@@ -2036,6 +2080,10 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
   const entity = prop(node, "entity", "");
   const valueFormat = metricFormatOptions(node);
   const groupBy = prop(node, "group_by", "");
+  const seriesField = prop<string | undefined>(node, "series_field", undefined);
+  const sortBy = prop<"group" | "value">(node, "sort_by", "group");
+  const sortDirection = prop<"asc" | "desc">(node, "sort_direction", "asc");
+  const showTotal = prop(node, "show_total", false);
   const aggregateKind = prop<Aggregate>(node, "aggregate", "count");
   const valueField = prop<string | undefined>(node, "value_field", undefined);
   const title = prop(node, "title", "Raport").trim();
@@ -2060,20 +2108,40 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
   const remote = useRuntimeAggregate(
     ctx,
     entity,
-    { aggregate: aggregateKind, valueField, groupBy, limit: 100, filters: effectiveFilters },
+    { aggregate: aggregateKind, valueField, groupBy, seriesField, sortBy, sortDirection, includeTotal: showTotal, limit: 100, filters: effectiveFilters },
     Boolean(groupBy),
   );
   const serverBacked = ctx.mode === "runtime" && Boolean(entity && groupBy && ctx.data.queryAggregate);
-  const localGroups = groupBy
-    ? groupAggregate(filterAnalyticsRecords(ctx.data.list(entity), effectiveFilters), groupBy, aggregateKind, valueField)
-      .sort((left, right) => left.key.localeCompare(right.key, "pl-PL"))
+  const filteredRecords = filterAnalyticsRecords(ctx.data.list(entity), effectiveFilters);
+  const localGroups: AggregateGroup[] = groupBy
+    ? seriesField
+      ? groupStackedAggregate(filteredRecords, groupBy, seriesField, aggregateKind, valueField)
+      : groupAggregate(filteredRecords, groupBy, aggregateKind, valueField)
     : [];
+  localGroups.sort((left, right) => {
+    if (sortBy === "value") {
+      const valueOrder = Number(left.value) - Number(right.value);
+      if (Number.isFinite(valueOrder) && valueOrder !== 0) {
+        return sortDirection === "desc" ? -valueOrder : valueOrder;
+      }
+    }
+    const groupOrder = left.key.localeCompare(right.key, "pl-PL");
+    if (groupOrder !== 0) {
+      return sortBy === "group" && sortDirection === "desc" ? -groupOrder : groupOrder;
+    }
+    return (left.series_key ?? "").localeCompare(right.series_key ?? "", "pl-PL");
+  });
   const groups = serverBacked
     ? remote?.status === "loaded" ? remote.result.groups : []
     : localGroups.slice(0, 100);
   const truncated = serverBacked
     ? remote?.status === "loaded" && remote.result.truncated
     : localGroups.length > 100;
+  const total = showTotal
+    ? serverBacked
+      ? remote?.status === "loaded" ? remote.result.total : undefined
+      : aggregate(filteredRecords, aggregateKind, valueField)
+    : undefined;
   const canExport = serverBacked && remote?.status === "loaded" && groups.length > 0 &&
     Boolean(
       (ctx.onExportGroupedReport || ctx.onPrintGroupedReport || ctx.onExportGroupedReportXlsx) &&
@@ -2082,13 +2150,15 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
   const reportOutput: GroupedReportOutputData = {
     title: title || "Raport grupowany",
     groupLabel: fieldLabel(ctx, entity, groupBy),
+    ...(seriesField ? { seriesLabel: fieldLabel(ctx, entity, seriesField) } : {}),
     aggregateLabel: REPORT_AGGREGATE_LABELS[aggregateKind],
     groups,
+    ...(showTotal ? { total } : {}),
   };
   const reportAction: GroupedReportActionData = {
     ...reportOutput,
     entity,
-    query: { aggregate: aggregateKind, valueField, groupBy, limit: 100, filters: effectiveFilters },
+    query: { aggregate: aggregateKind, valueField, groupBy, seriesField, sortBy, sortDirection, includeTotal: showTotal, limit: 100, filters: effectiveFilters },
   };
   let message = "";
   if (!entity) message = "Wskaż encję w ustawieniach raportu.";
@@ -2100,6 +2170,21 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
   return (
     <section className="bs-report" aria-label={title || "Raport grupowany"} aria-busy={serverBacked && remote?.status === "loading"}>
       {title && <h3>{title}</h3>}
+      {ctx.mode === "runtime" && ctx.reportSchedulePageId && ctx.onListReportSchedules &&
+        ctx.onCreateReportSchedule && ctx.onListReportScheduleRuns && ctx.onDisableReportSchedule && (
+          <ReportSchedulePanel
+            pageId={ctx.reportSchedulePageId}
+            reportId={node.id}
+            unsupportedFilters={Boolean(globalDateField || globalFilterId)}
+            onList={ctx.onListReportSchedules}
+            onCreate={ctx.onCreateReportSchedule}
+            onListRuns={ctx.onListReportScheduleRuns}
+            onDisable={ctx.onDisableReportSchedule}
+            onExportRun={ctx.onExportReportScheduleRun}
+            onPrintRun={ctx.onPrintReportScheduleRun}
+            onExportRunXlsx={ctx.onExportReportScheduleRunXlsx}
+          />
+        )}
       {message
         ? <p className={serverBacked && remote?.status === "error" ? "bs-error" : "bs-chart-empty"} role={serverBacked && remote?.status === "error" ? "alert" : "status"}>{message}</p>
         : <div className="bs-table-wrap">
@@ -2133,13 +2218,15 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
               <thead>
                 <tr>
                   <th scope="col">{fieldLabel(ctx, entity, groupBy)}</th>
+                {seriesField && <th scope="col">{fieldLabel(ctx, entity, seriesField)}</th>}
                   <th scope="col" className="bs-report-value-heading">{REPORT_AGGREGATE_LABELS[aggregateKind]}</th>
                 </tr>
               </thead>
               <tbody>
                 {groups.map((group) => (
-                  <tr key={group.key}>
+                  <tr key={`${group.key}:${group.series_key ?? ""}`}>
                     <th scope="row" className="bs-report-group" title={group.key}>{group.key}</th>
+                    {seriesField && <td className="bs-report-group" title={group.series_key ?? "—"}>{group.series_key ?? "—"}</td>}
                     <td className="bs-report-value">{formatMetricValue(group.value, {
                       ...valueFormat,
                       minimumFractionDigits: valueFormat.currency ? 2 : undefined,
@@ -2148,10 +2235,306 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
                   </tr>
                 ))}
               </tbody>
+              {showTotal && (
+                <tfoot>
+                  <tr className="bs-report-total">
+                    <th scope="row">Ogółem</th>
+                    {seriesField && <td />}
+                    <td className="bs-report-value">{formatMetricValue(total ?? null, {
+                      ...valueFormat,
+                      minimumFractionDigits: valueFormat.currency ? 2 : undefined,
+                      fixedFractionForNonInteger: false,
+                    })}</td>
+                  </tr>
+                </tfoot>
+              )}
             </table>
             <p className="bs-table-summary" role="status">{groups.length} {groups.length === 1 ? "grupa" : "grup"}</p>
             {truncated && <small role="status">Raport pokazuje pierwsze 100 grup. Zawęź filtry, aby zobaczyć mniej grup naraz.</small>}
           </div>}
+    </section>
+  );
+}
+
+function formatScheduleDate(value: string, timezone: string): string {
+  // SQLite may serialize DateTime(timezone=True) without its UTC offset. All
+  // timestamps in the schedule API are UTC, so interpret a naive value as UTC.
+  const timestamp = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value) ? value : `${value}Z`;
+  const date = new Date(timestamp);
+  if (!Number.isFinite(date.getTime())) return value;
+  try {
+    return new Intl.DateTimeFormat("pl-PL", {
+      dateStyle: "medium",
+      timeStyle: "short",
+      timeZone: timezone,
+    }).format(date);
+  } catch {
+    return date.toLocaleString("pl-PL");
+  }
+}
+
+function scheduleRunStatus(status: ReportScheduleRun["status"]): string {
+  switch (status) {
+    case "pending": return "Oczekuje";
+    case "running": return "W trakcie";
+    case "completed": return "Ukończone";
+    case "failed": return "Błąd";
+  }
+}
+
+function ReportSchedulePanel({
+  pageId,
+  reportId,
+  unsupportedFilters,
+  onList,
+  onCreate,
+  onListRuns,
+  onDisable,
+  onExportRun,
+  onPrintRun,
+  onExportRunXlsx,
+}: {
+  pageId: string;
+  reportId: string;
+  unsupportedFilters: boolean;
+  onList: () => Promise<ReportSchedule[]>;
+  onCreate: (input: CreateReportScheduleInput) => Promise<ReportSchedule>;
+  onListRuns: (scheduleId: string) => Promise<ReportScheduleRun[]>;
+  onDisable: (scheduleId: string) => Promise<void>;
+  onExportRun?: (report: GroupedReportOutputData) => void;
+  onPrintRun?: (report: GroupedReportOutputData) => void;
+  onExportRunXlsx?: (scheduleId: string, runId: number) => Promise<void>;
+}): ReactNode {
+  const [open, setOpen] = useState(false);
+  const [items, setItems] = useState<ReportSchedule[]>([]);
+  const [runsBySchedule, setRunsBySchedule] = useState<Record<string, ReportScheduleRun[]>>({});
+  const [expandedScheduleId, setExpandedScheduleId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [dailyTime, setDailyTime] = useState("09:00");
+  const [timezone, setTimezone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
+  const panelId = `report-schedules-${reportId}`;
+
+  const exportRunXlsx = async (scheduleId: string, runId: number) => {
+    if (!onExportRunXlsx) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await onExportRunXlsx(scheduleId, runId);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Nie udało się pobrać migawki XLSX.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const refresh = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const current = await onList();
+      setItems(current.filter((schedule) => schedule.page_id === pageId && schedule.report_id === reportId));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Nie udało się pobrać harmonogramów.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const togglePanel = () => {
+    if (open) {
+      setOpen(false);
+      return;
+    }
+    setOpen(true);
+    setMessage(null);
+    void refresh();
+  };
+
+  const create = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await onCreate({ page_id: pageId, report_id: reportId, daily_time: dailyTime, timezone: timezone.trim() });
+      setMessage("Harmonogram został dodany.");
+      await refresh();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Nie udało się utworzyć harmonogramu.");
+      setBusy(false);
+    }
+  };
+
+  const toggleHistory = async (scheduleId: string) => {
+    if (expandedScheduleId === scheduleId) {
+      setExpandedScheduleId(null);
+      return;
+    }
+    setExpandedScheduleId(scheduleId);
+    setBusy(true);
+    setError(null);
+    try {
+      const runs = await onListRuns(scheduleId);
+      setRunsBySchedule((current) => ({ ...current, [scheduleId]: runs }));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Nie udało się pobrać historii uruchomień.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const disable = async (scheduleId: string) => {
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await onDisable(scheduleId);
+      setMessage("Harmonogram został wyłączony. Historia uruchomień została zachowana.");
+      await refresh();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Nie udało się wyłączyć harmonogramu.");
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="bs-report-schedule-panel">
+      <button type="button" aria-expanded={open} aria-controls={panelId} onClick={togglePanel}>
+        {open ? "Ukryj harmonogramy" : "Zarządzaj harmonogramami"}
+      </button>
+      {open && (
+        <div id={panelId} className="bs-report-schedule-content">
+          <h4>Harmonogram raportu</h4>
+          {unsupportedFilters ? (
+            <p className="bs-report-schedule-note" role="status">Raport korzysta z filtra strony. Usuń powiązanie z filtrem globalnym, aby zaplanować jego wykonanie.</p>
+          ) : (
+            <form className="bs-report-schedule-form" onSubmit={(event) => void create(event)}>
+              <label>
+                <span>Codziennie o</span>
+                <input type="time" required value={dailyTime} onChange={(event) => setDailyTime(event.target.value)} />
+              </label>
+              <label>
+                <span>Strefa czasowa (IANA)</span>
+                <input type="text" required maxLength={64} value={timezone} onChange={(event) => setTimezone(event.target.value)} placeholder="Europe/Warsaw" />
+              </label>
+              <button type="submit" disabled={busy || !dailyTime || !timezone.trim()}>Dodaj harmonogram</button>
+            </form>
+          )}
+          {message && <p className="bs-report-schedule-note" role="status">{message}</p>}
+          {error && <p className="bs-error" role="alert">{error}</p>}
+          {busy && <p role="status">Trwa pobieranie lub zapisywanie…</p>}
+          {!busy && !error && items.length === 0 && <p className="bs-report-schedule-note" role="status">Brak harmonogramów dla tego raportu.</p>}
+          {items.length > 0 && (
+            <ul className="bs-report-schedule-list">
+              {items.map((schedule) => (
+                <li key={schedule.id}>
+                  <div className="bs-report-schedule-summary">
+                    <span>
+                      <strong>{schedule.enabled ? "Aktywny" : "Wyłączony"}</strong>
+                      {` · codziennie ${schedule.daily_time} (${schedule.timezone})`}
+                      {schedule.enabled && <small> Następne wykonanie: {formatScheduleDate(schedule.next_run_at, schedule.timezone)}</small>}
+                    </span>
+                    <div className="bs-report-schedule-actions">
+                      <button type="button" aria-expanded={expandedScheduleId === schedule.id} onClick={() => void toggleHistory(schedule.id)} disabled={busy}>
+                        {expandedScheduleId === schedule.id ? "Ukryj historię" : "Historia"}
+                      </button>
+                      {schedule.enabled && <button type="button" onClick={() => void disable(schedule.id)} disabled={busy}>Wyłącz</button>}
+                    </div>
+                  </div>
+                  {expandedScheduleId === schedule.id && (
+                    <ol className="bs-report-run-list">
+                      {(runsBySchedule[schedule.id] ?? []).length === 0 && !busy
+                        ? <li className="bs-report-schedule-note">Brak wykonań.</li>
+                        : (runsBySchedule[schedule.id] ?? []).map((run) => {
+                            const snapshot = run.status === "completed"
+                              ? normalizeReportScheduleSnapshot(run.result)
+                              : null;
+                            const generatedAt = typeof run.result?.generated_at === "string"
+                              ? run.result.generated_at
+                              : null;
+                            const truncated = run.result?.truncated === true;
+                            return (
+                              <li key={run.id}>
+                                <div><strong>{scheduleRunStatus(run.status)}</strong><span> · {formatScheduleDate(run.scheduled_for, schedule.timezone)}</span></div>
+                                <small>Próby: {run.attempts}</small>
+                                {generatedAt && <small>Zapisano: {formatScheduleDate(generatedAt, schedule.timezone)}</small>}
+                                {snapshot && (
+                                  <>
+                                    <div className="bs-table-wrap">
+                                      <table className="bs-table bs-report-table">
+                                        <caption className="bs-report-caption">Zapisana migawka: {snapshot.title}</caption>
+                                        <thead>
+                                          <tr>
+                                            <th scope="col">{snapshot.groupLabel}</th>
+                                            {snapshot.seriesLabel && <th scope="col">{snapshot.seriesLabel}</th>}
+                                            <th scope="col" className="bs-report-value-heading">{snapshot.aggregateLabel}</th>
+                                          </tr>
+                                        </thead>
+                                        <tbody>
+                                          {snapshot.groups.length === 0
+                                            ? <tr><td colSpan={snapshot.seriesLabel ? 3 : 2}>Migawka nie zawiera grup.</td></tr>
+                                            : snapshot.groups.map((group, index) => (
+                                                <tr key={`${group.key}-${group.series_key ?? ""}-${index}`}>
+                                                  <th scope="row">{group.key}</th>
+                                                  {snapshot.seriesLabel && <td>{group.series_key ?? "—"}</td>}
+                                                  <td className="bs-report-value">{group.value}</td>
+                                                </tr>
+                                              ))}
+                                        </tbody>
+                                        {snapshot.total !== undefined && (
+                                          <tfoot>
+                                            <tr className="bs-report-total">
+                                              <th scope="row">Ogółem</th>
+                                              {snapshot.seriesLabel && <td />}
+                                              <td className="bs-report-value">{snapshot.total ?? "—"}</td>
+                                            </tr>
+                                          </tfoot>
+                                        )}
+                                      </table>
+                                    </div>
+                                    {truncated && <small role="status">Migawka zawiera pierwsze 100 grup.</small>}
+                                    {(onExportRun || onPrintRun || onExportRunXlsx) && (
+                                      <div className="bs-report-actions">
+                                        {onExportRun && <button type="button" onClick={() => onExportRun(snapshot)}>Pobierz migawkę CSV</button>}
+                                        {onPrintRun && (
+                                          <button
+                                            type="button"
+                                            aria-label={`Drukuj migawkę ${snapshot.title} lub zapisz ją jako PDF`}
+                                            onClick={() => onPrintRun(snapshot)}
+                                          >
+                                            Drukuj / Zapisz jako PDF
+                                          </button>
+                                        )}
+                                        {onExportRunXlsx && (
+                                          <button
+                                            type="button"
+                                            disabled={busy}
+                                            onClick={() => void exportRunXlsx(schedule.id, run.id)}
+                                          >
+                                            Pobierz migawkę XLSX
+                                          </button>
+                                        )}
+                                      </div>
+                                    )}
+                                  </>
+                                )}
+                                {run.result && !snapshot && run.status === "completed" && (
+                                  <small className="bs-error">Zapisana migawka ma nieprawidłowy format i nie może zostać wyświetlona, wyeksportowana ani wydrukowana.</small>
+                                )}
+                                {run.last_error && <small className="bs-error">{run.last_error}</small>}
+                              </li>
+                            );
+                          })}
+                    </ol>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
     </section>
   );
 }

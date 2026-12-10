@@ -276,6 +276,92 @@ describe("layout rendered from Blueprint", () => {
     expect(html).not.toContain("Drukuj / Zapisz jako PDF");
   });
 
+  it("shows report schedule controls only in Runtime", () => {
+    const root: ViewNode = {
+      id: "daily-report",
+      type: "report",
+      props: { entity: "orders", group_by: "status", title: "Zamówienia" },
+      children: [],
+    };
+    const callbacks = {
+      reportSchedulePageId: "dashboard",
+      onListReportSchedules: async () => [],
+      onCreateReportSchedule: async () => ({
+        id: "schedule-1", report_id: "daily-report", page_id: "dashboard", daily_time: "09:00",
+        timezone: "Europe/Warsaw", next_run_at: "2026-12-11T08:00:00+00:00", enabled: true,
+        created_at: "2026-12-10T12:00:00+00:00",
+      }),
+      onListReportScheduleRuns: async () => [],
+      onDisableReportSchedule: async () => undefined,
+    };
+    const runtimeHtml = renderToStaticMarkup(
+      <RenderView root={root} ctx={{ data: new SampleDataSource([]), entities: [], mode: "runtime", ...callbacks }} />,
+    );
+    const builderHtml = renderToStaticMarkup(
+      <RenderView root={root} ctx={{ data: new SampleDataSource([]), entities: [], mode: "builder", ...callbacks }} />,
+    );
+
+    expect(runtimeHtml).toContain("Zarządzaj harmonogramami");
+    expect(runtimeHtml).toContain('aria-expanded="false"');
+    expect(builderHtml).not.toContain("Zarządzaj harmonogramami");
+  });
+
+  it("renders grouped reports by a primary and secondary field", () => {
+    const entity: Entity = {
+      name: "orders",
+      label: "Zamówienia",
+      fields: [
+        { name: "department", label: "Dział", type: "text" },
+        { name: "status", label: "Status", type: "enum", options: ["open", "closed"] },
+        { name: "amount", label: "Wartość", type: "decimal" },
+      ],
+    };
+    const root: ViewNode = {
+      id: "orders-report-multigroup",
+      type: "report",
+      props: {
+        title: "Wartość według działu i statusu",
+        entity: "orders",
+        group_by: "department",
+        series_field: "status",
+        value_field: "amount",
+        aggregate: "sum",
+        sort_by: "value",
+        sort_direction: "desc",
+        show_total: true,
+      },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{
+          data: { list: () => [
+            { id: 1, department: "Serwis", status: "Nowe", amount: 120 },
+            { id: 2, department: "Serwis", status: "W toku", amount: 35 },
+            { id: 3, department: "Sprzedaż", status: "Nowe", amount: 80 },
+          ] },
+          entities: [entity],
+          mode: "builder",
+        }}
+      />,
+    );
+
+    expect(html).toContain("Dział");
+    expect(html).toContain("Status");
+    expect(html).toContain('<th scope="row" class="bs-report-group" title="Serwis">Serwis</th><td class="bs-report-group" title="Nowe">Nowe</td>');
+    expect(html).toContain('<th scope="row" class="bs-report-group" title="Serwis">Serwis</th><td class="bs-report-group" title="W toku">W toku</td>');
+    expect(html).toContain("120");
+    expect(html).toContain("35");
+    expect(html).toContain('<tr class="bs-report-total"><th scope="row">Ogółem</th><td></td><td class="bs-report-value">235</td></tr>');
+    expect(html.indexOf('title="Serwis">Serwis</th><td class="bs-report-group" title="Nowe">Nowe')).toBeLessThan(
+      html.indexOf('title="Sprzedaż">Sprzedaż</th><td class="bs-report-group" title="Nowe">Nowe'),
+    );
+    expect(html.indexOf('title="Sprzedaż">Sprzedaż</th><td class="bs-report-group" title="Nowe">Nowe')).toBeLessThan(
+      html.indexOf('title="Serwis">Serwis</th><td class="bs-report-group" title="W toku">W toku'),
+    );
+  });
+
   it("renders line charts as an SVG plot with axes, points, and category labels", () => {
     const root: ViewNode = {
       id: "monthly-chart",

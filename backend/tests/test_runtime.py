@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import os
@@ -11,7 +12,7 @@ from decimal import Decimal
 import pytest
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
-from sqlalchemy import MetaData, Table, create_engine, event, inspect, select
+from sqlalchemy import MetaData, Table, create_engine, event, inspect, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.pool import StaticPool
 
@@ -37,6 +38,7 @@ from runtime.api import RuntimeConfig, prepare_runtime
 from runtime.modules import active_runtime_blueprint
 from runtime.permissions import RuntimePrincipal
 from runtime.records import RecordStore, RecordValidationError
+from runtime.report_schedules import ReportScheduleManager
 from runtime.schema import (
     MIGRATION_TABLE,
     RECORD_AUDIT_TABLE,
@@ -786,13 +788,64 @@ def test_runtime_analytics_aggregates_all_rows_and_caps_groups(blueprint, engine
 
     grouped = client.get(
         "/api/runtime/analytics/task",
-        params={"aggregate": "sum", "value_field": "amount", "group_by": "status"},
+        params={
+            "aggregate": "sum",
+            "value_field": "amount",
+            "group_by": "status",
+            "include_total": "true",
+        },
     )
     assert grouped.status_code == 200
     assert {item["key"]: item["value"] for item in grouped.json()["groups"]} == {
         "done": "4.0000",
         "open": "30.5000",
     }
+    assert grouped.json()["total"] == "34.5000"
+    value_sorted = client.get(
+        "/api/runtime/analytics/task",
+        params={
+            "aggregate": "sum",
+            "value_field": "amount",
+            "group_by": "status",
+            "sort_by": "value",
+            "sort_direction": "desc",
+            "limit": 1,
+            "include_total": "true",
+        },
+    )
+    assert value_sorted.status_code == 200
+    assert value_sorted.json()["sort_by"] == "value"
+    assert value_sorted.json()["sort_direction"] == "desc"
+    assert [(item["key"], item["value"]) for item in value_sorted.json()["groups"]] == [
+        ("open", "30.5000")
+    ]
+    assert value_sorted.json()["truncated"] is True
+    assert value_sorted.json()["total"] == "34.5000"
+    average_with_limit = client.get(
+        "/api/runtime/analytics/task",
+        params={
+            "aggregate": "avg",
+            "value_field": "amount",
+            "group_by": "status",
+            "limit": 1,
+            "include_total": "true",
+        },
+    )
+    assert average_with_limit.status_code == 200
+    assert average_with_limit.json()["truncated"] is True
+    # The grand average is weighted over the three records, not the two group averages.
+    assert Decimal(average_with_limit.json()["total"]) == Decimal("11.5")
+    group_descending = client.get(
+        "/api/runtime/analytics/task",
+        params={"group_by": "status", "sort_direction": "desc"},
+    )
+    assert [item["key"] for item in group_descending.json()["groups"]] == ["open", "done"]
+    assert client.get(
+        "/api/runtime/analytics/task", params={"group_by": "status", "sort_by": "sql"}
+    ).status_code == 422
+    assert client.get(
+        "/api/runtime/analytics/task", params={"group_by": "status", "sort_direction": "sideways"}
+    ).status_code == 422
     stacked = client.get(
         "/api/runtime/analytics/task",
         params={
@@ -1001,7 +1054,10 @@ def test_runtime_analytics_xlsx_export_keeps_read_scope_filters_and_text_safe(bl
             ("aggregate", "sum"),
             ("value_field", "amount"),
             ("group_by", "title"),
-            ("filter", json.dumps({"field": "status", "operator": "equals", "value": "open"})),
+            ("series_field", "status"),
+            ("sort_by", "value"),
+            ("sort_direction", "asc"),
+            ("include_total", "true"),
         ],
     )
 
@@ -1014,13 +1070,21 @@ def test_runtime_analytics_xlsx_export_keeps_read_scope_filters_and_text_safe(bl
     workbook = load_workbook(io.BytesIO(response.content), read_only=True, data_only=False)
     try:
         sheet = workbook["Raport"]
-        assert [cell.value for cell in next(sheet.iter_rows())] == ["Tytuł", "Suma"]
+        assert [cell.value for cell in next(sheet.iter_rows())] == ["Tytuł", "Status", "Suma"]
         rows = list(sheet.iter_rows(min_row=2))
-        assert len(rows) == 1
-        assert rows[0][0].value == formula_like_title
-        assert rows[0][0].data_type == "s"
-        assert rows[0][1].value == "12.5000"
-        assert rows[0][1].data_type == "s"
+        assert len(rows) == 3
+        assert rows[0][0].value == "Zamknięte"
+        assert rows[0][1].value == "done"
+        assert rows[0][2].value == "3.0000"
+        assert rows[0][2].data_type == "s"
+        assert rows[1][0].value == formula_like_title
+        assert rows[1][0].data_type == "s"
+        assert rows[1][1].value == "open"
+        assert rows[1][1].data_type == "s"
+        assert rows[1][2].value == "12.5000"
+        assert rows[1][2].data_type == "s"
+        assert [cell.value for cell in rows[2]] == ["Ogółem", None, "15.5000"]
+        assert rows[2][2].data_type == "s"
     finally:
         workbook.close()
 
@@ -3057,3 +3121,293 @@ def test_workflow_update_cannot_link_unreadable_relation_target(blueprint, engin
     assert result[0]["status"] == "failed"
     assert "nie istnieje lub jest niedostępny" in result[0]["error"]
     assert store.get("task", task["id"], owner, Scope.OWN)["customer_id"] == own_customer["id"]
+
+
+def test_daily_report_schedule_stores_permission_scoped_snapshot(blueprint, engine, monkeypatch):
+    from datetime import datetime, timedelta
+
+    async def idle_scheduler(*_args, **_kwargs):
+        await asyncio.Event().wait()
+
+    # This route test shares a StaticPool SQLite connection across TestClient threads.
+    # Keep the application poller idle; durable schedule execution is tested below.
+    monkeypatch.setattr("studio.app._workflow_scheduler_loop", idle_scheduler)
+
+    scheduled_blueprint = blueprint.model_copy(deep=True)
+    customer_entity = scheduled_blueprint.entity("customer")
+    assert customer_entity is not None
+    customer_entity.fields.append(EntityField(name="amount", label="Kwota", type=FieldType.DECIMAL))
+    owner_role = next(role for role in scheduled_blueprint.roles if role.name == "owner")
+    owner_role.pages = ["dashboard"]
+    owner_role.permissions.append(
+        Permission(
+            entity="customer",
+            actions=[Action.READ, Action.CREATE],
+            scope=Scope.OWN,
+        )
+    )
+    scheduled_blueprint.pages = [
+        Page(
+            id="dashboard",
+            title="Raporty",
+            path="/",
+            root=ViewNode(
+                id="root",
+                type="container",
+                children=[
+                    ViewNode(
+                        id="customer-report",
+                        type="report",
+                        props={
+                            "title": "Klienci",
+                            "entity": "customer",
+                            "group_by": "name",
+                            "value_field": "amount",
+                            "aggregate": "sum",
+                            "show_total": True,
+                        },
+                    )
+                ],
+            ),
+        )
+    ]
+    apply_schema(engine, scheduled_blueprint)
+    store = RecordStore(scheduled_blueprint, engine)
+    owner = RuntimePrincipal(role="owner", user_id="u-1")
+    other_owner = RuntimePrincipal(role="owner", user_id="u-2")
+    formula_like_name = '=HYPERLINK("https://example.invalid","link")'
+    store.create("customer", {"name": formula_like_name, "amount": "12.5000"}, owner)
+    store.create("customer", {"name": "Klient innej osoby", "amount": "90.0000"}, other_owner)
+    active = {"principal": owner}
+    config = RuntimeConfig(
+        blueprint=scheduled_blueprint,
+        engine=engine,
+        principal_dependency=lambda: active["principal"],
+        migrate_on_startup=False,
+    )
+
+    with TestClient(create_app(config, serve_builder_ui=False)) as client:
+        created = client.post(
+            "/api/runtime/reports/schedules",
+            json={
+                "report_id": "customer-report",
+                "page_id": "dashboard",
+                "daily_time": "09:00",
+                "timezone": "Europe/Warsaw",
+            },
+        )
+        assert created.status_code == 201
+        schedule = created.json()
+        assert schedule["report_id"] == "customer-report"
+        assert schedule["enabled"] is True
+        assert len(client.get("/api/runtime/reports/schedules").json()) == 1
+
+        active["principal"] = other_owner
+        assert client.get(
+            f"/api/runtime/reports/schedules/{schedule['id']}/runs"
+        ).status_code == 404
+        assert client.get(
+            f"/api/runtime/reports/schedules/{schedule['id']}/runs/999999/export"
+        ).status_code == 404
+
+    manager = ReportScheduleManager(scheduled_blueprint, engine)
+    due = datetime.fromisoformat(schedule["next_run_at"]) + timedelta(seconds=1)
+    enqueued = manager.enqueue_due(now=due)
+    assert len(enqueued) == 1, (
+        f"due={due!r}, schedule={manager.get(schedule['id'])!r}, "
+        f"history={manager.history(schedule['id'])!r}"
+    )
+    assert manager.enqueue_due(now=due) == []
+    assert manager.run_next(now=due + timedelta(seconds=1)) == {
+        "run_id": enqueued[0],
+        "status": "completed",
+    }
+    history = manager.history(schedule["id"])
+    assert len(history) == 1
+    assert history[0]["status"] == "completed"
+    assert history[0]["result"]["groups"] == [{"key": formula_like_name, "value": "12.5000"}]
+    assert history[0]["result"]["total"] == "12.5000"
+    assert history[0]["result"]["group_label"] == "Nazwa"
+    assert history[0]["result"]["series_label"] is None
+    assert history[0]["result"]["aggregate_label"] == "Suma"
+
+    # Export must use only the completed snapshot, even after the underlying data changes.
+    store.create("customer", {"name": "Dodany po migawce", "amount": "90.0000"}, owner)
+    active["principal"] = owner
+    with TestClient(create_app(config, serve_builder_ui=False)) as client:
+        response = client.get(
+            f"/api/runtime/reports/schedules/{schedule['id']}/runs/{enqueued[0]}/export"
+        )
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
+        assert response.headers["cache-control"] == "no-store"
+        assert client.get(
+            f"/api/runtime/reports/schedules/{schedule['id']}/runs/999999/export"
+        ).status_code == 404
+
+    workbook = load_workbook(io.BytesIO(response.content), read_only=False, data_only=False)
+    sheet = workbook.active
+    assert sheet["A1"].value == "Klienci"
+    assert sheet["A2"].value == "Wygenerowano"
+    assert sheet["B2"].value == history[0]["result"]["generated_at"]
+    assert sheet["A3"].value == "Nazwa"
+    assert sheet["B3"].value == "Suma"
+    assert sheet["A4"].value == formula_like_name
+    assert sheet["A4"].data_type == "s"
+    assert sheet["B4"].value == "12.5000"
+    assert sheet["B4"].data_type == "s"
+    assert sheet["A5"].value == "Ogółem"
+    assert sheet["B5"].value == "12.5000"
+    assert sheet["B5"].data_type == "s"
+    assert sheet.max_row == 5
+    workbook.close()
+
+    with engine.begin() as connection:
+        connection.execute(
+            text("UPDATE business_studio_report_runs SET result = :result WHERE id = :run_id"),
+            {"result": json.dumps({"groups": ["malformed"]}), "run_id": enqueued[0]},
+        )
+    with TestClient(create_app(config, serve_builder_ui=False)) as client:
+        assert client.get(
+            f"/api/runtime/reports/schedules/{schedule['id']}/runs/{enqueued[0]}/export"
+        ).status_code == 409
+
+    with engine.begin() as connection:
+        connection.execute(
+            text("UPDATE business_studio_report_runs SET result = :result WHERE id = :run_id"),
+            {"result": "{invalid json", "run_id": enqueued[0]},
+        )
+    with TestClient(create_app(config, serve_builder_ui=False)) as client:
+        assert client.get(
+            f"/api/runtime/reports/schedules/{schedule['id']}/runs/{enqueued[0]}/export"
+        ).status_code == 409
+
+
+def test_daily_report_schedule_requires_read_access_and_stable_owner_identity(
+    blueprint, engine
+):
+    scheduled_blueprint = blueprint.model_copy(deep=True)
+    owner_role = next(role for role in scheduled_blueprint.roles if role.name == "owner")
+    owner_role.pages = ["dashboard"]
+    scheduled_blueprint.pages = [
+        Page(
+            id="dashboard",
+            title="Raporty",
+            path="/",
+            root=ViewNode(
+                id="root",
+                type="container",
+                children=[
+                    ViewNode(
+                        id="customer-report",
+                        type="report",
+                        props={"entity": "customer", "group_by": "name"},
+                    )
+                ],
+            ),
+        )
+    ]
+    apply_schema(engine, scheduled_blueprint)
+    active = {"principal": RuntimePrincipal(role="owner", user_id="u-1")}
+    config = RuntimeConfig(
+        blueprint=scheduled_blueprint,
+        engine=engine,
+        principal_dependency=lambda: active["principal"],
+        migrate_on_startup=False,
+    )
+    payload = {
+        "report_id": "customer-report",
+        "page_id": "dashboard",
+        "daily_time": "09:00",
+        "timezone": "UTC",
+    }
+    with TestClient(create_app(config, serve_builder_ui=False)) as client:
+        assert client.post("/api/runtime/reports/schedules", json=payload).status_code == 403
+        active["principal"] = RuntimePrincipal(role="owner", user_id=None)
+        assert client.post("/api/runtime/reports/schedules", json=payload).status_code == 403
+
+    active["principal"] = RuntimePrincipal(role="owner", user_id="u-1")
+    owner_role.permissions.append(
+        Permission(entity="customer", actions=[Action.READ], scope=Scope.OWN)
+    )
+    report = scheduled_blueprint.pages[0].root.children[0]
+    scheduled_blueprint.entity("customer").fields.append(
+        EntityField(name="created_on", label="Utworzono", type=FieldType.DATE)
+    )
+    scheduled_blueprint.pages[0].root.children.append(
+        ViewNode(id="report-date-filter", type="date_filter")
+    )
+    report.props["global_date_field"] = "created_on"
+    with TestClient(create_app(config, serve_builder_ui=False)) as client:
+        assert client.post(
+            "/api/runtime/reports/schedules",
+            json={**payload, "timezone": "Not/A-Timezone"},
+        ).status_code == 422
+        assert client.post("/api/runtime/reports/schedules", json=payload).status_code == 422
+
+
+def test_scheduled_report_fails_closed_when_its_blueprint_query_changes(blueprint, engine):
+    from datetime import UTC, datetime, timedelta
+
+    scheduled_blueprint = blueprint.model_copy(deep=True)
+    scheduled_blueprint.pages = [
+        Page(
+            id="dashboard",
+            title="Raporty",
+            path="/",
+            root=ViewNode(
+                id="root",
+                type="container",
+                children=[
+                    ViewNode(
+                        id="customer-report",
+                        type="report",
+                        props={
+                            "title": "Klienci",
+                            "entity": "customer",
+                            "group_by": "name",
+                            "aggregate": "count",
+                        },
+                    )
+                ],
+            ),
+        )
+    ]
+    apply_schema(engine, scheduled_blueprint)
+    manager = ReportScheduleManager(scheduled_blueprint, engine)
+    principal = RuntimePrincipal(role="admin", user_id="u-admin")
+    report_config = {
+        "title": "Klienci",
+        "entity": "customer",
+        "group_by": "name",
+        "aggregate": "count",
+    }
+    created_at = datetime(2026, 1, 1, 8, tzinfo=UTC)
+    schedule = manager.create(
+        report_id="customer-report",
+        page_id="dashboard",
+        report_config=report_config,
+        principal=principal,
+        daily_time="09:00",
+        timezone="UTC",
+        now=created_at,
+    )
+    due = schedule["next_run_at"] + timedelta(seconds=1)
+    enqueued = manager.enqueue_due(now=due)
+    assert len(enqueued) == 1, (
+        f"due={due!r}, schedule={manager.get(schedule['id'])!r}, "
+        f"history={manager.history(schedule['id'])!r}"
+    )
+
+    updated = scheduled_blueprint.model_copy(deep=True)
+    updated.pages[0].root.children[0].props["group_by"] = "email"
+    manager.blueprint = updated
+    manager.store = RecordStore(updated, engine)
+    result = manager.run_next(now=due + timedelta(seconds=1))
+
+    assert result is not None and result["status"] == "failed"
+    history = manager.history(schedule["id"])
+    assert history[0]["result"] is None
+    assert "Konfiguracja raportu zmieniła się" in history[0]["last_error"]

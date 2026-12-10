@@ -190,6 +190,27 @@
           "group": "Dane",
           "field_types": ["text", "integer", "boolean", "date", "email", "phone", "enum"]
         },
+        "series_field": {
+          "type": "field",
+          "label": "Dodatkowo grupuj po",
+          "group": "Dane",
+          "field_types": ["text", "integer", "boolean", "date", "email", "phone", "enum"]
+        },
+        "sort_by": {
+          "type": "enum",
+          "label": "Sortuj według",
+          "group": "Dane",
+          "default": "group",
+          "options": ["group", "value"]
+        },
+        "sort_direction": {
+          "type": "enum",
+          "label": "Kierunek sortowania",
+          "group": "Dane",
+          "default": "asc",
+          "options": ["asc", "desc"]
+        },
+        "show_total": { "type": "boolean", "label": "Pokaż wiersz podsumowania", "group": "Dane", "default": false },
         "aggregate": {
           "type": "enum",
           "label": "Agregacja",

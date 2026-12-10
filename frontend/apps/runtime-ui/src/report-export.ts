@@ -16,11 +16,23 @@ function csvCell(value: string | number, allowNumeric: boolean): string {
 }
 
 export function buildGroupedReportCsv(report: GroupedReportCsv): string {
-  const header = [csvCell(report.groupLabel, false), csvCell(report.aggregateLabel, false)].join(",");
+  const header = [
+    csvCell(report.groupLabel, false),
+    ...(report.seriesLabel ? [csvCell(report.seriesLabel, false)] : []),
+    csvCell(report.aggregateLabel, false),
+  ].join(",");
   const rows = report.groups.map((group) => [
     csvCell(group.key, false),
+    ...(report.seriesLabel ? [csvCell(group.series_key ?? "—", false)] : []),
     csvCell(group.value, true),
   ].join(","));
+  if (report.total !== undefined) {
+    rows.push([
+      csvCell("Ogółem", false),
+      ...(report.seriesLabel ? [csvCell("", false)] : []),
+      csvCell(report.total ?? "—", true),
+    ].join(","));
+  }
   return `\uFEFF${[header, ...rows].join("\r\n")}\r\n`;
 }
 
@@ -46,8 +58,16 @@ function htmlText(value: string | number): string {
 
 export function buildGroupedReportPrintHtml(report: GroupedReportCsv): string {
   const rows = report.groups.map((group) =>
-    `<tr><th scope="row">${htmlText(group.key)}</th><td>${htmlText(group.value)}</td></tr>`,
+    `<tr><th scope="row">${htmlText(group.key)}</th>${report.seriesLabel ? `<td>${htmlText(group.series_key ?? "—")}</td>` : ""}<td>${htmlText(group.value)}</td></tr>`,
   ).join("");
+  const totalRow = report.total === undefined
+    ? ""
+    : `<tr class="report-total"><th scope="row">Ogółem</th>${report.seriesLabel ? "<td></td>" : ""}<td>${htmlText(report.total ?? "—")}</td></tr>`;
+  const seriesSummary = report.seriesLabel ? ` · ${htmlText(report.seriesLabel)}` : "";
+  const seriesHeader = report.seriesLabel ? `<th scope="col">${htmlText(report.seriesLabel)}</th>` : "";
+  const generatedAt = report.generatedAt
+    ? `<p>Wygenerowano: ${htmlText(report.generatedAt)}</p>`
+    : "";
   return `<!doctype html>
 <html lang="pl">
 <head>
@@ -65,6 +85,7 @@ export function buildGroupedReportPrintHtml(report: GroupedReportCsv): string {
     th, td { padding: 9px 10px; text-align: left; border-bottom: 1px solid #cbd5e1; }
     thead { background: #f1f5f9; }
     tbody td { text-align: right; font-variant-numeric: tabular-nums; }
+    tfoot, .report-total { font-weight: 700; }
     @page { margin: 15mm; }
     @media print { body { margin: 0; } button { display: none; } tr { break-inside: avoid; } }
   </style>
@@ -72,11 +93,13 @@ export function buildGroupedReportPrintHtml(report: GroupedReportCsv): string {
 <body>
   <main>
     <h1>${htmlText(report.title)}</h1>
-    <p>${htmlText(report.groupLabel)} · ${htmlText(report.aggregateLabel)}</p>
+    ${generatedAt}
+    <p>${htmlText(report.groupLabel)}${seriesSummary} · ${htmlText(report.aggregateLabel)}</p>
     <button id="print-action" type="button">Drukuj / Zapisz jako PDF</button>
     <table>
-      <thead><tr><th scope="col">${htmlText(report.groupLabel)}</th><th scope="col">${htmlText(report.aggregateLabel)}</th></tr></thead>
+      <thead><tr><th scope="col">${htmlText(report.groupLabel)}</th>${seriesHeader}<th scope="col">${htmlText(report.aggregateLabel)}</th></tr></thead>
       <tbody>${rows}</tbody>
+      ${totalRow ? `<tfoot>${totalRow}</tfoot>` : ""}
     </table>
   </main>
 </body>

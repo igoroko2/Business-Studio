@@ -520,6 +520,22 @@ def test_grouped_report_is_valid_and_numeric_aggregates_require_numeric_values(d
     doc["pages"][0]["root"]["children"].append(report)
     assert messages(doc) == []
 
+    report["props"]["sort_by"] = "value"
+    report["props"]["sort_direction"] = "desc"
+    assert messages(doc) == []
+    report["props"]["sort_by"] = "raw_sql"
+    assert any("poza dozwolonymi" in message for message in messages(doc))
+    report["props"].pop("sort_by")
+    report["props"].pop("sort_direction")
+    assert messages(doc) == []
+
+    report["props"]["series_field"] = "wazna_do"
+    assert messages(doc) == []
+    report["props"]["series_field"] = "stan"
+    assert any("musi różnić się od głównego" in message for message in messages(doc))
+    report["props"].pop("series_field")
+    assert messages(doc) == []
+
     report["props"].pop("value_field")
     assert any("wymaga pola wartości" in message for message in messages(doc))
 

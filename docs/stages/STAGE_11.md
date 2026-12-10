@@ -209,4 +209,92 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Builderowy podgląd używa przykładowych rekordów, a Builder i Runtime renderują ten sam wykres: segmenty kolorystyczne, legendę i tekstową listę dostępnych wartości dla technologii asystujących. Ujemne sumy pokazują wyjaśniający stan pusty.
 - Walidacja odrzuca brak pola serii, powtórzenie pola kategorii, niedozwolone typy pól, nieobsługiwane agregacje i pola nieudostępnione przez wynik workflow.
 - Weryfikacja lokalna: Vitest **320 passed** (41 plików); backendowe testy Blueprint i Runtime **224 passed**; Ruff, TypeScript czterech projektów, produkcyjne buildy Buildera i Runtime UI oraz `git diff --check` zaliczone. Worktree korzystał z lokalnych zależności Vite/Vitest (`5.4.11`/`2.1.8`), innych niż wersje lockfile; CI rozstrzyga wynik na zależnościach repozytorium.
-- [PR #98](https://github.com/igoroko2/Business-Studio/pull/98) jest otwarty do przeglądu na `main`; implementacyjny commit `def113c` przeszedł GitHub Actions **5/5**, w tym PostgreSQL integration. Nie wykonano wizualnego odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.
+- [PR #98](https://github.com/igoroko2/Business-Studio/pull/98) został scalony do `main`; implementacyjny commit `def113c` przeszedł GitHub Actions **5/5**, w tym PostgreSQL integration. Nie wykonano wizualnego odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.
+
+## 11.5b — drugie pole grupowania raportu
+
+- Raport może grupować według pola głównego i opcjonalnego pola dodatkowego. Builder pokazuje drugi wybór dopiero po ustawieniu głównego pola i wyklucza powtórzenie tego samego pola.
+- Builderowy podgląd i Runtime używają tych samych agregatów. Tabela, CSV, druk/PDF i XLSX wyświetlają etykiety obu wymiarów; XLSX zachowuje wartości grup jako bezpieczny tekst.
+- Walidator Blueprint odrzuca zduplikowane wymiary. Runtime nadal wykonuje ograniczone zapytanie serwerowe z filtrowaniem, uprawnieniami `READ`/`own` i limitem 100 kombinacji; eksport XLSX używa tej samej autoryzacji i filtrów.
+- Lokalna weryfikacja po zmianie: Vitest **322 passed** w 41 plikach; backendowe testy Blueprint/Runtime **224 passed**; TypeScript dla komponentów, renderera, Buildera i Runtime UI; produkcyjne buildy Buildera i Runtime UI; Ruff oraz `git diff --check` zaliczone. Lokalne testy korzystają z Vite/Vitest `5.4.11`/`2.1.8`, inne niż wersje lockfile; GitHub CI weryfikuje lockfile.
+- Nie wykonano ręcznego odbioru interfejsu w przeglądarce ani testu na fizycznym Raspberry Pi. Etap 11 pozostaje w toku.
+
+## 11.5c — sortowanie raportu grupowanego
+
+- Blueprint v1 pozwala wybrać porządek według etykiety grupy albo wartości agregatu i kierunek rosnący lub malejący. Inspector pokazuje te ustawienia w sekcji danych raportu.
+- Runtime wykonuje sortowanie w bazie przed zastosowaniem limitu kombinacji. Sortowanie po wartości używa wyniku agregacji; remisy mają deterministyczny porządek po wymiarach grup. Brakujące wartości agregacji trafiają na koniec przy sortowaniu po wartości.
+- Typowany Analytics API ogranicza parametry do zamkniętych enumów (`group`/`value`, `asc`/`desc`). Ten sam kontrakt i kolejność obowiązują zapytanie raportu oraz eksport XLSX. Eksport CSV i druk/PDF korzystają z już posortowanych wierszy Runtime; podgląd Buildera stosuje odpowiadający im porządek do przykładowych danych.
+- Sortowanie nie zmienia zakresu READ/`own`, filtrów ani limitu 100 grup; Blueprint odrzuca wartości spoza katalogu komponentu.
+- Lokalna weryfikacja: backendowe testy `test_runtime.py` i `test_blueprint.py` **224 passed**; pełny Vitest **322 passed** (41 plików); TypeScript wszystkich czterech projektów; produkcyjne buildy Buildera i Runtime UI; Ruff, JSON katalogu i `git diff --check` zaliczone. Lokalny Vite/Vitest (`5.4.11`/`2.1.8`) różni się od lockfile (`8.4.2`/`5.1.2`), dlatego CI sprawdzi wersje lockfile i PostgreSQL.
+- [PR #100](https://github.com/igoroko2/Business-Studio/pull/100) pozostaje otwarty i bazuje na gałęzi PR #99, scalonej do gałęzi #98. GitHub Actions oraz PostgreSQL integration dla aktualnego commita zakończyły się powodzeniem. Nie wykonano ręcznego odbioru UI w przeglądarce ani testu na fizycznym Raspberry Pi. Etap 11 pozostaje w toku.
+
+## 11.5d — opcjonalne podsumowanie raportu
+
+- Blueprint v1 dodaje opcję „Pokaż wiersz podsumowania” dla raportu; domyślnie pozostaje wyłączona, więc istniejące raporty zachowują dotychczasowy wygląd.
+- Builder pokazuje wiersz „Ogółem” w tabeli i liczy go na wszystkich przefiltrowanych rekordach przykładowych. Runtime prosi o podsumowanie z API; SQL oblicza je osobnym skalarnym agregatem, stosując identyczne uprawnienia `READ`, zakres `own` i filtry. Podsumowanie pozostaje niezależne od limitu 100 grup widocznych w tabeli.
+- `count`, `sum`, `avg`, `min` i `max` liczą podsumowanie na pełnym zbiorze rekordów. Średnia jest ważona liczbą rekordów, a nie liczona jako średnia wartości wierszy grup.
+- Opcja obejmuje widok Runtime, CSV, druk/PDF oraz XLSX. Dwuwymiarowy raport pozostawia drugą komórkę wymiaru pustą; eksport zachowuje dokładną wartość dziesiętną.
+- API włącza dodatkowe zapytanie tylko po jawnym `include_total=true`; oba zapytania wykonują się w tym samym połączeniu i zakresie czasu zapytania. Nie zmieniono istniejącego zakresu autoryzacji ani danych zwracanych domyślnie.
+- Lokalna weryfikacja: backendowe `test_runtime.py` i `test_blueprint.py` **224 passed**; pełny Vitest **324 passed** (41 plików); TypeScript wszystkich czterech projektów; produkcyjne buildy Buildera i Runtime UI; Ruff, JSON katalogu i `git diff --check` zaliczone. Test średniej porównuje wartość dziesiętną, ponieważ PostgreSQL zachowuje skalę `NUMERIC` w tekstowej serializacji, a SQLite nie; obie bazy zwracają tę samą wartość. Lokalne Vite/Vitest (`5.4.11`/`2.1.8`) różnią się od wersji lockfile (`8.4.2`/`5.1.2`); wersje lockfile sprawdziło GitHub CI. Nie wykonano ręcznego odbioru UI ani testu na fizycznym Raspberry Pi.
+- [PR #101](https://github.com/igoroko2/Business-Studio/pull/101) bazuje na PR #100 i jest gotowy do przeglądu. GitHub CI i PostgreSQL integration przeszły dla commita `1159220`. Etap 11 pozostaje w toku.
+
+## 11.6e — dzienne harmonogramy i historia wyników raportu
+
+- Runtime może utworzyć dzienny harmonogram dla istniejącego komponentu `report`, podając jego stronę, godzinę lokalną i strefę IANA. Przy tworzeniu backend wykonuje raport testowo, więc nie zapisze harmonogramu dla raportu z niepoprawnym zapytaniem lub bez dostępu READ.
+- Harmonogram zapamiętuje twórcę (rola i `user_id`) oraz konfigurację zapytania. Wykonanie korzysta z raportu z bieżącego Blueprintu, ale zatrzymuje się ze statusem `failed`, gdy konfiguracja raportu zmieniła się od utworzenia harmonogramu; wtedy należy utworzyć harmonogram ponownie. Zmiana innych części Blueprintu nie przerywa harmonogramu.
+- Worker korzysta z pętli Runtime, istniejących algorytmów dziennych harmonogramów i licencji/aktywacji Runtime. Kolejka uruchomień ma unikalność pary harmonogram–czas, leasing, odzyskiwanie wygasłego lease, maksymalnie 5 prób dla błędów bazy danych i wykładniczy odstęp ponowień do 30 minut. Błędy konfiguracji i autoryzacji kończą dane uruchomienie bez retry.
+- Każdy worker ponownie egzekwuje aktualne `READ`, zakres `own`, tożsamość twórcy i dostęp do strony. Zakres `own` wymaga stabilnego `user_id`; nie jest zamieniany na dostęp `all`. Administrator może przeglądać wszystkie harmonogramy, a inny użytkownik wyłącznie harmonogramy utworzone na jego własnej roli i identyfikatorze.
+- Harmonogram odrzuca raport zależny od globalnego filtra strony, ponieważ Runtime nie przechowuje wartości filtra dla przyszłych wykonań; nie uruchamia takiego raportu bez ograniczeń.
+- Wynik obejmuje najwyżej 100 grup i 1 MiB JSON. Historia jest przechowywana w bazie Runtime do 90 dni; Runtime przyjmuje najwyżej 100 aktywnych harmonogramów. Dla harmonogramu wyłączonego oczekujące uruchomienie kończy się błędem bez wygenerowania migawki.
+- API: `POST/GET /api/runtime/reports/schedules`, `GET /api/runtime/reports/schedules/{id}/runs`, `DELETE /api/runtime/reports/schedules/{id}`. Wyłączenie zachowuje historię. API i tabele są przygotowane do obsługi przez interfejs w kolejnym przyroście; ten PR nie dodaje ekranu Buildera ani eksportu zaplanowanego pliku.
+- Wynik zapisuje się jako migawka w historii Runtime. Nie jest wysyłany e-mailem: konektor Stage 10 działa wyłącznie jako podgląd i nie wysyła wiadomości. Wysyłka/udostępnianie gotowych raportów pozostają otwarte.
+- Lokalna weryfikacja: `backend/tests/test_runtime.py` **85 passed**, Ruff dla zmienionych plików oraz `git diff --check` zaliczone. Testy obejmują historię z izolacją `own`, brak dostępu READ, brak stabilnego `user_id`, idempotentne zakolejkowanie oraz odmowę wykonania po zmianie definicji raportu. GitHub Actions CI i PostgreSQL integration dla PR #102 przeszły po poprawce użycia `RETURNING id` przy zakolejkowaniu. Nie wykonano testu wizualnego, mailowego ani na fizycznym Raspberry Pi.
+- PR #102 jest ułożony na [PR #101](https://github.com/igoroko2/Business-Studio/pull/101); do `main` nie scalono żadnej z tych zmian. Etap 11 pozostaje w toku.
+
+## 11.6f — Runtime UI harmonogramów i historii raportów
+
+- Wspólny Renderer pokazuje panel harmonogramu tylko w Runtime i tylko wtedy, gdy Runtime dostarcza komplet chronionych operacji API. Builder i jego Canvas nie udostępniają niedziałających kontrolek harmonogramu.
+- Panel filtruje listę do bieżącej strony i raportu, pozwala ustawić porę dnia oraz strefę IANA, pokazuje następne wykonanie i historię statusów. Wyłączenie harmonogramu zachowuje historię; błędy API są pokazywane bez utraty dotychczasowych wpisów.
+- Raport powiązany z globalnym filtrem strony może pokazywać istniejącą historię, ale nie pozwala dodać harmonogramu, bo Runtime nie ma zapisanej wartości filtra dla przyszłych wykonań.
+- Runtime UI przekazuje bieżące nagłówki sesji/Preview do endpointów, sprawdza kształt odpowiedzi i koduje identyfikator harmonogramu w URL. Ostateczna autoryzacja nadal pozostaje po stronie Runtime API.
+- Lokalna weryfikacja: Vitest **330 passed** (42 pliki), TypeScript wszystkich czterech projektów, produkcyjne buildy Buildera i Runtime UI oraz `git diff --check` zaliczone. Testy użyły dostępnych lokalnych zależności Vite/Vitest (`5.4.11`/`2.1.8`), innych niż wersje lockfile (`8.4.2`/`5.1.2`); CI na lockfile jest wymagane. Nie wykonano testu wizualnego w przeglądarce ani na fizycznym Raspberry Pi.
+- Ten przyrost nie dodaje dostarczania raportów e-mailem ani pobierania migawki jako PDF/XLSX. Wysyłka e-mail nadal wymaga rzeczywistego mechanizmu wysyłania, a nie obecnego konektora testowego.
+- [PR #103](https://github.com/igoroko2/Business-Studio/pull/103) dodaje ten przyrost i bazuje na #102. Do `main` nie scalono zmian #101–#103; użytkownik scala je ręcznie po kolei.
+
+## 11.6g — podgląd migawki harmonogramu i eksport CSV
+
+- Historia zakończonych wykonań pokazuje zapisaną migawkę jako tabelę z etykietami wymiaru, serii i agregatu, wartościami grup oraz opcjonalnym wierszem „Ogółem”. Nie wykonuje ponownie raportu i nie pobiera aktualnych rekordów klienta.
+- Backend zapisuje etykiety definicji w każdej migawce podczas jej tworzenia. Starsze migawki bez etykiet pozostają czytelne z ogólnymi nazwami kolumn.
+- Runtime sprawdza strukturę migawki przed jej wyświetleniem i eksportem, respektuje limit 100 grup oraz jawnie sygnalizuje migawkę uszkodzoną lub ograniczoną do pierwszych 100 grup.
+- Eksport korzysta z istniejącego generatora CSV: zachowuje precyzję dziesiętną, poprawne cytowanie i ochronę tekstu przed formułami arkusza. Dane są dokładnie tymi, które zapisano w danym wykonaniu.
+- Zmiana dotyczy widoku Runtime; nie dodaje dostarczania e-mail ani nie tworzy sztucznego mechanizmu wysyłki. PDF/XLSX i rzeczywiste, bezpieczne dostarczanie zaplanowanych raportów pozostają otwarte.
+- Weryfikacja lokalna: `backend/tests/test_runtime.py` **85 passed**; pełny Vitest **334 passed** w 43 plikach; TypeScript wszystkich czterech projektów zaliczony. Produkcyjne buildy Buildera i Runtime UI, Ruff i `git diff --check` zaliczone. Lokalne Vite/Vitest (`5.4.11`/`2.1.8`) różnią się od wersji w lockfile (`8.4.2`/`5.1.2`); CI sprawdzi wersje lockfile i PostgreSQL. Nie wykonano odbioru w przeglądarce ani na fizycznym Raspberry Pi.
+- Pierwsze CI zgłosiło pustą listę w teście API bezpośrednio po utworzeniu harmonogramu. Test korzysta ze współdzielonej pamięciowej SQLite `StaticPool`, a aplikacja równolegle uruchamia poller; w teście API poller jest teraz usypiany, natomiast ręczne `enqueue_due`/`run_next` nadal sprawdzają wykonanie i migawkę. Pełny plik Runtime przechodzi lokalnie ponownie: **85 passed**; naprawiony head wymaga ponownego GitHub CI.
+- [PR #104](https://github.com/igoroko2/Business-Studio/pull/104) jest ułożony na #103. Po poprawce testu backendu GitHub Actions przeszło **5/5**; PR jest gotowy do przeglądu i oczekuje na ręczne scalanie. Etap 11 pozostaje w toku.
+
+## 11.6h — eksport XLSX zapisanej migawki
+
+- Runtime dodaje chroniony endpoint eksportu jednego wykonania harmonogramu. Najpierw sprawdza właściciela/rolę harmonogramu oraz aktualny dostęp READ do strony i encji; `own` nadal wymaga stabilnego `user_id`. Id wykonania jest wiązane z konkretnym harmonogramem, a status inny niż `completed` nie pozwala na eksport.
+- Eksport odczytuje wyłącznie wynik zapisany w historii. Nie wykonuje ponownie zapytania raportu ani nie pobiera bieżących rekordów; zmiany danych po wygenerowaniu nie zmieniają pobranego pliku. Błędny JSON lub nieprawidłowy kształt migawki kończy się kontrolowanym `409`.
+- XLSX zawiera tytuł, czas wygenerowania, etykiety wymiaru/serii/agregatu, grupy i opcjonalne „Ogółem”. Wartości dziesiętne pozostają tekstem, aby zachować skalę i precyzję; długie całkowite agregaty również nie są zaokrąglane przez Excel. Etykiety i tekst grup są zapisywane jako komórki tekstowe, a nie formuły.
+- Runtime UI dodaje przycisk „Pobierz migawkę XLSX” obok istniejącego CSV; żądanie używa bieżących nagłówków sesji/Preview, a błędy są pokazywane w panelu.
+- Lokalna weryfikacja: `backend/tests/test_runtime.py` **85 passed**, pełny Vitest **336 passed** (43 pliki), TypeScript wszystkich czterech projektów, produkcyjne buildy Buildera i Runtime UI, Ruff całego backendu oraz `git diff --check` zaliczone. Lokalny Vite/Vitest (`5.4.11`/`2.1.8`) różnią się od lockfile (`8.4.2`/`5.1.2`). GitHub Actions wraz z PostgreSQL integration przeszły **5/5** na commicie `528ae6e`. Testy obejmują `own`, brak dostępu do cudzego harmonogramu, brak bieżących danych po migawce, dokładną wartość dziesiętną, ochronę tekstu formułopodobnego i błędne migawki.
+- Nie wykonano ręcznego odbioru UI w przeglądarce ani testu na fizycznym Raspberry Pi. Nie dodano wysyłki e-mail ani eksportu PDF.
+- PR #105 bazuje na PR #104; użytkownik scala stos ręcznie po kolei. Etap 11 pozostaje w toku.
+
+## 11.6i — drukowanie zapisanej migawki raportu
+
+- Historia harmonogramu udostępnia „Drukuj / Zapisz jako PDF” dla ukończonej, poprawnej migawki. Widok powstaje z tego samego zatwierdzonego snapshotu co tabela/CSV; nie odpytuje ponownie danych ani endpointu raportu.
+- Wydruk zawiera tytuł, czas wygenerowania, etykiety, zapisane grupy i opcjonalne „Ogółem”. Nie zmienia danych i nie wysyła ich do zewnętrznej usługi; drukowanie lub zapis PDF wykonuje lokalny dialog przeglądarki.
+- Wartości i etykiety nadal przechodzą walidację snapshotu i escaping HTML istniejącego generatora widoku wydruku. Nieprawidłowa lub zbyt duża migawka nie udostępnia akcji wydruku.
+- Eksport XLSX pozostaje osobnym endpointem, który ponownie sprawdza aktualny dostęp READ/`own`; ta zmiana nie omija istniejących kontroli API, a przycisk wydruku używa tylko danych już pokazanych w historii przez Runtime.
+- Weryfikacja lokalna: pełny Vitest **337 passed** w 43 plikach; testy ukierunkowane snapshotu/wydruku **54 passed**; TypeScript wszystkich czterech projektów; produkcyjny build Runtime UI i `git diff --check` zaliczone. Backend nie zmienił się, więc jego testów nie uruchamiano. Lokalny Vite/Vitest (`5.4.11`/`2.1.8`) różni się od lockfile (`8.4.2`/`5.1.2`); CI na lockfile jest wymagane.
+- Nie wykonano ręcznego odbioru przeglądarkowego ani testu na fizycznym Raspberry Pi.
+- PR #106 został scalony do gałęzi PR #105. PR #104–#106 oraz wcześniejsze PR-y #99–#103 zostały następnie scalone do kolejnych gałęzi stosu. Te merge commity nie znalazły się automatycznie w `main`, które pozostaje na PR #98.
+
+## Promocja stosu raportowego do main
+
+- PR #107 promuje skumulowane zmiany PR #99–#106 z gałęzi `codex/stage-11-report-xlsx-snapshot` do `main`. Obejmuje to agregacje i widoki raportów, filtry, sortowanie, sumy oraz harmonogramy, historię, CSV/XLSX i druk zapisanych migawek.
+- Każdy etap stosu miał własne zielone kontrole CI podczas przeglądu. PR #107 ponownie uruchomił kontrole na skumulowanym zestawie: backend, PostgreSQL 16, frontend, obraz Runtime i security scan przeszły **5/5**. Aktualizacja dokumentacji wymaga ponownego potwierdzenia checków przed scaleniem do `main`.
+- Wspólny lokalny zestaw na tej bazie przechodzi: backend **477 passed, 6 skipped**, Vitest **337 passed**, TypeScript czterech projektów, build Runtime UI i Ruff. Sześć pominiętych testów wymaga PostgreSQL. GitHub Actions dla PR #107 pozostaje wymagane.
+- PR #107 jest gotowy do przeglądu; użytkownik scala go ręcznie. Etap 11 pozostaje w toku.

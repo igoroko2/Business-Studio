@@ -4,8 +4,8 @@
 
 - **Stan na:** 2026-12-10.
 - **Etap:** 11 — Business Intelligence & Reporting (w toku; bez deklarowania ukończenia Etapu 10).
-- **Podetap:** 11.4f — wykres słupkowy skumulowany. PR #95–#97 są scalone do `main`, każdy z GitHub CI **5/5**. [PR #98](https://github.com/igoroko2/Business-Studio/pull/98) dodaje skumulowane serie z ograniczoną agregacją po stronie Runtime; implementacyjny commit `def113c` przeszedł GitHub CI **5/5**. Lokalnie: Vitest **320 passed** (41 plików), testy Blueprint/Runtime **224 passed**, Ruff, TypeScript czterech projektów, produkcyjne buildy Buildera i Runtime UI oraz `git diff --check` — zaliczone. Wersje lokalnego Vite/Vitest (`5.4.11`/`2.1.8`) różnią się od lockfile (`8.4.2`/`5.1.2`); CI używa zależności z lockfile. Odbioru w przeglądarce ani na Raspberry Pi nie wykonano.
-- **`origin/main`:** `b60e25b` po scaleniu PR #97; PR #95–#97 są scalone do `main`.
+- **Podetap:** promocja stosu raportowego do `main`. PR #99–#106 zostały scalone kolejno do swoich gałęzi nadrzędnych, lecz te scalenia nie zaktualizowały `main`; obecny `main` kończy się na PR #98. PR #107 promuje skumulowane zmiany raportów do `main`; GitHub Actions przeszło **5/5** dla zmian kodu, PR jest gotowy do przeglądu i czeka na ręczne scalenie. Etap 11 pozostaje w toku.
+- **`origin/main`:** `2009745` po scaleniu PR #98; kolejne PR-y Etapu 11 są układane jako mały stos zmian.
 - **PR #75–#78:** scalone kolejno do gałęzi bazowych stosu; później promowane do `main` przez PR #79–#82.
 - **PR #79–#82:** scalone kolejno do `main` (REST Connector, REST Runtime, Webhooks, Email), każdy z GitHub Actions **5/5**.
 - **PR #83:** scalony do `main`; agregacje server-side, autoryzacja `own`, poprawne KPI/wykresy i ograniczenie pobieranych danych. GitHub CI **5/5**.
@@ -224,7 +224,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-PR #88 jest gotowy do przeglądu, a jego 5/5 kontroli GitHub przeszło; merge pozostawić użytkownikowi. PR #89 dodaje wspólny zakres dat dla tabel Runtime i jest draftem oczekującym na CI; scalać go po #88. Po weryfikacji CI kontynuować pozostałe filtry dashboardu małymi PR-ami. PR #86 i #87 są już scalone. Pełny odbiór etapów 8–10, SEC-02, test na fizycznym Raspberry Pi oraz wdrożenie pilota pozostają otwarte.
+Oznaczyć PR #106 jako gotowy do przeglądu po zielonym CI na końcowym branchu (bez merge). Następnie kontynuować Etap 11 od alertów raportowych, wydajności i bezpiecznego dostarczania. Nie deklarować ukończenia harmonogramów ani całego Etapu 11 bez kryteriów odbioru. Etapy 8–10, SEC-02, test na fizycznym Raspberry Pi oraz wdrożenie pilota nadal wymagają formalnego odbioru.
 
 ## Postęp 9.1 — deklaratywny Module Registry (2026-12-09)
 

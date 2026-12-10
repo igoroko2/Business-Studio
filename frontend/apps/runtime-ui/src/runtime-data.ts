@@ -29,6 +29,9 @@ function aggregateParameters(query: AggregateQuery): URLSearchParams {
   if (query.valueField) parameters.set("value_field", query.valueField);
   if (query.groupBy) parameters.set("group_by", query.groupBy);
   if (query.seriesField) parameters.set("series_field", query.seriesField);
+  if (query.sortBy) parameters.set("sort_by", query.sortBy);
+  if (query.sortDirection) parameters.set("sort_direction", query.sortDirection);
+  if (query.includeTotal) parameters.set("include_total", "true");
   if (query.limit !== undefined) parameters.set("limit", String(query.limit));
   for (const filter of query.filters ?? []) parameters.append("filter", JSON.stringify(filter));
   return parameters;
@@ -96,13 +99,15 @@ export class RuntimeDataSource implements DataSource {
     if (!Array.isArray(result.groups) || result.groups.length > 100 ||
         !result.groups.every((group) => group && typeof group.key === "string" && validMetric(group.value) &&
           (group.series_key === undefined || typeof group.series_key === "string")) ||
-        !(result.value === null || validMetric(result.value)) || typeof result.truncated !== "boolean") {
+        !(result.value === null || validMetric(result.value)) || typeof result.truncated !== "boolean" ||
+        (result.total !== undefined && !(result.total === null || validMetric(result.total)))) {
       throw new Error("Runtime zwrócił nieprawidłowy wynik agregacji.");
     }
     return {
       value: result.value ?? null,
       groups: result.groups,
       truncated: result.truncated,
+      ...(result.total !== undefined ? { total: result.total } : {}),
     } as AggregateResult;
   };
 

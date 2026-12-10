@@ -620,7 +620,11 @@ function PropEditor({
                   ? ({ "pl-PL": "Polski (Polska)", "en-GB": "English (UK)", "en-US": "English (US)" }[option] ?? option)
                   : name === "currency_code"
                     ? ({ PLN: "PLN · złoty polski", EUR: "EUR · euro", USD: "USD · dolar amerykański", GBP: "GBP · funt szterling" }[option] ?? option)
-                    : option,
+                    : name === "sort_by" && node.type === "report"
+                      ? ({ group: "Grupa", value: "Wartość agregatu" }[option] ?? option)
+                      : name === "sort_direction" && node.type === "report"
+                        ? ({ asc: "Rosnąco", desc: "Malejąco" }[option] ?? option)
+                      : option,
             }))
           : def.type === "entity"
             ? entityOptions(blueprint)
@@ -640,7 +644,9 @@ function PropEditor({
       if (def.type === "field") {
         const allowedFieldTypes = def.field_types ??
           (node.type === "stat" && name === "value_field" ? ["integer", "decimal"] : undefined);
-        const fields = componentFieldOptions(blueprint, node, allowedFieldTypes);
+        const fields = componentFieldOptions(blueprint, node, allowedFieldTypes).filter((field) =>
+          !(node.type === "report" && name === "series_field" && field.name === node.props?.group_by),
+        );
         if (node.type === "stat" && name === "comparison_date_field" && fields.length === 0) {
           return (
             <div className="bs-prop" role="status">
@@ -665,11 +671,13 @@ function PropEditor({
             </div>
           );
         }
-        if (node.type === "report" && name === "group_by" && fields.length === 0) {
+        if (node.type === "report" && (name === "group_by" || name === "series_field") && fields.length === 0) {
           return (
             <div className="bs-prop" role="status">
               <span>{def.label}</span>
-              <small>Dodaj do encji pole obsługiwane przez grupowanie raportu: tekst, liczba całkowita, data, email, telefon, wybór albo tak/nie.</small>
+              <small>{name === "series_field"
+                ? "Dodaj drugie pole raportu: tekst, liczba całkowita, data, email, telefon, wybór albo tak/nie."
+                : "Dodaj do encji pole obsługiwane przez grupowanie raportu: tekst, liczba całkowita, data, email, telefon, wybór albo tak/nie."}</small>
             </div>
           );
         }
@@ -684,6 +692,11 @@ function PropEditor({
               if (node.type === "table" && name === "filter_field") {
                 const field = componentFieldOptions(blueprint, node).find((candidate) => candidate.name === next);
                 onChangeMany(tableFilterFieldDefaults(field));
+              } else if (node.type === "report" && name === "group_by") {
+                onChangeMany({
+                  group_by: next || undefined,
+                  ...(!next || next === node.props?.series_field ? { series_field: undefined } : {}),
+                });
               } else {
                 onChange(name, next || undefined);
               }
@@ -724,6 +737,7 @@ function PropEditor({
                 onChangeMany({
                   ...(entity ? getEntityBindingDefaults(node.type, entity) : clearedEntityBindings(node.type)),
                   ...(node.type === "chart" || node.type === "report" ? { analytics_filters: [] } : {}),
+                  ...(node.type === "report" ? { series_field: undefined } : {}),
                   ...(node.type === "chart" || node.type === "stat" || node.type === "table" || node.type === "report" ? { global_date_field: undefined } : {}),
                   ...(node.type === "chart" || node.type === "stat" || node.type === "table" || node.type === "report" ? { global_filter_id: undefined } : {}),
                   ...(node.type === "form" ? { workflow_defaults: {} } : {}),
@@ -1278,7 +1292,10 @@ export function PropertiesPanel({
     ([name]) =>
       name !== "entity" &&
       (name !== "target_value" || (node.type === "chart" && node.props?.kind === "progress")) &&
-      (name !== "series_field" || (node.type === "chart" && node.props?.kind === "stacked")) &&
+      (name !== "series_field" || (
+        (node.type === "chart" && node.props?.kind === "stacked") ||
+        (node.type === "report" && Boolean(node.props?.group_by))
+      )) &&
       (name !== "currency_code" || node.props?.number_format === "currency") &&
       (name !== "workflow_bindings" || (
         node.type === "button" && node.props?.action === "run_workflow" && Boolean(node.props?.workflow_id)
