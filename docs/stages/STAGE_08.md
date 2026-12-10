@@ -360,6 +360,6 @@ Bez zmian, sprawdzone: zakładki Inspectora (strzałki, Home/End, roving `tabind
 
 Testy: nowe `frontend/apps/builder/src/Builder.test.tsx` (5 testów) i 6 testów w `PropertiesPanel.test.tsx` (statyczny render w istniejącym Vitest, bez nowych zależności). 9 z nich nie przechodziło przed poprawką; 2 są strażnikami zachowania, które już działało (cel skip-linku Canvas, etykieta panelu zakładek).
 
-Weryfikacja lokalna: `npm run typecheck` (cztery projekty) — zaliczone; `npm test` — **356 passed** w 45 plikach; `npm run build` (Builder i Runtime UI) — zaliczone, z istniejącym ostrzeżeniem o bundlu ponad 500 kB; `git diff --check` — czysto. Backend nie był zmieniany.
+Weryfikacja lokalna po scaleniu aktualnego `main` (z PR #120): `npm run typecheck` (pięć projektów, w tym `e2e`) — zaliczone; `npm test` — **357 passed** w 45 plikach; `npm run build` (Builder i Runtime UI) — zaliczone, z istniejącym ostrzeżeniem o bundlu ponad 500 kB; `npm run test:e2e` (headless Chromium, mini-CRM) — **1 passed**; `git diff --check` — czysto. Backend nie był zmieniany.
 
 Wymaga ręcznego odbioru (nie wykonano): przejście całego App Shell klawiaturą i czytnikiem ekranu (NVDA/VoiceOver), kontrast i wygląd nowych pierścieni focusu w motywie jasnym i ciemnym, obcięty wizualnie szczegół błędu zapisu na wąskich ekranach, przełącznik „Siatka włączona/wyłączona” (zmienia zarówno tekst, jak i `aria-pressed`; pozostawiono bez zmian, aby nie zmieniać widocznego tekstu UI).
