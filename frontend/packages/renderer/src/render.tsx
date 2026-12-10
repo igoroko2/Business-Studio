@@ -50,6 +50,14 @@ export interface RenderContext {
   onResizeNode?: (nodeId: string, widthPercent: number, minHeight: number) => void;
   onSubmit?: (entity: string, values: Record<string, unknown>) => void | Promise<void>;
   onAction?: (workflowId: string, parameters?: Record<string, unknown>) => void | Promise<void>;
+  /** Runtime may export only the bounded, permission-scoped result already shown in a grouped report. */
+  canExportGroupedReport?: (entity: string) => boolean;
+  onExportGroupedReport?: (report: {
+    title: string;
+    groupLabel: string;
+    aggregateLabel: string;
+    groups: AggregateResult["groups"];
+  }) => void;
 }
 
 function prop<T>(node: ViewNode, name: string, fallback: T): T {
@@ -1914,6 +1922,8 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
   const truncated = serverBacked
     ? remote?.status === "loaded" && remote.result.truncated
     : localGroups.length > 100;
+  const canExport = serverBacked && remote?.status === "loaded" && groups.length > 0 &&
+    Boolean(ctx.onExportGroupedReport && ctx.canExportGroupedReport?.(entity));
   let message = "";
   if (!entity) message = "Wskaż encję w ustawieniach raportu.";
   else if (!groupBy) message = "Wybierz pole, według którego raport ma grupować dane.";
@@ -1927,6 +1937,20 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
       {message
         ? <p className={serverBacked && remote?.status === "error" ? "bs-error" : "bs-chart-empty"} role={serverBacked && remote?.status === "error" ? "alert" : "status"}>{message}</p>
         : <div className="bs-table-wrap">
+            {canExport && (
+              <div className="bs-report-actions">
+                <button
+                  type="button"
+                  aria-label={`Pobierz raport ${title || "grupowany"} jako CSV`}
+                  onClick={() => ctx.onExportGroupedReport?.({
+                    title: title || "Raport grupowany",
+                    groupLabel: fieldLabel(ctx, entity, groupBy),
+                    aggregateLabel: REPORT_AGGREGATE_LABELS[aggregateKind],
+                    groups,
+                  })}
+                >Pobierz CSV</button>
+              </div>
+            )}
             <table className="bs-table bs-report-table">
               <caption className="bs-report-caption">{title || "Raport grupowany"}</caption>
               <thead>

@@ -16,6 +16,7 @@ import { buildNavigationTree, findPageForPath, type NavigationNode } from "./nav
 import { RuntimeDataSource } from "./runtime-data";
 import { DataTransferDialog } from "./DataTransferDialog";
 import { transferCapabilities } from "./data-transfer";
+import { buildGroupedReportCsv, groupedReportFilename, type GroupedReportCsv } from "./report-export";
 import { parseWorkflowOutputs } from "./workflow-outputs";
 import "../../../packages/renderer/src/responsive.css";
 import "./runtime.css";
@@ -41,6 +42,19 @@ function requestHeaders(role?: string): Record<string, string> {
     ...(runtimeToken ? { Authorization: `Bearer ${runtimeToken}` } : {}),
     ...(previewToken && role ? { "X-Preview-Role": role } : {}),
   };
+}
+
+function downloadGroupedReport(report: GroupedReportCsv): void {
+  const blob = new Blob([buildGroupedReportCsv(report)], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = groupedReportFilename(report.title);
+  link.hidden = true;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 async function responseError(response: Response): Promise<Error> {
@@ -322,6 +336,11 @@ function RuntimeApp() {
                 onDelete: deleteRecord,
                 onHistory: data.history,
                 onAction: runManualWorkflow,
+                canExportGroupedReport: (entityName) => {
+                  const entity = runtime.blueprint.entities.find((item) => item.name === entityName);
+                  return Boolean(activeRole && entity && transferCapabilities(activeRole, entity).canExport);
+                },
+                onExportGroupedReport: downloadGroupedReport,
               }}
             />
           ) : (
