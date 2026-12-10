@@ -380,4 +380,11 @@ Wymaga ręcznego odbioru (nie wykonano): przejście całego App Shell klawiatur�
 - Kontrola mutacyjna (lokalnie, nieskomitowana): po nadaniu roli prawa Tworzenie test nie przechodzi (`Expected: 403, Received: 201`).
 - Weryfikacja lokalna: `npm run test:e2e` — **2 passed** (Chrome for Testing 158 przez `BS_E2E_CHROMIUM_EXECUTABLE`); osobno `preview-roles` na pustym katalogu danych — **1 passed**; po przebiegach brak procesu `preview_worker` i katalogu `bs-e2e-*`. `npm run typecheck` (pięć projektów), `npm test` — **357 passed** w 45 plikach, `npm run build` i `git diff --check` — zaliczone. Kod aplikacji i backend bez zmian.
 - Obserwacje do decyzji (bez zmian w tym PR): selektor „Testuj jako” pokazuje identyfikatory ról (`rola_2`), a nie nazwy wyświetlane; Runtime UI pokazuje formularz oraz przyciski Edytuj/Usuń także roli bez tych uprawnień — ochrona działa po stronie API, ale użytkownik dowiaduje się o braku prawa dopiero z błędu.
-- Nadal poza automatycznym pokryciem: workflow i jego wynik/historia błędu (kryterium 4), motyw i układ urządzeń (5), walidacja przed publikacją (7), wydanie, testowe wdrożenie, health check i rollback (8), ręczny odbiór przez Igora i test na Raspberry Pi.
+- Nadal poza automatycznym pokryciem: błąd/niepowodzenie workflow i powiązanie przycisku z workflow (kryterium 4), motyw i układ urządzeń (5), walidacja przed publikacją (7), wydanie, testowe wdrożenie, health check i rollback (8), ręczny odbiór przez Igora i test na Raspberry Pi.
+
+### 8.7 — kolejny przyrost: zapis i wykonanie workflow w Preview
+
+- Po PR #124, który dodał osobny E2E konfiguracji roli i przełączenia jej w Preview, ten przyrost rozszerza `e2e/mini-crm.spec.ts` o ręczny workflow `set_variable` skonfigurowany w Builderze.
+- Test sprawdza autozapis i ponowne otwarcie konfiguracji workflow, uruchomienie przez „Uruchom test w Live Preview” w bieżącym izolowanym Preview oraz wpis historii z `success`, zdarzeniem ręcznym i ukończonym krokiem.
+- To wykonanie przez narzędzie testowe workflow Buildera, bez mockowania API. Nie testuje jeszcze wiązania workflow z przyciskiem aplikacji ani błędnego przebiegu; te luki pozostają jawne.
+- Zostają też: motyw i podgląd rozmiarów urządzeń, walidacja przed publikacją, niezmienne wydanie, testowe wdrożenie i rollback, ręczny odbiór UI oraz test na fizycznym Raspberry Pi.
