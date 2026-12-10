@@ -56,6 +56,6 @@ export type { ReportScheduleSnapshotOutput } from "./reportScheduleSnapshot";
 
 export { RenderNode, RenderView } from "./render";
 export { REPORT_DATE_PERIOD_OPTIONS } from "./render";
-export type { CreateReportScheduleInput, GroupedReportActionData, GroupedReportOutputData, RenderContext, ReportDatePeriod, ReportSchedule, ReportScheduleRun } from "./render";
+export type { CreateReportScheduleInput, GroupedReportActionData, GroupedReportOutputData, RecordWriteAction, RenderContext, ReportDatePeriod, ReportSchedule, ReportScheduleRun } from "./render";
 export { applicationThemeStyle, contrastRatio, resolveApplicationTheme } from "./theme";
 export type { ApplicationThemeStyles } from "./theme";

@@ -19,6 +19,12 @@ const EMPTY_TAGS: string[] = [];
 const EMPTY_ANALYTICS_FILTERS: AnalyticsFilter[] = [];
 const EMPTY_GLOBAL_SELECT_FILTERS: GlobalSelectFilterDefinition[] = [];
 
+export type RecordWriteAction = "create" | "update" | "delete";
+
+function canWrite(ctx: RenderContext, entity: string, action: RecordWriteAction): boolean {
+  return ctx.canWriteRecords?.(entity, action) ?? true;
+}
+
 export interface RenderContext {
   data: DataSource;
   entities: Entity[];
@@ -50,6 +56,11 @@ export interface RenderContext {
   onDropComponent?: (componentType: string, parentId: string) => void;
   onResizeNode?: (nodeId: string, widthPercent: number, minHeight: number) => void;
   onSubmit?: (entity: string, values: Record<string, unknown>) => void | Promise<void>;
+  /**
+   * Runtime hint from the active role: hide write controls the role cannot use. The API
+   * still enforces permissions; when omitted every write control stays available.
+   */
+  canWriteRecords?: (entity: string, action: RecordWriteAction) => boolean;
   onAction?: (workflowId: string, parameters?: Record<string, unknown>) => void | Promise<void>;
   /** Runtime may export only the bounded, permission-scoped result already shown in a grouped report. */
   canExportGroupedReport?: (entity: string) => boolean;
@@ -632,7 +643,9 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const activePage = Math.min(page, pageCount - 1);
   const rows = queryPage ? (serverPage?.records ?? EMPTY_RECORDS) : filtered.slice(activePage * pageSize, (activePage + 1) * pageSize);
-  const hasRowActions = !workflowOutputSource && ctx.mode === "runtime" && Boolean(ctx.onUpdate || ctx.onDelete || ctx.onHistory);
+  const onUpdate = canWrite(ctx, entity, "update") ? ctx.onUpdate : undefined;
+  const onDelete = canWrite(ctx, entity, "delete") ? ctx.onDelete : undefined;
+  const hasRowActions = !workflowOutputSource && ctx.mode === "runtime" && Boolean(onUpdate || onDelete || ctx.onHistory);
   const relationColumns = columns.filter((column) =>
     entityDefinition?.fields.some((field) => field.name === column && field.type === "relation"),
   );
@@ -810,7 +823,7 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
                     record={row}
                     ctx={ctx}
                     onSave={async (values) => {
-                      await ctx.onUpdate?.(entity, row.id, values);
+                      await onUpdate?.(entity, row.id, values);
                       setEditingId(null);
                     }}
                     onCancel={() => setEditingId(null)}
@@ -824,8 +837,8 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
                   <td>
                     <RuntimeTableActions
                       record={row}
-                      onEdit={ctx.onUpdate && entityDefinition ? () => setEditingId(String(row.id)) : undefined}
-                      onDelete={ctx.onDelete ? () => ctx.onDelete!(entity, row.id) : undefined}
+                      onEdit={onUpdate && entityDefinition ? () => setEditingId(String(row.id)) : undefined}
+                      onDelete={onDelete ? () => onDelete(entity, row.id) : undefined}
                       onHistory={ctx.onHistory ? () => {
                         setHistoryOffset(0);
                         setHistoryRecord(row);
@@ -1126,6 +1139,7 @@ function FormView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const runtime = ctx.mode === "runtime";
+  const createBlocked = runtime && Boolean(ctx.onSubmit) && !canWrite(ctx, entity, "create");
 
   useEffect(() => {
     ctx.onFormValuesChange?.(node.id, values);
@@ -1137,7 +1151,7 @@ function FormView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!runtime || !ctx.onSubmit) return;
+    if (!runtime || !ctx.onSubmit || createBlocked) return;
     const selected = definition?.fields.filter((field) => fields.includes(field.name)) ?? [];
     const missingTag = requiredTagsError(selected, values);
     if (missingTag) {
@@ -1173,7 +1187,7 @@ function FormView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
             <FieldInput
               field={field}
               value={values[name]}
-              disabled={!runtime || saving}
+              disabled={!runtime || saving || createBlocked}
               relationRecords={EMPTY_RECORDS}
               relationQueryPage={ctx.data.queryPage}
               onChange={(value) => {
@@ -1188,7 +1202,7 @@ function FormView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
             <FieldInput
               field={field}
               value={values[name]}
-              disabled={!runtime || saving}
+              disabled={!runtime || saving || createBlocked}
               relationRecords={field.target ? ctx.data.list(field.target) : []}
               relationQueryPage={ctx.data.queryPage}
               relationDisplayField={field.target
@@ -1206,7 +1220,12 @@ function FormView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
         );
       })}
       {error && <p className="bs-error" role="alert">{error}</p>}
-      {runtime && ctx.onSubmit && (
+      {createBlocked && (
+        <p className="bs-form-readonly" role="status">
+          Bieżąca rola nie może dodawać rekordów: {definition?.label ?? entity}.
+        </p>
+      )}
+      {runtime && ctx.onSubmit && !createBlocked && (
         <button type="submit" disabled={saving}>
           {saving ? "Zapisuję…" : prop(node, "submit_label", "Zapisz")}
         </button>

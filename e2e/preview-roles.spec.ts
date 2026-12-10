@@ -79,31 +79,41 @@ test("roles: a read-only role configured in the Builder is enforced after switch
     await expect(customerRows).toHaveCount(1);
   });
 
-  await test.step("switch to the read-only role: reading works, the Runtime rejects writes", async () => {
+  await test.step("switch to the read-only role: reading works, write controls are gone", async () => {
     await roleSwitch.selectOption(ROLE_NAME);
     await expect(roleSwitch).toHaveValue(ROLE_NAME);
-    await expect(customerRows.filter({ hasText: ADMIN_CUSTOMER.name })).toHaveCount(1);
-
-    await main.getByRole("textbox", { name: "Nazwa" }).fill(DENIED_CUSTOMER.name);
-    await main.getByRole("textbox", { name: "Email" }).fill(DENIED_CUSTOMER.email);
-    const createResponse = runtime.waitForResponse((response) =>
-      response.request().method() === "POST" && new URL(response.url()).pathname === "/api/runtime/klient");
-    await main.getByRole("button", { name: "Zapisz", exact: true }).click();
-    expect((await createResponse).status()).toBe(403);
-    await expect(main.locator("form").getByRole("alert")).toBeVisible();
-
     const adminRow = customerRows.filter({ hasText: ADMIN_CUSTOMER.name });
-    await adminRow.getByRole("button", { name: /^Usuń rekord / }).click();
-    const deleteResponse = runtime.waitForResponse((response) =>
-      response.request().method() === "DELETE" && new URL(response.url()).pathname.startsWith("/api/runtime/klient/"));
-    await main.getByRole("button", { name: "Potwierdź" }).click();
-    expect((await deleteResponse).status()).toBe(403);
-    await expect(adminRow.getByRole("alert")).toBeVisible();
+    await expect(adminRow).toHaveCount(1);
+
+    const form = main.locator("form.bs-form");
+    await expect(form.getByRole("status")).toHaveText("Bieżąca rola nie może dodawać rekordów: Klient.");
+    await expect(form.getByRole("button", { name: "Zapisz", exact: true })).toHaveCount(0);
+    await expect(form.getByRole("textbox", { name: "Nazwa" })).toBeDisabled();
+    await expect(adminRow.getByRole("button", { name: /^Edytuj rekord / })).toHaveCount(0);
+    await expect(adminRow.getByRole("button", { name: /^Usuń rekord / })).toHaveCount(0);
+    await expect(adminRow.getByRole("button", { name: /^Historia rekordu / })).toBeVisible();
+  });
+
+  await test.step("the Runtime API still rejects writes from the read-only role", async () => {
+    // Hiding controls is only a usability hint. Send the same requests the Runtime UI
+    // would send for this role (preview token from the URL fragment + X-Preview-Role).
+    const url = new URL(previewUrl);
+    const headers = {
+      "X-Preview-Token": new URLSearchParams(url.hash.slice(1)).get("token") ?? "",
+      "X-Preview-Role": ROLE_NAME,
+    };
+    const created = await request.post(`${url.origin}/api/runtime/klient`, { headers, data: { nazwa: DENIED_CUSTOMER.name, email: DENIED_CUSTOMER.email } });
+    expect(created.status()).toBe(403);
+    const listed = await request.get(`${url.origin}/api/runtime/klient`, { headers });
+    expect(listed.status()).toBe(200);
+    const records = await listed.json() as { id: number | string; nazwa?: string }[];
+    expect(records.map((record) => record.nazwa)).toEqual([ADMIN_CUSTOMER.name]);
+    const deleted = await request.delete(`${url.origin}/api/runtime/klient/${encodeURIComponent(String(records[0]!.id))}`, { headers });
+    expect(deleted.status()).toBe(403);
 
     // A reload re-reads the isolated preview database: nothing was created or deleted.
     await runtime.reload();
     await expect(customerRows).toHaveCount(1);
-    await expect(customerRows.filter({ hasText: ADMIN_CUSTOMER.name })).toHaveCount(1);
     await expect(main.getByRole("cell", { name: DENIED_CUSTOMER.name })).toHaveCount(0);
   });
 
