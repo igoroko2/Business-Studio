@@ -64,6 +64,22 @@ Weryfikacja lokalna (Linux, Python 3.13, lokalny PostgreSQL 16.15, `age` z Ubunt
 
 Ograniczenia: test zastępuje `docker compose exec` nakładką, więc nie sprawdza prawdziwego compose wdrożenia ani obrazu na Raspberry Pi/ARM. `BackupManager` nie obejmuje `BUSINESS_STUDIO_DATA_ROOT` (rejestr wydań, klucze, tokeny, stan licencji, sekrety), kopii poza serwerem ani odzyskania klucza age; to pozostaje do osobnej procedury operacyjnej (`deploy/README.md`).
 
+## 12.x — audyt i limit prób Deployment API (SEC-05, częściowe)
+
+Stan przed zmianą: `/api/deployment/**` chroni statyczny klucz `X-Deployment-Key` (porównanie `hmac.compare_digest`), ale ani działania (utworzenie wydania, publikacja, licencja, wdrożenie, rollback, backup), ani nieudane próby klucza nie były nigdzie zapisywane, a liczba prób nie była ograniczona.
+
+Zmiana (`backend/studio/deployments.py`):
+
+- nowa tabela `release_audit` w rejestrze wydań (`CREATE TABLE IF NOT EXISTS`, migracja wyłącznie addytywna); zależność `audit` zapisuje każde żądanie do routera z wynikiem `ok`, `denied` (401), `rejected` (np. 422/404), `rate_limited` (429) lub `error` (500), szablonem trasy, `app_id`, wersją, kodem HTTP i adresem klienta; bez klucza, treści Blueprintu i licencji;
+- `FailedAuthLimiter`: po 10 błędnych kluczach z jednego adresu w 5 minut kolejne żądania z tego adresu dostają 429 bez sprawdzania klucza i bez wykonania akcji;
+- `GET /api/deployment/audit?limit=` (wymaga klucza) do odczytu ostatnich wpisów.
+
+Testy: `backend/tests/test_deployment_api_audit.py` — audyt udanych, odrzuconych i nieautoryzowanych żądań bez sekretów, blokada po serii błędnych kluczy (z poprawnym kluczem też 429, brak zapisu do rejestru) i odblokowanie po oknie, udane żądania nie zwiększają licznika, dodanie tabeli do istniejącego rejestru.
+
+Weryfikacja lokalna (Linux, Python 3.13, SQLite, dane syntetyczne): nowy plik **4 passed**; pełny `pytest backend/tests` — **534 passed, 15 skipped, 4 failed**; te same 4 testy (`test_deployments.py` ×3, `test_webhooks.py` ×1) padają na `main` z powodu uruchamiania jako root. Ruff check zaliczony.
+
+Ograniczenia: klucz pozostaje jeden i statyczny (bez rotacji i tożsamości operatora — to część SEC-02/kont, poza tym zadaniem); licznik prób jest w pamięci procesu; za reverse proxy wszyscy klienci dzielą adres; audyt nie ma retencji ani ochrony przed modyfikacją przez kogoś z dostępem do `BUSINESS_STUDIO_DATA_ROOT`. API nadal musi działać w zaufanej sieci.
+
 Pozostałe prace Etapu 12:
 
 - Ta zmiana odcina API Buildera od aplikacji klienta, ale nie zastępuje pełnego audytu bezpieczeństwa, weryfikacji RBAC i izolacji klientów, cyklu życia tożsamości/sesji/tokenów ani przeglądu pozostałych ścieżek licencyjnych (np. wydawania i rotacji kluczy), wdrożeń oraz backupu poza bazą PostgreSQL (`BUSINESS_STUDIO_DATA_ROOT`, kopie poza serwerem, odzyskanie klucza age). Indywidualne konta i cykl życia tokenów (SEC-02) nie są częścią tej zmiany.
