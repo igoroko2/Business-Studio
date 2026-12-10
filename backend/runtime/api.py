@@ -46,6 +46,14 @@ from runtime.records import (
     RecordValidationError,
     parse_analytics_filters,
 )
+from runtime.report_schedules import (
+    DailyReportScheduleCreate,
+    ReportScheduleLimitError,
+    ReportScheduleManager,
+    find_report,
+    report_query_config,
+    report_snapshot,
+)
 from runtime.schema import apply_schema
 from runtime.webhooks import (
     MAX_WEBHOOK_BODY_BYTES,
@@ -225,6 +233,7 @@ def create_runtime_router(
         config.integration_registry or integration_registry,
     )
     store = RecordStore(blueprint, config.engine, workflow_enqueuer=workflows)
+    report_schedules = ReportScheduleManager(blueprint, config.engine)
     webhook_receiver = (
         InboundWebhookReceiver(blueprint, config.engine, workflows.queue, config.inbound_webhooks)
         if config.inbound_webhooks
@@ -408,6 +417,139 @@ def create_runtime_router(
                 status_code=409, detail="Można ponowić wyłącznie zadanie ze statusem failed."
             )
         return {"job_id": job_id, "status": outcome}
+
+    def report_schedule_access(
+        schedule_id: str,
+        active: RuntimePrincipal,
+    ) -> dict[str, Any]:
+        schedule = report_schedules.get(schedule_id)
+        if schedule is None:
+            raise HTTPException(status_code=404, detail="Nie znaleziono harmonogramu raportu.")
+        role = next((item for item in blueprint.roles if item.name == active.role), None)
+        if role is None:
+            raise HTTPException(status_code=403, detail="Rola użytkownika nie istnieje.")
+        is_admin = role.admin
+        if not is_admin and (
+            active.user_id is None
+            or schedule["owner_user_id"] != active.user_id
+            or schedule["owner_role"] != active.role
+        ):
+            raise HTTPException(status_code=404, detail="Nie znaleziono harmonogramu raportu.")
+        found = find_report(blueprint, schedule["page_id"], schedule["report_id"])
+        if found is not None:
+            page, report = found
+            if not can_access_page(blueprint, active, page.id):
+                raise HTTPException(status_code=404, detail="Nie znaleziono harmonogramu raportu.")
+            pinned_report = json.loads(schedule["report_config"])
+            entity_name = pinned_report.get("entity")
+            if isinstance(entity_name, str):
+                _scope(blueprint, active, entity_name, Action.READ)
+        elif not is_admin:
+            # A removed or disabled report can leave its schedule history visible only to admins.
+            raise HTTPException(status_code=404, detail="Nie znaleziono harmonogramu raportu.")
+        return schedule
+
+    def public_report_schedule(schedule: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "id": schedule["id"],
+            "report_id": schedule["report_id"],
+            "page_id": schedule["page_id"],
+            "daily_time": schedule["daily_time"],
+            "timezone": schedule["timezone"],
+            "next_run_at": schedule["next_run_at"],
+            "enabled": schedule["enabled"],
+            "created_at": schedule["created_at"],
+        }
+
+    def ensure_report_schedules_writable() -> None:
+        if (
+            config.workflow_activation_file is not None
+            and not config.workflow_activation_file.is_file()
+        ):
+            raise HTTPException(status_code=423, detail="Zaplanowane raporty są wyłączone.")
+        if config.license_manager is not None and config.license_manager.current_status().read_only:
+            raise HTTPException(
+                status_code=423,
+                detail="Licencja działa w trybie tylko do odczytu.",
+            )
+
+    @router.post("/reports/schedules", status_code=status.HTTP_201_CREATED)
+    def create_report_schedule(
+        payload: DailyReportScheduleCreate,
+        response: Response,
+        active: RuntimePrincipal = principal,
+    ) -> dict[str, Any]:
+        ensure_report_schedules_writable()
+        role = next((item for item in blueprint.roles if item.name == active.role), None)
+        if role is None:
+            raise HTTPException(status_code=403, detail="Rola użytkownika nie istnieje.")
+        if not role.admin and active.user_id is None:
+            raise HTTPException(
+                status_code=403,
+                detail="Harmonogram wymaga indywidualnego identyfikatora użytkownika.",
+            )
+        found = find_report(blueprint, payload.page_id, payload.report_id)
+        if found is None:
+            raise HTTPException(status_code=404, detail="Nie znaleziono raportu.")
+        page, report = found
+        if not can_access_page(blueprint, active, page.id):
+            raise HTTPException(status_code=403, detail="Brak dostępu do strony raportu.")
+        try:
+            report_snapshot(blueprint, store, page, report, active)
+            schedule = report_schedules.create(
+                report_id=report.id,
+                page_id=page.id,
+                report_config=report_query_config(report),
+                principal=active,
+                daily_time=payload.daily_time,
+                timezone=payload.timezone,
+            )
+        except PermissionDenied as error:
+            raise HTTPException(status_code=403, detail=str(error)) from error
+        except RecordValidationError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        except ReportScheduleLimitError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        except (ValueError, KeyError) as error:
+            raise HTTPException(
+                status_code=422,
+                detail="Konfiguracja harmonogramu jest nieprawidłowa.",
+            ) from error
+        response.headers["Cache-Control"] = "no-store"
+        return public_report_schedule(schedule)
+
+    @router.get("/reports/schedules")
+    def list_report_schedules(
+        response: Response,
+        active: RuntimePrincipal = principal,
+    ) -> list[dict[str, Any]]:
+        role = next((item for item in blueprint.roles if item.name == active.role), None)
+        if role is None:
+            raise HTTPException(status_code=403, detail="Rola użytkownika nie istnieje.")
+        schedules = report_schedules.list(active, is_admin=role.admin)
+        response.headers["Cache-Control"] = "no-store"
+        return [public_report_schedule(item) for item in schedules]
+
+    @router.get("/reports/schedules/{schedule_id}/runs")
+    def report_schedule_runs(
+        schedule_id: str,
+        response: Response,
+        active: RuntimePrincipal = principal,
+        limit: int = Query(default=50, ge=1, le=100),
+    ) -> list[dict[str, Any]]:
+        report_schedule_access(schedule_id, active)
+        response.headers["Cache-Control"] = "no-store"
+        return report_schedules.history(schedule_id, limit=limit)
+
+    @router.delete("/reports/schedules/{schedule_id}", status_code=status.HTTP_204_NO_CONTENT)
+    def disable_report_schedule(
+        schedule_id: str,
+        active: RuntimePrincipal = principal,
+    ) -> Response:
+        ensure_report_schedules_writable()
+        report_schedule_access(schedule_id, active)
+        report_schedules.disable(schedule_id)
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     @router.get("/analytics/{entity}")
     def aggregate_records(

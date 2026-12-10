@@ -37,6 +37,7 @@ from runtime.api import RuntimeConfig, prepare_runtime
 from runtime.modules import active_runtime_blueprint
 from runtime.permissions import RuntimePrincipal
 from runtime.records import RecordStore, RecordValidationError
+from runtime.report_schedules import ReportScheduleManager
 from runtime.schema import (
     MIGRATION_TABLE,
     RECORD_AUDIT_TABLE,
@@ -3119,3 +3120,222 @@ def test_workflow_update_cannot_link_unreadable_relation_target(blueprint, engin
     assert result[0]["status"] == "failed"
     assert "nie istnieje lub jest niedostępny" in result[0]["error"]
     assert store.get("task", task["id"], owner, Scope.OWN)["customer_id"] == own_customer["id"]
+
+
+def test_daily_report_schedule_stores_permission_scoped_snapshot(blueprint, engine):
+    from datetime import datetime, timedelta
+
+    scheduled_blueprint = blueprint.model_copy(deep=True)
+    owner_role = next(role for role in scheduled_blueprint.roles if role.name == "owner")
+    owner_role.pages = ["dashboard"]
+    owner_role.permissions.append(
+        Permission(
+            entity="customer",
+            actions=[Action.READ, Action.CREATE],
+            scope=Scope.OWN,
+        )
+    )
+    scheduled_blueprint.pages = [
+        Page(
+            id="dashboard",
+            title="Raporty",
+            path="/",
+            root=ViewNode(
+                id="root",
+                type="container",
+                children=[
+                    ViewNode(
+                        id="customer-report",
+                        type="report",
+                        props={
+                            "title": "Klienci",
+                            "entity": "customer",
+                            "group_by": "name",
+                            "aggregate": "count",
+                            "show_total": True,
+                        },
+                    )
+                ],
+            ),
+        )
+    ]
+    apply_schema(engine, scheduled_blueprint)
+    store = RecordStore(scheduled_blueprint, engine)
+    owner = RuntimePrincipal(role="owner", user_id="u-1")
+    other_owner = RuntimePrincipal(role="owner", user_id="u-2")
+    store.create("customer", {"name": "Mój klient"}, owner)
+    store.create("customer", {"name": "Klient innej osoby"}, other_owner)
+    active = {"principal": owner}
+    config = RuntimeConfig(
+        blueprint=scheduled_blueprint,
+        engine=engine,
+        principal_dependency=lambda: active["principal"],
+        migrate_on_startup=False,
+    )
+
+    with TestClient(create_app(config, serve_builder_ui=False)) as client:
+        created = client.post(
+            "/api/runtime/reports/schedules",
+            json={
+                "report_id": "customer-report",
+                "page_id": "dashboard",
+                "daily_time": "09:00",
+                "timezone": "Europe/Warsaw",
+            },
+        )
+        assert created.status_code == 201
+        schedule = created.json()
+        assert schedule["report_id"] == "customer-report"
+        assert schedule["enabled"] is True
+        assert len(client.get("/api/runtime/reports/schedules").json()) == 1
+
+        active["principal"] = other_owner
+        assert client.get(
+            f"/api/runtime/reports/schedules/{schedule['id']}/runs"
+        ).status_code == 404
+
+    manager = ReportScheduleManager(scheduled_blueprint, engine)
+    due = datetime.fromisoformat(schedule["next_run_at"]) + timedelta(seconds=1)
+    enqueued = manager.enqueue_due(now=due)
+    assert len(enqueued) == 1, (
+        f"due={due!r}, schedule={manager.get(schedule['id'])!r}, "
+        f"history={manager.history(schedule['id'])!r}"
+    )
+    assert manager.enqueue_due(now=due) == []
+    assert manager.run_next(now=due + timedelta(seconds=1)) == {
+        "run_id": enqueued[0],
+        "status": "completed",
+    }
+    history = manager.history(schedule["id"])
+    assert len(history) == 1
+    assert history[0]["status"] == "completed"
+    assert history[0]["result"]["groups"] == [{"key": "Mój klient", "value": 1}]
+    assert history[0]["result"]["total"] == 1
+
+
+def test_daily_report_schedule_requires_read_access_and_stable_owner_identity(
+    blueprint, engine
+):
+    scheduled_blueprint = blueprint.model_copy(deep=True)
+    owner_role = next(role for role in scheduled_blueprint.roles if role.name == "owner")
+    owner_role.pages = ["dashboard"]
+    scheduled_blueprint.pages = [
+        Page(
+            id="dashboard",
+            title="Raporty",
+            path="/",
+            root=ViewNode(
+                id="root",
+                type="container",
+                children=[
+                    ViewNode(
+                        id="customer-report",
+                        type="report",
+                        props={"entity": "customer", "group_by": "name"},
+                    )
+                ],
+            ),
+        )
+    ]
+    apply_schema(engine, scheduled_blueprint)
+    active = {"principal": RuntimePrincipal(role="owner", user_id="u-1")}
+    config = RuntimeConfig(
+        blueprint=scheduled_blueprint,
+        engine=engine,
+        principal_dependency=lambda: active["principal"],
+        migrate_on_startup=False,
+    )
+    payload = {
+        "report_id": "customer-report",
+        "page_id": "dashboard",
+        "daily_time": "09:00",
+        "timezone": "UTC",
+    }
+    with TestClient(create_app(config, serve_builder_ui=False)) as client:
+        assert client.post("/api/runtime/reports/schedules", json=payload).status_code == 403
+        active["principal"] = RuntimePrincipal(role="owner", user_id=None)
+        assert client.post("/api/runtime/reports/schedules", json=payload).status_code == 403
+
+    active["principal"] = RuntimePrincipal(role="owner", user_id="u-1")
+    owner_role.permissions.append(
+        Permission(entity="customer", actions=[Action.READ], scope=Scope.OWN)
+    )
+    report = scheduled_blueprint.pages[0].root.children[0]
+    scheduled_blueprint.entity("customer").fields.append(
+        EntityField(name="created_on", label="Utworzono", type=FieldType.DATE)
+    )
+    scheduled_blueprint.pages[0].root.children.append(
+        ViewNode(id="report-date-filter", type="date_filter")
+    )
+    report.props["global_date_field"] = "created_on"
+    with TestClient(create_app(config, serve_builder_ui=False)) as client:
+        assert client.post(
+            "/api/runtime/reports/schedules",
+            json={**payload, "timezone": "Not/A-Timezone"},
+        ).status_code == 422
+        assert client.post("/api/runtime/reports/schedules", json=payload).status_code == 422
+
+
+def test_scheduled_report_fails_closed_when_its_blueprint_query_changes(blueprint, engine):
+    from datetime import UTC, datetime, timedelta
+
+    scheduled_blueprint = blueprint.model_copy(deep=True)
+    scheduled_blueprint.pages = [
+        Page(
+            id="dashboard",
+            title="Raporty",
+            path="/",
+            root=ViewNode(
+                id="root",
+                type="container",
+                children=[
+                    ViewNode(
+                        id="customer-report",
+                        type="report",
+                        props={
+                            "title": "Klienci",
+                            "entity": "customer",
+                            "group_by": "name",
+                            "aggregate": "count",
+                        },
+                    )
+                ],
+            ),
+        )
+    ]
+    apply_schema(engine, scheduled_blueprint)
+    manager = ReportScheduleManager(scheduled_blueprint, engine)
+    principal = RuntimePrincipal(role="admin", user_id="u-admin")
+    report_config = {
+        "title": "Klienci",
+        "entity": "customer",
+        "group_by": "name",
+        "aggregate": "count",
+    }
+    created_at = datetime(2026, 1, 1, 8, tzinfo=UTC)
+    schedule = manager.create(
+        report_id="customer-report",
+        page_id="dashboard",
+        report_config=report_config,
+        principal=principal,
+        daily_time="09:00",
+        timezone="UTC",
+        now=created_at,
+    )
+    due = schedule["next_run_at"] + timedelta(seconds=1)
+    enqueued = manager.enqueue_due(now=due)
+    assert len(enqueued) == 1, (
+        f"due={due!r}, schedule={manager.get(schedule['id'])!r}, "
+        f"history={manager.history(schedule['id'])!r}"
+    )
+
+    updated = scheduled_blueprint.model_copy(deep=True)
+    updated.pages[0].root.children[0].props["group_by"] = "email"
+    manager.blueprint = updated
+    manager.store = RecordStore(updated, engine)
+    result = manager.run_next(now=due + timedelta(seconds=1))
+
+    assert result is not None and result["status"] == "failed"
+    history = manager.history(schedule["id"])
+    assert history[0]["result"] is None
+    assert "Konfiguracja raportu zmieniła się" in history[0]["last_error"]
