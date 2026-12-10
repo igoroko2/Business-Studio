@@ -374,10 +374,11 @@ class ReportScheduleManager:
                     .on_conflict_do_nothing(
                         index_elements=[_runs.c.schedule_id, _runs.c.scheduled_for]
                     )
+                    .returning(_runs.c.id)
                 )
-                result = connection.execute(statement)
-                if result.rowcount == 1:
-                    run_ids.append(int(result.inserted_primary_key[0]))
+                inserted_id = connection.execute(statement).scalar_one_or_none()
+                if inserted_id is not None:
+                    run_ids.append(int(inserted_id))
         self._prune_if_due(current)
         return run_ids
 
