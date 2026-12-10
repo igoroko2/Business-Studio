@@ -12,7 +12,9 @@ function parseSchedules(value: unknown): ReportSchedule[] {
     !isRecord(item) || typeof item.id !== "string" || typeof item.report_id !== "string" ||
     typeof item.page_id !== "string" || typeof item.daily_time !== "string" ||
     typeof item.timezone !== "string" || typeof item.next_run_at !== "string" ||
-    typeof item.enabled !== "boolean" || typeof item.created_at !== "string",
+    typeof item.enabled !== "boolean" || typeof item.created_at !== "string" ||
+    !(item.global_select_filter_value === undefined || item.global_select_filter_value === null ||
+      (typeof item.global_select_filter_value === "string" && item.global_select_filter_value.length <= 1000)),
   )) throw new Error("Runtime zwrócił nieprawidłową listę harmonogramów.");
   return value as ReportSchedule[];
 }

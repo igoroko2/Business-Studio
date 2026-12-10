@@ -139,6 +139,56 @@ def report_for_schedule(blueprint: Blueprint, schedule: dict[str, Any]) -> tuple
     return found
 
 
+def report_global_select_filter_config(
+    blueprint: Blueprint, page: Page, report: ViewNode
+) -> dict[str, Any] | None:
+    """Resolve the report's linked page enum filter from its validated Blueprint."""
+    filter_id = report.props.get("global_filter_id")
+    if not isinstance(filter_id, str):
+        return None
+    pending = [page.root]
+    while pending:
+        node = pending.pop()
+        if node.id == filter_id and node.type == "global_select_filter":
+            entity_name = node.props.get("entity")
+            field_name = node.props.get("field")
+            if entity_name != report.props.get("entity"):
+                return None
+            entity = blueprint.entity(entity_name) if isinstance(entity_name, str) else None
+            field = next(
+                (item for item in entity.fields if item.name == field_name),
+                None,
+            ) if entity is not None and isinstance(field_name, str) else None
+            field_type = getattr(field.type, "value", field.type) if field is not None else None
+            options = field.options if field is not None else None
+            if (
+                field is None
+                or field_type != "enum"
+                or not isinstance(options, list)
+                or not options
+                or any(not isinstance(option, str) for option in options)
+            ):
+                return None
+            return {
+                "id": node.id,
+                "entity": entity.name,
+                "field": field.name,
+                "options": list(options),
+            }
+        pending.extend(reversed(node.children))
+    return None
+
+
+def report_global_select_filter(
+    blueprint: Blueprint, page: Page, report: ViewNode
+) -> tuple[str, list[str]] | None:
+    """Resolve the field and enum options for a report's linked page filter."""
+    config = report_global_select_filter_config(blueprint, page, report)
+    if config is None:
+        return None
+    return config["field"], config["options"]
+
+
 def report_snapshot(
     blueprint: Blueprint,
     store: RecordStore,
@@ -146,15 +196,16 @@ def report_snapshot(
     report: ViewNode,
     principal: RuntimePrincipal,
     *,
+    global_select_value: str | None = None,
     generated_at: datetime | None = None,
 ) -> dict[str, Any]:
     """Execute a Blueprint report through the same READ/own analytics path as Runtime."""
     if report.type != "report":
         raise RecordValidationError("Wskazany komponent nie jest raportem.")
     props = report.props
-    if props.get("global_date_field") or props.get("global_filter_id"):
+    if props.get("global_date_field"):
         raise RecordValidationError(
-            "Raport z filtrem strony nie ma zapisanej wartości filtra dla harmonogramu."
+            "Raport z globalnym zakresem dat nie ma jeszcze względnego okresu dla harmonogramu."
         )
     entity_name = props.get("entity")
     entity = blueprint.entity(entity_name) if isinstance(entity_name, str) else None
@@ -168,6 +219,26 @@ def report_snapshot(
         filters = [AnalyticsFilter.model_validate(value) for value in raw_filters]
     except ValidationError as error:
         raise RecordValidationError("Filtry raportu są nieprawidłowe.") from error
+    global_filter_id = props.get("global_filter_id")
+    global_filter = report_global_select_filter(blueprint, page, report)
+    if isinstance(global_filter_id, str) and global_filter is None:
+        raise RecordValidationError("Globalny filtr wyboru raportu jest nieprawidłowy.")
+    if global_select_value is not None:
+        if global_filter is None:
+            raise RecordValidationError("Raport nie ma globalnego filtra wyboru.")
+        filter_field, options = global_filter
+        if global_select_value not in options:
+            raise RecordValidationError("Wybrana wartość globalnego filtra nie jest dostępna.")
+        try:
+            filters.append(
+                AnalyticsFilter.model_validate(
+                    {"field": filter_field, "operator": "equals", "value": global_select_value}
+                )
+            )
+        except ValidationError as error:
+            raise RecordValidationError(
+                "Wybrana wartość globalnego filtra jest nieprawidłowa."
+            ) from error
     result = store.aggregate(
         entity.name,
         principal,
@@ -217,7 +288,7 @@ def report_snapshot(
     }
 
 
-def report_query_config(report: ViewNode) -> dict[str, Any]:
+def report_query_config(blueprint: Blueprint, page: Page, report: ViewNode) -> dict[str, Any]:
     """Return only the data/query settings pinned by a scheduled report."""
     keys = (
         "title",
@@ -230,8 +301,14 @@ def report_query_config(report: ViewNode) -> dict[str, Any]:
         "sort_by",
         "sort_direction",
         "show_total",
+        "global_filter_id",
     )
-    return {key: report.props[key] for key in keys if key in report.props}
+    config = {key: report.props[key] for key in keys if key in report.props}
+    if isinstance(report.props.get("global_filter_id"), str):
+        config["global_select_filter"] = report_global_select_filter_config(
+            blueprint, page, report
+        )
+    return config
 
 
 class DailyReportScheduleCreate(StrictModel):
@@ -241,6 +318,7 @@ class DailyReportScheduleCreate(StrictModel):
     page_id: str = Field(pattern=IDENTIFIER)
     daily_time: str = Field(pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$")
     timezone: str = Field(min_length=1, max_length=64)
+    global_select_value: str | None = Field(default=None, max_length=1000)
 
     @field_validator("timezone")
     @classmethod
@@ -424,7 +502,9 @@ class ReportScheduleManager:
             )
             found = report_for_schedule(self.blueprint, schedule)
             page, report = found
-            if report_query_config(report) != json.loads(schedule["report_config"]):
+            pinned_report_config = json.loads(schedule["report_config"])
+            global_select_value = pinned_report_config.pop("scheduled_global_select_value", None)
+            if report_query_config(self.blueprint, page, report) != pinned_report_config:
                 raise RecordValidationError(
                     "Konfiguracja raportu zmieniła się; utwórz harmonogram ponownie."
                 )
@@ -436,6 +516,7 @@ class ReportScheduleManager:
                 page,
                 report,
                 principal,
+                global_select_value=global_select_value,
                 generated_at=current,
             )
             encoded = json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"))

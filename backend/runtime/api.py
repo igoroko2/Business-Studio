@@ -468,7 +468,7 @@ def create_runtime_router(
         return schedule
 
     def public_report_schedule(schedule: dict[str, Any]) -> dict[str, Any]:
-        return {
+        public = {
             "id": schedule["id"],
             "report_id": schedule["report_id"],
             "page_id": schedule["page_id"],
@@ -478,6 +478,17 @@ def create_runtime_router(
             "enabled": schedule["enabled"],
             "created_at": schedule["created_at"],
         }
+        try:
+            pinned_report = json.loads(schedule["report_config"])
+        except (json.JSONDecodeError, TypeError):
+            pinned_report = {}
+        if isinstance(pinned_report, dict) and isinstance(
+            pinned_report.get("global_filter_id"), str
+        ):
+            public["global_select_filter_value"] = pinned_report.get(
+                "scheduled_global_select_value"
+            )
+        return public
 
     def ensure_report_schedules_writable() -> None:
         if (
@@ -513,11 +524,20 @@ def create_runtime_router(
         if not can_access_page(blueprint, active, page.id):
             raise HTTPException(status_code=403, detail="Brak dostępu do strony raportu.")
         try:
-            report_snapshot(blueprint, store, page, report, active)
+            report_snapshot(
+                blueprint,
+                store,
+                page,
+                report,
+                active,
+                global_select_value=payload.global_select_value,
+            )
+            report_config = report_query_config(blueprint, page, report)
+            report_config["scheduled_global_select_value"] = payload.global_select_value
             schedule = report_schedules.create(
                 report_id=report.id,
                 page_id=page.id,
-                report_config=report_query_config(report),
+                report_config=report_config,
                 principal=active,
                 daily_time=payload.daily_time,
                 timezone=payload.timezone,

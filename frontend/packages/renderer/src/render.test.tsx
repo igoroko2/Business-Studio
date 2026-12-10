@@ -304,6 +304,31 @@ describe("layout rendered from Blueprint", () => {
     expect(runtimeHtml).toContain("Zarządzaj harmonogramami");
     expect(runtimeHtml).toContain('aria-expanded="false"');
     expect(builderHtml).not.toContain("Zarządzaj harmonogramami");
+
+    const filteredRoot: ViewNode = {
+      ...root,
+      props: { ...root.props, global_filter_id: "orders-status-filter" },
+    };
+    const filteredHtml = renderToStaticMarkup(
+      <RenderView
+        root={filteredRoot}
+        ctx={{
+          data: new SampleDataSource([]),
+          entities: [{
+            name: "orders",
+            label: "Zamówienia",
+            fields: [{ name: "status", label: "Status", type: "enum", options: ["open", "closed"] }],
+          }],
+          mode: "runtime",
+          globalSelectFilters: [{ id: "orders-status-filter", entity: "orders", field: "status", options: ["open", "closed"] }],
+          globalSelectValues: { "orders:orders-status-filter": "closed" },
+          ...callbacks,
+        }}
+      />,
+    );
+
+    expect(filteredHtml).toContain("Zarządzaj harmonogramami");
+    expect(filteredHtml).not.toContain("globalnego zakresu dat");
   });
 
   it("renders grouped reports by a primary and secondary field", () => {
