@@ -5,14 +5,19 @@ from __future__ import annotations
 import json
 import math
 import re
+import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
+from time import monotonic
 from typing import Any, Literal, Protocol
 
 from pydantic import Field, ValidationError
 from sqlalchemy import String, case, cast, delete, func, insert, or_, select, update
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import Connection, Engine
+from sqlalchemy.exc import OperationalError
 
 from core.blueprint import (
     IDENTIFIER,
@@ -47,6 +52,44 @@ class RecordNotFound(LookupError):
     """Record does not exist in the caller's visible scope."""
 
 
+class AnalyticsQueryTimeout(TimeoutError):
+    """A bounded analytics query exceeded the Runtime execution limit."""
+
+
+@contextmanager
+def _analytics_query_scope(connection: Connection) -> Iterator[None]:
+    """Apply the same five-second ceiling to analytics on supported SQL engines."""
+    if connection.dialect.name == "postgresql":
+        with connection.begin():
+            connection.exec_driver_sql("SET LOCAL statement_timeout = '5000ms'")
+            yield
+        return
+
+    if connection.dialect.name != "sqlite":
+        yield
+        return
+
+    raw_connection = connection.connection.driver_connection
+    deadline = monotonic() + ANALYTICS_QUERY_TIMEOUT_MS / 1000
+    raw_connection.set_progress_handler(
+        lambda: int(monotonic() >= deadline), ANALYTICS_SQLITE_PROGRESS_OPCODES
+    )
+    try:
+        yield
+    except OperationalError as error:
+        original = error.orig
+        if (
+            getattr(original, "sqlite_errorcode", None) == sqlite3.SQLITE_INTERRUPT
+            or "interrupted" in str(original).casefold()
+        ):
+            raise AnalyticsQueryTimeout(
+                "Zapytanie analityczne przekroczyło limit czasu."
+            ) from error
+        raise
+    finally:
+        raw_connection.set_progress_handler(None, 0)
+
+
 class WorkflowEventEnqueuer(Protocol):
     def enqueue_event(
         self,
@@ -73,6 +116,8 @@ MAX_ANALYTICS_GROUPS = 100
 MAX_ANALYTICS_FILTERS = 12
 MAX_ANALYTICS_FILTER_JSON_LENGTH = 1400
 MAX_ANALYTICS_FILTERS_TOTAL_LENGTH = 4096
+ANALYTICS_QUERY_TIMEOUT_MS = 5_000
+ANALYTICS_SQLITE_PROGRESS_OPCODES = 1_000
 
 
 class AnalyticsFilter(StrictModel):
@@ -782,16 +827,7 @@ class RecordStore:
             return connection.execute(query).all()
 
         with self.engine.connect() as connection:
-            if self.engine.dialect.name == "postgresql":
-                with connection.begin():
-                    connection.exec_driver_sql("SET LOCAL statement_timeout = '5000ms'")
-                    rows = execute(connection, statement)
-                    total_value = (
-                        execute(connection, total_statement)[0][0]
-                        if include_total and group_column is not None
-                        else None
-                    )
-            else:
+            with _analytics_query_scope(connection):
                 rows = execute(connection, statement)
                 total_value = (
                     execute(connection, total_statement)[0][0]
@@ -918,11 +954,7 @@ class RecordStore:
             .where(*conditions, current_window | previous_window)
         )
         with self.engine.connect() as connection:
-            if self.engine.dialect.name == "postgresql":
-                with connection.begin():
-                    connection.exec_driver_sql("SET LOCAL statement_timeout = '5000ms'")
-                    row = connection.execute(statement).one()
-            else:
+            with _analytics_query_scope(connection):
                 row = connection.execute(statement).one()
         return {
             "current": _safe_analytics_value(row.current),
