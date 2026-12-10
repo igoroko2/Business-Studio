@@ -669,6 +669,7 @@ class RecordStore:
         aggregate: str = "count",
         value_field: str | None = None,
         group_by: str | None = None,
+        series_field: str | None = None,
         limit: int = 50,
         filters: list[AnalyticsFilter] | None = None,
     ) -> dict[str, Any]:
@@ -709,23 +710,47 @@ class RecordStore:
             }[aggregate](value_column)
 
         group_column = None
+        series_column = None
         if group_by is not None:
             group_definition = fields.get(group_by)
             if group_definition is None or group_definition.type not in _ANALYTICS_GROUP_TYPES:
                 raise RecordValidationError("Grupowanie zawiera niedozwolone pole encji.")
             group_column = table.c[group_definition.name]
+        if series_field is not None:
+            series_definition = fields.get(series_field)
+            if (
+                group_column is None
+                or series_definition is None
+                or series_definition.type not in _ANALYTICS_GROUP_TYPES
+                or series_field == group_by
+            ):
+                raise RecordValidationError("Drugie grupowanie zawiera niedozwolone pole encji.")
+            series_column = table.c[series_definition.name]
 
         statement = select(value_expression.label("value")).select_from(table)
         if conditions:
             statement = statement.where(*conditions)
         if group_column is not None:
-            statement = (
-                select(group_column.label("group_key"), value_expression.label("value"))
-                .select_from(table)
-                .group_by(group_column)
-                .order_by(group_column.asc())
-                .limit(limit + 1)
-            )
+            if series_column is not None:
+                statement = (
+                    select(
+                        group_column.label("group_key"),
+                        series_column.label("series_key"),
+                        value_expression.label("value"),
+                    )
+                    .select_from(table)
+                    .group_by(group_column, series_column)
+                    .order_by(group_column.asc(), series_column.asc())
+                    .limit(limit + 1)
+                )
+            else:
+                statement = (
+                    select(group_column.label("group_key"), value_expression.label("value"))
+                    .select_from(table)
+                    .group_by(group_column)
+                    .order_by(group_column.asc())
+                    .limit(limit + 1)
+                )
             if conditions:
                 statement = statement.where(*conditions)
 
@@ -759,7 +784,23 @@ class RecordStore:
                 label = key.isoformat()
             else:
                 label = str(key)
-            groups.append({"key": label, "value": _safe_analytics_value(row[1])})
+            if series_column is None:
+                groups.append({"key": label, "value": _safe_analytics_value(row[1])})
+            else:
+                series_key = row[1]
+                if series_key is None:
+                    series_label = "—"
+                elif isinstance(series_key, bool):
+                    series_label = "true" if series_key else "false"
+                elif isinstance(series_key, date | datetime):
+                    series_label = series_key.isoformat()
+                else:
+                    series_label = str(series_key)
+                groups.append({
+                    "key": label,
+                    "series_key": series_label,
+                    "value": _safe_analytics_value(row[2]),
+                })
         return {"value": None, "groups": groups, "truncated": truncated}
 
     def aggregate_comparison(

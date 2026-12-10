@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Entity } from "./blueprint";
-import { aggregate, buildRelationLookupRequests, filterAnalyticsRecords, formatMetricValue, groupAggregate, groupSum, hasSupportedGlobalSelectFilterOptions, isGlobalSelectFilterOption, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, SampleDataSource, tableFilterConfig, withGlobalDateRange, withGlobalSelectFilter } from "./data";
+import { aggregate, buildRelationLookupRequests, filterAnalyticsRecords, formatMetricValue, groupAggregate, groupStackedAggregate, groupSum, hasSupportedGlobalSelectFilterOptions, isGlobalSelectFilterOption, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, SampleDataSource, tableFilterConfig, withGlobalDateRange, withGlobalSelectFilter } from "./data";
 
 const entities: Entity[] = [
   {
@@ -217,6 +217,27 @@ describe("groupAggregate", () => {
   it("returns zero when a numeric aggregation has no finite values", () => {
     expect(groupAggregate([{ id: 1, status: "open", amount: Number.POSITIVE_INFINITY }], "status", "sum", "amount"))
       .toEqual([{ key: "open", value: 0 }]);
+  });
+});
+
+describe("groupStackedAggregate", () => {
+  it("aggregates sample data by category and series", () => {
+    const rows = [
+      { id: 1, month: "Sty", status: "Nowa", amount: 10 },
+      { id: 2, month: "Sty", status: "Nowa", amount: 5 },
+      { id: 3, month: "Sty", status: "Aktywna", amount: 8 },
+      { id: 4, month: "Lut", status: "Aktywna", amount: 6 },
+    ];
+    expect(groupStackedAggregate(rows, "month", "status", "sum", "amount")).toEqual([
+      { key: "Sty", series_key: "Nowa", value: 15 },
+      { key: "Sty", series_key: "Aktywna", value: 8 },
+      { key: "Lut", series_key: "Aktywna", value: 6 },
+    ]);
+    expect(groupStackedAggregate(rows, "month", "status", "count")).toEqual([
+      { key: "Sty", series_key: "Nowa", value: 2 },
+      { key: "Sty", series_key: "Aktywna", value: 1 },
+      { key: "Lut", series_key: "Aktywna", value: 1 },
+    ]);
   });
 });
 

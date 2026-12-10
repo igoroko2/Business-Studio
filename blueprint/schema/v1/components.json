@@ -140,7 +140,7 @@
           "type": "enum",
           "label": "Rodzaj",
           "default": "bar",
-          "options": ["bar", "line", "area", "pie", "donut", "progress"]
+          "options": ["bar", "line", "area", "pie", "donut", "progress", "stacked"]
         },
         "target_value": {
           "type": "number",
@@ -161,6 +161,12 @@
           "type": "field",
           "label": "Grupuj po",
           "field_types": ["text", "integer", "decimal", "boolean", "date", "datetime", "email", "phone", "enum", "relation"]
+        },
+        "series_field": {
+          "type": "field",
+          "label": "Podział serii",
+          "group": "Dane",
+          "field_types": ["text", "integer", "boolean", "date", "email", "phone", "enum"]
         },
         "value_field": { "type": "field", "label": "Pole wartości", "field_types": ["integer", "decimal"] },
         "analytics_filters": { "type": "analytics_filters", "label": "Filtry danych", "group": "Dane" },

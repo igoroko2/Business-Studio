@@ -858,6 +858,12 @@ class Validator:
                             f"{where}.group_by",
                             "Pole grupowania musi być udostępnione przez wynik workflow.",
                         )
+                    if node.type == "chart" and node.props.get("kind") == "stacked":
+                        if node.props.get("series_field") not in available_fields:
+                            self._error(
+                                f"{where}.series_field",
+                                "Pole podziału serii musi być udostępnione przez wynik workflow.",
+                            )
                     if (
                         node.type == "chart"
                         and node.props.get("aggregate", "sum") in NUMERIC_AGGREGATES
@@ -1069,6 +1075,29 @@ class Validator:
 
         if node.type == "chart":
             aggregate = node.props.get("aggregate")
+            chart_kind = node.props.get("kind", "bar")
+            series_field = node.props.get("series_field")
+            if chart_kind == "stacked":
+                if not isinstance(series_field, str) or not series_field:
+                    self._error(
+                        f"{where}.series_field",
+                        "Wykres skumulowany wymaga wskazania pola podziału serii.",
+                    )
+                elif series_field == node.props.get("group_by"):
+                    self._error(
+                        f"{where}.series_field",
+                        "Pola grupowania i podziału serii muszą być różne.",
+                    )
+                if aggregate not in {None, "count", "sum"}:
+                    self._error(
+                        f"{where}.aggregate",
+                        "Wykres skumulowany obsługuje agregację liczby rekordów albo sumy.",
+                    )
+            elif series_field is not None:
+                self._error(
+                    f"{where}.series_field",
+                    "Pole podziału serii jest dostępne wyłącznie dla wykresu skumulowanego.",
+                )
             if aggregate is not None and aggregate != "count":
                 if not node.props.get("value_field"):
                     self._error(where, f"Agregat wykresu {aggregate!r} wymaga pola value_field.")

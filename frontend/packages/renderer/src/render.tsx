@@ -9,7 +9,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 import type { Entity, EntityField, ResponsiveLayout, ViewNode, Workflow, WorkflowOutputValue, WorkflowParameter, WorkflowRecordCollectionValue } from "./blueprint";
-import { aggregate, buildRelationLookupRequests, filterAnalyticsRecords, formatMetricValue, groupAggregate, hasSupportedGlobalSelectFilterOptions, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, tableFilterConfig, withGlobalDateRange, withGlobalSelectFilter, type Aggregate, type AggregateComparisonQuery, type AggregateComparisonResult, type AggregateQuery, type AggregateResult, type AnalyticsFilter, type DataPage, type DataRecord, type DataSource, type GlobalDateRange, type GlobalSelectFilterDefinition, type MetricFormatOptions, type RecordHistoryPage } from "./data";
+import { aggregate, buildRelationLookupRequests, filterAnalyticsRecords, formatMetricValue, groupAggregate, groupStackedAggregate, hasSupportedGlobalSelectFilterOptions, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, tableFilterConfig, withGlobalDateRange, withGlobalSelectFilter, type Aggregate, type AggregateComparisonQuery, type AggregateComparisonResult, type AggregateQuery, type AggregateResult, type AnalyticsFilter, type DataPage, type DataRecord, type DataSource, type GlobalDateRange, type GlobalSelectFilterDefinition, type MetricFormatOptions, type RecordHistoryPage } from "./data";
 import { initialFormFieldValue, mergeUntouchedFormValues, resolveFormWorkflowDefaults, resolveWorkflowFormInputs, type WorkflowInputBindings } from "./formBindings";
 
 const EMPTY_COLUMNS: string[] = [];
@@ -1666,8 +1666,8 @@ function StatView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
   );
 }
 
-type ChartKind = "bar" | "line" | "area" | "pie" | "donut" | "progress";
-type ChartGroup = { key: string; value: number; displayValue?: number | string };
+type ChartKind = "bar" | "line" | "area" | "pie" | "donut" | "progress" | "stacked";
+type ChartGroup = { key: string; value: number; displayValue?: number | string; series_key?: string };
 
 const PIE_CHART_COLORS = [
   "var(--app-primary, #4f46e5)",
@@ -1757,6 +1757,57 @@ function ProgressChart({ groups, target, formatOptions }: { groups: ChartGroup[]
           </div>
         );
       })}
+    </div>
+  );
+}
+
+function StackedChart({ groups, formatOptions }: { groups: ChartGroup[]; formatOptions: MetricFormatOptions }): ReactNode {
+  const categories = new Map<string, ChartGroup[]>();
+  const series = new Set<string>();
+  for (const group of groups) {
+    const seriesKey = group.series_key ?? "—";
+    series.add(seriesKey);
+    const entries = categories.get(group.key) ?? [];
+    entries.push({ ...group, series_key: seriesKey });
+    categories.set(group.key, entries);
+  }
+  const seriesKeys = [...series];
+  const maximum = Math.max(0, ...[...categories.values()].map((entries) =>
+    entries.reduce((sum, item) => sum + Math.max(0, item.value), 0),
+  ));
+
+  return (
+    <div className="bs-chart-stacked">
+      <div className="bs-chart-bars">
+        {[...categories.entries()].map(([key, entries]) => (
+          <div key={key} className="bs-chart-stacked-row">
+            <span className="bs-chart-key" title={key}>{key}</span>
+            <span className="bs-chart-stacked-track" role="img" aria-label={`${key}: ${entries.length} skumulowanych serii`}>
+              {entries.map((entry) => {
+                const index = seriesKeys.indexOf(entry.series_key ?? "—");
+                const width = maximum > 0 ? Math.max(0, entry.value) / maximum * 100 : 0;
+                return (
+                  <span
+                    key={`${key}:${entry.series_key}`}
+                    className="bs-chart-stacked-segment"
+                    style={{ width: `${width}%`, backgroundColor: chartColor(index) }}
+                    title={`${entry.series_key}: ${formatChartValue(entry.displayValue ?? entry.value, formatOptions)}`}
+                    aria-hidden="true"
+                  />
+                );
+              })}
+            </span>
+          </div>
+        ))}
+      </div>
+      <ul className="bs-chart-legend" aria-label="Serie wykresu">
+        {seriesKeys.map((seriesKey, index) => (
+          <li key={seriesKey} className="bs-chart-legend-item bs-chart-stacked-legend-item">
+            <span className="bs-chart-legend-swatch" style={{ backgroundColor: chartColor(index) }} aria-hidden="true" />
+            <span className="bs-chart-key" title={seriesKey}>{seriesKey}</span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -1917,34 +1968,40 @@ function ChartView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
     ? (workflowCollection?.records as DataRecord[] | undefined) ?? EMPTY_RECORDS
     : filterAnalyticsRecords(ctx.data.list(entity), effectiveFilters);
   const groupBy = prop(node, "group_by", "");
+  const configuredKind = prop<string>(node, "kind", "bar");
+  const seriesField = prop<string | undefined>(node, "series_field", undefined);
   const valueField = prop<string | undefined>(node, "value_field", undefined);
   const aggregateKind = prop<Aggregate>(node, "aggregate", valueField ? "sum" : "count");
   const remote = useRuntimeAggregate(
     ctx,
     entity,
-    { aggregate: aggregateKind, valueField, groupBy, limit: 50, filters: effectiveFilters },
-    !workflowOutputSource && Boolean(groupBy),
+    { aggregate: aggregateKind, valueField, groupBy, seriesField: configuredKind === "stacked" ? seriesField : undefined, limit: 50, filters: effectiveFilters },
+    !workflowOutputSource && Boolean(groupBy) && (configuredKind !== "stacked" || Boolean(seriesField)),
   );
   const serverBacked = ctx.mode === "runtime" && !workflowOutputSource &&
-    Boolean(entity && groupBy && ctx.data.queryAggregate);
-  const configuredKind = prop<string>(node, "kind", "bar");
-  const chartKinds: ChartKind[] = ["bar", "line", "area", "pie", "donut", "progress"];
+    Boolean(entity && groupBy && ctx.data.queryAggregate && (configuredKind !== "stacked" || seriesField));
+  const chartKinds: ChartKind[] = ["bar", "line", "area", "pie", "donut", "progress", "stacked"];
   const kind: ChartKind = chartKinds.includes(configuredKind as ChartKind) ? configuredKind as ChartKind : "bar";
   const targetValue = prop<number>(node, "target_value", 100);
   const groups: ChartGroup[] = serverBacked
     ? remote?.status === "loaded"
-      ? remote.result.groups.map((group) => ({ key: group.key, value: Number(group.value), displayValue: group.value }))
+      ? remote.result.groups.map((group) => ({ key: group.key, value: Number(group.value), displayValue: group.value, series_key: group.series_key }))
           .filter((group) => Number.isFinite(group.value))
       : []
-    : groupBy ? groupAggregate(sourceRecords, groupBy, aggregateKind, valueField) : [];
-  const label = { bar: "słupkowy", line: "liniowy", area: "obszarowy", pie: "kołowy", donut: "pierścieniowy", progress: "postępu" }[kind];
+    : groupBy ? kind === "stacked" && seriesField
+      ? groupStackedAggregate(sourceRecords, groupBy, seriesField, aggregateKind, valueField)
+      : groupAggregate(sourceRecords, groupBy, aggregateKind, valueField)
+    : [];
+  const label = { bar: "słupkowy", line: "liniowy", area: "obszarowy", pie: "kołowy", donut: "pierścieniowy", progress: "postępu", stacked: "słupkowy skumulowany" }[kind];
   const hasNegativePieValue = (kind === "pie" || kind === "donut" || kind === "progress") && groups.some((group) => group.value < 0);
+  const hasNegativeStackedValue = kind === "stacked" && groups.some((group) => group.value < 0);
   const hasPositivePieValue = groups.some((group) => group.value > 0);
   let emptyMessage = "";
   if (serverBacked && remote?.status === "error") emptyMessage = remote.message;
   else if (serverBacked && remote?.status !== "loaded") emptyMessage = "Ładowanie wykresu…";
   else if (workflowOutputSource && !workflowCollection) emptyMessage = "Dane pojawią się po ręcznym uruchomieniu workflow.";
   else if (kind === "progress" && (!Number.isFinite(targetValue) || targetValue <= 0)) emptyMessage = "Wskaż dodatnią wartość docelową w Inspectorze.";
+  else if (kind === "stacked" && !seriesField) emptyMessage = "Wskaż pole podziału serii w Inspectorze.";
   else if (!groupBy || groups.length === 0) emptyMessage = workflowOutputSource && workflowCollection?.records.length === 0
     ? "Workflow nie zwrócił rekordów."
     : "Brak danych do wyświetlenia.";
@@ -1952,15 +2009,16 @@ function ChartView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
     ? "Wykres postępu wymaga wartości nieujemnych. Sprawdź agregację lub wybierz inny rodzaj wykresu."
     : `Wykres ${kind === "donut" ? "pierścieniowy" : "kołowy"} wymaga wartości nieujemnych; wybierz wykres słupkowy, liniowy lub obszarowy dla danych ujemnych.`;
   else if ((kind === "pie" || kind === "donut") && !hasPositivePieValue) emptyMessage = "Brak dodatnich wartości do wyświetlenia.";
+  else if (hasNegativeStackedValue) emptyMessage = "Wykres skumulowany wymaga nieujemnych wartości. Wybierz inny rodzaj wykresu dla danych ujemnych.";
 
   return (
     <div className={`bs-chart bs-chart-${kind}`} data-chart-kind={kind}>
-      {emptyMessage ? <ChartEmptyState>{emptyMessage}</ChartEmptyState> : kind === "line" || kind === "area" ? <LineChart groups={groups} formatOptions={formatOptions} area={kind === "area"} /> : kind === "pie" || kind === "donut" ? <PieChart groups={groups} formatOptions={formatOptions} donut={kind === "donut"} /> : kind === "progress" ? <ProgressChart groups={groups} target={targetValue} formatOptions={formatOptions} /> : <BarChart groups={groups} formatOptions={formatOptions} />}
+      {emptyMessage ? <ChartEmptyState>{emptyMessage}</ChartEmptyState> : kind === "line" || kind === "area" ? <LineChart groups={groups} formatOptions={formatOptions} area={kind === "area"} /> : kind === "pie" || kind === "donut" ? <PieChart groups={groups} formatOptions={formatOptions} donut={kind === "donut"} /> : kind === "progress" ? <ProgressChart groups={groups} target={targetValue} formatOptions={formatOptions} /> : kind === "stacked" ? <StackedChart groups={groups} formatOptions={formatOptions} /> : <BarChart groups={groups} formatOptions={formatOptions} />}
       {(workflowCollection?.truncated || (serverBacked && remote?.status === "loaded" && remote.result.truncated)) && (
         <small role="status">Wyniki ograniczono do limitu grup wykresu.</small>
       )}
       <ul className="bs-chart-sr-only" aria-label={`Dane wykresu ${label}`}>
-        {groups.map((group) => <li key={group.key}>{`${group.key}: ${formatChartValue(group.displayValue ?? group.value, formatOptions)}`}</li>)}
+        {groups.map((group) => <li key={`${group.key}:${group.series_key ?? ""}`}>{`${group.key}${group.series_key ? ` — ${group.series_key}` : ""}: ${formatChartValue(group.displayValue ?? group.value, formatOptions)}`}</li>)}
       </ul>
     </div>
   );

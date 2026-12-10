@@ -615,7 +615,7 @@ function PropEditor({
               label: name === "number_format"
                 ? ({ number: "Liczba", currency: "Waluta" }[option] ?? option)
                 : name === "kind" && node.type === "chart"
-                  ? ({ bar: "Słupkowy", line: "Liniowy", area: "Obszarowy", pie: "Kołowy", donut: "Pierścieniowy", progress: "Postęp" }[option] ?? option)
+                  ? ({ bar: "Słupkowy", line: "Liniowy", area: "Obszarowy", pie: "Kołowy", donut: "Pierścieniowy", progress: "Postęp", stacked: "Słupkowy skumulowany" }[option] ?? option)
                 : name === "number_locale"
                   ? ({ "pl-PL": "Polski (Polska)", "en-GB": "English (UK)", "en-US": "English (US)" }[option] ?? option)
                   : name === "currency_code"
@@ -699,7 +699,27 @@ function PropEditor({
             value={String(shownValue ?? "")}
             onChange={(event) => {
               const nextValue = event.target.value;
-              if (def.type === "entity") {
+              if (node.type === "chart" && name === "kind") {
+                if (nextValue !== "stacked") {
+                  onChangeMany({ kind: nextValue, series_field: undefined });
+                } else {
+                  const numericFields = componentFieldOptions(blueprint, node, ["integer", "decimal"]);
+                  const currentValueField = numericFields.find((field) => field.name === node.props?.value_field)?.name;
+                  const currentAggregate = node.props?.aggregate;
+                  const nextAggregate = currentAggregate === "count" || currentAggregate === "sum"
+                    ? currentAggregate
+                    : currentValueField || numericFields[0] ? "sum" : "count";
+                  const seriesFields = componentFieldOptions(blueprint, node, ["text", "integer", "boolean", "date", "email", "phone", "enum"]);
+                  const currentSeriesField = seriesFields.find((field) => field.name === node.props?.series_field && field.name !== node.props?.group_by)?.name;
+                  const defaultSeriesField = currentSeriesField ?? seriesFields.find((field) => field.name !== node.props?.group_by)?.name;
+                  onChangeMany({
+                    kind: nextValue,
+                    series_field: defaultSeriesField,
+                    aggregate: nextAggregate,
+                    value_field: nextAggregate === "count" ? undefined : currentValueField ?? numericFields[0]?.name,
+                  });
+                }
+              } else if (def.type === "entity") {
                 const entity = blueprint.entities.find((candidate) => candidate.name === nextValue);
                 onChangeMany({
                   ...(entity ? getEntityBindingDefaults(node.type, entity) : clearedEntityBindings(node.type)),
@@ -1258,6 +1278,7 @@ export function PropertiesPanel({
     ([name]) =>
       name !== "entity" &&
       (name !== "target_value" || (node.type === "chart" && node.props?.kind === "progress")) &&
+      (name !== "series_field" || (node.type === "chart" && node.props?.kind === "stacked")) &&
       (name !== "currency_code" || node.props?.number_format === "currency") &&
       (name !== "workflow_bindings" || (
         node.type === "button" && node.props?.action === "run_workflow" && Boolean(node.props?.workflow_id)

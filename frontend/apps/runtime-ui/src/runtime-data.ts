@@ -28,6 +28,7 @@ function aggregateParameters(query: AggregateQuery): URLSearchParams {
   const parameters = new URLSearchParams({ aggregate: query.aggregate });
   if (query.valueField) parameters.set("value_field", query.valueField);
   if (query.groupBy) parameters.set("group_by", query.groupBy);
+  if (query.seriesField) parameters.set("series_field", query.seriesField);
   if (query.limit !== undefined) parameters.set("limit", String(query.limit));
   for (const filter of query.filters ?? []) parameters.append("filter", JSON.stringify(filter));
   return parameters;
@@ -93,7 +94,8 @@ export class RuntimeDataSource implements DataSource {
     if (!response.ok) throw await responseError(response);
     const result = await response.json() as Partial<AggregateResult>;
     if (!Array.isArray(result.groups) || result.groups.length > 100 ||
-        !result.groups.every((group) => group && typeof group.key === "string" && validMetric(group.value)) ||
+        !result.groups.every((group) => group && typeof group.key === "string" && validMetric(group.value) &&
+          (group.series_key === undefined || typeof group.series_key === "string")) ||
         !(result.value === null || validMetric(result.value)) || typeof result.truncated !== "boolean") {
       throw new Error("Runtime zwrócił nieprawidłowy wynik agregacji.");
     }

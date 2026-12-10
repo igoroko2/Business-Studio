@@ -328,6 +328,29 @@ describe("layout rendered from Blueprint", () => {
     expect(html).toContain("Lut: 20");
   });
 
+  it("renders a stacked chart with category rows, colored series and accessible values", () => {
+    const root: ViewNode = {
+      id: "sales-by-month-and-status",
+      type: "chart",
+      props: { entity: "orders", kind: "stacked", group_by: "month", series_field: "status", value_field: "amount", aggregate: "sum" },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView root={root} ctx={{ data: { list: () => [
+        { id: 1, month: "Sty", status: "Nowa", amount: 10 },
+        { id: 2, month: "Sty", status: "Nowa", amount: 5 },
+        { id: 3, month: "Sty", status: "Aktywna", amount: 8 },
+      ] }, entities: [] }} />,
+    );
+
+    expect(html).toContain('data-chart-kind="stacked"');
+    expect(html).toContain('class="bs-chart-stacked-track" role="img" aria-label="Sty: 2 skumulowanych serii"');
+    expect(html).toContain('title="Nowa: 15"');
+    expect(html).toContain('title="Aktywna: 8"');
+    expect(html).toContain("Serie wykresu");
+    expect(html).toContain("Sty — Nowa: 15");
+  });
+
   it("formats chart labels with the configured currency", () => {
     const root: ViewNode = {
       id: "revenue-chart",

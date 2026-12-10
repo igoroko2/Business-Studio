@@ -188,7 +188,7 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Testy renderera obejmują geometrię obszaru względem zera, sumę i wycinki pierścienia oraz ujemne wartości. Walidacja Blueprintu nadal dopuszcza wyłącznie jawne typy z katalogu.
 - Weryfikacja lokalna: Vitest **315 passed** w 41 plikach; testy Blueprintu **140 passed**; TypeScript wszystkich czterech projektów; produkcyjne buildy Buildera i Runtime UI; Ruff, poprawność JSON katalogu i `git diff --check` zaliczone. Lokalne Vite/Vitest (`5.4.11`/`2.1.8`) różnią się od lockfile (`8.4.2`/`5.1.2`), więc CI na wersjach lockfile pozostaje wymagane.
 - Pełny backend na Windows: **454 passed, 6 skipped, 7 failed, 10 errors**. Niepowodzenia dotyczą istniejących testów `icacls`/kodowania wyjścia w `test_license_issuer.py` oraz procesów/ścieżek Windows w testach deployment/Preview/integracji; testy wykresów nie korzystają z tych modułów. Wynik pełnego backendu jest niezaliczony i wymaga potwierdzenia w CI.
-- [PR #96](https://github.com/igoroko2/Business-Studio/pull/96) jest gotowy do przeglądu, opiera się o head PR #95, a jego 5/5 kontroli GitHub Actions/PostgreSQL przeszło dla commita implementacji `6c3fd89`. Scalać dopiero po PR #95. Nie wykonano ręcznego odbioru przeglądarkowego ani testu na fizycznym Raspberry Pi.
+- [PR #96](https://github.com/igoroko2/Business-Studio/pull/96) został scalony do `main` po PR #95; jego 5/5 kontroli GitHub Actions/PostgreSQL przeszło. Nie wykonano ręcznego odbioru przeglądarkowego ani testu na fizycznym Raspberry Pi.
 
 ## 11.4e — wykres postępu
 
@@ -198,6 +198,15 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Walidacja Blueprintu ogranicza cel do zakresu 0.000001–1 000 000 000 000. Testy pokrywają wartość dodatnią/zerową, renderowanie procentu, ograniczenie szerokości przy przekroczeniu celu, etykiety dostępności i ujemne dane.
 - Weryfikacja lokalna: pełny Vitest **318 passed** w 41 plikach; testy Blueprintu **141 passed**; TypeScript czterech projektów; produkcyjne buildy Buildera i Runtime UI; Ruff, JSON katalogu i `git diff --check` zaliczone. Lokalne Vite/Vitest różnią się od lockfile, a GitHub CI jest wymagane dla nowego PR.
 - Pełnego backendu nie uruchomiono ponownie w tym przyroście, który nie zmienia logiki backendu ani API. Wcześniejszy pełny test Windows w drzewie #96 miał **7 failures i 10 errors** niezwiązanych z renderowaniem (ACL/kodowanie wyjścia, procesy/ścieżki); weryfikacja Linux/PostgreSQL pozostaje autorytatywna.
-- [PR #97](https://github.com/igoroko2/Business-Studio/pull/97) jest gotowy do przeglądu, bazuje bezpośrednio na head PR #96, a jego 5/5 kontroli GitHub Actions/PostgreSQL przeszło dla commita `3c01c50`. Scalać dopiero po #95 i #96. Nie wykonano ręcznego odbioru w przeglądarce ani testu na Raspberry Pi.
+- [PR #97](https://github.com/igoroko2/Business-Studio/pull/97) został scalony do `main` po PR #96; jego 5/5 kontroli GitHub Actions/PostgreSQL przeszło. Nie wykonano ręcznego odbioru w przeglądarce ani testu na Raspberry Pi.
 - [PR #89](https://github.com/igoroko2/Business-Studio/pull/89) jest gotowy do przeglądu i ułożony na gałęzi PR #88. Wszystkie **5/5** kontroli GitHub Actions przeszły na najnowszym commicie `42a38a1` (backend, frontend, runtime-image, security-scan i PostgreSQL 16). Scalać PR po #88.
 - Lokalne frontendowe zależności nie odpowiadają `package-lock.json` (lokalnie Vite 5.4.11/Vitest 2.1.8, lockfile Vite 8.4.2/Vitest 5.1.2), dlatego weryfikacją wersji lockfile będzie CI. Testy wizualne w przeglądarce i Raspberry Pi nie zostały wykonane.
+
+## 11.4f — wykres słupkowy skumulowany
+
+- Blueprint v1 pozwala wybrać wykres „Słupkowy skumulowany”, pole kategorii oraz odrębne pole serii. Inspector ogranicza agregację do liczby rekordów albo sumy; Builder wybiera zgodną wartość domyślną przy zmianie typu wykresu.
+- Runtime grupuje dane jednym parametryzowanym zapytaniem SQL według obu pól. Zachowane są uprawnienia `READ`, zakres rekordów `own`, filtry analityczne, limit grup i timeout zapytania. Nie są pobierane rekordy źródłowe do przeglądarki.
+- Builderowy podgląd używa przykładowych rekordów, a Builder i Runtime renderują ten sam wykres: segmenty kolorystyczne, legendę i tekstową listę dostępnych wartości dla technologii asystujących. Ujemne sumy pokazują wyjaśniający stan pusty.
+- Walidacja odrzuca brak pola serii, powtórzenie pola kategorii, niedozwolone typy pól, nieobsługiwane agregacje i pola nieudostępnione przez wynik workflow.
+- Weryfikacja lokalna: Vitest **320 passed** (41 plików); backendowe testy Blueprint i Runtime **224 passed**; Ruff, TypeScript czterech projektów, produkcyjne buildy Buildera i Runtime UI oraz `git diff --check` zaliczone. Worktree korzystał z lokalnych zależności Vite/Vitest (`5.4.11`/`2.1.8`), innych niż wersje lockfile; CI rozstrzyga wynik na zależnościach repozytorium.
+- Nie wykonano wizualnego odbioru w przeglądarce ani testu na fizycznym Raspberry Pi. PR do `main` ma przejść GitHub Actions, w tym PostgreSQL integration, przed gotowością do przeglądu.

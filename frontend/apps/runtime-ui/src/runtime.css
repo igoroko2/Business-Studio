@@ -171,6 +171,11 @@ button:disabled { opacity: .6; cursor: default; }
 .bs-stat-previous { display: block; margin-top: 3px; }
 .bs-chart { display: grid; gap: 12px; min-width: 0; color: var(--app-text, #172033); }
 .bs-chart-bars { display: grid; gap: 6px; min-width: 0; }
+.bs-chart-stacked { display: grid; gap: 12px; min-width: 0; }
+.bs-chart-stacked-row { display: grid; grid-template-columns: minmax(5rem, 120px) minmax(0, 1fr); gap: 8px; align-items: center; min-width: 0; }
+.bs-chart-stacked-track { display: flex; min-width: 0; height: 20px; overflow: hidden; border-radius: 999px; background: color-mix(in srgb, var(--app-primary, #4f46e5) 10%, transparent); }
+.bs-chart-stacked-segment { display: block; min-width: 0; height: 100%; }
+.bs-chart-stacked-legend-item { grid-template-columns: 12px minmax(0, 1fr); }
 .bs-chart-progress { display: grid; gap: 14px; min-width: 0; }
 .bs-chart-progress-item { display: grid; gap: 6px; min-width: 0; }
 .bs-chart-progress-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; min-width: 0; align-items: baseline; }

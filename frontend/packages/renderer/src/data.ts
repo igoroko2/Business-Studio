@@ -351,6 +351,7 @@ export interface AggregateQuery {
   aggregate: Aggregate;
   valueField?: string;
   groupBy?: string;
+  seriesField?: string;
   limit?: number;
   filters?: AnalyticsFilter[];
 }
@@ -358,6 +359,7 @@ export interface AggregateQuery {
 export interface AggregateGroup {
   key: string;
   value: number | string;
+  series_key?: string;
 }
 
 export interface AggregateResult {
@@ -516,6 +518,36 @@ export function groupAggregate(
       case "max": return { key, value: group.max };
     }
   });
+}
+
+/** Groups sample records by category and series for Builder previews. */
+export function groupStackedAggregate(
+  records: DataRecord[],
+  groupBy: string,
+  seriesField: string,
+  kind: Aggregate,
+  valueField?: string,
+): { key: string; series_key: string; value: number }[] {
+  const groups = new Map<string, Map<string, DataRecord[]>>();
+  for (const record of records) {
+    const key = String(record[groupBy] ?? "—");
+    const seriesKey = String(record[seriesField] ?? "—");
+    let series = groups.get(key);
+    if (!series) {
+      series = new Map();
+      groups.set(key, series);
+    }
+    const items = series.get(seriesKey) ?? [];
+    items.push(record);
+    series.set(seriesKey, items);
+  }
+  return [...groups.entries()].flatMap(([key, series]) =>
+    [...series.entries()].map(([series_key, items]) => ({
+      key,
+      series_key,
+      value: aggregate(items, kind, valueField),
+    })),
+  );
 }
 
 /** Zgodność wsteczna: brak pola wartości oznacza liczenie rekordów, w innym razie sumę. */

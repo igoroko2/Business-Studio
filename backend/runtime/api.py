@@ -419,6 +419,7 @@ def create_runtime_router(
         ),
         value_field: str | None = Query(default=None, max_length=63),
         group_by: str | None = Query(default=None, max_length=63),
+        series_field: str | None = Query(default=None, max_length=63),
         limit: int = Query(default=50, ge=1, le=MAX_ANALYTICS_GROUPS),
         filter_values: Annotated[list[str] | None, Query(alias="filter")] = None,
     ) -> dict[str, Any]:
@@ -433,6 +434,7 @@ def create_runtime_router(
                 aggregate=aggregate_name,
                 value_field=value_field,
                 group_by=group_by,
+                series_field=series_field,
                 limit=limit,
                 filters=filters,
             )
@@ -442,6 +444,7 @@ def create_runtime_router(
                 "aggregate": aggregate_name,
                 "value_field": value_field,
                 "group_by": group_by,
+                "series_field": series_field,
                 "filter_count": len(filters),
                 **result,
             }

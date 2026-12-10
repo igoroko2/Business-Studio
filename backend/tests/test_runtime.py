@@ -793,6 +793,37 @@ def test_runtime_analytics_aggregates_all_rows_and_caps_groups(blueprint, engine
         "done": "4.0000",
         "open": "30.5000",
     }
+    stacked = client.get(
+        "/api/runtime/analytics/task",
+        params={
+            "aggregate": "sum",
+            "value_field": "amount",
+            "group_by": "due_on",
+            "series_field": "status",
+        },
+    )
+    assert stacked.status_code == 200
+    assert [
+        (item["key"], item["series_key"], item["value"])
+        for item in stacked.json()["groups"]
+    ] == [
+        ("2026-03-01", "open", "10.2500"),
+        ("2026-06-30", "open", "20.2500"),
+        ("2026-07-01", "done", "4.0000"),
+    ]
+    assert stacked.json()["series_field"] == "status"
+    assert client.get(
+        "/api/runtime/analytics/task",
+        params={"series_field": "status"},
+    ).status_code == 422
+    assert client.get(
+        "/api/runtime/analytics/task",
+        params={"group_by": "status", "series_field": "status"},
+    ).status_code == 422
+    assert client.get(
+        "/api/runtime/analytics/task",
+        params={"group_by": "status", "series_field": "missing"},
+    ).status_code == 422
     filtered = client.get(
         "/api/runtime/analytics/task",
         params=[

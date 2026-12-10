@@ -131,8 +131,9 @@ describe("RuntimeDataSource.queryAggregate", () => {
         aggregate: "sum",
         value_field: "amount",
         group_by: "status",
+        series_field: "channel",
         value: null,
-        groups: [{ key: "open", value: "30.5000" }],
+        groups: [{ key: "open", series_key: "retail", value: "30.5000" }],
         truncated: false,
       }), { status: 200, headers: { "Content-Type": "application/json" } });
     };
@@ -143,6 +144,7 @@ describe("RuntimeDataSource.queryAggregate", () => {
       aggregate: "sum",
       valueField: "amount",
       groupBy: "status",
+      seriesField: "channel",
       limit: 50,
       filters: [
         { field: "status", operator: "equals", value: "open" },
@@ -150,7 +152,7 @@ describe("RuntimeDataSource.queryAggregate", () => {
       ],
     }, controller.signal)).resolves.toEqual({
       value: null,
-      groups: [{ key: "open", value: "30.5000" }],
+      groups: [{ key: "open", series_key: "retail", value: "30.5000" }],
       truncated: false,
     });
 
@@ -159,6 +161,7 @@ describe("RuntimeDataSource.queryAggregate", () => {
     expect(url.searchParams.get("aggregate")).toBe("sum");
     expect(url.searchParams.get("value_field")).toBe("amount");
     expect(url.searchParams.get("group_by")).toBe("status");
+    expect(url.searchParams.get("series_field")).toBe("channel");
     expect(url.searchParams.get("limit")).toBe("50");
     expect(url.searchParams.getAll("filter")).toEqual([
       JSON.stringify({ field: "status", operator: "equals", value: "open" }),

@@ -480,6 +480,29 @@ def test_chart_count_aggregation_does_not_require_a_value_field(doc):
     assert messages(doc) == []
 
 
+def test_stacked_chart_requires_distinct_series_field_and_supported_aggregate(doc):
+    chart = doc["pages"][0]["root"]["children"][1]["children"][0]
+    chart["props"].update({
+        "entity": "oferta",
+        "kind": "stacked",
+        "group_by": "stan",
+        "series_field": "wazna_do",
+        "aggregate": "sum",
+        "value_field": "wartosc",
+    })
+    assert messages(doc) == []
+
+    chart["props"]["series_field"] = "stan"
+    assert any("muszą być różne" in message for message in messages(doc))
+
+    chart["props"]["series_field"] = "wazna_do"
+    chart["props"]["aggregate"] = "avg"
+    assert any("obsługuje agregację" in message for message in messages(doc))
+
+    chart["props"].pop("series_field")
+    assert any("wymaga wskazania pola podziału" in message for message in messages(doc))
+
+
 def test_grouped_report_is_valid_and_numeric_aggregates_require_numeric_values(doc):
     report = {
         "id": "offers-by-status",
