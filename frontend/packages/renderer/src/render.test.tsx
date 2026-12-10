@@ -320,7 +320,7 @@ describe("layout rendered from Blueprint", () => {
             fields: [{ name: "status", label: "Status", type: "enum", options: ["open", "closed"] }],
           }],
           mode: "runtime",
-          globalSelectFilters: [{ id: "orders-status-filter", entity: "orders", field: "status", options: ["open", "closed"] }],
+          globalSelectFilters: [{ id: "orders-status-filter", entity: "orders", field: "status", kind: "enum", options: ["open", "closed"] }],
           globalSelectValues: { "orders:orders-status-filter": "closed" },
           ...callbacks,
         }}
@@ -329,6 +329,51 @@ describe("layout rendered from Blueprint", () => {
 
     expect(filteredHtml).toContain("Zarządzaj harmonogramami");
     expect(filteredHtml).not.toContain("globalnego zakresu dat");
+  });
+
+  it("renders a relation global filter with its target records", () => {
+    const entities: Entity[] = [
+      {
+        name: "customers",
+        label: "Klienci",
+        display_field: "name",
+        fields: [{ name: "name", label: "Nazwa", type: "text" }],
+      },
+      {
+        name: "tasks",
+        label: "Zadania",
+        fields: [{ name: "customer_id", label: "Klient", type: "relation", target: "customers", required: true }],
+      },
+    ];
+    const root: ViewNode = {
+      id: "customer-filter",
+      type: "global_select_filter",
+      props: { entity: "tasks", field: "customer_id", label: "Klient" },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{
+          data: new SampleDataSource(entities),
+          entities,
+          mode: "runtime",
+          globalSelectFilters: [{
+            id: "customer-filter",
+            entity: "tasks",
+            field: "customer_id",
+            kind: "relation",
+            targetEntity: "customers",
+            targetDisplayField: "name",
+          }],
+        }}
+      />,
+    );
+
+    expect(html).toContain('aria-label="Klient"');
+    expect(html).toContain("Wszystkie");
+    expect(html).toContain("Nazwa 1");
+    expect(html).toContain("widocznych dla bieżącej roli");
   });
 
   it("renders grouped reports by a primary and secondary field", () => {

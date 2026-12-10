@@ -742,7 +742,9 @@ def test_global_enum_filter_binds_same_page_selector_to_an_entity_component(doc)
 
     chart["props"]["global_filter_id"] = "offer-status-filter"
     page["root"]["children"][-1]["props"]["field"] = "numer"
-    assert any("pole typu enum" in item for item in messages(doc))
+    assert any("pole typu enum albo relację" in item for item in messages(doc))
+    page["root"]["children"][-1]["props"]["field"] = "klient"
+    assert messages(doc) == []
 
 
 @pytest.mark.parametrize(
