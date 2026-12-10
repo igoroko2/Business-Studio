@@ -1,13 +1,13 @@
 # Status Business Studio
 
-## Stan bieżący — po PR #149 (2026-12-10)
+## Stan bieżący — po PR #148 (2026-12-10)
 
-- Bieżący `main`: `55dbf44` (PR #149). PR #117–#147 (31 PR-ów) są scalone; dla każdego tej serii zakończyły się sukcesem standardowe CI oraz integracja PostgreSQL. PR #148 i #149 również są scalone; CI oraz PostgreSQL CI PR #148 przeszły.
+- Bieżący `main`: `60ed755f5a952b534b1ad4cc99389d66b7560d11`. PR #117–#147 (31 PR-ów) są scalone; dla każdego tej serii zakończyły się sukcesem standardowe CI oraz integracja PostgreSQL. PR #148 również jest scalony, a jego CI i PostgreSQL CI przeszły.
 - Jakość serii Claude: małe przyrosty z testami i zielonym CI to dobry sygnał; nie jest to równoważne niezależnemu przeglądowi każdego wiersza kodu ani pełnemu odbiorowi produktu. W PR #139 wystąpił problem instalacji `age` na obrazie Ubuntu; został poprawiony przez przypięcie wydania w #144. Szczegóły i wnioski dla kolejnych zadań są w `docs/audit/CLAUDE_PR_SERIES_REVIEW.md`.
 - Etap 8 pozostaje otwarty do pełnego odbioru użytkowego i sprawdzenia wdrożenia na urządzeniu docelowym. PR #142–#145 połączyły UI wdrożeń, API, health check, rollback i E2E symulacji; automatyczne E2E nie zastępuje odbioru UI ani testu na fizycznym Raspberry Pi.
 - Etapy 9–11 mają istotne funkcje w `main`, ale wymagają własnych kryteriów odbioru; nie oznaczać ich jako ukończonych bez weryfikacji.
 - Etap 12 trwa: #138 zabezpiecza walidację regex, #139 audytuje Deployment API, #141 dodaje szyfrowaną kopię data root, #144 przypina instalację `age`, #146 utwardza Compose i testuje wdrożenie Dockera, a #148 dodaje backendowy fundament kont i sesji. Audyt bezpieczeństwa i DR nadal jest otwarty.
-- SEC-02 jest częściowo zaimplementowane w `main` przez PR #148. Runtime UI kont jest w otwartym PR #150; GitHub CI i PostgreSQL CI przeszły. SEC-02 nadal blokuje produkcję do czasu merge/odbioru, jawnej reguły migracji historycznych właścicieli i testu izolowanego rollout/odzyskiwania. Szczegóły: `docs/audit/CODEX_HANDOFF.md`, `docs/audit/SEC-02_RUNTIME_AUTH.md`.
+- SEC-02 jest częściowo zaimplementowane w `main` przez PR #148 i nadal blokuje produkcję. Brak Runtime UI kont, migracji właścicieli starych rekordów i pełnego odbioru tokenów/sesji. Szczegóły: `docs/audit/CODEX_HANDOFF.md`, `docs/audit/SEC-02_RUNTIME_AUTH.md`.
 - ENG-04 ma trwałą kolejkę w `main`, ale niezawodność skutków zewnętrznych i pełny odbiór nadal wymagają sprawdzenia.
 - Szczegółowy kontekst dla kontynuacji i promptów Claude: `docs/CLAUDE_HANDOFF.md`. Pomysł ankiety klienta: `docs/PRODUCT_INTAKE_PROPOSAL.md`.
 
