@@ -448,6 +448,71 @@ def test_chart_count_aggregation_does_not_require_a_value_field(doc):
     assert messages(doc) == []
 
 
+def test_grouped_report_is_valid_and_numeric_aggregates_require_numeric_values(doc):
+    report = {
+        "id": "offers-by-status",
+        "type": "report",
+        "props": {
+            "title": "Oferty według statusu",
+            "entity": "oferta",
+            "group_by": "stan",
+            "aggregate": "sum",
+            "value_field": "wartosc",
+            "analytics_filters": [{"field": "stan", "operator": "equals", "value": "wyslana"}],
+        },
+        "children": [],
+    }
+    doc["pages"][0]["root"]["children"].append(report)
+    assert messages(doc) == []
+
+    report["props"].pop("value_field")
+    assert any("wymaga pola wartości" in message for message in messages(doc))
+
+
+def test_grouped_report_requires_supported_group_field(doc):
+    report = {
+        "id": "offers-by-amount",
+        "type": "report",
+        "props": {"entity": "oferta", "group_by": "wartosc", "aggregate": "count"},
+        "children": [],
+    }
+    doc["pages"][0]["root"]["children"].append(report)
+    assert any("musi mieć jeden z typów" in message for message in messages(doc))
+
+    report["props"].pop("group_by")
+    assert any("wskazania pola grupującego" in message for message in messages(doc))
+
+
+def test_grouped_report_supports_page_scoped_date_and_enum_filters(doc):
+    report = {
+        "id": "offers-by-status",
+        "type": "report",
+        "props": {
+            "entity": "oferta",
+            "group_by": "stan",
+            "aggregate": "count",
+            "global_filter_id": "offer-status-filter",
+            "global_date_field": "wazna_do",
+        },
+        "children": [],
+    }
+    page_children = doc["pages"][0]["root"]["children"]
+    page_children.extend([
+        report,
+        {
+            "id": "offer-status-filter",
+            "type": "global_select_filter",
+            "props": {"entity": "oferta", "field": "stan", "label": "Status"},
+            "children": [],
+        },
+        {"id": "report-date-filter", "type": "date_filter", "props": {}, "children": []},
+    ])
+    assert messages(doc) == []
+
+    report["props"]["global_filter_id"] = "missing-filter"
+    assert any("wskazanym identyfikatorze" in message for message in messages(doc))
+
+
 def test_chart_analytics_filters_accept_typed_entity_conditions(doc):
     chart = doc["pages"][0]["root"]["children"][1]["children"][0]
     chart["props"]["analytics_filters"] = [

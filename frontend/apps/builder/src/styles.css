@@ -4225,6 +4225,10 @@ fieldset.bs-prop {
 }
 
 .bs-chart-empty { margin: 0; padding: 18px; color: var(--app-muted, var(--muted)); text-align: center; }
+.bs-report-table { min-width: 320px; }
+.bs-report-value-heading, .bs-report-value { text-align: right !important; font-variant-numeric: tabular-nums; }
+.bs-report-group { max-width: 28rem; overflow-wrap: anywhere; text-align: left; }
+.bs-report-caption { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .bs-chart-svg { display: block; width: 100%; }
 .bs-chart-line-svg { height: 240px; color: var(--app-muted, var(--muted)); }
 .bs-chart-gridline line { stroke: var(--app-border, var(--border)); stroke-width: 1; }

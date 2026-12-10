@@ -4,7 +4,7 @@
 
 - **Stan na:** 2026-12-10.
 - **Etap:** 11 — Business Intelligence & Reporting (w toku; bez deklarowania ukończenia Etapu 10).
-- **Podetap:** 11.4c — globalny filtr wyboru (status/kategoria) dla tabel, KPI i wykresów. [PR #90](https://github.com/igoroko2/Business-Studio/pull/90) jest ułożony na PR #89; commit implementacji 517e81d przeszedł GitHub Actions **5/5**. Kolejność scalania: #88 → #89 → #90.
+- **Podetap:** 11.5a — tabelaryczny raport grupowany. [PR #91](https://github.com/igoroko2/Business-Studio/pull/91) jest gotowy do przeglądu i ułożony na PR #90. GitHub Actions i PostgreSQL CI przeszły **5/5** dla commita `6b424c9`; lokalnie backend **469 passed, 6 skipped**, Vitest **302 passed**, wszystkie cztery TypeScript i buildy UI przeszły. Kolejność stosu: #88 → #89 → #90 → #91.
 - **`origin/main`:** `44335ad` po scaleniu PR #87; PR #84–#87 są scalone do `main`.
 - **PR #75–#78:** scalone kolejno do gałęzi bazowych stosu; później promowane do `main` przez PR #79–#82.
 - **PR #79–#82:** scalone kolejno do `main` (REST Connector, REST Runtime, Webhooks, Email), każdy z GitHub Actions **5/5**.

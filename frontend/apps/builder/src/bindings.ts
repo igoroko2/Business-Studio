@@ -63,6 +63,16 @@ export function getEntityBindingDefaults(nodeType: string, entity: Entity): Reco
         global_date_field: undefined,
         global_filter_id: undefined,
       };
+    case "report":
+      return {
+        entity: entity.name,
+        group_by: fields.find((field) => ["text", "integer", "boolean", "date", "email", "phone", "enum"].includes(field.type))?.name,
+        aggregate: numericField ? "sum" : "count",
+        value_field: numericField?.name,
+        analytics_filters: [],
+        global_date_field: undefined,
+        global_filter_id: undefined,
+      };
     case "stat":
       return {
         entity: entity.name,
@@ -97,6 +107,16 @@ export function clearedEntityBindings(nodeType: ViewNode["type"]): Record<string
       cleared.fields = undefined;
       break;
     case "chart":
+      Object.assign(cleared, {
+        group_by: undefined,
+        value_field: undefined,
+        aggregate: undefined,
+        analytics_filters: [],
+        global_date_field: undefined,
+        global_filter_id: undefined,
+      });
+      break;
+    case "report":
       Object.assign(cleared, {
         group_by: undefined,
         value_field: undefined,

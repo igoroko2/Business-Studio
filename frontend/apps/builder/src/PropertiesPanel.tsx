@@ -232,11 +232,57 @@ function PropEditor({
       </label>
     );
   }
-  const chartAggregate = node.type === "chart"
+  if (name === "global_filter_id" && node.type === "report") {
+    const options = compatibleGlobalSelectFilters(pageRoot, blueprint, node.props?.entity);
+    const selected = typeof value === "string" ? value : "";
+    const selectionIsAvailable = options.some((option) => option.id === selected);
+    return (
+      <label htmlFor={id} className="bs-prop">
+        <span>{def.label}</span>
+        <select id={id} value={selectionIsAvailable ? selected : ""} onChange={(event) => onChange(name, event.target.value || undefined)}>
+          <option value="">Bez filtra</option>
+          {options.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+        </select>
+        <small>Wiąże raport z selektorem tej samej encji na bieżącej stronie.</small>
+      </label>
+    );
+  }
+  if (node.type === "report" && name === "aggregate") {
+    const currentAggregate = typeof value === "string" ? value : String(def.default ?? "count");
+    const options = [
+      ["count", "Liczba rekordów"],
+      ["sum", "Suma"],
+      ["avg", "Średnia"],
+      ["min", "Minimum"],
+      ["max", "Maksimum"],
+    ] as const;
+    return (
+      <label htmlFor={id} className="bs-prop">
+        <span>{def.label}</span>
+        <select
+          id={id}
+          value={currentAggregate}
+          onChange={(event) => {
+            const nextAggregate = event.target.value;
+            if (nextAggregate === "count") {
+              onChangeMany({ aggregate: nextAggregate, value_field: undefined });
+            } else {
+              const numericFields = componentFieldOptions(blueprint, node, ["integer", "decimal"]);
+              const currentField = numericFields.find((field) => field.name === node.props?.value_field);
+              onChangeMany({ aggregate: nextAggregate, ...(!currentField ? { value_field: numericFields[0]?.name } : {}) });
+            }
+          }}
+        >
+          {options.map(([option, label]) => <option key={option} value={option}>{label}</option>)}
+        </select>
+      </label>
+    );
+  }
+  const chartAggregate = node.type === "chart" || node.type === "report"
     ? node.props?.aggregate ?? (node.props?.value_field ? "sum" : "count")
     : undefined;
   const shownValue = value === undefined
-    ? node.type === "chart" && name === "aggregate"
+    ? (node.type === "chart" || node.type === "report") && name === "aggregate"
       ? chartAggregate
       : def.default
     : value;
@@ -500,7 +546,7 @@ function PropEditor({
     );
   }
 
-  if (node.type === "chart" && name === "value_field") {
+  if ((node.type === "chart" || node.type === "report") && name === "value_field") {
     if (chartAggregate === "count") {
       return (
         <div className="bs-prop" role="status">
@@ -592,7 +638,7 @@ function PropEditor({
             </div>
           );
         }
-        if ((node.type === "stat" || node.type === "chart" || node.type === "table") && name === "global_date_field" && fields.length === 0) {
+        if ((node.type === "stat" || node.type === "chart" || node.type === "table" || node.type === "report") && name === "global_date_field" && fields.length === 0) {
           return (
             <div className="bs-prop" role="status">
               <span>{def.label}</span>
@@ -605,6 +651,14 @@ function PropEditor({
             <div className="bs-prop" role="status">
               <span>{def.label}</span>
               <small>Dodaj do encji pole typu Wybór z co najmniej jedną opcją.</small>
+            </div>
+          );
+        }
+        if (node.type === "report" && name === "group_by" && fields.length === 0) {
+          return (
+            <div className="bs-prop" role="status">
+              <span>{def.label}</span>
+              <small>Dodaj do encji pole obsługiwane przez grupowanie raportu: tekst, liczba całkowita, data, email, telefon, wybór albo tak/nie.</small>
             </div>
           );
         }
@@ -638,12 +692,12 @@ function PropEditor({
                 const entity = blueprint.entities.find((candidate) => candidate.name === nextValue);
                 onChangeMany({
                   ...(entity ? getEntityBindingDefaults(node.type, entity) : clearedEntityBindings(node.type)),
-                  ...(node.type === "chart" ? { analytics_filters: [] } : {}),
-                  ...(node.type === "chart" || node.type === "stat" || node.type === "table" ? { global_date_field: undefined } : {}),
-                  ...(node.type === "chart" || node.type === "stat" || node.type === "table" ? { global_filter_id: undefined } : {}),
+                  ...(node.type === "chart" || node.type === "report" ? { analytics_filters: [] } : {}),
+                  ...(node.type === "chart" || node.type === "stat" || node.type === "table" || node.type === "report" ? { global_date_field: undefined } : {}),
+                  ...(node.type === "chart" || node.type === "stat" || node.type === "table" || node.type === "report" ? { global_filter_id: undefined } : {}),
                   ...(node.type === "form" ? { workflow_defaults: {} } : {}),
                 });
-              } else if (node.type === "chart" && name === "aggregate") {
+              } else if ((node.type === "chart" || node.type === "report") && name === "aggregate") {
                 if (nextValue === "count") {
                   onChangeMany({ aggregate: nextValue, value_field: undefined });
                 } else {
@@ -920,7 +974,7 @@ function AnalyticsFiltersEditor({ id, fields, filters, maxFilters, globalDateFil
   return (
     <fieldset className="bs-prop bs-analytics-filters" aria-labelledby={`${id}-legend`}>
       <legend id={`${id}-legend`}>Filtry danych</legend>
-      <small>Warunki łączą się przez „i”. Wskaźnik lub wykres pokaże tylko pasujące rekordy.</small>
+      <small>Warunki łączą się przez „i”. Komponent pokaże tylko pasujące rekordy.</small>
       {maxFilters < 12 && <small>Powiązane filtry globalne ({globalFilterNotes.join(" i ")}) rezerwują miejsce w limicie API; dostępny limit filtrów ręcznych wynosi {maxFilters}.</small>}
       {filters.length === 0 ? (
         <p className="bs-field-list-empty">Nie dodano filtrów.</p>
@@ -1200,15 +1254,18 @@ export function PropertiesPanel({
       )) &&
       (name !== "analytics_filters" || (
         (node.type === "stat" && node.props?.value_source !== "workflow_output") ||
-        (node.type === "chart" && node.props?.data_source !== "workflow_output")
+        (node.type === "chart" && node.props?.data_source !== "workflow_output") ||
+        node.type === "report"
       )) &&
       (name !== "global_date_field" || (
         (node.type === "stat" && node.props?.value_source !== "workflow_output") ||
-        ((node.type === "chart" || node.type === "table") && node.props?.data_source !== "workflow_output")
+        ((node.type === "chart" || node.type === "table") && node.props?.data_source !== "workflow_output") ||
+        node.type === "report"
       )) &&
       (name !== "global_filter_id" || (
         (node.type === "stat" && node.props?.value_source !== "workflow_output") ||
-        ((node.type === "chart" || node.type === "table") && node.props?.data_source !== "workflow_output")
+        ((node.type === "chart" || node.type === "table") && node.props?.data_source !== "workflow_output") ||
+        node.type === "report"
       )) &&
       (!name.startsWith("comparison_") || (
         node.type === "stat" &&

@@ -45,6 +45,15 @@ describe("powiązania danych", () => {
       global_date_field: undefined,
       global_filter_id: undefined,
     });
+    expect(getEntityBindingDefaults("report", entity)).toMatchObject({
+      entity: "klient",
+      group_by: "nazwa",
+      value_field: "wartosc",
+      aggregate: "sum",
+      analytics_filters: [],
+      global_date_field: undefined,
+      global_filter_id: undefined,
+    });
     expect(getEntityBindingDefaults("stat", entity)).toMatchObject({
       entity: "klient",
       value_field: "wartosc",
@@ -82,6 +91,15 @@ describe("powiązania danych", () => {
       group_by: undefined,
       value_field: undefined,
       aggregate: undefined,
+    });
+    expect(clearedEntityBindings("report")).toMatchObject({
+      entity: undefined,
+      group_by: undefined,
+      value_field: undefined,
+      aggregate: undefined,
+      analytics_filters: [],
+      global_date_field: undefined,
+      global_filter_id: undefined,
     });
     expect(clearedEntityBindings("stat")).toMatchObject({
       entity: undefined,

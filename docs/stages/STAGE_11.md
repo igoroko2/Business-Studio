@@ -116,6 +116,16 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - PR #88 jest gotowy do przeglądu; wszystkie **5/5** kontroli GitHub przeszło na najnowszym wówczas commicie `1d4fec8`, w tym PostgreSQL 16, pełny backend, frontend, oba obrazy i skan zależności.
 - Lokalne frontendowe zależności nie odpowiadają `package-lock.json` (lokalnie Vite 5.4.11/Vitest 2.1.8, lockfile Vite 8.4.2/Vitest 5.1.2), dlatego weryfikacją wersji lockfile będzie CI. Testy wizualne w przeglądarce i Raspberry Pi nie zostały wykonane.
 
+## 11.5a — tabelaryczny raport grupowany (PR #91 gotowy do przeglądu)
+
+- Katalog komponentów udostępnia „Raport grupowany”. W Builderze można wybrać encję, wspierane pole grupujące, agregację (`count`, `sum`, `avg`, `min`, `max`), pole liczbowe i warunki analityczne.
+- Raport może jawnie powiązać się z globalnym zakresem dat i selektorem enum tej samej strony. Backend waliduje obecność wymaganej encji i pola grupującego, dozwolone typy pól i wymagane pole liczbowe dla agregacji innych niż `count`.
+- Runtime korzysta z istniejącego typowanego Analytics API; zapytanie respektuje READ, zakres `own` i limity API. Nie przenosi SQL ani logiki dostępu do Blueprintu. Builder pokazuje raport z syntetycznych próbek.
+- Widok przedstawia grupy w dostępnej tabeli, obsługuje stan ładowania, brak wyników i błędy API, zachowuje precyzję wartości dziesiętnych oraz jawnie sygnalizuje limit 100 grup.
+- Jest to pierwszy przyrost 11.5. Raporty dziedzinowe, dodatkowe grupowania/parametry i odbiór scenariuszy nietechnicznych pozostają do wykonania. Eksport PDF/XLSX/CSV/druk i harmonogramy należą do 11.6 i nie są częścią tego PR-a.
+- Lokalna weryfikacja: pełny backend **469 passed, 6 skipped**; pełny Vitest **302 passed** w 40 plikach; TypeScript wszystkich czterech projektów; produkcyjne buildy Buildera i Runtime UI; Ruff, `pip check`, kontrola JSON katalogu i `git diff --check` zaliczone. Sześć pominiętych testów wymaga PostgreSQL. Pozostały dwa znane ostrzeżenia deprecacyjne FastAPI/OpenTelemetry oraz Starlette/httpx. GitHub Actions oraz PostgreSQL CI przeszły **5/5** dla commita `6b424c9`; PR #91 bazuje na PR #90 i nie został scalony.
+- Lokalny frontend używa Vite 5.4.11/Vitest 2.1.8 z istniejącego `node_modules`, podczas gdy lockfile przypina Vite 8.4.2/Vitest 5.1.2. GitHub Actions zweryfikuje wersje lockfile i PostgreSQL CI. Nie wykonano odbioru w przeglądarce ani testu na Raspberry Pi.
+
 ## 11.4b — globalny zakres dat dla tabel Runtime (PR #89)
 
 - Tabele zasilane encją mogą wskazać pole typu `date` powiązane ze wspólnym zakresem strony. Builder Canvas filtruje przykładowe rekordy, a Runtime przekazuje granice do stronicowanego endpointu rekordów.

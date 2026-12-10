@@ -924,7 +924,7 @@ class Validator:
 
         global_filter_id = node.props.get("global_filter_id")
         if (
-            node.type in {"stat", "chart", "table"}
+            node.type in {"stat", "chart", "table", "report"}
             and isinstance(global_filter_id, str)
             and global_filter_id
         ):
@@ -984,7 +984,7 @@ class Validator:
 
         global_date_field = node.props.get("global_date_field")
         if (
-            node.type in {"stat", "chart", "table"}
+            node.type in {"stat", "chart", "table", "report"}
             and isinstance(global_date_field, str)
             and global_date_field
         ):
@@ -1072,6 +1072,22 @@ class Validator:
             if aggregate is not None and aggregate != "count":
                 if not node.props.get("value_field"):
                     self._error(where, f"Agregat wykresu {aggregate!r} wymaga pola value_field.")
+                elif entity is not None and aggregate in NUMERIC_AGGREGATES:
+                    self._check_numeric_field(node, entity, "value_field", where)
+
+        if node.type == "report":
+            if entity is None:
+                self._error(f"{where}.entity", "Raport wymaga wskazania encji.")
+            group_by = node.props.get("group_by")
+            if not isinstance(group_by, str) or not group_by:
+                self._error(f"{where}.group_by", "Raport wymaga wskazania pola grupującego.")
+            aggregate = node.props.get("aggregate", "count")
+            if aggregate != "count":
+                if not node.props.get("value_field"):
+                    self._error(
+                        f"{where}.value_field",
+                        f"Agregat raportu {aggregate!r} wymaga pola wartości.",
+                    )
                 elif entity is not None and aggregate in NUMERIC_AGGREGATES:
                     self._check_numeric_field(node, entity, "value_field", where)
 

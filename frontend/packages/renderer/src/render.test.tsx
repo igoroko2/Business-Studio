@@ -200,6 +200,51 @@ describe("layout rendered from Blueprint", () => {
     expect(html).toContain('<span class="bs-chart-value">4</span>');
   });
 
+  it("renders a grouped report table from filtered sample data", () => {
+    const entity: Entity = {
+      name: "orders",
+      label: "Zamówienia",
+      fields: [
+        { name: "status", label: "Status", type: "enum", options: ["open", "closed"] },
+        { name: "amount", label: "Wartość", type: "decimal" },
+      ],
+    };
+    const root: ViewNode = {
+      id: "orders-report",
+      type: "report",
+      props: {
+        title: "Wartość według statusu",
+        entity: "orders",
+        group_by: "status",
+        value_field: "amount",
+        aggregate: "sum",
+        analytics_filters: [{ field: "status", operator: "equals", value: "open" }],
+      },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{
+          data: { list: () => [
+            { id: 1, status: "open", amount: 10.25 },
+            { id: 2, status: "open", amount: 2.5 },
+            { id: 3, status: "closed", amount: 80 },
+          ] },
+          entities: [entity],
+          mode: "builder",
+        }}
+      />,
+    );
+
+    expect(html).toContain("Wartość według statusu");
+    expect(html).toContain('<table class="bs-table bs-report-table">');
+    expect(html).toContain("Status");
+    expect(html).toContain("Suma");
+    expect(html).toContain("12.75");
+    expect(html).not.toContain("closed");
+  });
+
   it("renders line charts as an SVG plot with axes, points, and category labels", () => {
     const root: ViewNode = {
       id: "monthly-chart",
