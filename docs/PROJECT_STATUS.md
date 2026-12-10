@@ -4,7 +4,7 @@
 
 - **Stan na:** 2026-12-10.
 - **Etap:** 11 — Business Intelligence & Reporting (w toku; bez deklarowania ukończenia Etapu 10).
-- **Podetap:** 11.4f — wykres słupkowy skumulowany. PR #95–#97 są scalone do `main`, każdy z GitHub CI **5/5**. Niniejsza gałąź dodaje skumulowane serie z ograniczoną agregacją po stronie Runtime. Lokalnie: Vitest **320 passed** (41 plików), testy Blueprint/Runtime **224 passed**, Ruff, TypeScript czterech projektów, produkcyjne buildy Buildera i Runtime UI oraz `git diff --check` — zaliczone. Wersje lokalnego Vite/Vitest (`5.4.11`/`2.1.8`) różnią się od lockfile (`8.4.2`/`5.1.2`); kontrola CI używa zależności z lockfile. Odbioru w przeglądarce ani na Raspberry Pi nie wykonano.
+- **Podetap:** 11.4f — wykres słupkowy skumulowany. PR #95–#97 są scalone do `main`, każdy z GitHub CI **5/5**. [PR #98](https://github.com/igoroko2/Business-Studio/pull/98) dodaje skumulowane serie z ograniczoną agregacją po stronie Runtime; implementacyjny commit `def113c` przeszedł GitHub CI **5/5**. Lokalnie: Vitest **320 passed** (41 plików), testy Blueprint/Runtime **224 passed**, Ruff, TypeScript czterech projektów, produkcyjne buildy Buildera i Runtime UI oraz `git diff --check` — zaliczone. Wersje lokalnego Vite/Vitest (`5.4.11`/`2.1.8`) różnią się od lockfile (`8.4.2`/`5.1.2`); CI używa zależności z lockfile. Odbioru w przeglądarce ani na Raspberry Pi nie wykonano.
 - **`origin/main`:** `b60e25b` po scaleniu PR #97; PR #95–#97 są scalone do `main`.
 - **PR #75–#78:** scalone kolejno do gałęzi bazowych stosu; później promowane do `main` przez PR #79–#82.
 - **PR #79–#82:** scalone kolejno do `main` (REST Connector, REST Runtime, Webhooks, Email), każdy z GitHub Actions **5/5**.
