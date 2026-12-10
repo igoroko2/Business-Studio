@@ -4,7 +4,7 @@
 
 - **Stan na:** 2026-12-10.
 - **Etap:** 11 — Business Intelligence & Reporting (w toku; bez deklarowania ukończenia Etapu 10).
-- **Podetap:** 11.7f — globalne filtry dashboardu i raportu po relacji. PR #113, #114 i #115 są otwarte, gotowe do przeglądu i mają CI **5/5**; każdy bazuje na poprzednim PR, dlatego należy je scalać w tej kolejności i zmieniać bazę następnego PR na `main` przed jego scaleniem. Bieżące zmiany mają lokalnie: backend Blueprint + Runtime **240 passed**, pełny Vitest **341 passed**, TypeScript czterech projektów, pełny Ruff i `git diff --check` zaliczone. Pełny backend na Windows: **479 passed, 7 skipped, 7 failed, 10 errors** z powodu lokalnych ograniczeń ACL/procesów/Preview; szczegóły są w `STAGE_11.md`. Nowy PR #116 będzie zależny od #115. Funkcjonalność używa syntetycznych danych testowych; brak potwierdzenia zewnętrznej wysyłki lub testu na Raspberry Pi.
+- **Podetap:** 11.7f — globalne filtry dashboardu i raportu po relacji. PR #113, #114, #115 i #116 są otwarte; #113–#115 mają CI **5/5**, a ostatni przebieg #116 także przeszedł **5/5** przed aktualizacją tej dokumentacji. #116 bazuje na gałęzi PR #115. Scalaj kolejno #113 → #114 → #115 → #116, po każdym scaleniu zmieniając bazę następnego PR na `main`. Bieżące zmiany mają lokalnie: backend Blueprint + Runtime **240 passed**, pełny Vitest **341 passed**, TypeScript czterech projektów, pełny Ruff i `git diff --check` zaliczone. Pełny backend na Windows: **479 passed, 7 skipped, 7 failed, 10 errors** z powodu lokalnych ograniczeń ACL/procesów/Preview; szczegóły są w `STAGE_11.md`. Funkcjonalność używa syntetycznych danych testowych; brak potwierdzenia zewnętrznej wysyłki lub testu na Raspberry Pi.
 - **Ostatni scalony PR do `main`:** #110, limit czasu zapytań analitycznych SQLite. Pełny backend na Windows wykazał **463 passed, 6 skipped, 7 failed, 10 errors** w istniejących testach ACL/kodowania wyjścia i procesów/ścieżek; GitHub Actions PR #110 przeszły **5/5**. Etap 11 pozostaje w toku.
 - **`origin/main`:** `b06680b` po scaleniu PR #110.
 - **PR #75–#78:** scalone kolejno do gałęzi bazowych stosu; później promowane do `main` przez PR #79–#82.
@@ -225,7 +225,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Utworzyć zależny PR #116 dla filtrów relacji; scalić stos #113 → #114 → #115 → #116 ręcznie, zmieniając bazę każdego kolejnego PR na `main` po scaleniu poprzedniego. Nie oznaczać całego Etapu 11 jako ukończonego przed pozostałymi kryteriami akceptacji. Etapy 8–10, SEC-02, test na fizycznym Raspberry Pi oraz wdrożenie pilota nadal wymagają formalnego odbioru.
+Scalić stos #113 → #114 → #115 → #116 ręcznie, zmieniając bazę każdego kolejnego PR na `main` po scaleniu poprzedniego. Po zielonym CI #116 jest gotowy do przeglądu. Nie oznaczać całego Etapu 11 jako ukończonego przed pozostałymi kryteriami akceptacji. Etapy 8–10, SEC-02, test na fizycznym Raspberry Pi oraz wdrożenie pilota nadal wymagają formalnego odbioru.
 
 ## Postęp 9.1 — deklaratywny Module Registry (2026-12-09)
 
