@@ -187,3 +187,12 @@
 - CRM 9.8 został scalony do `main` przez PR #61 po PR #59 (poprawka Dot) i #60 (aktywacja Runtime). Pełny lokalny test zestawu CRM i aktywacji przechodził przed scaleniem; PostgreSQL zależy od `TEST_DATABASE_URL`, a ręczny odbiór Buildera/Runtime Preview pozostaje otwarty.
 - Renderer Runtime pokazuje przy tabeli akcję „Historia”; panel pobiera historię dla aktywnej roli, jest stronicowany i bezpiecznie renderuje wartości jako tekst. Ekran pokazuje jawne ograniczenie: na razie nie przewija dalej niż do offsetu 5000. Nie wykonano kontroli w przeglądarce zgodnie z wcześniejszą prośbą.
 - Weryfikacja UI 9.8: Vitest **224 passed** w 30 plikach; TypeScript komponentów, renderera, Buildera i Runtime UI; produkcyjne buildy obu aplikacji — zaliczone. Pozostaje ręczne sprawdzenie wyglądu i zachowania w przeglądarce.
+
+## Integralność wkładów paczki szablonu i aktywacji modułu (częściowe utwardzenie)
+
+- Import pakietu wymaga, aby każdy pin modułu zawierał kompletny spis wkładów dokładnie zgodny z zaufanym manifestem. Brakujący, pusty lub zmieniony spis jest odrzucany; własność zasobów nie jest wyprowadzana z ich nazw.
+- Przy wyłączonym module importer sprawdza zależności oraz efektywny Blueprint Runtime po ukryciu wkładów. Nie przyjmuje pakietu, który zostawi nieprawidłowe odwołania albo Runtime bez aktywnej roli administratora.
+- Ścieżka aktywacji weryfikuje manifest i spis wkładów przed rozpoznaniem operacji jako no-op, więc nieprawidłowy pin nie jest zgłaszany jako bezpieczny bez zmian.
+- Testy obejmują sfałszowane/brakujące spisy, wyłączony moduł z nieprawidłowym aktywnym Blueprintem, poprawny pakiet z wyłączonym modułem, no-op aktywacji oraz odrzucenie importu HTTP bez utworzenia projektu.
+- Weryfikacja lokalna: `test_template_packages.py`, `test_module_lifecycle.py`, `test_modules.py` i `test_templates.py` — **88 passed**; Ruff check i formatowanie czterech zmienionych plików oraz `git diff --check` zaliczone.
+- To częściowa poprawka bezpieczeństwa, nie odbiór Etapu 9. Ręczny odbiór Buildera/Runtime Preview, testy PostgreSQL i pełne kryteria etapu pozostają osobno otwarte.

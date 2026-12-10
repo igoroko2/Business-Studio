@@ -41,10 +41,26 @@ def crm_blueprint(*, name: str = "Projekt firmy testowej") -> Blueprint:
                 version=manifest.version,
                 manifest_sha256=registry.fingerprint(manifest),
                 configuration={},
+                contributions=manifest.blueprint_contributions(),
             )
         ],
         theme={"logo_text": "Firma testowa"},
     )
+
+
+def crm_package_document() -> dict:
+    package, _ = build_template_package(crm_blueprint(), name="CRM", description="")
+    return package.model_dump(mode="json")
+
+
+def disabled_crm_package_document(*, extra_roles: list[dict]) -> dict:
+    document = crm_package_document()
+    document["blueprint"]["roles"].extend(extra_roles)
+    document["blueprint"]["modules"][0]["enabled"] = False
+    return document
+
+
+ADMIN_ROLE = {"name": "admin", "label": "Administrator", "admin": True}
 
 
 def test_export_replaces_identifying_metadata_and_removes_defaults():
@@ -136,6 +152,121 @@ def test_import_requires_exact_available_module_and_safe_values():
     tampered = PortableTemplatePackage.model_validate(source)
     with pytest.raises(TemplatePackageError, match="uległ zmianie"):
         validate_template_package(tampered, registry)
+
+
+def test_import_rejects_forged_contributions_claiming_foreign_resources():
+    registry = ModuleRegistry(root=MODULE_ROOT, runtime_version="0.2.0")
+    document = crm_package_document()
+    document["blueprint"]["roles"].append(
+        {"name": "project_auditor", "label": "Audytor projektu", "admin": False}
+    )
+    contributions = document["blueprint"]["modules"][0]["contributions"]
+    # A forged inventory claiming a project-owned role would let a later disable hide it.
+    contributions["roles"].append("project_auditor")
+    forged = PortableTemplatePackage.model_validate(document)
+
+    with pytest.raises(TemplatePackageError, match="Spis wkładów"):
+        validate_template_package(forged, registry)
+
+
+def test_import_rejects_contributions_that_omit_manifest_resources():
+    registry = ModuleRegistry(root=MODULE_ROOT, runtime_version="0.2.0")
+    document = crm_package_document()
+    document["blueprint"]["modules"][0]["contributions"]["pages"].pop()
+    truncated = PortableTemplatePackage.model_validate(document)
+
+    with pytest.raises(TemplatePackageError, match="Spis wkładów"):
+        validate_template_package(truncated, registry)
+
+
+@pytest.mark.parametrize("missing", ["null", "absent"])
+def test_import_rejects_pins_without_contribution_inventory(missing):
+    registry = ModuleRegistry(root=MODULE_ROOT, runtime_version="0.2.0")
+    document = crm_package_document()
+    if missing == "null":
+        document["blueprint"]["modules"][0]["contributions"] = None
+    else:
+        document["blueprint"]["modules"][0].pop("contributions")
+    legacy = PortableTemplatePackage.model_validate(document)
+
+    with pytest.raises(TemplatePackageError, match="Spis wkładów"):
+        validate_template_package(legacy, registry)
+
+
+def test_import_rejects_disabled_pin_that_leaves_invalid_active_runtime():
+    registry = ModuleRegistry(root=MODULE_ROOT, runtime_version="0.2.0")
+    document = disabled_crm_package_document(
+        extra_roles=[
+            ADMIN_ROLE,
+            {
+                "name": "project_auditor",
+                "label": "Audytor projektu",
+                "permissions": [{"entity": "crm_company", "actions": ["read"], "scope": "all"}],
+            },
+        ]
+    )
+    package = PortableTemplatePackage.model_validate(document)
+    # The full stored Blueprint is valid; only the active Runtime view is broken.
+    assert package.blueprint.modules[0].enabled is False
+
+    with pytest.raises(TemplatePackageError, match="Aktywny Runtime Blueprint"):
+        validate_template_package(package, registry)
+
+
+def test_import_accepts_valid_package_with_disabled_module():
+    registry = ModuleRegistry(root=MODULE_ROOT, runtime_version="0.2.0")
+    document = disabled_crm_package_document(extra_roles=[ADMIN_ROLE])
+    package = PortableTemplatePackage.model_validate(document)
+
+    validated = validate_template_package(package, registry)
+
+    assert validated.modules[0].enabled is False
+    assert (
+        validated.modules[0].contributions
+        == registry.get("business.crm", "1.0.0").blueprint_contributions()
+    )
+    # Schema remains stored even though Runtime hides the disabled contributions.
+    assert {entity.name for entity in validated.entities} >= {"crm_company", "crm_contact"}
+
+
+def test_api_rejects_forged_contributions_without_creating_a_project(tmp_path):
+    store = ProjectStore(tmp_path / "projects.sqlite3")
+    document = crm_package_document()
+    document["blueprint"]["roles"].append(
+        {"name": "project_auditor", "label": "Audytor projektu", "admin": False}
+    )
+    document["blueprint"]["modules"][0]["contributions"]["roles"].append("project_auditor")
+
+    with TestClient(create_app(project_store=store, serve_builder_ui=False)) as client:
+        response = client.post(
+            "/api/projects/from-template-package",
+            json={"project_name": "Nie tworzyć", "package": document, "confirm_review": True},
+        )
+        assert response.status_code == 422
+        assert "Spis wkładów" in response.json()["detail"]
+        assert store.list() == []
+
+
+def test_api_rejects_disabled_pin_with_invalid_runtime_without_creating_a_project(tmp_path):
+    store = ProjectStore(tmp_path / "projects.sqlite3")
+    document = disabled_crm_package_document(
+        extra_roles=[
+            ADMIN_ROLE,
+            {
+                "name": "project_auditor",
+                "label": "Audytor projektu",
+                "permissions": [{"entity": "crm_company", "actions": ["read"], "scope": "all"}],
+            },
+        ]
+    )
+
+    with TestClient(create_app(project_store=store, serve_builder_ui=False)) as client:
+        response = client.post(
+            "/api/projects/from-template-package",
+            json={"project_name": "Nie tworzyć", "package": document, "confirm_review": True},
+        )
+        assert response.status_code == 422
+        assert store.list() == []
 
 
 def test_api_exports_reviewed_package_and_imports_it_as_a_new_project(tmp_path):

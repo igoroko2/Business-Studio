@@ -86,9 +86,7 @@ def prepare_module_configuration(
         old_props = old_nodes[0].get("props", {})
         new_props = new_nodes[0].get("props", {})
         current_props = current_nodes[0].get("props", {})
-        if any(
-            not isinstance(props, dict) for props in (old_props, new_props, current_props)
-        ):
+        if any(not isinstance(props, dict) for props in (old_props, new_props, current_props)):
             raise ModuleConfigurationError(
                 "Właściwości celu konfiguracji nie są poprawnym obiektem."
             )
@@ -175,8 +173,7 @@ def prepare_module_detach(
     if problems:
         issue = problems[0]
         raise ModuleDetachError(
-            "Blueprint po odłączeniu nie przechodzi walidacji "
-            f"({issue.where}): {issue.message}"
+            f"Blueprint po odłączeniu nie przechodzi walidacji ({issue.where}): {issue.message}"
         )
 
     ownership_known = pin.contributions is not None
@@ -209,18 +206,8 @@ def prepare_module_activation(
     if pin_index is None:
         raise ModuleActivationError(f"Moduł {module_id} nie jest przypięty do projektu.")
     pin = blueprint.modules[pin_index]
-    if pin.enabled == enabled:
-        return blueprint, {
-            "module_id": module_id,
-            "enabled": enabled,
-            "changed": False,
-            "contributions": pin.contributions.model_dump(mode="json")
-            if pin.contributions is not None
-            else None,
-            "retained_entities": [],
-            "data_preserved": True,
-            "requires_confirmation": False,
-        }
+    # Verify pin identity before any decision, including a no-op: a tampered pin must
+    # never be reported as safe merely because its enabled flag already matches.
     if pin.contributions is None:
         raise ModuleActivationError(
             "Nie można zmienić stanu starszego modułu bez zaufanego spisu jego wkładów. "
@@ -232,6 +219,22 @@ def prepare_module_activation(
         raise ModuleActivationError(
             "Brakuje dokładnego zaufanego manifestu modułu; zmiana stanu jest zablokowana."
         )
+    if pin.contributions != manifest.blueprint_contributions():
+        raise ModuleActivationError(
+            "Spis wkładów modułu nie odpowiada zaufanemu manifestowi; "
+            "zmiana stanu jest zablokowana."
+        )
+
+    if pin.enabled == enabled:
+        return blueprint, {
+            "module_id": module_id,
+            "enabled": enabled,
+            "changed": False,
+            "contributions": pin.contributions.model_dump(mode="json"),
+            "retained_entities": [],
+            "data_preserved": True,
+            "requires_confirmation": False,
+        }
 
     if enabled:
         try:
@@ -288,9 +291,7 @@ def prepare_module_activation(
 
     problems = errors(validate(runtime_candidate))
     if problems:
-        references = [
-            {"where": issue.where, "message": issue.message} for issue in problems[:25]
-        ]
+        references = [{"where": issue.where, "message": issue.message} for issue in problems[:25]]
         raise ModuleActivationError(
             "Zmiana pozostawiłaby nieprawidłowe odwołania w aktywnym Runtime: "
             + "; ".join(f"{item['where']}: {item['message']}" for item in references[:5])
