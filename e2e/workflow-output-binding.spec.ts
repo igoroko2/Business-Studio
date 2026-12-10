@@ -9,7 +9,7 @@ import {
 
 const PROJECT_NAME = "E2E workflow output binding";
 const WORKFLOW_NAME = "E2E tekst powitalny";
-const VARIABLE_NAME = "welcome_text";
+const VARIABLE_NAME = "result";
 const OUTPUT_LABEL = "Komunikat powitalny";
 const OUTPUT_VALUE = "Witaj, wynik pochodzi z workflow.";
 const BUTTON_LABEL = "Pokaż komunikat";
@@ -29,20 +29,14 @@ test("Live Preview renders a text component from a manual workflow output", asyn
 
     const workflow = page.locator(".bs-workflow-card").last();
     await workflow.getByRole("textbox", { name: "Nazwa", exact: true }).fill(WORKFLOW_NAME);
-    await workflow.getByLabel("Typ nowego kroku").selectOption("set_variable");
-    await workflow.getByRole("button", { name: "+ Dodaj", exact: true }).click();
-
-    // New workflows already contain a starter set_variable step; configure the
-    // step added above rather than matching both copies of the same fields.
-    const setVariable = workflow.locator('.bs-workflow-step[data-step-type="set_variable"]').last();
-    await setVariable.getByLabel("Nazwa zmiennej").fill(VARIABLE_NAME);
+    const setVariable = workflow.locator('.bs-workflow-step[data-step-type="set_variable"]').first();
+    await setVariable.getByLabel("Wartość — typ wartości").selectOption("text");
     await setVariable.getByLabel("Wartość", { exact: true }).fill(OUTPUT_VALUE);
 
     const outputs = workflow.locator(".bs-workflow-outputs");
     await outputs.getByRole("button", { name: "+ Dodaj wynik", exact: true }).click();
     await outputs.getByLabel("Etykieta").fill(OUTPUT_LABEL);
-    await outputs.getByLabel("Zmienna wyniku 1").selectOption(VARIABLE_NAME);
-    await outputs.getByLabel("Typ wyniku 1").selectOption("text");
+    await expect(outputs.getByLabel("Zmienna wyniku 1")).toHaveValue(VARIABLE_NAME);
     await expectSaved(page);
   });
 
