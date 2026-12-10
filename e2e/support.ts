@@ -35,7 +35,7 @@ export async function expectSaved(page: Page): Promise<void> {
   await expect(page.getByRole("banner").getByRole("status").first()).toHaveText("Zapisano");
 }
 
-export async function openTool(page: Page, name: "Builder" | "Dane" | "Uprawnienia"): Promise<void> {
+export async function openTool(page: Page, name: "Builder" | "Dane" | "Uprawnienia" | "Wydania"): Promise<void> {
   await page.getByRole("navigation", { name: "Narzędzia projektu" }).getByRole("button", { name, exact: true }).click();
 }
 
