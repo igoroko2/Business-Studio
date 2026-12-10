@@ -884,3 +884,73 @@ describe("PropertiesPanel field picker", () => {
     expect(markup).not.toContain('id="prop-global_date_field-search"');
   });
 });
+
+describe("PropertiesPanel accessible names and descriptions", () => {
+  const renderNode = (node: ViewNode, registry = createBuiltinRegistry()) => renderToStaticMarkup(
+    <PropertiesPanel
+      registry={registry}
+      blueprint={(() => {
+        const value = emptyBlueprint();
+        value.entities = [entity];
+        return value;
+      })()}
+      node={node}
+      responsiveViewport="desktop"
+      onResponsiveChange={() => undefined}
+      onChange={() => undefined}
+      onChangeMany={() => undefined}
+    />,
+  );
+  const openingTag = (markup: string, id: string) => markup.match(new RegExp(`<(?:select|input)[^>]*\\bid="${id}"[^>]*>`))?.[0] ?? "";
+
+  it("names the table data source select by its label and describes it with the hint", () => {
+    const markup = renderNode({ id: "table-1", type: "table", props: { entity: "klient", columns: ["nazwa"] } });
+    const select = openingTag(markup, "prop-data_source");
+    expect(select).toContain('aria-labelledby="prop-data_source-label"');
+    expect(select).toContain('aria-describedby="prop-data_source-hint"');
+    expect(markup).toContain('<span id="prop-data_source-label">Źródło danych</span>');
+    expect(markup).toContain('<small id="prop-data_source-hint">Dodaj w workflow krok query_records');
+  });
+
+  it("keeps the global filter hint out of the select name", () => {
+    const markup = renderNode({ id: "table-1", type: "table", props: { entity: "klient", columns: ["nazwa"] } });
+    const select = openingTag(markup, "prop-global_filter_id");
+    expect(select).toContain('aria-labelledby="prop-global_filter_id-label"');
+    expect(select).toContain('aria-describedby="prop-global_filter_id-hint"');
+    expect(markup).toContain('<small id="prop-global_filter_id-hint">');
+  });
+
+  it("describes enum selects that carry a formatting hint", () => {
+    // Format options live in the "Wygląd" tab; move one into the default "Dane" tab so the
+    // static render includes it.
+    const registry = createBuiltinRegistry();
+    const numberFormat = registry.get("stat")?.props["number_format"];
+    if (!numberFormat) throw new Error("stat.number_format is missing from the catalog");
+    numberFormat.group = "Dane";
+    const markup = renderNode({ id: "stat-1", type: "stat", props: { entity: "klient", aggregate: "count", number_format: "number" } }, registry);
+    const select = openingTag(markup, "prop-number_format");
+    expect(select).toContain('aria-labelledby="prop-number_format-label"');
+    expect(select).toContain('aria-describedby="prop-number_format-hint"');
+    const plainSelect = openingTag(markup, "prop-aggregate");
+    expect(plainSelect).not.toContain("aria-describedby");
+  });
+
+  it("links the entity source select to its consequence note", () => {
+    const markup = renderNode({ id: "table-1", type: "table", props: { entity: "klient", columns: ["nazwa"] } });
+    expect(openingTag(markup, "prop-entity")).toContain('aria-describedby="prop-entity-hint"');
+    expect(markup).toContain('<small id="prop-entity-hint">Zmiana encji dopasuje domyślne pola tego komponentu.</small>');
+  });
+
+  it("marks a missing bound field as invalid and points the select to the explanation", () => {
+    const markup = renderNode({ id: "table-1", type: "table", props: { entity: "klient", columns: ["nazwa"], sort_field: "usuniete" } });
+    const select = openingTag(markup, "prop-sort_field");
+    expect(select).toContain('aria-invalid="true"');
+    expect(select).toContain('aria-describedby="prop-sort_field-status"');
+    expect(markup).toContain('id="prop-sort_field-status"');
+  });
+
+  it("gives the focusable tab panel a label from the active tab", () => {
+    const markup = renderNode({ id: "table-1", type: "table", props: { entity: "klient", columns: ["nazwa"] } });
+    expect(markup).toMatch(/role="tabpanel" aria-labelledby="[^"]+-tab-data" tabindex="0"/);
+  });
+});

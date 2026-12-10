@@ -148,7 +148,7 @@ function ConnectionsPanelState(props: ConnectionsPanelProps) {
   }
 
   if (!projectId) {
-    return <main className="bs-connections" id="bs-main-content"><div className="bs-connections-empty">Najpierw wybierz projekt, aby zarządzać jego połączeniami.</div></main>;
+    return <main className="bs-connections" id="bs-main-content" tabIndex={-1}><div className="bs-connections-empty">Najpierw wybierz projekt, aby zarządzać jego połączeniami.</div></main>;
   }
 
   return (

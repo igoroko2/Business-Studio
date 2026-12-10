@@ -1532,7 +1532,7 @@ export function Builder({ initial }: { initial?: Blueprint }) {
   );
 }
 
-function Toolbar({
+export function Toolbar({
   state,
   dispatch,
   checking,
@@ -1668,10 +1668,10 @@ function Toolbar({
           <button type="button" onClick={onCreateCopy}>Zapisz lokalną wersję jako projekt</button>
         </>
       )}
-      {saveError && <span className="bs-save-error" title={saveError}>{saveError}</span>}
+      {saveError && <span className="bs-save-error" role="alert" title={saveError}>{saveError}</span>}
       <span className="bs-spacer" />
       {showZoom && (
-        <div className="bs-zoom-control" aria-label="Powiększenie Canvas">
+        <div className="bs-zoom-control" role="group" aria-label="Powiększenie Canvas">
           <button type="button" aria-label="Pomniejsz Canvas" disabled={canvasZoom <= 50} onClick={() => onCanvasZoom(canvasZoom - 10)}>−</button>
           <output aria-live="polite">{canvasZoom}%</output>
           <button type="button" aria-label="Powiększ Canvas" disabled={canvasZoom >= 150} onClick={() => onCanvasZoom(canvasZoom + 10)}>+</button>
@@ -1944,7 +1944,7 @@ function Pages({
               <code>{p.path}</code>
               {p.in_menu === false && <small>Poza menu</small>}
             </button>
-            <div className="bs-page-order" aria-label={`Kolejność strony ${p.title}`}>
+            <div className="bs-page-order" role="group" aria-label={`Kolejność strony ${p.title}`}>
               <button
                 type="button"
                 aria-label={`Przenieś stronę ${p.title} wyżej`}

@@ -342,3 +342,24 @@ Po całym etapie integrator może bez edycji JSON:
 - Lokalne uruchomienie: `npm run build`, następnie `npm run test:e2e`. Zmienne: `BS_E2E_PYTHON` (interpreter z zależnościami backendu, domyślnie `python3`, na Windows `python`), opcjonalnie `BS_E2E_PORT` (domyślnie 8765) i `BS_E2E_CHROMIUM_EXECUTABLE` (lokalny Chromium, gdy `npx playwright install chromium` jest niedostępne).
 - Weryfikacja lokalna (kontener Linux): E2E **1 passed** (Chrome for Testing 158 przez `BS_E2E_CHROMIUM_EXECUTABLE`, bo pobranie przeglądarki Playwright było zablokowane przez sieć); Vitest **346 passed** w 44 plikach; TypeScript pięciu projektów; buildy Vite Buildera i Runtime UI; Ruff. Pełny backend: **499 passed, 7 skipped, 4 failed** — te same cztery środowiskowe niepowodzenia co na `main` (pliki sekretów wymagają prywatnej grupy innej niż root); backend nie był zmieniany. CI uruchamia E2E na przeglądarce instalowanej przez Playwright.
 - Poza zakresem tego przyrostu (8.7 pozostaje otwarty): workflow, role i zmiana roli w Preview, motyw, logi i błędy Preview, odświeżenie Preview, relacje, pomiar czasu i liczby kroków, walidacja i niezmienne wydanie, testowe wdrożenie przez Deployment Manager (nadal zablokowane bez bezpiecznego dostępu), test na Raspberry Pi oraz ręczny odbiór wizualny przez użytkownika. Test sprawdza zachowanie, a nie wygląd.
+
+### Dostępność App Shell Buildera i Inspectora (klawiatura, focus, etykiety)
+
+Zakres: nawigacja Buildera (pasek narzędzi, lista stron, cel skip-linku), panele boczne i Inspector. Canvas i Runtime Preview nie były przebudowywane.
+
+Potwierdzone w kodzie problemy i poprawki:
+
+- **Podpowiedzi wliczane do nazwy kontrolki.** W Inspectorze podpowiedź `<small>` leżała wewnątrz `<label>`, więc czytnik ekranu odczytywał ją jako część nazwy (np. „Źródło danych Dodaj w workflow krok query_records…”). Dotyczyło to wyboru źródła danych, globalnego filtra wyboru (tabela/wykres/wskaźnik i raport), przełącznika interaktywnego filtra relacji oraz pól formatu liczb, lokalizacji i waluty. Kontrolka jest teraz nazwana tylko tytułem (`aria-labelledby`), a podpowiedź jest opisem (`aria-describedby`). Wybór encji źródłowej opisuje notatka o dopasowaniu domyślnych pól.
+- **Nieistniejące powiązane pole.** Wybór pola z usuniętym powiązaniem ma `aria-invalid="true"` i wskazuje komunikat o brakującym polu, a przy braku pól encji — komunikat o pustym stanie.
+- **Etykiety grup bez roli.** Kontrolki powiększenia Canvas i para przycisków kolejności strony miały `aria-label` na zwykłym `div`, który technologie asystujące pomijają. Dodano `role="group"`.
+- **Szczegóły błędu zapisu tylko w tooltipie.** Szczegół błędu był obcinany wizualnie, a pełny tekst był dostępny tylko w `title` po najechaniu myszą i nie był ogłaszany. Element ma teraz `role="alert"` (status „Błąd zapisu” i przycisk „Ponów zapis” bez zmian).
+- **Cel skip-linku.** Pusty stan Połączeń (bez projektu) renderował `main#bs-main-content` bez `tabIndex={-1}`, więc „Przejdź do edytora” nie przenosiło focusu. Ujednolicono z pozostałymi widokami.
+- **Widoczny focus.** Fokusowalny panel zakładek Inspectora (`tabindex="0"`) i główny obszar po skip-linku nie miały widocznego focusu (globalna reguła obejmuje tylko kontrolki). Separator zmiany szerokości paneli wyglądał tak samo przy focusie i najechaniu; focus ma teraz dodatkowy pierścień.
+
+Bez zmian, sprawdzone: zakładki Inspectora (strzałki, Home/End, roving `tabindex`, `aria-controls`), przyciski zwijania paneli (`aria-expanded`), szyna narzędzi (`aria-pressed`), lista stron (`aria-current`), etykiety pól wyszukiwania i biblioteki komponentów.
+
+Testy: nowe `frontend/apps/builder/src/Builder.test.tsx` (5 testów) i 6 testów w `PropertiesPanel.test.tsx` (statyczny render w istniejącym Vitest, bez nowych zależności). 9 z nich nie przechodziło przed poprawką; 2 są strażnikami zachowania, które już działało (cel skip-linku Canvas, etykieta panelu zakładek).
+
+Weryfikacja lokalna po scaleniu aktualnego `main` (z PR #120): `npm run typecheck` (pięć projektów, w tym `e2e`) — zaliczone; `npm test` — **357 passed** w 45 plikach; `npm run build` (Builder i Runtime UI) — zaliczone, z istniejącym ostrzeżeniem o bundlu ponad 500 kB; `npm run test:e2e` (headless Chromium, mini-CRM) — **1 passed**; `git diff --check` — czysto. Backend nie był zmieniany.
+
+Wymaga ręcznego odbioru (nie wykonano): przejście całego App Shell klawiaturą i czytnikiem ekranu (NVDA/VoiceOver), kontrast i wygląd nowych pierścieni focusu w motywie jasnym i ciemnym, obcięty wizualnie szczegół błędu zapisu na wąskich ekranach, przełącznik „Siatka włączona/wyłączona” (zmienia zarówno tekst, jak i `aria-pressed`; pozostawiono bez zmian, aby nie zmieniać widocznego tekstu UI).
