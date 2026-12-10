@@ -9,7 +9,7 @@ Kryteria Etapu 11 z `MASTER_ROADMAP.md` porównane z kodem `main` (przegląd kod
 | Obszar | W kodzie `main` | Brak lub niepotwierdzone |
 | --- | --- | --- |
 | Agregacje i metryki | `count`, `sum`, `avg`, `min`, `max` po stronie serwera (`runtime/api.py`, `runtime/analytics.py`); porównanie okresów z deltą i procentem; formatowanie metryk; cel w wykresie postępu | metryki wyliczane (formuły), trendy jako osobna metryka |
-| Wykresy | liniowy, słupkowy, obszarowy, kołowy, pierścieniowy, skumulowany, lejkowy, postęp | wykres kombinowany |
+| Wykresy | liniowy, słupkowy, obszarowy, kołowy, pierścieniowy, skumulowany, lejkowy, postęp, kombinowany (słupki + linia, dwie osie) | wykres kombinowany z więcej niż dwiema metrykami lub podziałem serii |
 | Filtry globalne | okres (KPI, wykresy, tabele), wybór enum (status/kategoria), relacja (np. klient/pracownik) | filtry własnych pól poza enum i relacją |
 | Raporty | tabelaryczny raport grupowany: dwa poziomy grupowania, sortowanie, suma końcowa | szablony raportów finansowych, magazynowych, projektowych i serwisowych |
 | Eksport | CSV, XLSX, widok druku z opcją „Zapisz jako PDF” w przeglądarce | PDF generowany po stronie serwera; logo, nagłówki, stopki i numeracja stron w eksporcie |
@@ -414,3 +414,11 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Poprawka: wiersz „Ogółem” był powtarzany na każdej drukowanej stronie (Chrome powtarza `<tfoot>`), co wyglądało jak suma częściowa strony. Teraz drukuje się raz, po ostatniej grupie; nagłówki kolumn nadal powtarzają się na każdej stronie.
 - Logo graficzne nie jest obsługiwane, bo Blueprint ma tylko `logo_text`; to osobna decyzja (przechowywanie pliku, rozmiar, bezpieczeństwo).
 - Weryfikacja lokalna: 3 nowe testy `report-export.test.ts`; wydruk 100 syntetycznych grup wyrenderowany do PDF w bezgłowym Chrome (`page.pdf`, `preferCSSPageSize`) i odczytany `pdftotext`: 5 stron, stopka „ACME · Sprzedaż wg klienta” i „Strona 1 z 5” … „Strona 5 z 5”, „Ogółem” tylko na stronie 5, nagłówki kolumn na każdej stronie. Skrypt tej kontroli nie jest częścią repozytorium (wymaga `pdftotext`). Nie wykonano ręcznego odbioru ani druku fizycznego.
+
+## 11.6m — wykres kombinowany (słupki + linia)
+
+- Nowy rodzaj wykresu `combo`: słupki pokazują metrykę główną (`aggregate`/`value_field`), linia drugą metrykę (`line_aggregate`/`line_value_field`) nad tymi samymi grupami `group_by`. Słupki mają oś lewą, linia oś prawą, bo metryki zwykle mają różną skalę (np. suma wartości i liczba rekordów). Legenda opisuje osie, a lista dla czytników ekranu podaje obie wartości dla każdej grupy.
+- Bez nowego API: Runtime wykonuje dwa istniejące zapytania agregujące (te same filtry globalne, okres, uprawnienia `READ`/`own` i limity). Grupa obecna tylko w jednej metryce jest pokazana z „—” dla brakującej wartości.
+- Walidator Blueprint: metryka linii tylko dla `combo`; agregat inny niż `count` wymaga liczbowego pola linii; `count` nie przyjmuje pola; `combo` odrzuca `series_field` i źródło `workflow_output`.
+- Inspector: rodzaj „Kombinowany (słupki + linia)”, pola „Agregacja linii” i „Pole wartości linii” pokazywane tylko dla tego rodzaju; zmiana rodzaju lub przełączenie na wynik workflow czyści właściwości linii.
+- Weryfikacja lokalna: testy `test_blueprint.py` (walidacja), `render.test.tsx` (znaczniki SVG, osie, lista dostępna, scalanie grup) i `registry.test.ts`. Nie wykonano ręcznego odbioru wizualnego w przeglądarce.
