@@ -17,6 +17,32 @@ const entity: Entity = {
 };
 
 describe("PropertiesPanel field picker", () => {
+  it("shows the progress target only for progress charts", () => {
+    const blueprint = emptyBlueprint();
+    blueprint.entities = [entity];
+    const renderChart = (kind: string) => renderToStaticMarkup(
+      <PropertiesPanel
+        registry={createBuiltinRegistry()}
+        blueprint={blueprint}
+        node={{
+          id: `${kind}-chart`,
+          type: "chart",
+          props: { entity: "klient", kind, group_by: "nazwa", aggregate: "count" },
+        }}
+        responsiveViewport="desktop"
+        onResponsiveChange={() => undefined}
+        onChange={() => undefined}
+        onChangeMany={() => undefined}
+      />,
+    );
+
+    const progressMarkup = renderChart("progress");
+    expect(progressMarkup).toContain('id="prop-target_value"');
+    expect(progressMarkup).toContain('value="100"');
+    expect(progressMarkup).toContain('min="0.000001"');
+    expect(renderChart("bar")).not.toContain('id="prop-target_value"');
+  });
+
   it("configures grouped report fields and a same-page enum filter", () => {
     const blueprint = emptyBlueprint();
     blueprint.entities = [{

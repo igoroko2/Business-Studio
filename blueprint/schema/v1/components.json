@@ -140,7 +140,15 @@
           "type": "enum",
           "label": "Rodzaj",
           "default": "bar",
-          "options": ["bar", "line", "area", "pie", "donut"]
+          "options": ["bar", "line", "area", "pie", "donut", "progress"]
+        },
+        "target_value": {
+          "type": "number",
+          "label": "Wartość docelowa",
+          "group": "Dane",
+          "default": 100,
+          "min": 0.000001,
+          "max": 1000000000000
         },
         "aggregate": {
           "type": "enum",

@@ -261,6 +261,21 @@ def test_catalog_exposes_workflow_action_and_property_groups():
     assert catalog.get("form").props["workflow_defaults"].type == "workflow_defaults"
     assert catalog.get("table").props["filter_field"].group == "Dane"
     assert catalog.get("chart").props["value_field"].field_types == ("integer", "decimal")
+    assert catalog.get("chart").props["target_value"].default == 100
+    assert catalog.get("chart").props["target_value"].minimum == 0.000001
+
+
+def test_chart_progress_target_must_be_positive(doc):
+    chart_props = doc["pages"][0]["root"]["children"][1]["children"][0]["props"]
+    chart_props.update({"kind": "progress", "target_value": 0.5})
+    assert messages(doc) == []
+
+    chart_props["target_value"] = 0
+    result = load_document(doc)
+    assert any(
+        problem.where.endswith(".target_value") and "mniejsza" in problem.message
+        for problem in errors(result.problems)
+    )
 
 
 def test_catalog_rejects_invalid_numeric_range():

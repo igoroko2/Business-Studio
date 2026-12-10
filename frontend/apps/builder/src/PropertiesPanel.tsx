@@ -597,7 +597,7 @@ function PropEditor({
             type="number"
             min={def.min}
             max={def.max}
-            step={1}
+            step={name === "target_value" ? "any" : 1}
             value={shownValue === undefined ? "" : String(shownValue)}
             onChange={(e) => onChange(name, e.target.value === "" ? undefined : Number(e.target.value))}
           />
@@ -615,7 +615,7 @@ function PropEditor({
               label: name === "number_format"
                 ? ({ number: "Liczba", currency: "Waluta" }[option] ?? option)
                 : name === "kind" && node.type === "chart"
-                  ? ({ bar: "Słupkowy", line: "Liniowy", area: "Obszarowy", pie: "Kołowy", donut: "Pierścieniowy" }[option] ?? option)
+                  ? ({ bar: "Słupkowy", line: "Liniowy", area: "Obszarowy", pie: "Kołowy", donut: "Pierścieniowy", progress: "Postęp" }[option] ?? option)
                 : name === "number_locale"
                   ? ({ "pl-PL": "Polski (Polska)", "en-GB": "English (UK)", "en-US": "English (US)" }[option] ?? option)
                   : name === "currency_code"
@@ -1257,6 +1257,7 @@ export function PropertiesPanel({
   const entries = Object.entries(definition.props).filter(
     ([name]) =>
       name !== "entity" &&
+      (name !== "target_value" || (node.type === "chart" && node.props?.kind === "progress")) &&
       (name !== "currency_code" || node.props?.number_format === "currency") &&
       (name !== "workflow_bindings" || (
         node.type === "button" && node.props?.action === "run_workflow" && Boolean(node.props?.workflow_id)
