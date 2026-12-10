@@ -89,9 +89,17 @@ def test_fresh_studio_data_root_can_create_and_reopen_project() -> None:
         subprocess.run(prepare, check=True, capture_output=True, text=True, timeout=30)
 
         for directory in (data_root, data_root / "previews"):
-            metadata = directory.stat()
-            assert (metadata.st_uid, metadata.st_gid) == (10001, 10001)
-            assert metadata.st_mode & 0o777 == 0o750
+            stat_command = ["stat", "-c", "%u:%g:%a", str(directory)]
+            if os.geteuid() != 0:
+                stat_command.insert(0, "sudo")
+            metadata = subprocess.run(
+                stat_command,
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            assert metadata.stdout.strip() == "10001:10001:750"
 
         subprocess.run(
             [
