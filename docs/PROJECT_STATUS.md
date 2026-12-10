@@ -4,7 +4,7 @@
 
 - **Stan na:** 2026-12-10.
 - **Etap:** 11 — Business Intelligence & Reporting (w toku; bez deklarowania ukończenia Etapu 10).
-- **Podetap:** 11.7a — limit czasu dla zapytań analitycznych SQLite (lokalnie **98 testów Runtime/Analytics zaliczonych**; pełny backend na Windows: **463 passed, 6 skipped, 7 failed, 10 errors** w niezwiązanych testach `icacls`/procesów; CI nowego PR-a oczekiwane). [PR #109](https://github.com/igoroko2/Business-Studio/pull/109) dla względnych okresów raportów został scalony do `main`; jego końcowy head `463a7f6` przeszedł GitHub Actions **5/5**, w tym PostgreSQL. Obecna zmiana ogranicza czas zapytań analitycznych SQLite do 5 s i zwraca HTTP 504 po przerwaniu; limit PostgreSQL pozostaje 5 s. Etap 11 pozostaje w toku.
+- **Podetap:** 11.7a — limit czasu dla zapytań analitycznych SQLite ([PR #110](https://github.com/igoroko2/Business-Studio/pull/110), CI **5/5**: backend, PostgreSQL 16, frontend, runtime-image i security-scan). Lokalnie **98 testów Runtime/Analytics zaliczonych**; pełny backend na Windows: **463 passed, 6 skipped, 7 failed, 10 errors** w niezwiązanych testach `icacls`/procesów. [PR #109](https://github.com/igoroko2/Business-Studio/pull/109) dla względnych okresów raportów został scalony do `main`; jego końcowy head `463a7f6` przeszedł GitHub Actions **5/5**, w tym PostgreSQL. Obecna zmiana ogranicza czas zapytań analitycznych SQLite do 5 s i zwraca HTTP 504 po przerwaniu; limit PostgreSQL pozostaje 5 s. Etap 11 pozostaje w toku.
 - **`origin/main`:** `d33b309` po scaleniu PR #109.
 - **PR #75–#78:** scalone kolejno do gałęzi bazowych stosu; później promowane do `main` przez PR #79–#82.
 - **PR #79–#82:** scalone kolejno do `main` (REST Connector, REST Runtime, Webhooks, Email), każdy z GitHub Actions **5/5**.
