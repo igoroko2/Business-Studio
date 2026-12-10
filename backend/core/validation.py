@@ -1612,8 +1612,52 @@ class Validator:
                     trigger_parameters,
                 )
             elif isinstance(step, QueryRecordsStep):
-                if self.bp.entity(step.entity) is None:
+                entity = self.bp.entity(step.entity)
+                if entity is None:
                     self._error(step_where, f"Nieistniejąca encja {step.entity!r}.")
+                else:
+                    fields = {field.name: field for field in entity.fields}
+                    text_types = {
+                        FieldType.TEXT,
+                        FieldType.LONG_TEXT,
+                        FieldType.EMAIL,
+                        FieldType.PHONE,
+                        FieldType.ENUM,
+                    }
+                    comparable_types = {
+                        FieldType.INTEGER,
+                        FieldType.DECIMAL,
+                        FieldType.DATE,
+                        FieldType.DATETIME,
+                    }
+                    for filter_index, rule in enumerate(step.filters):
+                        filter_where = f"{step_where}.filters[{filter_index}]"
+                        field = fields.get(rule.field)
+                        if field is None:
+                            self._error(
+                                filter_where,
+                                f"Encja {step.entity!r} nie ma pola {rule.field!r}.",
+                            )
+                        elif (
+                            field.type is FieldType.TAGS
+                            or (rule.operator == "contains" and field.type not in text_types)
+                            or (
+                                rule.operator in {"gt", "gte", "lt", "lte"}
+                                and field.type not in comparable_types
+                            )
+                        ):
+                            self._error(
+                                filter_where,
+                                f"Operator {rule.operator!r} nie jest obsługiwany "
+                                f"dla pola {rule.field!r}.",
+                            )
+                        if isinstance(rule.value, WorkflowValueReference):
+                            self._check_workflow_reference(
+                                rule.value.ref,
+                                trigger_entity,
+                                f"{filter_where}.value",
+                                trigger_parameters,
+                            )
             elif isinstance(step, ForEachStep):
                 if isinstance(step.items, WorkflowValueReference):
                     self._check_workflow_reference(

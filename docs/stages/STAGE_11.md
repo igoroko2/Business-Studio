@@ -326,3 +326,12 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Test integracyjny wymusza timeout na trzech endpointach, sprawdza odpowiedź 504 i potwierdza, że kolejne zapytanie na połączeniu SQLite działa poprawnie.
 - Lokalna weryfikacja ukierunkowana: `backend/tests/test_runtime.py backend/tests/test_analytics.py` — **98 passed**; Ruff dla zmienionych plików i `git diff --check` zaliczone. Pełny backend na Windows: **463 passed, 6 skipped, 7 failed, 10 errors**; problemy dotyczyły istniejących testów `icacls`/kodowania wyjścia i procesów/ścieżek, poza zmienionym kodem analitycznym. CI Linux/PostgreSQL pozostaje wymagane. Nie wykonano testów frontendowych ani na fizycznym Raspberry Pi.
 - [PR #110](https://github.com/igoroko2/Business-Studio/pull/110) dla tego przyrostu przeszedł GitHub Actions **5/5**: backend, PostgreSQL 16, frontend, runtime-image i security-scan. Etap 11 nadal nie spełnia pełnych kryteriów akceptacji.
+
+## 11.7b — filtrowane odczyty w workflow
+
+- Krok `query_records` obsługuje maksymalnie 12 filtrów AND: równość, zawieranie tekstu oraz porównania liczb i dat. Wartości mogą pochodzić ze stałej albo bezpiecznej referencji do danych workflow; Blueprint nie dopuszcza SQL ani wyrażeń wykonywalnych.
+- Walidator sprawdza istnienie pól, typy operatorów i referencje do parametrów/rekordu wyzwalającego. Runtime używa wspólnego `RecordStore.query`, ponownie egzekwując READ i zakres `own` oraz parametryzowane warunki SQL.
+- Filtrowane zapytanie ma limit 100 (lub mniejszy limit kroku). Jeśli liczba dopasowań przekracza limit, cały krok zgłasza błąd przed następnymi krokami, aby dalsze operacje biznesowe nie przetworzyły jedynie części wyników. Niefiltrowane Blueprinty zachowują dotychczasowe ograniczone odczyty i zachowanie wyników obciętych.
+- Builder pokazuje wybór pola, zgodny typowo operator, wartość lub referencję oraz dodawanie/usuwanie filtrów. Zmiana encji czyści stare filtry, a UI ogranicza ich liczbę do 12.
+- Weryfikacja lokalna: testy Blueprint/Runtime dla filtrów **6 passed**; test `WorkflowPanel` **13 passed**; Ruff dla zmienionych plików oraz kontrola typów Buildera z lokalnym źródłem Renderera zaliczone. Testy PostgreSQL, pełny frontend i GitHub Actions są wymagane przed uznaniem PR za gotowy. Nie wykonano odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.
+- Podetap dodaje możliwość budowania ograniczonych zapytań do workflow, lecz nie zapewnia samodzielnie dostarczania alertów e-mail/SMS; wysyłka wymaga skonfigurowanej integracji i pozostaje oddzielną funkcją.

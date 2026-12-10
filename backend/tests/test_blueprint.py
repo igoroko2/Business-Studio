@@ -1561,3 +1561,29 @@ def test_loader_reports_future_version_as_problem(doc):
     result = load_document(doc)
     assert result.blueprint is None
     assert result.problems[0].where == "format_version"
+
+
+@pytest.mark.parametrize(
+    ("rule", "expected"),
+    [
+        ({"field": "missing", "operator": "equals", "value": "x"}, "nie ma pola"),
+        ({"field": "nazwa", "operator": "gt", "value": "10"}, "Operator"),
+        (
+            {
+                "field": "nazwa",
+                "operator": "equals",
+                "value": {"ref": "trigger.params.missing"},
+            },
+            "Parametr workflow",
+        ),
+    ],
+)
+def test_query_records_filters_validate_fields_operators_and_references(doc, rule, expected):
+    doc["workflows"] = [_manual_workflow([{
+        "type": "query_records",
+        "entity": "klient",
+        "variable": "matches",
+        "filters": [rule],
+    }])]
+
+    assert any(expected in message for message in messages(doc))

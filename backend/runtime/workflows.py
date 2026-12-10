@@ -62,6 +62,7 @@ from core.blueprint import (
 from core.integrations import IntegrationRegistry
 from runtime.permissions import PermissionDenied, RuntimePrincipal, authorize
 from runtime.records import (
+    AnalyticsFilter,
     RecordNotFound,
     RecordStore,
     RecordValidationError,
@@ -659,12 +660,56 @@ class WorkflowExecutor:
                 trace.append({"type": step.type, "entity": step.entity, "status": "success"})
             elif isinstance(step, QueryRecordsStep):
                 scope = authorize(self.blueprint, principal, step.entity, Action.READ)
-                records = self.records.list(
-                    step.entity,
-                    principal,
-                    scope,
-                    limit=step.limit,
-                )
+                if step.filters:
+                    filters: list[AnalyticsFilter] = []
+                    for rule in step.filters:
+                        resolved = self._resolve(rule.value, context, variables)
+                        if isinstance(resolved, bool):
+                            value = "true" if resolved else "false"
+                        elif isinstance(resolved, (str, int, float, Decimal, date, datetime)):
+                            value = str(resolved)
+                        else:
+                            raise WorkflowExecutionError(
+                                "Wartość filtra query_records musi rozwiązać się "
+                                "do tekstu, liczby albo daty."
+                            )
+                        if not value.strip():
+                            raise WorkflowExecutionError(
+                                "Wartość filtra query_records nie może być pusta."
+                            )
+                        try:
+                            filters.append(
+                                AnalyticsFilter(
+                                    field=rule.field,
+                                    operator=rule.operator,
+                                    value=value,
+                                )
+                            )
+                        except ValueError as error:
+                            raise WorkflowExecutionError(
+                                "Wartość filtra query_records jest nieprawidłowa."
+                            ) from error
+                    records, total = self.records.query(
+                        step.entity,
+                        principal,
+                        scope,
+                        limit=step.limit,
+                        analytics_filters=filters,
+                    )
+                    if total > step.limit:
+                        raise WorkflowExecutionError(
+                            "Filtrowane query_records przekracza limit wyników; "
+                            "workflow przerwano bez użycia częściowej listy."
+                        )
+                else:
+                    # Preserve the original bounded read path and its truncated-output
+                    # behavior for existing Blueprints without filters.
+                    records = self.records.list(
+                        step.entity,
+                        principal,
+                        scope,
+                        limit=step.limit,
+                    )
                 variables[step.variable] = records
                 trace.append({"type": step.type, "entity": step.entity, "status": "success"})
             elif isinstance(step, ForEachStep):
