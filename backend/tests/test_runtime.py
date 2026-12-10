@@ -832,7 +832,7 @@ def test_runtime_analytics_aggregates_all_rows_and_caps_groups(blueprint, engine
     assert average_with_limit.status_code == 200
     assert average_with_limit.json()["truncated"] is True
     # The grand average is weighted over the three records, not the two group averages.
-    assert average_with_limit.json()["total"] == "11.5"
+    assert Decimal(average_with_limit.json()["total"]) == Decimal("11.5")
     group_descending = client.get(
         "/api/runtime/analytics/task",
         params={"group_by": "status", "sort_direction": "desc"},
