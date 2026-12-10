@@ -2,9 +2,11 @@
 
 ## Status
 
-Backendowy przyrost na gałęzi `codex/stage-12-sec02-auth`, oczekujący na CI. Nie jest
-jeszcze częścią `main` ani istniejących wdrożeń. SEC-02 pozostaje otwarte i blokuje
-wdrożenie produkcyjne.
+Backendowy fundament został scalony do `main` w PR #148 (merge commit
+`60ed755f5a952b534b1ad4cc99389d66b7560d11`; head `c3cf0a07e1b98c105a3cb522e4cdecd7f2a2aa98`).
+Standardowe CI oraz integracja PostgreSQL przeszły dla tego PR. Zmiana nie została
+wdrożona na istniejących instalacjach. SEC-02 pozostaje częściowe, otwarte i blokuje
+wdrożenie produkcyjne do czasu spełnienia kryteriów poniżej.
 
 ## Co obejmuje przyrost
 
@@ -76,6 +78,8 @@ nie przekazuj tokenów w URL. Odpowiedzi endpointów auth nie powinny być bufor
   przez użytkownika nietechnicznego.
 - Sesje i tokeny są per instalacja, lecz brak automatycznego czyszczenia wszystkich
   wygasłych rekordów oraz polityki retencji audytu.
+- Reset hasła unieważnia aktywne sesje; użytkownik musi zalogować się ponownie. Nie jest
+  to jeszcze pełny przepływ samoobsługowego odzyskiwania konta w Runtime UI.
 
 ## Kryteria zamknięcia SEC-02
 
