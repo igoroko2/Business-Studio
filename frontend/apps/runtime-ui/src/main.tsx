@@ -264,6 +264,7 @@ function RuntimeApp() {
 
   async function runManualWorkflow(workflowId: string, parameters?: Record<string, unknown>) {
     const requestedRole = previewRole;
+    setNotice(null);
     setWorkflowOutputs((current) => {
       const next = { ...current };
       delete next[workflowId];
@@ -279,7 +280,14 @@ function RuntimeApp() {
       ...(parameters === undefined ? {} : { body: JSON.stringify({ parameters }) }),
     });
     if (!response.ok) throw await responseError(response);
-    const body = await response.json() as { outputs?: unknown };
+    const body = await response.json() as { outputs?: unknown; status?: unknown; error?: unknown };
+    if (body.status === "failed") {
+      throw new Error(
+        typeof body.error === "string" && body.error
+          ? body.error
+          : "Workflow nie powiódł się.",
+      );
+    }
     if (activeRoleRef.current !== requestedRole) return;
     const workflow = runtime?.blueprint.workflows?.find((item) => item.id === workflowId);
     setWorkflowOutputs((current) => ({
