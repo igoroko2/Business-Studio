@@ -1,62 +1,60 @@
-# Przekazanie do Claude — Business Studio (stan 2026-12-10)
+# Przekazanie do Claude — Business Studio
 
-Ten plik jest bieżącym punktem wejścia do pracy w repozytorium. Zawsze najpierw sprawdź świeży stan gałęzi main i GitHub; dokumenty historyczne mogły nie zostać jeszcze w całości zsynchronizowane z PR #117–#122.
+Stan bazowy tego dokumentu: `main` `60ed755f5a952b534b1ad4cc99389d66b7560d11` po PR #148, 2026-12-10. Przed każdym zadaniem pobierz jednak aktualny `origin/main`; nie zakładaj, że ten SHA nadal jest najnowszy.
 
-## Zasady pracy
+## Cel produktu i granice
 
-- Repozytorium: igoroko2/Business-Studio. Pracuj na nowych, izolowanych gałęziach opartych o aktualny main.
-- Nie zmieniaj CCRM ani Smart Home Registry, ich baz, konfiguracji lub działających instalacji. Nie dodawaj zależności runtime.
-- Nie używaj produkcyjnych danych. Do testów stosuj syntetyczne rekordy i izolowane bazy.
-- Nie wdrażaj produkcyjnie, nie wykonuj nieodwracalnych migracji i nie scalaj PR. Twórz małe PR-y, domyślnie draft; Igor scala ręcznie.
-- Nie używaj interaktywnej przeglądarki ani nie klikaj za użytkownika. Testy automatyczne headless są dozwolone, gdy są potrzebne.
-- Uruchamiaj testy właściwe dla zmiany lokalnie; wymagane CI i PostgreSQL CI muszą przejść. Nie ukrywaj niepowodzeń ani skanerów.
-- Przed kodem przeczytaj MASTER_ROADMAP.md, właściwy docs/stages/STAGE_NN.md, PROJECT_STATUS.md i odpowiednie pliki audytu. Oddziel wynik z kodu, testów, CI i odbioru ręcznego.
-- SEC-02 (indywidualne konta, unikalny user_id, poprawny zakres own, cykl sesji/tokenów i audyt osoby) jest zarezerwowany dla Codex. Nie implementuj go równolegle. Ma być ukończony najpóźniej w etapie 12 i przed pierwszym wdrożeniem produkcyjnym.
-- Nie uznawaj etapu za ukończony tylko dlatego, że istnieje endpoint, przycisk albo test pojedynczej ścieżki.
+Business Studio jest wewnętrzną platformą firmy do budowania i wdrażania niezależnych aplikacji CRM/ERP. Realizuj tylko bieżący, ograniczony zakres z etapów 8–15; pełna roadmapa jest w `docs/MASTER_ROADMAP.md`.
 
-## Potwierdzony punkt bazowy
+- Nie zmieniaj CCRM, Smart Home Registry, ich danych ani działających instalacji. Nie dodawaj zależności runtime od tych projektów.
+- Używaj danych syntetycznych i izolowanych baz. Nie wdrażaj produkcyjnie i nie importuj danych klienta.
+- Nie scalaj PR-ów, nie force-pushuj i nie zmieniaj historii udostępnionej gałęzi. Igor scala ręcznie.
+- Nie używaj interaktywnej przeglądarki. Testy automatyczne headless są dozwolone; ręczny odbiór zostaw Igorowi.
+- SEC-02 — indywidualne konta, unikalny `user_id`, cykl życia sesji/tokenów, poprawne `own`, migracja właścicieli i audyt osoby — jest zarezerwowane dla Codex. Nie implementuj go ani nie obchodź.
+- Nie deklaruj ukończenia etapu na podstawie istnienia pliku, endpointu, zielonego CI ani pojedynczego testu.
+- Nie dodawaj usług płatnych ani ciężkiej infrastruktury bez zgody.
 
-Stan po scaleniu PR #122, commit main 6c6a6857b43e20f603f8a474258aefe10c44c528:
+## Punkt bazowy i ocena poprzedniej serii
 
-- PR #117 oddzielił API Buildera od aplikacji Runtime/Preview.
-- PR #118 dodał wykresy lejkowe.
-- PR #119 poprawił bramki bezpieczeństwa dla ścieżki routowanej z root_path.
-- PR #120 dodał headless E2E mini-CRM w Builderze i Live Preview.
-- PR #121 poprawił dostępność klawiaturową i czytników ekranu App Shell/Inspectora.
-- PR #122 sprawdził zaszyfrowany backup/restore na PostgreSQL 16 przez prawdziwy BackupManager i poprawił sprzątanie błędnych prób.
-- PR-y #117–#122 są scalone. Wymagane kontrole GitHub Actions i PostgreSQL CI dla tych zmian przeszły. PR #122 nie potwierdza jeszcze backupu całego BUSINESS_STUDIO_DATA_ROOT, kopii poza urządzeniem, odzyskania klucza age ani fizycznego Raspberry Pi. Jego opis dokumentuje 4 błędy pełnego lokalnego suite na Linux/root, występujące również na bazowym main; nie utożsamiać ich z porażką CI.
-- Nie ma podstaw, aby ogłosić ukończenie etapów 8–12 jako całości. Ostatnie PR-y są przyrostami z kilku etapów.
+- PR #117–#147 (31 PR-ów) są scalone. Dla tej serii zakończyły się sukcesem standardowe CI i integracja PostgreSQL. PR #148 jest także scalony; jego CI i PostgreSQL CI przeszły.
+- Jest to dobry sygnał: prace były dzielone na przyrosty, a w większości kodowych PR-ów towarzyszyły im testy. To nie jest niezależny, linia-po-linii audyt całego diffu ani odbiór UX, Raspberry Pi, bezpieczeństwa czy etapów. Podsumowanie zakresu i ograniczeń audytu: `docs/audit/CLAUDE_PR_SERIES_REVIEW.md`.
+- Przykład poprawnie obsłużonego problemu CI: instalacja `age` w PR #139 była krucha na obrazie Ubuntu; została zastąpiona przypiętym wydaniem w #144. Nie ukrywaj podobnych problemów przez `continue-on-error`.
+- SEC-02 jest częściowo w `main` przez PR #148 i pozostaje blokadą produkcyjną. Czytaj `docs/audit/SEC-02_RUNTIME_AUTH.md`.
+- Historyczne dzienniki w `docs/PROJECT_STATUS.md` i `docs/stages/` mogą zawierać stare stany. Aktualny stan główny to nagłówek `PROJECT_STATUS.md` plus świeży GitHub/`origin/main`.
 
-## Stan etapów — interpretuj z kodem i najnowszym CI
+## Procedura każdego zadania
 
-- Etap 8: kod obejmuje m.in. PR #120 (E2E mini-CRM) i #121 (dostępność). Nadal potrzebny jest odbiór ręczny przez Igora, pełny proces budowy CRM, Preview, zapis/ponowne otwarcie, role/workflow, wersjonowane wydanie, testowe wdrożenie i rollback oraz test na fizycznym Raspberry Pi. Automatyczny E2E nie zastępuje ręcznego odbioru.
-- Etap 9: rejestr modułów, cykl życia, CRM i szablony są rozwijane przez wcześniejsze PR-y do #61. Zdalna gałąź codex/stage-9-template-pin-integrity ma 3 commity unikalne i jest 17 commitów za main (stan sprawdzenia 2026-12-10); nie scalaj jej wprost. Porównaj każdy commit z obecnym main, sprawdź czy nie jest już zastąpiony, przenieś tylko potrzebne zmiany na świeżą gałąź i uruchom testy.
-- Etap 10: w main są kolejka workflow (PR #63), integracje i transfer plików z wcześniejszych PR-ów. Kolejka ma trwałe stany/retry/klucze idempotencji, lecz efekty zewnętrzne zależą od providera i nie ma gwarancji exactly-once. E-mail jest testowym sinkiem Live Preview, nie produkcyjnym SMTP. Kalendarze i część operacyjnego odbioru pozostają do oceny. ENG-04 jest częściowo rozwiązany, nie zamknięty tylko przez dokumentację.
-- Etap 11: rozbudowany raportowanie i analityka jest w toku; PR #118 z wykresami lejkowymi jest w main. Starsze wpisy STAGE_11.md zawierają historyczne statusy otwartych PR-ów. Zaktualizuj status przez rzeczywisty main, sprawdź zakres raportów/eksportów/harmonogramów i wymagane CI; nie zakładaj, że historyczny numer podetapu nadal jest bieżący.
-- Etap 12: rozpoczęto częściowy hardening; PR #117, #119 i #122 są w main. Wciąż potrzebne są audyt całego produktu, SEC-02, kopia stanu sterującego i sekretów, kopia poza urządzeniem, odzyskanie klucza, odtwarzanie całego wdrożenia, analiza uprawnień, monitoring i test na urządzeniu. Backup jednej bazy nie spełnia pełnych kryteriów DR.
-- Etapy 13–15 są przyszłą roadmapą. Pilot ma używać danych syntetycznych; żadnego rzeczywistego wdrożenia lub importu danych klienta bez osobnej zgody Igora.
-- Przekazana ankieta Netlify jest tylko statycznym formularzem w index.html; stan zapisuje w localStorage, nie ma API ani ścieżki importu. Szczegóły bezpiecznego pomysłu są w docs/PRODUCT_INTAKE_PROPOSAL.md.
+1. `git fetch origin`; sprawdź czysty stan, `origin/main`, listę otwartych/scalonych PR-ów i `git log`. Przeczytaj `AGENTS.md`/lokalne instrukcje, `MASTER_ROADMAP.md`, `PROJECT_STATUS.md`, właściwy `STAGE_NN.md` oraz powiązany audyt.
+2. Napisz krótko: problem, kryterium akceptacji, ryzyko, pliki i dokładne testy. Wyszukaj istniejące implementacje oraz PR-y, żeby nie dublować pracy.
+3. Utwórz nową gałąź `codex/...` od bieżącego `origin/main`. Jedna gałąź ma jeden samodzielny temat. Nie używaj starego worktree ani gałęzi bez sprawdzenia `git merge-base`, `git cherry` i różnicy drzewa względem `origin/main`.
+4. Wprowadzaj najmniejszą zmianę, która rozwiązuje potwierdzony problem. Dodaj regresyjny test zachowania; sprawdź autoryzację, granice klienta, błędne wejścia i ścieżkę błędu, jeżeli dotyczą zmiany. Nie poszerzaj zakresu bez potrzeby.
+5. Uruchom testy właściwe dla zmiany i wymagane kontrole lokalne. Raportuj dokładną komendę oraz liczbę wyników. Odróżniaj testy SQLite od PostgreSQL, emulację QEMU od fizycznego ARM64 i test automatyczny od ręcznego odbioru.
+6. Przed PR przejrzyj cały diff, `git diff --check`, sekrety, migracje i kompatybilność. Sprawdź, czy commit nie zawiera plików roboczych ani cudzych zmian.
+7. Otwórz mały **draft PR do `main`**, bez merge. Opis zawiera: problem, rozwiązanie, testy, stan CI, ograniczenia i niewykonane weryfikacje. Nie obiecuj, że CI przejdzie — podaj jego rzeczywisty wynik.
+8. Po otwarciu sprawdź CI i popraw własne błędy. Zgłoś numer/link PR, gałąź, SHA, testy, CI, ograniczenia i czy oczekuje na ręczne scalanie.
 
-## Najbliższe, niezależne zadania dla dwóch agentów Claude
+**Wspólne dokumenty:** równoległe gałęzie często konfliktują w `docs/PROJECT_STATUS.md` i `docs/stages/STAGE_NN.md`. Nie edytuj ich w zwykłym kodowym PR, jeżeli inne zadanie już ich dotyka. Najpierw sprawdź otwarte gałęzie/PR-y; aktualizację bieżącego statusu wykonuje koordynator po scaleniu. Dokumentacja dotycząca konkretnej funkcji może pozostać w jej własnym PR.
 
-### Agent A — kandydat 9.x: integralność przypięć szablonów/modułów
+**Brak bezpiecznej luki = brak PR.** Zwróć krótki raport z dowodami zamiast sztucznie tworzyć zmianę. Przy konflikcie z inną gałęzią, ryzyku utraty danych, nieodwracalnej migracji, nowym koszcie lub niejasnym zakresie zatrzymaj tylko zależne działanie i opisz blokadę.
 
-Sprawdź zdalną gałąź codex/stage-9-template-pin-integrity w porównaniu z aktualnym main. Nie rebase’uj ani nie force-pushuj oryginalnej gałęzi. Oceń każdy z 3 unikalnych commitów i 6 zmienionych plików pod kątem tego, co już wprowadzono w PR #59–#61 i późniejszych zmianach. Jeśli nadal istnieje luka, utwórz świeżą gałąź od main, przenieś tylko niezbędny minimalny patch, dodaj test regresyjny, uruchom testy pakietów szablonów/cyklu życia, Ruff, frontend/typecheck jeśli dotyczy, i otwórz mały draft PR. Jeśli patch jest już zbędny albo niebezpieczny, zwróć raport bez PR.
+## Gotowe, niezależne zadania do przydzielenia po sprawdzeniu świeżego main
 
-### Agent B — Etap 8: zamknięcie brakującego pokrycia E2E
+### A — audyt niezawodności skutków workflow (ENG-04 / Etap 10)
 
-Przeczytaj kryteria Etapu 8 oraz aktualny test Playwright z PR #120. Wybierz jeden istotny przepływ z akceptacji, którego ten test faktycznie jeszcze nie sprawdza; nie duplikuj istniejącego CRUD. Najpierw zmapuj brak do endpointów i UI. Dodaj jeden syntetyczny, izolowany scenariusz E2E przez rzeczywisty Builder/Live Preview, najlepiej zapis szkicu i ponowne otwarcie lub inne potwierdzone kryterium brakujące w obecnym teście. Nie twórz fikcyjnych kont ani obchodzenia SEC-02. Uruchom E2E, typecheck, frontend suite i build; otwórz mały draft PR. Jeśli brak bezpiecznego niezależnego scenariusza, zgłoś dowody zamiast zmieniać kod.
+Przejdź istniejącą kolejkę workflow, providery integracji i testy awarii. Sprawdź, czy `pending/running/completed/failed`, retry/backoff, idempotency, heartbeat/timeout i odzyskiwanie po restarcie rzeczywiście chronią skutki zewnętrzne przed podwójną operacją; nie zakładaj exactly-once. Wskaż jedną potwierdzoną lukę o największym wpływie. Jeśli da się ją naprawić bez SEC-02 i bez dużej zmiany architektury, dodaj test awarii i jeden mały patch w osobnym draft PR. W przeciwnym razie dostarcz raport z plikami, dowodami i rekomendacją, bez zmian kodu. Nie edytuj wspólnych dokumentów statusowych.
 
-### Gotowe polecenia
+### B — pokrycie end-to-end analityki (Etap 11)
 
-Agent A:
+Porównaj kryteria Etapu 11 z testami E2E/Runtime i aktualnym kodem po PR #147. Wybierz jeden scenariusz użytkownika, którego brak potwierdzisz w istniejących testach (np. dashboard z filtrem i eksportem — tylko jeśli faktycznie luka pozostaje). Dodaj jeden syntetyczny test przez rzeczywisty API/Runtime/UI; nie dubluj testu jednostkowego ani nie twórz fixture sugerującej nieistniejącą funkcję. Jeśli wykryjesz błąd, dołącz minimalną poprawkę; jeśli brakuje działającej funkcji lub bezpiecznego scenariusza, zwróć raport bez PR. Uruchom E2E, testy powiązanych pakietów, typecheck i build.
 
-> Pracujesz wyłącznie w repozytorium Business-Studio. Wykonaj zadanie „kandydat 9.x” z docs/CLAUDE_HANDOFF.md. Najpierw pobierz aktualny main, porównaj zdalną gałąź codex/stage-9-template-pin-integrity commit po commicie i sprawdź, czy zmiany nie są już zastąpione. Nie modyfikuj oryginalnej gałęzi; tylko jeśli patch pozostaje potrzebny, utwórz świeżą gałąź, dodaj test, uruchom adekwatne testy lokalne i otwórz draft PR. Nie scalaj. Przestrzegaj wszystkich zasad handoffu; SEC-02 jest zarezerwowany dla Codex.
+### Zadania rezerwowe
 
-Agent B:
+- Etap 8: przygotuj macierz kryteriów akceptacji do istniejącego E2E mini-CRM. Dodaj test tylko dla potwierdzonej, automatyzowalnej luki; ręczny odbiór UI, wdrożenia i fizycznego Raspberry Pi zostaw Igorowi.
+- Etap 9: ponownie audytuj aktualny moduł CRM, lifecycle i import/eksport szablonów względem roadmapy; nie wznawiaj starej gałęzi `stage-9-template-pin-integrity` bez dokładnego porównania z main i PR #125 oraz późniejszym kodem.
+- Etap 10: audyt rzeczywistej integracji i test sinków. E-mail Preview nie jest dowodem produkcyjnego SMTP; sprawdź SSRF, sekrety, retry i izolację zanim dodasz konektor.
+- Etap 12: poza zarezerwowanym SEC-02, znajdź kolejną konkretną lukę hardening/DR. Nie deklaruj pełnego odzyskiwania, dopóki procedura odtworzenia całego stanu wdrożenia i kluczy nie zostanie przetestowana.
+- Etapy 13–15: pilot na danych syntetycznych, centrum instalacji/klientów i dojrzałość produktu są przyszłym zakresem. Najpierw domknij zależności etapów 8–12; nie rozpoczynaj kilku dużych etapów naraz.
 
-> Pracujesz wyłącznie w repozytorium Business-Studio. Wykonaj zadanie „Etap 8” z docs/CLAUDE_HANDOFF.md. Porównaj aktualne kryteria STAGE_08.md z headless testem Playwright dodanym w PR #120. Dodaj najwyżej jeden nowy, syntetyczny E2E dla potwierdzonej luki; nie duplikuj CRUD i nie obchodź SEC-02. Uruchom E2E, typecheck, testy frontendowe i build, otwórz mały draft PR i nie scalaj. Jeśli kryteria wymagają ręcznego kliknięcia, pozostaw je Igorowi.
+## Raport końcowy zadania
 
-## Wymagania przed przekazaniem pracy
-
-Każdy agent podaje: gałąź i PR, dokładny zakres, pliki, komendy i wyniki testów, wyniki CI, ograniczenia i następny krok. Nie scalać PR-ów automatycznie.
+Podaj: zakres i kryterium, branch/PR/head SHA, zmienione pliki, testy z wynikami, CI (w tym PostgreSQL, jeśli dotyczy), znane ograniczenia, ryzyko/pozostałe zagrożenia i następny krok. Oddziel „zaimplementowane”, „testy przeszły”, „scalone”, „ręcznie odebrane” i „wdrożone”.

@@ -1,8 +1,8 @@
 # Etap 12 — Production Hardening, Security & Operations
 
-## Aktualizacja po PR #117, #119 i #122 (2026-12-10)
+## Aktualizacja po PR #117, #119, #122 i #148 (2026-12-10)
 
-Te trzy przyrosty są scalone do main. #117 ogranicza powierzchnię API wdrożonego Runtime/Preview, #119 poprawia egzekwowanie bramek przy ASGI root_path, a #122 dodaje test BackupManager szyfrowania/odtwarzania PostgreSQL 16 i sprzątanie błędów. To częściowy hardening, nie odbiór Etapu 12 ani pełny plan DR. PR #122 nie obejmuje BUSINESS_STUDIO_DATA_ROOT, kopii poza urządzeniem, odzyskania klucza age, prawdziwego Compose/ARM ani fizycznego Raspberry Pi.
+Te cztery przyrosty są scalone do main. #117 ogranicza powierzchnię API wdrożonego Runtime/Preview, #119 poprawia egzekwowanie bramek przy ASGI root_path, #122 dodaje test BackupManager szyfrowania/odtwarzania PostgreSQL 16 i sprzątanie błędów, a #148 dodaje częściowy backendowy fundament kont i sesji (SEC-02). CI i PostgreSQL CI dla #148 przeszły. To częściowy hardening, nie odbiór Etapu 12 ani pełny plan DR. PR #122 nie obejmuje BUSINESS_STUDIO_DATA_ROOT, kopii poza urządzeniem, odzyskania klucza age, prawdziwego Compose/ARM ani fizycznego Raspberry Pi. SEC-02 pozostaje otwarte; szczegóły i brakujące kryteria są w `docs/audit/SEC-02_RUNTIME_AUTH.md`.
 
 Ten plik zapisuje postęp prac częściowych. Nie oznacza odbioru Etapu 12 ani spełnienia kryteriów akceptacji z `MASTER_ROADMAP.md`. Pełny audyt bezpieczeństwa nie został zakończony.
 
