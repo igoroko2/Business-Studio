@@ -1776,6 +1776,43 @@ def test_manual_workflow_date_outputs_require_canonical_iso_dates():
     assert result == {"valid": "2024-02-29"}
 
 
+def test_manual_workflow_datetime_outputs_are_timezone_aware_and_normalized_to_utc():
+    from core.blueprint import WorkflowOutput
+    from runtime.workflows import WorkflowExecutor
+
+    workflow = Workflow(
+        id="datetime_outputs",
+        name="Wyniki daty i czasu",
+        trigger=WorkflowTrigger(event="manual"),
+        steps=[{"type": "set_variable", "name": "result", "value": "ok"}],
+        outputs=[
+            WorkflowOutput(name="utc", label="UTC", value_type="datetime"),
+            WorkflowOutput(name="offset", label="Offset", value_type="datetime"),
+            WorkflowOutput(name="naive", label="Bez strefy", value_type="datetime"),
+            WorkflowOutput(name="impossible", label="Niepoprawna", value_type="datetime"),
+            WorkflowOutput(name="fractional", label="Ułamki sekund", value_type="datetime"),
+        ],
+    )
+
+    result = WorkflowExecutor._safe_manual_outputs(
+        workflow,
+        {
+            "utc": "2024-02-29T10:15:30Z",
+            "offset": "2024-02-29T12:15:30+02:00",
+            "naive": "2024-02-29T10:15:30",
+            "impossible": "2025-02-29T10:15:30Z",
+            "fractional": "2024-02-29T10:15:30.250Z",
+            "zero_fraction": "2024-02-29T10:15:30.000Z",
+            "space_separator": "2024-02-29 10:15:30Z",
+        },
+    )
+
+    assert result == {
+        "utc": "2024-02-29T10:15:30Z",
+        "offset": "2024-02-29T10:15:30Z",
+    }
+
+
 def test_manual_workflow_parameters_are_validated_and_not_written_to_run_logs(blueprint, engine):
     from core.blueprint import (
         CreateRecordStep,

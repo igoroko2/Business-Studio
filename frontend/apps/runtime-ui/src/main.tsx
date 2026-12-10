@@ -31,6 +31,7 @@ import {
 } from "./report-export";
 import { createReportScheduleApi } from "./report-schedules";
 import { parseWorkflowOutputs } from "./workflow-outputs";
+import { runtimeFormPayload } from "./form-payload";
 import "../../../packages/renderer/src/responsive.css";
 import "./runtime.css";
 
@@ -260,9 +261,8 @@ function RuntimeApp({
   }
 
   async function submit(entity: string, values: Record<string, unknown>) {
-    const payload = Object.fromEntries(
-      Object.entries(values).filter(([, value]) => value !== ""),
-    );
+    const definition = runtime?.blueprint.entities.find((item) => item.name === entity);
+    const payload = runtimeFormPayload(definition, values);
     const response = await fetch(`/api/runtime/${encodeURIComponent(entity)}`, {
       method: "POST",
       credentials: "same-origin",

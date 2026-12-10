@@ -310,13 +310,14 @@ Po całym etapie integrator może bez edycji JSON:
 - Lokalnie: backend **228 passed, 5 skipped**; Vitest **180 passed** w 24 plikach; TypeScript czterech projektów, buildy Vite obu UI i Ruff — zaliczone. Pominięte testy wymagają PostgreSQL przez `TEST_DATABASE_URL`; CI i odbiór wizualny pozostają niewykonane.
 - 8.8 pozostaje częściowy. Dalsza praca obejmuje test aktualizacji wartości bez utraty ręcznego wpisu, pozostałe wiązania komponentów/źródeł danych oraz odbiór całego 8.8; Etap 8 i odbiór 8.7 pozostają otwarte.
 
-### Kontynuacja 8.8 — typowane daty jako wyniki workflow
+### Kontynuacja 8.8 — typowane daty i daty/czas jako wyniki workflow
 
-- Bieżąca gałąź `codex/stage-8-date-output-binding` opiera się na scalonym PR #41 (merge commit `21bfd9a`).
-- Dodano typ `date` do kontraktu wyników Blueprint i selektora Buildera. Runtime ujawnia tylko kanoniczne daty `YYYY-MM-DD`, które można sparsować jako rzeczywisty dzień kalendarzowy; daty niemożliwe, znaczniki czasu, zapisy niekanoniczne i wartości o innym typie są pomijane.
-- Data może być wiązana tylko z polem typu `date`; Renderer dodatkowo sprawdza wartość przed wstawieniem jej do kontrolki HTML `input type="date"`.
-- Testy regresyjne obejmują kontrakt Blueprint, sanitizację Runtime, wybór i walidację po stronie frontendu, Inspector oraz Renderer. Pełna lokalna weryfikacja: backend **231 passed, 5 skipped**, Vitest **180 passed** w 24 plikach, TypeScript czterech projektów, buildy Vite obu UI, Ruff i `git diff --check` — zaliczone. Pominięte testy wymagają PostgreSQL przez `TEST_DATABASE_URL`; pozostały dwa ostrzeżenia deprecacyjne zależności.
-- Etap 8.8 ma częściowe wiązania encji/relacji oraz wyniki workflow dla formularzy, tekstu, wskaźników, tabel i wykresów. Pełny wizualny wybór źródeł, filtrów i agregacji oraz odbiór integracyjny całego 8.8 nadal wymagają pracy.
+- Wyniki workflow obsługują `date` i `datetime`. `date` przyjmuje wyłącznie rzeczywiste daty kalendarzowe `YYYY-MM-DD`; `datetime` przyjmuje sekundową datę ISO ze strefą `Z` lub offsetem i normalizuje ją w backendzie do UTC. Wartości bez strefy, niemożliwe daty, ułamki sekund oraz niekanoniczne znaczniki po normalizacji są odrzucane.
+- Blueprint dopuszcza wyłącznie wynik `date` do pola `date` i wynik `datetime` do pola `datetime`. Runtime UI ponownie sprawdza zadeklarowany wynik, zanim udostępni go Rendererowi.
+- Renderer przelicza UTC na lokalną wartość kontrolki `datetime-local`. Przy zapisie formularza Runtime UI przelicza wartość lokalną z powrotem na ISO UTC, aby zachować ten sam moment; błędna data jest odrzucana przed wysłaniem.
+- Wyniki pozostają pamięcią bieżącej sesji Preview i nie są zapisywane w Blueprint ani historii workflow. Dopiero jawne zapisanie formularza tworzy rekord przez zwykły endpoint Runtime.
+- Weryfikacja lokalna tego przyrostu: backend `test_runtime.py` i `test_blueprint.py` **247 passed**; 4 pliki Vitest **27 passed**; TypeScript Renderera, Buildera, Runtime UI i E2E oraz `git diff --check` zaliczone. Playwright syntetycznego Live Preview sprawdza normalizację offsetu do UTC, wyświetlenie w strefie przeglądarki i zapis tego samego UTC momentu w rekordzie. Weryfikacja CI i fizycznego Raspberry Pi pozostają osobne.
+- Etap 8.8 nadal ma częściowe wiązania encji/relacji oraz wyniki workflow dla formularzy, tekstu, wskaźników, tabel i wykresów. Pełny wizualny wybór źródeł, filtrów i agregacji oraz odbiór integracyjny całego 8.8 nadal wymagają pracy.
 
 ### Kontynuacja 8.5 — bezpieczne usuwanie encji i pól
 

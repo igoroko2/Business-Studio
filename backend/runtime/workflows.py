@@ -520,6 +520,25 @@ class WorkflowExecutor:
                     continue
                 if parsed_date.isoformat() == value:
                     outputs[output.name] = value
+            elif output.value_type == "datetime" and isinstance(value, str):
+                if re.fullmatch(
+                    r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})",
+                    value,
+                ) is None:
+                    continue
+                try:
+                    parsed_datetime = datetime.fromisoformat(value.replace("Z", "+00:00"))
+                    if parsed_datetime.tzinfo is None or parsed_datetime.utcoffset() is None:
+                        continue
+                    if parsed_datetime.microsecond:
+                        continue
+                    normalized = parsed_datetime.astimezone(UTC)
+                    outputs[output.name] = (
+                        f"{normalized.year:04d}-{normalized.month:02d}-{normalized.day:02d}T"
+                        f"{normalized.hour:02d}:{normalized.minute:02d}:{normalized.second:02d}Z"
+                    )
+                except (ValueError, OverflowError):
+                    continue
 
         def encoded_size() -> int:
             encoded = json.dumps(outputs, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
