@@ -117,10 +117,16 @@ export interface ReleaseDeployment {
   url: string;
   last_update: string;
   health_checked_at?: string | null;
+  app_version?: string;
+  has_backup?: boolean;
 }
 
 export interface ReleaseDeploymentStatus {
   app_id: string;
+  /** Needed to request a license for this application installation. */
+  installation_id: string;
+  /** True when the Deployment Manager runs in test simulation (no Docker, no real Runtime). */
+  simulated: boolean;
   active_deployment: ReleaseDeployment | null;
   deployments: ReleaseDeployment[];
 }
@@ -143,22 +149,70 @@ export function toReleaseDeployment(value: unknown): ReleaseDeployment | null {
     url: text(row.url),
     last_update: text(row.last_update),
     ...(row.health_checked_at === undefined ? {} : { health_checked_at: typeof row.health_checked_at === "string" ? row.health_checked_at : null }),
+    ...(typeof row.app_version === "string" ? { app_version: row.app_version } : {}),
+    ...(typeof row.has_backup === "boolean" ? { has_backup: row.has_backup } : {}),
   };
+}
+
+// The active deployment first, then the rest by their last change, newest first. The API
+// orders by last change only, so a just-deactivated deployment can precede the new one.
+export function orderDeployments(deployments: readonly ReleaseDeployment[]): ReleaseDeployment[] {
+  return [...deployments].sort((left, right) => {
+    if ((left.status === "active") !== (right.status === "active")) return left.status === "active" ? -1 : 1;
+    return right.last_update.localeCompare(left.last_update);
+  });
 }
 
 export async function getReleaseDeploymentStatus(appId: string, key: string): Promise<ReleaseDeploymentStatus> {
   // The Deployment Manager runs a short live health check of the active deployment here.
-  const status = await request<{ app_id?: unknown; active_deployment?: unknown; deployments?: unknown }>(
+  const status = await request<{
+    app_id?: unknown;
+    installation_id?: unknown;
+    simulated?: unknown;
+    active_deployment?: unknown;
+    deployments?: unknown;
+  }>(
     `/api/deployment/apps/${encodeURIComponent(appId)}`,
     key,
   );
   return {
     app_id: text(status.app_id) || appId,
+    installation_id: text(status.installation_id),
+    simulated: status.simulated === true,
     active_deployment: toReleaseDeployment(status.active_deployment),
-    deployments: (Array.isArray(status.deployments) ? status.deployments : [])
+    deployments: orderDeployments((Array.isArray(status.deployments) ? status.deployments : [])
       .map(toReleaseDeployment)
-      .filter((item): item is ReleaseDeployment => item !== null),
+      .filter((item): item is ReleaseDeployment => item !== null)),
   };
+}
+
+/** Runs the Deployment Manager health check of the active deployment and stores the result. */
+export async function checkReleaseHealth(appId: string, key: string): Promise<ReleaseDeployment | null> {
+  const result = await request<unknown>(
+    `/api/deployment/apps/${encodeURIComponent(appId)}/health-check`,
+    key,
+    { method: "POST" },
+  );
+  return toReleaseDeployment(result);
+}
+
+/**
+ * Parses the license document pasted by the operator. Empty input means "use the license
+ * already stored for this application"; anything else must be a JSON object.
+ */
+export function parseLicenseInput(value: string): Record<string, unknown> | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    throw new Error("Licencja musi być poprawnym dokumentem JSON.");
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new Error("Licencja musi być obiektem JSON.");
+  }
+  return parsed as Record<string, unknown>;
 }
 
 export interface ReleaseDeploymentResult {
@@ -183,11 +237,16 @@ function toDeploymentResult(value: unknown): ReleaseDeploymentResult {
   };
 }
 
-export async function deployReleaseVersion(appId: string, version: number, key: string): Promise<ReleaseDeploymentResult> {
+export async function deployReleaseVersion(
+  appId: string,
+  version: number,
+  key: string,
+  license: Record<string, unknown> | null = null,
+): Promise<ReleaseDeploymentResult> {
   const result = await request<unknown>(
     `/api/deployment/apps/${encodeURIComponent(appId)}/deployments?version=${encodeURIComponent(String(version))}`,
     key,
-    { method: "POST", body: JSON.stringify({}) },
+    { method: "POST", body: JSON.stringify(license ? { license } : {}) },
   );
   return toDeploymentResult(result);
 }

@@ -4,6 +4,8 @@ import {
   deployReleaseVersion,
   getProjectRelease,
   getReleaseDeploymentStatus,
+  orderDeployments,
+  parseLicenseInput,
   ReleaseRequestError,
   rollbackReleaseDeployment,
 } from "./releases";
@@ -136,5 +138,31 @@ describe("Deployment Manager deployment API", () => {
       message: "Studio nie ma skonfigurowanego magazynu zaufanych kluczy licencji.",
       status: 409,
     });
+  });
+});
+
+describe("deployment helpers for the simulated API", () => {
+  it("puts the active deployment first, then newest changes", () => {
+    const base = { version: 1, health: "healthy", license_state: "active", url: "" };
+    const ordered = orderDeployments([
+      { ...base, deployment_id: "old", status: "inactive", last_update: "2026-12-10T10:00:00Z" },
+      { ...base, deployment_id: "deactivated", status: "inactive", last_update: "2026-12-10T12:00:00Z" },
+      { ...base, deployment_id: "new", status: "active", last_update: "2026-12-10T11:59:59Z" },
+    ]);
+    expect(ordered.map((item) => item.deployment_id)).toEqual(["new", "deactivated", "old"]);
+  });
+
+  it("parses a pasted license and rejects anything but a JSON object", () => {
+    expect(parseLicenseInput("  ")).toBeNull();
+    expect(parseLicenseInput('{"payload":{},"signature":"x"}')).toEqual({ payload: {}, signature: "x" });
+    expect(() => parseLicenseInput("{nie json")).toThrow("poprawnym dokumentem JSON");
+    expect(() => parseLicenseInput("[1]")).toThrow("obiektem JSON");
+  });
+
+  it("sends the pasted license with the deployment request", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ deployment_id: "d", version: 1, status: "active", simulated: true }), { status: 201, headers: { "Content-Type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    await deployReleaseVersion("crm", 1, "key", { payload: { app_id: "crm" }, signature: "s" });
+    expect(fetchMock.mock.calls[0]![1]).toMatchObject({ body: '{"license":{"payload":{"app_id":"crm"},"signature":"s"}}' });
   });
 });

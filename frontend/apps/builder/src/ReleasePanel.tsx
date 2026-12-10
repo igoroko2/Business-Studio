@@ -5,10 +5,12 @@ import { ReleaseDeployments } from "./ReleaseDeployments";
 import {
   createProjectRelease,
   createReleaseVersion,
+  checkReleaseHealth,
   deployReleaseVersion,
   getProjectRelease,
   getReleaseDeploymentStatus,
   listReleaseVersions,
+  parseLicenseInput,
   publishReleaseVersion,
   ReleaseRequestError,
   rollbackReleaseDeployment,
@@ -104,12 +106,36 @@ export function ReleasePanel({
     await loadDeployments(app.app_id, true);
   }
 
-  function deploy(version: number) {
+  function deploy(version: number, licenseText: string) {
     if (!app) return;
+    let license: Record<string, unknown> | null;
+    try {
+      license = parseLicenseInput(licenseText);
+    } catch (parseError) {
+      setDeploymentMessage(null);
+      setDeploymentError(parseError instanceof Error ? parseError.message : String(parseError));
+      return;
+    }
     void runDeploymentAction(
-      () => deployReleaseVersion(app.app_id, version, apiKey.trim()),
+      () => deployReleaseVersion(app.app_id, version, apiKey.trim(), license),
       (result) => `Wdrożono wersję ${version}. Kontrola zdrowia: ${result.deployment?.health === "healthy" ? "zdrowe" : result.deployment?.health || "brak danych"}.`,
     );
+  }
+
+  async function checkHealth() {
+    if (!app || !apiKey.trim() || deploymentBusy) return;
+    setDeploymentBusy(true);
+    setDeploymentError(null);
+    setDeploymentMessage(null);
+    try {
+      const checked = await checkReleaseHealth(app.app_id, apiKey.trim());
+      setDeploymentMessage(`Kontrola zdrowia: ${checked?.health === "healthy" ? "zdrowe" : checked?.health === "unhealthy" ? "niezdrowe" : checked?.health || "brak danych"}.`);
+    } catch (requestError) {
+      setDeploymentError(requestError instanceof Error ? requestError.message : String(requestError));
+    } finally {
+      setDeploymentBusy(false);
+    }
+    await loadDeployments(app.app_id, true);
   }
 
   function rollback(version: number) {
@@ -322,6 +348,7 @@ export function ReleasePanel({
               error={deploymentError}
               message={deploymentMessage}
               onRefresh={() => void loadDeployments(app.app_id)}
+              onCheckHealth={() => void checkHealth()}
               onDeploy={deploy}
               onRollback={rollback}
             />
