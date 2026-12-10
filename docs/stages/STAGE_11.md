@@ -290,4 +290,11 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Eksport XLSX pozostaje osobnym endpointem, który ponownie sprawdza aktualny dostęp READ/`own`; ta zmiana nie omija istniejących kontroli API, a przycisk wydruku używa tylko danych już pokazanych w historii przez Runtime.
 - Weryfikacja lokalna: pełny Vitest **337 passed** w 43 plikach; testy ukierunkowane snapshotu/wydruku **54 passed**; TypeScript wszystkich czterech projektów; produkcyjny build Runtime UI i `git diff --check` zaliczone. Backend nie zmienił się, więc jego testów nie uruchamiano. Lokalny Vite/Vitest (`5.4.11`/`2.1.8`) różni się od lockfile (`8.4.2`/`5.1.2`); CI na lockfile jest wymagane.
 - Nie wykonano ręcznego odbioru przeglądarkowego ani testu na fizycznym Raspberry Pi.
-- PR #106 bazuje na PR #105; zmiany należy scalać w kolejności stosu. Pełny Vitest **337/337**, TypeScript czterech projektów, build Runtime UI i `git diff --check` są zielone lokalnie. GitHub CI: **5/5** dla commita `7a6c793` (backend, PostgreSQL, frontend, runtime-image, security-scan). PR pozostaje osobną zmianą Etapu 11. Etap 11 nadal jest w toku.
+- PR #106 został scalony do gałęzi PR #105. PR #104–#106 oraz wcześniejsze PR-y #99–#103 zostały następnie scalone do kolejnych gałęzi stosu. Te merge commity nie znalazły się automatycznie w `main`, które pozostaje na PR #98.
+
+## Promocja stosu raportowego do main
+
+- PR #107 promuje skumulowane zmiany PR #99–#106 z gałęzi `codex/stage-11-report-xlsx-snapshot` do `main`. Obejmuje to agregacje i widoki raportów, filtry, sortowanie, sumy oraz harmonogramy, historię, CSV/XLSX i druk zapisanych migawek.
+- Każdy etap stosu miał własne zielone kontrole CI podczas przeglądu. PR promujący uruchamia kontrole ponownie na pełnym zestawie razem, w tym integrację PostgreSQL, przed scaleniem do `main`.
+- Wspólny lokalny zestaw na tej bazie przechodzi: backend **477 passed, 6 skipped**, Vitest **337 passed**, TypeScript czterech projektów, build Runtime UI i Ruff. Sześć pominiętych testów wymaga PostgreSQL. GitHub Actions dla PR #107 pozostaje wymagane.
+- Użytkownik scala PR #107 ręcznie. Etap 11 pozostaje w toku.
