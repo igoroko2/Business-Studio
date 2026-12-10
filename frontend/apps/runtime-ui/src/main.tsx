@@ -5,6 +5,7 @@ import {
   RenderView,
   type Blueprint,
   type DataRecord,
+  type GroupedReportActionData,
   type Page,
   type Role,
   type WorkflowOutputValue,
@@ -354,6 +355,22 @@ function RuntimeApp() {
                   return Boolean(activeRole && entity && transferCapabilities(activeRole, entity).canExport);
                 },
                 onExportGroupedReport: downloadGroupedReport,
+                onExportGroupedReportXlsx: async (report: GroupedReportActionData) => {
+                  try {
+                    const blob = await data.exportAggregateXlsx(report.entity, report.query);
+                    const url = URL.createObjectURL(blob);
+                    const link = document.createElement("a");
+                    link.href = url;
+                    link.download = groupedReportFilename(report.title).replace(/\\.csv$/, ".xlsx");
+                    link.hidden = true;
+                    document.body.append(link);
+                    link.click();
+                    link.remove();
+                    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+                  } catch (reason) {
+                    setNotice(reason instanceof Error ? reason.message : "Nie udało się pobrać raportu XLSX.");
+                  }
+                },
                 onPrintGroupedReport: (report) => openGroupedReportPrintView(report, () => {
                   setNotice("Przeglądarka zablokowała wyskakujące okno. Zezwól na nie, aby otworzyć widok do druku.");
                 }),

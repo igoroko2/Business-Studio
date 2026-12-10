@@ -177,6 +177,62 @@ describe("RuntimeDataSource.queryAggregate", () => {
     await expect(source.queryAggregate("task", { aggregate: "count" }))
       .rejects.toThrow("nieprawidłowy wynik agregacji");
   });
+
+  it("exports the same bounded, filtered aggregate with the active role", async () => {
+    let requestedUrl = "";
+    let requestedHeaders: HeadersInit | undefined;
+    let requestedSignal: AbortSignal | null | undefined;
+    const fetcher: typeof fetch = async (input, init) => {
+      requestedUrl = String(input);
+      requestedHeaders = init?.headers;
+      requestedSignal = init?.signal;
+      return new Response(new Blob(["xlsx-bytes"]), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        },
+      });
+    };
+    const source = new RuntimeDataSource({}, () => ({ "X-Preview-Role": "owner" }), fetcher);
+    const controller = new AbortController();
+    const query = {
+      aggregate: "sum" as const,
+      valueField: "amount",
+      groupBy: "status",
+      limit: 100,
+      filters: [
+        { field: "status", operator: "equals" as const, value: "open" },
+        { field: "amount", operator: "gte" as const, value: "15.00" },
+      ],
+    };
+
+    const result = await source.exportAggregateXlsx("task", query, controller.signal);
+    await expect(result.text()).resolves.toBe("xlsx-bytes");
+
+    const url = new URL(requestedUrl, "http://localhost");
+    expect(url.pathname).toBe("/api/runtime/analytics/task/export");
+    expect(url.searchParams.get("aggregate")).toBe("sum");
+    expect(url.searchParams.get("value_field")).toBe("amount");
+    expect(url.searchParams.get("group_by")).toBe("status");
+    expect(url.searchParams.get("limit")).toBe("100");
+    expect(url.searchParams.getAll("filter")).toEqual([
+      JSON.stringify({ field: "status", operator: "equals", value: "open" }),
+      JSON.stringify({ field: "amount", operator: "gte", value: "15.00" }),
+    ]);
+    expect(requestedHeaders).toEqual({ "X-Preview-Role": "owner" });
+    expect(requestedSignal).toBe(controller.signal);
+  });
+
+  it("rejects a successful response that is not an XLSX file", async () => {
+    const fetcher: typeof fetch = async () => new Response("not a workbook", {
+      status: 200,
+      headers: { "Content-Type": "text/html" },
+    });
+    const source = new RuntimeDataSource({}, () => ({}), fetcher);
+
+    await expect(source.exportAggregateXlsx("task", { aggregate: "count", groupBy: "status" }))
+      .rejects.toThrow("nieprawidłowy plik XLSX");
+  });
 });
 
 describe("RuntimeDataSource.queryComparison", () => {

@@ -2,6 +2,8 @@ import type { AggregateComparisonQuery, AggregateComparisonResult, AggregateQuer
 
 export type RuntimeHeaders = () => Record<string, string>;
 
+const XLSX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
 async function responseError(response: Response): Promise<Error> {
   let detail = `Runtime API odpowiedziało ${response.status}.`;
   try {
@@ -20,6 +22,15 @@ function validMetric(value: unknown): value is number | string {
   if (!match) return false;
   const exponent = Number(match[1] ?? 0);
   return Number.isSafeInteger(exponent) && Math.abs(exponent) <= 128;
+}
+
+function aggregateParameters(query: AggregateQuery): URLSearchParams {
+  const parameters = new URLSearchParams({ aggregate: query.aggregate });
+  if (query.valueField) parameters.set("value_field", query.valueField);
+  if (query.groupBy) parameters.set("group_by", query.groupBy);
+  if (query.limit !== undefined) parameters.set("limit", String(query.limit));
+  for (const filter of query.filters ?? []) parameters.append("filter", JSON.stringify(filter));
+  return parameters;
 }
 
 export class RuntimeDataSource implements DataSource {
@@ -74,13 +85,7 @@ export class RuntimeDataSource implements DataSource {
     query: AggregateQuery,
     signal?: AbortSignal,
   ): Promise<AggregateResult> => {
-    const parameters = new URLSearchParams({ aggregate: query.aggregate });
-    if (query.valueField) parameters.set("value_field", query.valueField);
-    if (query.groupBy) parameters.set("group_by", query.groupBy);
-    if (query.limit !== undefined) parameters.set("limit", String(query.limit));
-    for (const filter of query.filters ?? []) {
-      parameters.append("filter", JSON.stringify(filter));
-    }
+    const parameters = aggregateParameters(query);
     const response = await this.fetcher(
       `/api/runtime/analytics/${encodeURIComponent(entity)}?${parameters.toString()}`,
       { credentials: "same-origin", headers: this.getHeaders(), signal },
@@ -97,6 +102,23 @@ export class RuntimeDataSource implements DataSource {
       groups: result.groups,
       truncated: result.truncated,
     } as AggregateResult;
+  };
+
+  exportAggregateXlsx = async (
+    entity: string,
+    query: AggregateQuery,
+    signal?: AbortSignal,
+  ): Promise<Blob> => {
+    const parameters = aggregateParameters(query);
+    const response = await this.fetcher(
+      `/api/runtime/analytics/${encodeURIComponent(entity)}/export?${parameters.toString()}`,
+      { credentials: "same-origin", headers: this.getHeaders(), signal },
+    );
+    if (!response.ok) throw await responseError(response);
+    if (!response.headers.get("Content-Type")?.toLowerCase().startsWith(XLSX_MEDIA_TYPE)) {
+      throw new Error("Runtime zwrócił nieprawidłowy plik XLSX.");
+    }
+    return response.blob();
   };
 
   queryComparison = async (

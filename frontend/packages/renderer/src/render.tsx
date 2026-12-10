@@ -52,15 +52,21 @@ export interface RenderContext {
   onAction?: (workflowId: string, parameters?: Record<string, unknown>) => void | Promise<void>;
   /** Runtime may export only the bounded, permission-scoped result already shown in a grouped report. */
   canExportGroupedReport?: (entity: string) => boolean;
-  onExportGroupedReport?: (report: GroupedReportActionData) => void;
-  onPrintGroupedReport?: (report: GroupedReportActionData) => void;
+  onExportGroupedReport?: (report: GroupedReportOutputData) => void;
+  onPrintGroupedReport?: (report: GroupedReportOutputData) => void;
+  onExportGroupedReportXlsx?: (report: GroupedReportActionData) => void | Promise<void>;
 }
 
-export interface GroupedReportActionData {
+export interface GroupedReportOutputData {
   title: string;
   groupLabel: string;
   aggregateLabel: string;
   groups: AggregateResult["groups"];
+}
+
+export interface GroupedReportActionData extends GroupedReportOutputData {
+  entity: string;
+  query: AggregateQuery;
 }
 
 function prop<T>(node: ViewNode, name: string, fallback: T): T {
@@ -1926,7 +1932,21 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
     ? remote?.status === "loaded" && remote.result.truncated
     : localGroups.length > 100;
   const canExport = serverBacked && remote?.status === "loaded" && groups.length > 0 &&
-    Boolean(ctx.onExportGroupedReport && ctx.canExportGroupedReport?.(entity));
+    Boolean(
+      (ctx.onExportGroupedReport || ctx.onPrintGroupedReport || ctx.onExportGroupedReportXlsx) &&
+      ctx.canExportGroupedReport?.(entity),
+    );
+  const reportOutput: GroupedReportOutputData = {
+    title: title || "Raport grupowany",
+    groupLabel: fieldLabel(ctx, entity, groupBy),
+    aggregateLabel: REPORT_AGGREGATE_LABELS[aggregateKind],
+    groups,
+  };
+  const reportAction: GroupedReportActionData = {
+    ...reportOutput,
+    entity,
+    query: { aggregate: aggregateKind, valueField, groupBy, limit: 100, filters: effectiveFilters },
+  };
   let message = "";
   if (!entity) message = "Wskaż encję w ustawieniach raportu.";
   else if (!groupBy) message = "Wybierz pole, według którego raport ma grupować dane.";
@@ -1942,26 +1962,27 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
         : <div className="bs-table-wrap">
             {canExport && (
               <div className="bs-report-actions">
-                <button
-                  type="button"
-                  aria-label={`Pobierz raport ${title || "grupowany"} jako CSV`}
-                  onClick={() => ctx.onExportGroupedReport?.({
-                    title: title || "Raport grupowany",
-                    groupLabel: fieldLabel(ctx, entity, groupBy),
-                    aggregateLabel: REPORT_AGGREGATE_LABELS[aggregateKind],
-                    groups,
-                  })}
-                >Pobierz CSV</button>
-                <button
-                  type="button"
-                  aria-label={`Drukuj raport ${title || "grupowany"} lub zapisz go jako PDF`}
-                  onClick={() => ctx.onPrintGroupedReport?.({
-                    title: title || "Raport grupowany",
-                    groupLabel: fieldLabel(ctx, entity, groupBy),
-                    aggregateLabel: REPORT_AGGREGATE_LABELS[aggregateKind],
-                    groups,
-                  })}
-                >Drukuj / Zapisz jako PDF</button>
+                {ctx.onExportGroupedReport && (
+                  <button
+                    type="button"
+                    aria-label={`Pobierz raport ${title || "grupowany"} jako CSV`}
+                    onClick={() => ctx.onExportGroupedReport?.(reportOutput)}
+                  >Pobierz CSV</button>
+                )}
+                {ctx.onExportGroupedReportXlsx && (
+                  <button
+                    type="button"
+                    aria-label={`Pobierz raport ${title || "grupowany"} jako XLSX`}
+                    onClick={() => void ctx.onExportGroupedReportXlsx?.(reportAction)}
+                  >Pobierz XLSX</button>
+                )}
+                {ctx.onPrintGroupedReport && (
+                  <button
+                    type="button"
+                    aria-label={`Drukuj raport ${title || "grupowany"} lub zapisz go jako PDF`}
+                    onClick={() => ctx.onPrintGroupedReport?.(reportOutput)}
+                  >Drukuj / Zapisz jako PDF</button>
+                )}
               </div>
             )}
             <table className="bs-table bs-report-table">
