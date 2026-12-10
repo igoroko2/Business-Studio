@@ -406,3 +406,10 @@ Wymaga ręcznego odbioru (nie wykonano): przejście całego App Shell klawiatur�
 - Weryfikacja lokalna: `npm run test:e2e` — **2 passed**; `npm run typecheck` (pięć projektów), `npm test` — **362 passed** w 46 plikach, `npm run build`, `git diff --check` — zaliczone. Backend bez zmian.
 - Do decyzji (poza zakresem): we wdrożonej aplikacji `previewRole` przyjmuje pierwszą rolę Blueprintu także bez tokenu Preview, więc istniejący przycisk „Import / eksport” zależy od tej roli, a nie od roli użytkownika. Rozwiązanie wiąże się z SEC-02 (Codex).
 - Ręczny odbiór: wygląd komunikatu i zablokowanego formularza w Preview.
+
+### Builder — ekran startowy przy błędzie wczytania projektów
+
+- Wcześniej, gdy odczyt listy projektów ze Studio API się nie udał, ekran startowy pokazywał sam komunikat błędu, pustą listę i aktywne „Pusty projekt” / „Utwórz z szablonu”. Nie było ponowienia, a przestrzeń robocza wyglądała na pustą, co zachęcało do utworzenia duplikatu istniejącego projektu.
+- Teraz ekran mówi wprost, że zapisane projekty nie zostały usunięte, pokazuje szczegół błędu i przycisk „Spróbuj ponownie” (ponowny odczyt bez przeładowania strony). Dopóki lista nie zostanie wczytana, akcje tworzenia projektu są ukryte z wyjaśnieniem. Gdy lista się wczytała, a nie udało się otworzyć ostatniego projektu, lista i akcje zostają, a komunikat podpowiada wybór projektu z listy lub ponowienie.
+- E2E `e2e/workspace-load-error.spec.ts`: prawdziwy proces Studio; awarię API (503) wstrzykuje routing Playwright tylko dla odczytów `GET /api/projects` lub `GET /api/projects/{id}`, bo Studio nie ma przełącznika awarii. Przed ponowieniem routing jest zdejmowany, więc odzyskanie czyta rzeczywisty zapisany projekt.
+- Kontrola mutacyjna (lokalnie, nieskomitowana): bez zmiany w `Builder.tsx` test nie przechodzi (brak komunikatu o zachowanych projektach i przycisku ponowienia).

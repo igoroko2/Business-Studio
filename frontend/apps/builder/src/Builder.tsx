@@ -94,6 +94,10 @@ export function Builder({ initial }: { initial?: Blueprint }) {
   const [activeProject, setActiveProject] = useState<ProjectSummary | null>(null);
   const [workspaceLoading, setWorkspaceLoading] = useState(!initial);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+  // Set only when the start-up read of the project list failed, so the start screen can
+  // offer a retry instead of looking like an empty workspace.
+  const [workspaceLoadFailed, setWorkspaceLoadFailed] = useState(false);
+  const [workspaceLoadAttempt, setWorkspaceLoadAttempt] = useState(0);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saveStatus, setSaveStatus] = useState<"loading" | "saved" | "dirty" | "saving" | "error" | "conflict">(
     initial ? "saved" : "loading",
@@ -183,6 +187,7 @@ export function Builder({ initial }: { initial?: Blueprint }) {
     let cancelled = false;
     setWorkspaceLoading(true);
     setWorkspaceError(null);
+    setWorkspaceLoadFailed(false);
     void listProjects()
       .then(async (available) => {
         if (cancelled) return;
@@ -205,13 +210,14 @@ export function Builder({ initial }: { initial?: Blueprint }) {
       .catch((error: unknown) => {
         if (cancelled) return;
         setWorkspaceError(error instanceof Error ? error.message : String(error));
+        setWorkspaceLoadFailed(true);
         setSaveStatus("error");
         setWorkspaceLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [initial]);
+  }, [initial, workspaceLoadAttempt]);
 
   function queueSave(projectId: string, snapshot: Blueprint): Promise<void> {
     const task = saveQueueRef.current.then(async () => {
@@ -451,6 +457,7 @@ export function Builder({ initial }: { initial?: Blueprint }) {
       dispatch({ type: "load", blueprint: opened.blueprint });
       setSaveError(null);
       setSaveStatus("saved");
+      setWorkspaceLoadFailed(false);
     } catch (error) {
       setWorkspaceError(error instanceof Error ? error.message : String(error));
     }
@@ -1007,7 +1014,21 @@ export function Builder({ initial }: { initial?: Blueprint }) {
           <strong className="bs-brand">Business Studio</strong>
           <h1>Twoje projekty</h1>
           <p>Utwórz projekt aplikacji. Zmiany będą zapisywane automatycznie.</p>
-          {workspaceError && <p className="bs-error-message" role="alert">{workspaceError}</p>}
+          {workspaceLoadFailed ? (
+            <div className="bs-workspace-load-error" role="alert">
+              <p>
+                {projects.length === 0
+                  ? "Nie udało się wczytać listy projektów. Zapisane projekty nie zostały usunięte."
+                  : "Nie udało się otworzyć ostatniego projektu. Wybierz projekt z listy albo spróbuj ponownie."}
+              </p>
+              <p className="bs-workspace-load-detail">{workspaceError}</p>
+              <button type="button" onClick={() => setWorkspaceLoadAttempt((attempt) => attempt + 1)}>
+                Spróbuj ponownie
+              </button>
+            </div>
+          ) : (
+            workspaceError && <p className="bs-error-message" role="alert">{workspaceError}</p>
+          )}
           {projects.length > 0 && (
             <section aria-labelledby="bs-project-list-title">
               <h2 id="bs-project-list-title">Ostatnio otwierane</h2>
@@ -1023,17 +1044,22 @@ export function Builder({ initial }: { initial?: Blueprint }) {
               </ul>
             </section>
           )}
-          <div className="bs-project-home-actions">
-            <button type="button" className="bs-primary" onClick={() => beginCreateProject()}>
-              Pusty projekt
-            </button>
-            <button type="button" onClick={() => setShowTemplateLibrary(true)}>
-              Utwórz z szablonu
-            </button>
-            <button type="button" onClick={() => setShowTemplateImport(true)}>
-              Importuj plik szablonu
-            </button>
-          </div>
+          {workspaceLoadFailed && projects.length === 0 ? (
+            // Without the list a new project could duplicate one that already exists.
+            <p className="bs-workspace-load-hint">Tworzenie projektów będzie dostępne po wczytaniu listy.</p>
+          ) : (
+            <div className="bs-project-home-actions">
+              <button type="button" className="bs-primary" onClick={() => beginCreateProject()}>
+                Pusty projekt
+              </button>
+              <button type="button" onClick={() => setShowTemplateLibrary(true)}>
+                Utwórz z szablonu
+              </button>
+              <button type="button" onClick={() => setShowTemplateImport(true)}>
+                Importuj plik szablonu
+              </button>
+            </div>
+          )}
         </main>
         {showCreateProject && (
           <ProjectDialog
