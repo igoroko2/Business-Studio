@@ -27,4 +27,13 @@ describe("biblioteka komponentów", () => {
     expect(markup).toContain('aria-label="Dodaj Filtr wyboru"');
     expect(markup).toContain("Wspólny filtr wartości enum");
   });
+
+  it("opisuje obsługiwaną akcję przycisku zamiast zapowiadać nieistniejący podetap", () => {
+    const markup = renderToStaticMarkup(
+      <Palette registry={createBuiltinRegistry()} onAdd={() => undefined} />,
+    );
+
+    expect(markup).toContain("Uruchamia aktywny workflow ręczny przypisany w Inspectorze.");
+    expect(markup).not.toContain("uruchamianie akcji pojawi się w następnym podetapie");
+  });
 });

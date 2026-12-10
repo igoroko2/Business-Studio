@@ -1,9 +1,9 @@
 # Status Business Studio
 
-## Stan bieżący — po PR #122 (2026-12-10)
+## Stan bieżący — po PR #126 (2026-12-10)
 
-- Bieżący main: 6c6a6857b43e20f603f8a474258aefe10c44c528. PR #117–#122 są scalone; wymagane kontrole GitHub Actions i PostgreSQL CI dla tych zmian przeszły.
-- Etap 8 pozostaje otwarty do ręcznego odbioru i pełnego procesu publikacji/wdrożenia/rollbacku. #120 dodał headless E2E mini-CRM, #121 poprawił dostępność Buildera.
+- Bieżący main: `23d5c4d0b3bcc831438408b0a89007225911db84`. PR #117–#126 są scalone; dla #126 wymagane kontrole GitHub Actions przeszły. PR #127 (czytelne nazwy ról w Live Preview) pozostaje otwarty.
+- Etap 8 pozostaje otwarty do pełnej walidacji użytkowej i cyklu publikacji/wdrożenia/rollbacku. #120 dodał headless E2E mini-CRM, #121 dostępność App Shell/Inspectora, #124 przełączanie ról, a #126 zapis i uruchomienie workflow z historią w Preview. Następny przyrost sprawdza przypisanie workflow do przycisku i skutek w Runtime.
 - Etapy 9–11 mają istotne funkcje w main, ale wymagają jeszcze własnych kryteriów odbioru; nie oznaczać ich jako ukończonych bez weryfikacji.
 - Etap 12 jest rozpoczęty częściowo: #117 oddziela API Buildera od Runtime/Preview, #119 uszczelnia bramki root_path, a #122 ćwiczy zaszyfrowany backup/restore PostgreSQL 16. Pełny audyt bezpieczeństwa/DR pozostaje otwarty.
 - SEC-02 pozostaje produkcyjnym blockerem i jest zarezerwowany dla Codex. ENG-04 ma kolejkę z PR #63 w main, ale niezawodność efektów zewnętrznych i pełny odbiór pozostają do sprawdzenia.

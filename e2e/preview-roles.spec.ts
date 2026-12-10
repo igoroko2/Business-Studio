@@ -80,7 +80,9 @@ test("roles: a read-only role configured in the Builder is enforced after switch
   });
 
   await test.step("switch to the read-only role: reading works, write controls are gone", async () => {
-    await roleSwitch.selectOption(ROLE_NAME);
+    // The switch lists roles by their Builder display name; the identifier is the value.
+    await expect(roleSwitch.getByRole("option")).toHaveText(["Administrator", ROLE_LABEL]);
+    await roleSwitch.selectOption({ label: ROLE_LABEL });
     await expect(roleSwitch).toHaveValue(ROLE_NAME);
     const adminRow = customerRows.filter({ hasText: ADMIN_CUSTOMER.name });
     await expect(adminRow).toHaveCount(1);
