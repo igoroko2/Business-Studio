@@ -53,14 +53,35 @@ def create_app(
     module_registry: ModuleRegistry | None = None,
     integration_registry: IntegrationRegistry | None = None,
     connection_manager: ConnectionManager | None = None,
+    include_builder_api: bool = True,
 ) -> FastAPI:
-    """Fabryka aplikacji FastAPI (wzorzec create_app ze Smart Home Registry)."""
+    """Fabryka aplikacji FastAPI (wzorzec create_app ze Smart Home Registry).
+
+    ``include_builder_api`` (domyślnie ``True``) rejestruje API Studio używane przez
+    Builder: projekty, moduły i ich instalację, szablony, pakiety szablonów, katalog
+    integracji, połączenia, zarządzanie Live Preview, Deployment Manager oraz
+    ``/api/blueprint/schema`` i ``/api/blueprint/validate``. Aplikacje klienta
+    (wdrożony Runtime i proces Live Preview) przekazują ``False`` i udostępniają
+    wyłącznie Runtime API, ``/healthz``, ``/api/info`` i ``/api/components``.
+    Bez API Studio nie jest też serwowany interfejs Buildera ani ``/docs``, ``/redoc``
+    i ``/openapi.json``.
+    """
+
+    if not include_builder_api and (
+        preview_manager is not None
+        or deployment_manager is not None
+        or project_store is not None
+        or connection_manager is not None
+    ):
+        raise ValueError(
+            "Menedżery Studio wymagają include_builder_api=True; aplikacja Runtime ich nie używa."
+        )
 
     integration_registry = integration_registry or IntegrationRegistry(
         root=Path(__file__).resolve().parent / "integration_manifests",
     )
 
-    if preview_manager is None:
+    if include_builder_api and preview_manager is None:
         access_key = os.environ.get("BUSINESS_STUDIO_PREVIEW_KEY")
         if access_key:
             preview_port = os.environ.get("BUSINESS_STUDIO_PREVIEW_PORT")
@@ -83,7 +104,11 @@ def create_app(
                 ),
             )
 
-    if deployment_manager is None and os.environ.get("BUSINESS_STUDIO_DEPLOYMENT_KEY"):
+    if (
+        include_builder_api
+        and deployment_manager is None
+        and os.environ.get("BUSINESS_STUDIO_DEPLOYMENT_KEY")
+    ):
         deployment_manager = DeploymentManager(
             root=Path(
                 os.environ.get(
@@ -144,63 +169,69 @@ def create_app(
             if preview_manager is not None:
                 preview_manager.close()
 
-    app = FastAPI(title="Business Studio", version=VERSION, lifespan=lifespan)
-    module_registry = module_registry or ModuleRegistry(
-        root=Path(__file__).resolve().parent / "module_manifests",
-        runtime_version=VERSION,
+    # Client Runtime apps do not publish interactive docs or the OpenAPI document over HTTP.
+    docs_routes: dict[str, Any] = (
+        {} if include_builder_api else {"docs_url": None, "redoc_url": None, "openapi_url": None}
     )
-    template_registry = TemplateRegistry(
-        root=Path(__file__).resolve().parent / "template_manifests",
-        module_registry=module_registry,
-    )
-    project_store = project_store or ProjectStore()
-    connection_manager = connection_manager or ConnectionManager.from_environment(
-        project_store, integration_registry
-    )
-    app.include_router(create_projects_router(project_store))
-    app.include_router(create_modules_router(module_registry))
-    app.include_router(create_module_install_router(module_registry, project_store))
-    app.include_router(create_templates_router(template_registry, project_store))
-    app.include_router(create_integrations_router(integration_registry))
-    app.include_router(create_connections_router(connection_manager))
-    app.include_router(create_template_packages_router(project_store, module_registry))
-    rest_origins = RestOriginAllowlist.from_environment(
-        os.environ.get("BUSINESS_STUDIO_REST_ORIGIN_ALLOWLIST")
-    )
-    app.include_router(
-        create_preview_router(
-            preview_manager,
-            projects=project_store,
-            connections=connection_manager,
-            integration_registry=integration_registry,
-            rest_origins=rest_origins,
+    app = FastAPI(title="Business Studio", version=VERSION, lifespan=lifespan, **docs_routes)
+    if include_builder_api:
+        module_registry = module_registry or ModuleRegistry(
+            root=Path(__file__).resolve().parent / "module_manifests",
+            runtime_version=VERSION,
         )
-    )
-    if deployment_manager is not None:
-        def deployment_runtime_integrations(
-            project_id: str | None, document: dict[str, Any]
-        ) -> dict[str, Any]:
-            loaded = load_document(document)
-            if not loaded.ok or loaded.blueprint is None:
-                raise DeploymentError("Blueprint wdrożenia nie przeszedł walidacji integracji.")
-            try:
-                return prepare_runtime_integrations(
-                    loaded.blueprint,
-                    project_id,
-                    connection_manager,
-                    integration_registry,
-                    rest_origins,
-                    environment="production",
-                )
-            except RuntimeIntegrationConfigError as error:
-                raise DeploymentError(str(error)) from error
-
+        template_registry = TemplateRegistry(
+            root=Path(__file__).resolve().parent / "template_manifests",
+            module_registry=module_registry,
+        )
+        project_store = project_store or ProjectStore()
+        connection_manager = connection_manager or ConnectionManager.from_environment(
+            project_store, integration_registry
+        )
+        app.include_router(create_projects_router(project_store))
+        app.include_router(create_modules_router(module_registry))
+        app.include_router(create_module_install_router(module_registry, project_store))
+        app.include_router(create_templates_router(template_registry, project_store))
+        app.include_router(create_integrations_router(integration_registry))
+        app.include_router(create_connections_router(connection_manager))
+        app.include_router(create_template_packages_router(project_store, module_registry))
+        rest_origins = RestOriginAllowlist.from_environment(
+            os.environ.get("BUSINESS_STUDIO_REST_ORIGIN_ALLOWLIST")
+        )
         app.include_router(
-            create_deployment_router(
-                deployment_manager,
-                integration_runtime_provider=deployment_runtime_integrations,
+            create_preview_router(
+                preview_manager,
+                projects=project_store,
+                connections=connection_manager,
+                integration_registry=integration_registry,
+                rest_origins=rest_origins,
             )
         )
+        if deployment_manager is not None:
+
+            def deployment_runtime_integrations(
+                project_id: str | None, document: dict[str, Any]
+            ) -> dict[str, Any]:
+                loaded = load_document(document)
+                if not loaded.ok or loaded.blueprint is None:
+                    raise DeploymentError("Blueprint wdrożenia nie przeszedł walidacji integracji.")
+                try:
+                    return prepare_runtime_integrations(
+                        loaded.blueprint,
+                        project_id,
+                        connection_manager,
+                        integration_registry,
+                        rest_origins,
+                        environment="production",
+                    )
+                except RuntimeIntegrationConfigError as error:
+                    raise DeploymentError(str(error)) from error
+
+            app.include_router(
+                create_deployment_router(
+                    deployment_manager,
+                    integration_runtime_provider=deployment_runtime_integrations,
+                )
+            )
 
     if runtime is not None and runtime.license_manager is not None:
 
@@ -250,33 +281,35 @@ def create_app(
         """Katalog komponentów — Builder buduje z niego paletę i panel właściwości."""
         return load_catalog().to_dict()
 
-    @app.get("/api/blueprint/schema")
-    def schema() -> dict[str, Any]:
-        return blueprint_json_schema()
+    if include_builder_api:
 
-    @app.post("/api/blueprint/validate")
-    def validate_blueprint(document: Annotated[dict[str, Any], Body()]) -> dict[str, Any]:
-        """Sprawdza Blueprint. Zawsze 200 — wynik jest w treści, nie w kodzie odpowiedzi."""
-        result = load_document(document)
-        integration_problems = (
-            integration_registry.validate_blueprint(result.blueprint)
-            if result.blueprint is not None
-            else []
-        )
-        problems = [
-            {"severity": p.severity, "where": p.where, "message": p.message}
-            for p in result.problems
-        ] + integration_problems
-        return {
-            "valid": result.blueprint is not None
-            and not any(item["severity"] == "error" for item in integration_problems),
-            "publishable": result.blueprint is not None
-            and is_publishable(result.problems)
-            and not integration_problems,
-            "problems": problems,
-        }
+        @app.get("/api/blueprint/schema")
+        def schema() -> dict[str, Any]:
+            return blueprint_json_schema()
 
-    if serve_builder_ui:
+        @app.post("/api/blueprint/validate")
+        def validate_blueprint(document: Annotated[dict[str, Any], Body()]) -> dict[str, Any]:
+            """Sprawdza Blueprint. Zawsze 200 — wynik jest w treści, nie w kodzie odpowiedzi."""
+            result = load_document(document)
+            integration_problems = (
+                integration_registry.validate_blueprint(result.blueprint)
+                if result.blueprint is not None
+                else []
+            )
+            problems = [
+                {"severity": p.severity, "where": p.where, "message": p.message}
+                for p in result.problems
+            ] + integration_problems
+            return {
+                "valid": result.blueprint is not None
+                and not any(item["severity"] == "error" for item in integration_problems),
+                "publishable": result.blueprint is not None
+                and is_publishable(result.problems)
+                and not integration_problems,
+                "problems": problems,
+            }
+
+    if serve_builder_ui and include_builder_api:
         if builder_ui_dir is None:
             configured_builder_dir = os.environ.get("BUSINESS_STUDIO_BUILDER_UI_DIR")
             builder_ui_dir = (

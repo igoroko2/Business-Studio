@@ -106,6 +106,7 @@ def create_preview_app():
             integration_actions=integration_actions,
         ),
         serve_builder_ui=False,
+        include_builder_api=False,
     )
 
     @app.middleware("http")

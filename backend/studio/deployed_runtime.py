@@ -113,7 +113,9 @@ def create_deployed_runtime():
                 Path(webhook_secrets_file) if webhook_secrets_file else None,
                 config_root=config_root,
             ),
-        )
+        ),
+        serve_builder_ui=False,
+        include_builder_api=False,
     )
 
     @app.middleware("http")
