@@ -276,6 +276,36 @@ describe("layout rendered from Blueprint", () => {
     expect(html).not.toContain("Drukuj / Zapisz jako PDF");
   });
 
+  it("shows report schedule controls only in Runtime", () => {
+    const root: ViewNode = {
+      id: "daily-report",
+      type: "report",
+      props: { entity: "orders", group_by: "status", title: "Zamówienia" },
+      children: [],
+    };
+    const callbacks = {
+      reportSchedulePageId: "dashboard",
+      onListReportSchedules: async () => [],
+      onCreateReportSchedule: async () => ({
+        id: "schedule-1", report_id: "daily-report", page_id: "dashboard", daily_time: "09:00",
+        timezone: "Europe/Warsaw", next_run_at: "2026-12-11T08:00:00+00:00", enabled: true,
+        created_at: "2026-12-10T12:00:00+00:00",
+      }),
+      onListReportScheduleRuns: async () => [],
+      onDisableReportSchedule: async () => undefined,
+    };
+    const runtimeHtml = renderToStaticMarkup(
+      <RenderView root={root} ctx={{ data: new SampleDataSource([]), entities: [], mode: "runtime", ...callbacks }} />,
+    );
+    const builderHtml = renderToStaticMarkup(
+      <RenderView root={root} ctx={{ data: new SampleDataSource([]), entities: [], mode: "builder", ...callbacks }} />,
+    );
+
+    expect(runtimeHtml).toContain("Zarządzaj harmonogramami");
+    expect(runtimeHtml).toContain('aria-expanded="false"');
+    expect(builderHtml).not.toContain("Zarządzaj harmonogramami");
+  });
+
   it("renders grouped reports by a primary and secondary field", () => {
     const entity: Entity = {
       name: "orders",

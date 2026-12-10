@@ -107,6 +107,23 @@ button:disabled { opacity: .6; cursor: default; }
 .bs-report-actions button { min-height: 32px; padding: 5px 10px; color: var(--app-text, #172033); background: var(--app-surface, #fff); border: 1px solid var(--app-border, #cbd5e1); border-radius: var(--app-radius, 8px); font: inherit; cursor: pointer; }
 .bs-report-actions button:focus-visible { outline: 2px solid var(--app-primary, #4f46e5); outline-offset: 2px; }
 .bs-report-table { min-width: 320px; }
+.bs-report-schedule-panel { display: grid; gap: 10px; margin: 0 0 12px; }
+.bs-report-schedule-content { display: grid; gap: 12px; padding: 14px; color: var(--app-text, #172033); background: var(--app-surface, #fff); border: 1px solid var(--app-border, #dbe3ee); border-radius: var(--app-radius, 8px); }
+.bs-report-schedule-content h4, .bs-report-schedule-content p { margin: 0; }
+.bs-report-schedule-content h4 { font-size: 15px; }
+.bs-report-schedule-note { color: var(--app-muted, #64748b); }
+.bs-report-schedule-form { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.bs-report-schedule-form label { display: grid; gap: 5px; min-width: min(230px, 100%); color: var(--app-muted, #64748b); font-size: 12px; }
+.bs-report-schedule-form input { min-height: 36px; padding: 6px 9px; color: var(--app-text, #172033); background: var(--app-bg, #f7f8fb); border: 1px solid var(--app-border, #cbd5e1); border-radius: var(--app-radius, 8px); font: inherit; }
+.bs-report-schedule-list, .bs-report-run-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.bs-report-schedule-list > li { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--app-border, #dbe3ee); border-radius: var(--app-radius, 8px); }
+.bs-report-schedule-summary { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.bs-report-schedule-summary > span { display: grid; gap: 2px; }
+.bs-report-schedule-summary small, .bs-report-run-list small { color: var(--app-muted, #64748b); }
+.bs-report-schedule-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.bs-report-run-list { padding: 10px 0 0 18px; border-top: 1px solid var(--app-border, #dbe3ee); list-style: decimal; }
+.bs-report-run-list > li { display: grid; gap: 2px; }
+.bs-report-run-list .bs-error { color: var(--app-danger, #b91c1c); overflow-wrap: anywhere; }
 .bs-report-total th, .bs-report-total td { border-top: 2px solid var(--app-border, #94a3b8); font-weight: 700; }
 .bs-report-value-heading, .bs-report-value { text-align: right !important; font-variant-numeric: tabular-nums; }
 .bs-report-group { max-width: 28rem; overflow-wrap: anywhere; text-align: left; }
