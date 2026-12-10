@@ -16,7 +16,7 @@ import { buildNavigationTree, findPageForPath, type NavigationNode } from "./nav
 import { RuntimeDataSource } from "./runtime-data";
 import { DataTransferDialog } from "./DataTransferDialog";
 import { transferCapabilities } from "./data-transfer";
-import { buildGroupedReportCsv, groupedReportFilename, type GroupedReportCsv } from "./report-export";
+import { buildGroupedReportCsv, buildGroupedReportPrintHtml, groupedReportFilename, type GroupedReportCsv } from "./report-export";
 import { parseWorkflowOutputs } from "./workflow-outputs";
 import "../../../packages/renderer/src/responsive.css";
 import "./runtime.css";
@@ -55,6 +55,19 @@ function downloadGroupedReport(report: GroupedReportCsv): void {
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+function openGroupedReportPrintView(report: GroupedReportCsv, onBlocked: () => void): void {
+  const printWindow = window.open("", "_blank", "popup,width=900,height=700");
+  if (!printWindow) {
+    onBlocked();
+    return;
+  }
+  printWindow.document.open();
+  printWindow.document.write(buildGroupedReportPrintHtml(report));
+  printWindow.document.close();
+  printWindow.document.getElementById("print-action")?.addEventListener("click", () => printWindow.print());
+  printWindow.opener = null;
 }
 
 async function responseError(response: Response): Promise<Error> {
@@ -341,6 +354,9 @@ function RuntimeApp() {
                   return Boolean(activeRole && entity && transferCapabilities(activeRole, entity).canExport);
                 },
                 onExportGroupedReport: downloadGroupedReport,
+                onPrintGroupedReport: (report) => openGroupedReportPrintView(report, () => {
+                  setNotice("Przeglądarka zablokowała wyskakujące okno. Zezwól na nie, aby otworzyć widok do druku.");
+                }),
               }}
             />
           ) : (

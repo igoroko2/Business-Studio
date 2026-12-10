@@ -235,6 +235,7 @@ describe("layout rendered from Blueprint", () => {
           mode: "builder",
           canExportGroupedReport: () => true,
           onExportGroupedReport: () => undefined,
+          onPrintGroupedReport: () => undefined,
         }}
       />,
     );
@@ -246,6 +247,7 @@ describe("layout rendered from Blueprint", () => {
     expect(html).toContain("12.75");
     expect(html).not.toContain("closed");
     expect(html).not.toContain("Pobierz CSV");
+    expect(html).not.toContain("Drukuj / Zapisz jako PDF");
   });
 
   it("renders line charts as an SVG plot with axes, points, and category labels", () => {

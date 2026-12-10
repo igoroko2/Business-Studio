@@ -1,9 +1,6 @@
-export interface GroupedReportCsv {
-  title: string;
-  groupLabel: string;
-  aggregateLabel: string;
-  groups: ReadonlyArray<{ key: string; value: number | string }>;
-}
+import type { GroupedReportActionData } from "@business-studio/renderer";
+
+export type GroupedReportCsv = GroupedReportActionData;
 
 const NUMERIC_VALUE = /^[+-]?\d+(?:\.\d*)?(?:[eE][+-]?\d+)?$/;
 
@@ -35,4 +32,53 @@ export function groupedReportFilename(title: string): string {
     .replace(/^-+|-+$/g, "")
     .slice(0, 80);
   return `${slug || "raport"}.csv`;
+}
+
+function htmlText(value: string | number): string {
+  return String(value).replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    "\"": "&quot;",
+    "'": "&#39;",
+  })[character] ?? character);
+}
+
+export function buildGroupedReportPrintHtml(report: GroupedReportCsv): string {
+  const rows = report.groups.map((group) =>
+    `<tr><th scope="row">${htmlText(group.key)}</th><td>${htmlText(group.value)}</td></tr>`,
+  ).join("");
+  return `<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${htmlText(report.title)}</title>
+  <style>
+    :root { color-scheme: light; font-family: system-ui, sans-serif; color: #172033; }
+    body { margin: 28px; background: #fff; }
+    main { max-width: 1000px; margin: 0 auto; }
+    h1 { margin: 0 0 6px; font-size: 24px; }
+    p { margin: 0 0 18px; color: #475569; }
+    button { margin: 0 0 16px; padding: 8px 12px; font: inherit; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 9px 10px; text-align: left; border-bottom: 1px solid #cbd5e1; }
+    thead { background: #f1f5f9; }
+    tbody td { text-align: right; font-variant-numeric: tabular-nums; }
+    @page { margin: 15mm; }
+    @media print { body { margin: 0; } button { display: none; } tr { break-inside: avoid; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>${htmlText(report.title)}</h1>
+    <p>${htmlText(report.groupLabel)} · ${htmlText(report.aggregateLabel)}</p>
+    <button id="print-action" type="button">Drukuj / Zapisz jako PDF</button>
+    <table>
+      <thead><tr><th scope="col">${htmlText(report.groupLabel)}</th><th scope="col">${htmlText(report.aggregateLabel)}</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+  </main>
+</body>
+</html>`;
 }

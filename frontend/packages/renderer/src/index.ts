@@ -51,6 +51,6 @@ export { formFieldWorkflowOutputs, formWorkflowValueIsCompatible, mergeUntouched
 export type { WorkflowFieldBinding, WorkflowFieldBindings, WorkflowFormInputBinding, WorkflowFormInputOption, WorkflowInputBindings } from "./formBindings";
 
 export { RenderNode, RenderView } from "./render";
-export type { RenderContext } from "./render";
+export type { GroupedReportActionData, RenderContext } from "./render";
 export { applicationThemeStyle, contrastRatio, resolveApplicationTheme } from "./theme";
 export type { ApplicationThemeStyles } from "./theme";

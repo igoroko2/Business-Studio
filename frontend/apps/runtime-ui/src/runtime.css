@@ -103,7 +103,7 @@ button:disabled { opacity: .6; cursor: default; }
 .bs-table-sort { display: inline-flex; align-items: center; gap: 4px; padding: 0; color: inherit; background: transparent; border: 0; font: inherit; font-weight: 600; cursor: pointer; }
 .bs-table-sort:focus-visible { outline: 2px solid var(--app-primary, #4f46e5); outline-offset: 3px; border-radius: 2px; }
 .bs-table-wrap { min-width: 0; overflow-x: auto; }
-.bs-report-actions { display: flex; justify-content: flex-end; margin-bottom: 8px; }
+.bs-report-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-bottom: 8px; }
 .bs-report-actions button { min-height: 32px; padding: 5px 10px; color: var(--app-text, #172033); background: var(--app-surface, #fff); border: 1px solid var(--app-border, #cbd5e1); border-radius: var(--app-radius, 8px); font: inherit; cursor: pointer; }
 .bs-report-actions button:focus-visible { outline: 2px solid var(--app-primary, #4f46e5); outline-offset: 2px; }
 .bs-report-table { min-width: 320px; }

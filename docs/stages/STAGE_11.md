@@ -135,6 +135,14 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Lokalna weryfikacja: pełny Vitest **306 passed** w 41 plikach; TypeScript wszystkich czterech projektów; produkcyjne buildy Buildera i Runtime UI; `git diff --check` zaliczone. Lokalne narzędzia Vite/Vitest (`5.4.11`/`2.1.8`) różnią się od wersji z lockfile (`8.4.2`/`5.1.2`); CI na lockfile jest autorytatywne. GitHub Actions i PostgreSQL CI przeszły **5/5** dla commita `25d45e3`.
 - Nie wykonano odbioru w przeglądarce ani testu na Raspberry Pi.
 
+## 11.6b — drukowalny widok raportu grupowanego (PR #93 gotowy do przeglądu)
+
+- Runtime otwiera osobne, samodzielne podsumowanie do druku z maksymalnie 100 grup już załadowanych przez raport. Nie wykonuje nowego zapytania i pokazuje wyłącznie wyniki dostępne aktualnej roli.
+- Treść, tytuł i etykiety są kodowane jako tekst HTML; widok nie zawiera skryptów ani zewnętrznych zasobów. Drukowanie i zapis jako PDF odbywają się przez standardowy dialog przeglądarki.
+- Przycisk jest dostępny dla roli z prawem odczytu encji. Gdy przeglądarka zablokuje nowe okno, Runtime informuje o potrzebie zezwolenia na popup.
+- Lokalna weryfikacja bieżącego drzewa: pełny Vitest **307 passed** w 41 plikach; TypeScript wszystkich czterech projektów; produkcyjne buildy Buildera i Runtime UI; testy ukierunkowane raportu (37 passed) i `git diff --check` zaliczone. Lokalne Vite/Vitest (`5.4.11`/`2.1.8`) różnią się od lockfile (`8.4.2`/`5.1.2`); GitHub Actions weryfikuje wersje lockfile. Nie wykonano odbioru w przeglądarce ani testu na Raspberry Pi.
+- GitHub Actions oraz PostgreSQL CI przeszły **5/5** dla commita `665dc29`. PR #93 jest ułożony na PR #92; nie został scalony.
+
 ## 11.4b — globalny zakres dat dla tabel Runtime (PR #89)
 
 - Tabele zasilane encją mogą wskazać pole typu `date` powiązane ze wspólnym zakresem strony. Builder Canvas filtruje przykładowe rekordy, a Runtime przekazuje granice do stronicowanego endpointu rekordów.

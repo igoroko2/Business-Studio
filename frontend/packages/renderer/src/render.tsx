@@ -52,12 +52,15 @@ export interface RenderContext {
   onAction?: (workflowId: string, parameters?: Record<string, unknown>) => void | Promise<void>;
   /** Runtime may export only the bounded, permission-scoped result already shown in a grouped report. */
   canExportGroupedReport?: (entity: string) => boolean;
-  onExportGroupedReport?: (report: {
-    title: string;
-    groupLabel: string;
-    aggregateLabel: string;
-    groups: AggregateResult["groups"];
-  }) => void;
+  onExportGroupedReport?: (report: GroupedReportActionData) => void;
+  onPrintGroupedReport?: (report: GroupedReportActionData) => void;
+}
+
+export interface GroupedReportActionData {
+  title: string;
+  groupLabel: string;
+  aggregateLabel: string;
+  groups: AggregateResult["groups"];
 }
 
 function prop<T>(node: ViewNode, name: string, fallback: T): T {
@@ -1949,6 +1952,16 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
                     groups,
                   })}
                 >Pobierz CSV</button>
+                <button
+                  type="button"
+                  aria-label={`Drukuj raport ${title || "grupowany"} lub zapisz go jako PDF`}
+                  onClick={() => ctx.onPrintGroupedReport?.({
+                    title: title || "Raport grupowany",
+                    groupLabel: fieldLabel(ctx, entity, groupBy),
+                    aggregateLabel: REPORT_AGGREGATE_LABELS[aggregateKind],
+                    groups,
+                  })}
+                >Drukuj / Zapisz jako PDF</button>
               </div>
             )}
             <table className="bs-table bs-report-table">
