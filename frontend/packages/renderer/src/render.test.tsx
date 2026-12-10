@@ -1261,3 +1261,54 @@ describe("layout rendered from Blueprint", () => {
     expect(html).toContain("Stary widok");
   });
 });
+
+describe("record write controls follow the active role", () => {
+  const customer: Entity = {
+    name: "customer",
+    label: "Klient",
+    fields: [{ name: "name", label: "Nazwa", type: "text", required: true }],
+  };
+  const form: ViewNode = { id: "customer-form", type: "form", props: { entity: "customer", fields: ["name"] }, children: [] };
+  const table: ViewNode = { id: "customer-table", type: "table", props: { entity: "customer", columns: ["name"] }, children: [] };
+  const render = (root: ViewNode, allowed: readonly string[] | undefined) => renderToStaticMarkup(
+    <RenderView
+      root={root}
+      ctx={{
+        data: new SampleDataSource([customer]),
+        entities: [customer],
+        mode: "runtime",
+        onSubmit: () => undefined,
+        onUpdate: () => undefined,
+        onDelete: () => undefined,
+        onHistory: async () => ({ entries: [], total: 0 }),
+        ...(allowed ? { canWriteRecords: (_entity: string, action: string) => allowed.includes(action) } : {}),
+      }}
+    />,
+  );
+
+  it("replaces the submit button with an explanation when the role cannot create records", () => {
+    const html = render(form, ["update", "delete"]);
+    expect(html).not.toContain('type="submit"');
+    expect(html).toContain('role="status"');
+    expect(html).toContain("Bieżąca rola nie może dodawać rekordów: Klient.");
+    expect(html).toMatch(/<input[^>]*disabled=""/);
+  });
+
+  it("hides edit and delete per action and keeps record history", () => {
+    const readOnly = render(table, []);
+    expect(readOnly).not.toContain("Edytuj rekord 1");
+    expect(readOnly).not.toContain("Usuń rekord 1");
+    expect(readOnly).toContain('aria-label="Historia rekordu 1"');
+
+    const editOnly = render(table, ["update"]);
+    expect(editOnly).toContain('aria-label="Edytuj rekord 1"');
+    expect(editOnly).not.toContain("Usuń rekord 1");
+  });
+
+  it("keeps every control when no role information is available", () => {
+    expect(render(form, undefined)).toContain('type="submit"');
+    const html = render(table, undefined);
+    expect(html).toContain('aria-label="Edytuj rekord 1"');
+    expect(html).toContain('aria-label="Usuń rekord 1"');
+  });
+});

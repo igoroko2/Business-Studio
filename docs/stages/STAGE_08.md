@@ -397,6 +397,16 @@ Wymaga ręcznego odbioru (nie wykonano): przejście całego App Shell klawiatur�
 - Testy: `preview-roles.test.ts` (2 testy jednostkowe); E2E `preview-roles.spec.ts` sprawdza listę „Administrator”, „Przeglądający” i wybiera rolę po nazwie.
 - Weryfikacja lokalna: `npm run test:e2e` — **2 passed**; `npm run typecheck` (pięć projektów), `npm test` — **359 passed** w 46 plikach, `npm run build`, `git diff --check` — zaliczone. Backend bez zmian. Wygląd selektora wymaga ręcznego odbioru.
 
+### Live Preview — kontrolki zapisu zgodne z testowaną rolą
+
+- Wcześniej rola bez praw zapisu widziała w Preview przycisk „Zapisz” formularza oraz „Edytuj” i „Usuń” w tabeli, a brak uprawnień poznawała dopiero z błędu 403 (obserwacja z PR #124).
+- `RenderContext.canWriteRecords(entity, action)` (opcjonalne) pozwala Runtime ukryć niedostępne akcje: formularz bez prawa `create` ma zablokowane pola i komunikat „Bieżąca rola nie może dodawać rekordów: …” zamiast przycisku; tabela pokazuje „Edytuj” tylko przy `update` i „Usuń” tylko przy `delete`; „Historia” pozostaje. Bez tej funkcji (Builder, dotychczasowe konteksty) wszystkie kontrolki zostają jak wcześniej.
+- Runtime UI ustawia tę funkcję wyłącznie w Live Preview (`X-Preview-Role`). Wdrożona aplikacja nie zna tu roli z tokenu, więc nie ukrywa kontrolek i decyzję podejmuje API. To podpowiedź użyteczności, nie zabezpieczenie; zakres `own` nadal rozstrzyga API dla każdego rekordu.
+- Testy: 3 testy renderera (formularz bez `create`, tabela per akcja, brak informacji o roli), 2 testy `record-access.test.ts`; E2E `preview-roles.spec.ts` sprawdza ukryte kontrolki dla roli tylko do odczytu, a osobnym krokiem potwierdza, że API Preview nadal zwraca 403 dla utworzenia i usunięcia wysłanych jak przez Runtime UI.
+- Weryfikacja lokalna: `npm run test:e2e` — **2 passed**; `npm run typecheck` (pięć projektów), `npm test` — **362 passed** w 46 plikach, `npm run build`, `git diff --check` — zaliczone. Backend bez zmian.
+- Do decyzji (poza zakresem): we wdrożonej aplikacji `previewRole` przyjmuje pierwszą rolę Blueprintu także bez tokenu Preview, więc istniejący przycisk „Import / eksport” zależy od tej roli, a nie od roli użytkownika. Rozwiązanie wiąże się z SEC-02 (Codex).
+- Ręczny odbiór: wygląd komunikatu i zablokowanego formularza w Preview.
+
 ### 8.7 — walidacja Blueprintu przed publikacją (kryterium 7)
 
 - Nowy test `e2e/prepublish-validation.spec.ts` przechodzi wyłącznie przez UI Buildera i prawdziwy walidator Studio (`POST /api/blueprint/validate`, bez mocków; test czeka na faktyczną odpowiedź API). Przepływ: encja Klient → „Sprawdź Blueprint” pokazuje ostrzeżenie o braku pola nazwy rekordu („Można publikować (są ostrzeżenia)”) → ustawienie „Pole nazwy rekordu” w modelu danych → ponowne sprawdzenie: „gotowy do publikacji” → formularz bez encji → sprawdzenie zgłasza błąd blokujący `form_1` „wymaga wskazania encji” → wskazanie encji w Inspectorze → ponowne sprawdzenie: „gotowy do publikacji” → w „Wydaniach” bez klucza Deployment Managera przycisk „Połącz” jest wyłączony, a tworzenie i publikacja wydania są niedostępne.
