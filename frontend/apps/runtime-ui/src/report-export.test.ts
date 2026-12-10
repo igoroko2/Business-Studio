@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildGroupedReportCsv, groupedReportFilename } from "./report-export";
+import { buildGroupedReportCsv, buildGroupedReportPrintHtml, groupedReportFilename } from "./report-export";
 
 describe("grouped report CSV export", () => {
   it("preserves exact decimal text, quotes CSV values, and includes a UTF-8 BOM", () => {
@@ -46,5 +46,22 @@ describe("grouped report CSV export", () => {
       aggregateLabel: "Suma",
       groups: [{ key: "open", value: Number.POSITIVE_INFINITY }],
     })).toThrow("nieprawidłową wartość liczbową");
+  });
+
+  it("creates a printable HTML view with all report text escaped", () => {
+    const html = buildGroupedReportPrintHtml({
+      title: "<script>alert(1)</script>",
+      groupLabel: "<Status>",
+      aggregateLabel: "Suma & średnia",
+      groups: [{ key: "<img src=x onerror=alert(1)>", value: "<svg onload=alert(1)>" }],
+    });
+
+    expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(html).toContain("&lt;Status&gt;");
+    expect(html).toContain("Suma &amp; średnia");
+    expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;");
+    expect(html).toContain("&lt;svg onload=alert(1)&gt;");
+    expect(html).toContain("Drukuj / Zapisz jako PDF");
+    expect(html).not.toContain("<script>");
   });
 });
