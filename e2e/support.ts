@@ -9,6 +9,12 @@ export function previewKey(): string {
   return key;
 }
 
+export function deploymentKey(): string {
+  const key = process.env.BS_E2E_DEPLOYMENT_KEY;
+  if (!key) throw new Error("BS_E2E_DEPLOYMENT_KEY is set by e2e/playwright.config.ts.");
+  return key;
+}
+
 export async function activePreviews(request: APIRequestContext): Promise<{ id?: string }[]> {
   const response = await request.get("/api/previews", { headers: { "X-Studio-Preview-Key": previewKey() } });
   expect(response.ok()).toBe(true);
@@ -35,7 +41,7 @@ export async function expectSaved(page: Page): Promise<void> {
   await expect(page.getByRole("banner").getByRole("status").first()).toHaveText("Zapisano");
 }
 
-export async function openTool(page: Page, name: "Builder" | "Dane" | "Uprawnienia"): Promise<void> {
+export async function openTool(page: Page, name: "Builder" | "Dane" | "Uprawnienia" | "Wydania"): Promise<void> {
   await page.getByRole("navigation", { name: "Narzędzia projektu" }).getByRole("button", { name, exact: true }).click();
 }
 

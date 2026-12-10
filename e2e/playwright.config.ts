@@ -15,6 +15,9 @@ const repositoryRoot = path.resolve(__dirname, "..");
 const python = process.env.BS_E2E_PYTHON ?? (process.platform === "win32" ? "python" : "python3");
 // Synthetic, per-run key for the local Studio process only; never a real credential.
 process.env.BS_E2E_PREVIEW_KEY ??= `e2e-${Date.now()}-${Math.random().toString(36).slice(2)}-preview-key`;
+// Same for the Deployment Manager (releases only: the E2E never deploys). The manager
+// requires at least 32 characters.
+process.env.BS_E2E_DEPLOYMENT_KEY ??= `e2e-${Date.now()}-${Math.random().toString(36).slice(2)}-deployment-key`;
 process.env.BS_E2E_PREVIEW_ROOT = path.join(root, "previews");
 process.env.BS_E2E_BASE_URL = `http://127.0.0.1:${port}`;
 
@@ -61,6 +64,7 @@ export default defineConfig({
       BUSINESS_STUDIO_PREVIEW_KEY: process.env.BS_E2E_PREVIEW_KEY,
       BUSINESS_STUDIO_PREVIEW_ROOT: process.env.BS_E2E_PREVIEW_ROOT,
       BUSINESS_STUDIO_PREVIEW_BIND_HOST: "127.0.0.1",
+      BUSINESS_STUDIO_DEPLOYMENT_KEY: process.env.BS_E2E_DEPLOYMENT_KEY,
     },
   },
 });

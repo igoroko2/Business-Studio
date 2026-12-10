@@ -388,3 +388,11 @@ Wymaga ręcznego odbioru (nie wykonano): przejście całego App Shell klawiatur�
 - Test sprawdza autozapis i ponowne otwarcie konfiguracji workflow, uruchomienie przez „Uruchom test w Live Preview” w bieżącym izolowanym Preview oraz wpis historii z `success`, zdarzeniem ręcznym i ukończonym krokiem.
 - To wykonanie przez narzędzie testowe workflow Buildera, bez mockowania API. Nie testuje jeszcze wiązania workflow z przyciskiem aplikacji ani błędnego przebiegu; te luki pozostają jawne.
 - Zostają też: motyw i podgląd rozmiarów urządzeń, walidacja przed publikacją, niezmienne wydanie, testowe wdrożenie i rollback, ręczny odbiór UI oraz test na fizycznym Raspberry Pi.
+
+### 8.7 — niezmienne wydanie z Buildera (część kryterium 8)
+
+- Nowy test `e2e/release-publish.spec.ts` przechodzi przez narzędzie „Wydania” Buildera i prawdziwe API Deployment Managera lokalnego procesu Studio. Klucz Deployment Managera jest syntetyczny i jednorazowy (`BS_E2E_DEPLOYMENT_KEY`, generowany w `e2e/playwright.config.ts`); rejestr wydań powstaje w tymczasowym katalogu danych przebiegu.
+- Przepływ: zapisany projekt z encją Klient → błędny klucz: serwer odrzuca połączenie, komunikat `role="alert"`, brak formularza szkicu → poprawny klucz: „Projekt nie ma jeszcze rejestru wydań” → „Utwórz rejestr i pierwsze wydanie” (szkic v1 z opisem) → „Opublikuj wydanie”: status „Opublikowane”, komunikat „Nie uruchomiono wdrożenia”, brak ponownej publikacji, 64-znakowy SHA-256 → zmiana projektu (strona Pulpit) i autozapis → nowy szkic z zapisanego Blueprintu: opublikowane wydanie zachowuje ten sam SHA-256, szkic ma inny.
+- Kontrola mutacyjna (lokalnie, nieskomitowana): gdy „Opublikuj wydanie” nie wywołuje API, test nie przechodzi (wydanie pozostaje „Szkic”).
+- Nadal poza automatycznym pokryciem kryterium 8: testowe wdrożenie, health check i powrót do poprzedniego wydania. Builder nie ma dla nich interfejsu (API `/deployments` i `/rollback/{version}` istnieją tylko po stronie Deployment Managera), a wdrożenie wymaga Dockera, magazynu zaufania licencji i prywatnej grupy plików sekretów. Dodanie tego UI to osobna decyzja produktowa i zakres backendu; ten przyrost go nie zmienia.
+- Obserwacja: typ `ReleaseVersion.status` w Builderze zna tylko `draft` i `published`, a backend tworzy też wersje `rollback`; lista pokazałaby je jako „Szkic”. Obecnie nieosiągalne z UI.
