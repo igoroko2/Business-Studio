@@ -119,6 +119,8 @@ function renderLeaf(node: ViewNode, ctx: RenderContext): ReactNode {
       return <StatView node={node} ctx={ctx} />;
     case "chart":
       return <ChartView node={node} ctx={ctx} />;
+    case "report":
+      return <ReportView node={node} ctx={ctx} />;
     case "date_filter":
       return <DateRangeFilterView node={node} ctx={ctx} />;
     case "global_select_filter":
@@ -1860,6 +1862,92 @@ function ChartView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
         {groups.map((group) => <li key={group.key}>{`${group.key}: ${formatChartValue(group.displayValue ?? group.value)}`}</li>)}
       </ul>
     </div>
+  );
+}
+
+const REPORT_AGGREGATE_LABELS: Record<Aggregate, string> = {
+  count: "Liczba rekordów",
+  sum: "Suma",
+  avg: "Średnia",
+  min: "Minimum",
+  max: "Maksimum",
+};
+
+function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactNode {
+  const entity = prop(node, "entity", "");
+  const groupBy = prop(node, "group_by", "");
+  const aggregateKind = prop<Aggregate>(node, "aggregate", "count");
+  const valueField = prop<string | undefined>(node, "value_field", undefined);
+  const title = prop(node, "title", "Raport").trim();
+  const filters = prop<AnalyticsFilter[]>(node, "analytics_filters", EMPTY_ANALYTICS_FILTERS);
+  const globalDateField = prop<string | undefined>(node, "global_date_field", undefined);
+  const globalFilterId = prop<string | undefined>(node, "global_filter_id", undefined);
+  const globalSelectDefinitions = ctx.globalSelectFilters ?? EMPTY_GLOBAL_SELECT_FILTERS;
+  const globalSelectDefinition = globalSelectDefinitions.find((item) => item.id === globalFilterId);
+  const globalSelectValue = globalSelectDefinition
+    ? ctx.globalSelectValues?.[globalSelectFilterStateKey(globalSelectDefinition)]
+    : undefined;
+  const effectiveFilters = useMemo(
+    () => withGlobalSelectFilter(
+      withGlobalDateRange(filters, globalDateField, ctx.globalDateRange),
+      entity,
+      globalFilterId,
+      globalSelectValue,
+      globalSelectDefinitions,
+    ),
+    [filters, entity, globalDateField, globalFilterId, globalSelectValue, globalSelectDefinitions, ctx.globalDateRange?.start, ctx.globalDateRange?.end],
+  );
+  const remote = useRuntimeAggregate(
+    ctx,
+    entity,
+    { aggregate: aggregateKind, valueField, groupBy, limit: 100, filters: effectiveFilters },
+    Boolean(groupBy),
+  );
+  const serverBacked = ctx.mode === "runtime" && Boolean(entity && groupBy && ctx.data.queryAggregate);
+  const localGroups = groupBy
+    ? groupAggregate(filterAnalyticsRecords(ctx.data.list(entity), effectiveFilters), groupBy, aggregateKind, valueField)
+      .sort((left, right) => left.key.localeCompare(right.key, "pl-PL"))
+    : [];
+  const groups = serverBacked
+    ? remote?.status === "loaded" ? remote.result.groups : []
+    : localGroups.slice(0, 100);
+  const truncated = serverBacked
+    ? remote?.status === "loaded" && remote.result.truncated
+    : localGroups.length > 100;
+  let message = "";
+  if (!entity) message = "Wskaż encję w ustawieniach raportu.";
+  else if (!groupBy) message = "Wybierz pole, według którego raport ma grupować dane.";
+  else if (serverBacked && remote?.status === "error") message = remote.message;
+  else if (serverBacked && remote?.status !== "loaded") message = "Ładowanie raportu…";
+  else if (groups.length === 0) message = "Brak danych dla wybranych filtrów.";
+
+  return (
+    <section className="bs-report" aria-label={title || "Raport grupowany"} aria-busy={serverBacked && remote?.status === "loading"}>
+      {title && <h3>{title}</h3>}
+      {message
+        ? <p className={serverBacked && remote?.status === "error" ? "bs-error" : "bs-chart-empty"} role={serverBacked && remote?.status === "error" ? "alert" : "status"}>{message}</p>
+        : <div className="bs-table-wrap">
+            <table className="bs-table bs-report-table">
+              <caption className="bs-report-caption">{title || "Raport grupowany"}</caption>
+              <thead>
+                <tr>
+                  <th scope="col">{fieldLabel(ctx, entity, groupBy)}</th>
+                  <th scope="col" className="bs-report-value-heading">{REPORT_AGGREGATE_LABELS[aggregateKind]}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {groups.map((group) => (
+                  <tr key={group.key}>
+                    <th scope="row" className="bs-report-group" title={group.key}>{group.key}</th>
+                    <td className="bs-report-value">{formatMetricValue(group.value)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="bs-table-summary" role="status">{groups.length} {groups.length === 1 ? "grupa" : "grup"}</p>
+            {truncated && <small role="status">Raport pokazuje pierwsze 100 grup. Zawęź filtry, aby zobaczyć mniej grup naraz.</small>}
+          </div>}
+    </section>
   );
 }
 

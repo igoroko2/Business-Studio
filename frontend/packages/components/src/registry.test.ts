@@ -81,7 +81,7 @@ describe("ComponentRegistry", () => {
 describe("wbudowany katalog", () => {
   it("zawiera podstawowe komponenty", () => {
     const registry = createBuiltinRegistry();
-    for (const type of ["page", "container", "card", "text", "button", "table", "form", "chart", "stat", "date_filter", "global_select_filter"]) {
+    for (const type of ["page", "container", "card", "text", "button", "table", "form", "chart", "report", "stat", "date_filter", "global_select_filter"]) {
       expect(registry.has(type), type).toBe(true);
     }
   });
@@ -110,6 +110,9 @@ describe("wbudowany katalog", () => {
     expect(registry.get("table")?.props["global_date_field"]?.field_types).toEqual(["date"]);
     expect(registry.get("table")?.props["global_filter_id"]?.group).toBe("Dane");
     expect(registry.get("chart")?.props["global_filter_id"]?.group).toBe("Dane");
+    expect(registry.get("report")?.props["group_by"]?.field_types).toEqual(["text", "integer", "boolean", "date", "email", "phone", "enum"]);
+    expect(registry.get("report")?.props["analytics_filters"]?.type).toBe("analytics_filters");
+    expect(registry.get("report")?.props["aggregate"]?.default).toBe("count");
     expect(registry.get("stat")?.props["global_filter_id"]?.group).toBe("Dane");
     expect(registry.get("date_filter")?.container).toBe(false);
     expect(registry.get("global_select_filter")?.container).toBe(false);

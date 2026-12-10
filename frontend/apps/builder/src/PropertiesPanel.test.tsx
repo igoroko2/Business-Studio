@@ -17,6 +17,50 @@ const entity: Entity = {
 };
 
 describe("PropertiesPanel field picker", () => {
+  it("configures grouped report fields and a same-page enum filter", () => {
+    const blueprint = emptyBlueprint();
+    blueprint.entities = [{
+      ...entity,
+      fields: [
+        ...entity.fields,
+        { name: "status", label: "Status", type: "enum", options: ["open", "closed"] },
+      ],
+    }];
+    const pageRoot: ViewNode = {
+      id: "page-root",
+      type: "page",
+      children: [{
+        id: "status-filter",
+        type: "global_select_filter",
+        props: { entity: "klient", field: "status", label: "Status" },
+      }],
+    };
+    const markup = renderToStaticMarkup(
+      <PropertiesPanel
+        registry={createBuiltinRegistry()}
+        blueprint={blueprint}
+        node={{
+          id: "client-report",
+          type: "report",
+          props: { entity: "klient", title: "Klienci według statusu", group_by: "status", aggregate: "sum", value_field: "wartosc", global_filter_id: "status-filter" },
+        }}
+        pageRoot={pageRoot}
+        responsiveViewport="desktop"
+        onResponsiveChange={() => undefined}
+        onChange={() => undefined}
+        onChangeMany={() => undefined}
+      />,
+    );
+
+    expect(markup).toContain('id="prop-group_by-search"');
+    expect(markup).toContain("Status · status · Wybór");
+    expect(markup).toContain('id="prop-aggregate"');
+    expect(markup).toContain('<option value="sum" selected="">Suma</option>');
+    expect(markup).toContain('id="prop-value_field-search"');
+    expect(markup).toContain('id="prop-global_filter_id"');
+    expect(markup).toContain("Status · Status");
+  });
+
   it("offers compatible same-page form fields for manual workflow parameters", () => {
     const registry = new ComponentRegistry();
     registry.register({
