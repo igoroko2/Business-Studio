@@ -45,6 +45,20 @@ button:disabled { opacity: .6; cursor: default; }
   border-bottom: 1px solid var(--app-border, #dbe3ee);
 }
 .runtime-header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.runtime-session-user { color: var(--app-muted, #64748b); font-size: 13px; }
+.runtime-auth-shell { display: grid; min-height: 100vh; place-items: center; padding: 24px; background: #f1f5f9; color: #172033; }
+.runtime-auth-card { display: grid; gap: 16px; width: min(440px, 100%); padding: 28px; background: #fff; border: 1px solid #dbe3ee; border-radius: 12px; box-shadow: 0 16px 48px rgb(15 23 42 / 10%); }
+.runtime-auth-card h1, .runtime-auth-card p { margin: 0; }
+.runtime-auth-card h1 { font-size: 24px; line-height: 1.25; }
+.runtime-auth-card form { display: grid; gap: 14px; }
+.runtime-auth-card form label { display: grid; gap: 6px; font-size: 13px; font-weight: 600; }
+.runtime-auth-card input { width: 100%; min-height: 40px; padding: 8px 10px; color: #172033; background: #fff; border: 1px solid #cbd5e1; border-radius: 7px; }
+.runtime-auth-card input:focus-visible, .runtime-auth-card button:focus-visible { outline: 3px solid #818cf8; outline-offset: 2px; }
+.runtime-auth-card button { min-height: 40px; color: #fff; background: #4f46e5; border-color: #4f46e5; font-weight: 600; }
+.runtime-auth-card button:disabled { opacity: .6; cursor: not-allowed; }
+.runtime-auth-eyebrow { color: #4f46e5; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.runtime-auth-help { color: #64748b; font-size: 13px; }
+.runtime-auth-error { padding: 10px 12px; color: #991b1b; background: #fef2f2; border: 1px solid #fecaca; border-radius: 7px; overflow-wrap: anywhere; }
 .runtime-dialog-backdrop { position: fixed; z-index: 1000; inset: 0; display: grid; place-items: center; padding: 18px; background: rgb(15 23 42 / 52%); }
 .runtime-dialog { width: min(760px, 100%); max-height: min(90vh, 900px); overflow: auto; padding: 22px; color: var(--app-text, #172033); background: var(--app-surface, #fff); border: 1px solid var(--app-border, #dbe3ee); border-radius: var(--app-radius, 10px); box-shadow: 0 24px 70px rgb(15 23 42 / 25%); }
 .bs-transfer-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 16px; }
@@ -258,6 +272,10 @@ button:disabled { opacity: .6; cursor: default; }
 .runtime-app .bs-node p,
 .runtime-app .bs-node small { color: var(--app-muted, #64748b); }
 @media (max-width: 860px) {
+  .runtime-auth-shell { padding: 16px; }
+  .runtime-auth-card { padding: 22px; }
+  .runtime-header { align-items: flex-start; flex-wrap: wrap; gap: 8px; }
+  .runtime-session-user { display: none; }
   .runtime-layout { grid-template-columns: 1fr; }
   .runtime-nav { border-right: 0; border-bottom: 1px solid #dbe3ee; }
   .runtime-layout:not([data-navigation="top"]) .runtime-nav > ul { flex-direction: row; overflow-x: auto; }

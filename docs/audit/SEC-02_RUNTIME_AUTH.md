@@ -4,9 +4,10 @@
 
 Backendowy fundament został scalony do `main` w PR #148 (merge commit
 `60ed755f5a952b534b1ad4cc99389d66b7560d11`; head `c3cf0a07e1b98c105a3cb522e4cdecd7f2a2aa98`).
-Standardowe CI oraz integracja PostgreSQL przeszły dla tego PR. Zmiana nie została
-wdrożona na istniejących instalacjach. SEC-02 pozostaje częściowe, otwarte i blokuje
-wdrożenie produkcyjne do czasu spełnienia kryteriów poniżej.
+Standardowe CI oraz integracja PostgreSQL przeszły dla tego PR. Aktualizacja przeglądu i
+handoff Claude’a została scalona w PR #149. Ten przyrost dodaje do Runtime UI logowanie,
+bootstrap administratora i wylogowanie; będzie dostępny po scaleniu. SEC-02 pozostaje
+częściowe, otwarte i blokuje wdrożenie produkcyjne do czasu spełnienia kryteriów poniżej.
 
 ## Co obejmuje przyrost
 
@@ -47,15 +48,23 @@ do danych klienta. Potrzebna jest jawna decyzja i test migracji przed zamknięci
 
 ## Przepływ pierwszego uruchomienia
 
-1. Zbuduj i uruchom testowe wdrożenie Runtime zawierające ten przyrost.
-2. `GET /api/runtime/auth/status` sprawdza, czy utworzono pierwsze konto.
-3. `POST /api/runtime/auth/bootstrap` wymaga aktywnego starego Bearera administratora;
-   tworzy pierwsze konto administratora i sesję. Bootstrap można wykonać tylko raz.
-4. Administrator tworzy konta przez `POST /api/runtime/auth/invites`. Odpowiedź zawiera
+1. Zbuduj i uruchom testowe wdrożenie Runtime zawierające te zmiany.
+2. Runtime UI sprawdza `GET /api/runtime/auth/status` i `/me`; istniejąca sesja otwiera
+   aplikację, a brak sesji pokazuje formularz logowania.
+3. Przy pierwszym koncie formularz wymaga linku startowego z tokenem administratora.
+   Runtime UI usuwa fragment `runtime_token` z adresu przed renderowaniem formularza i
+   wysyła token wyłącznie w nagłówku żądania bootstrapu. `POST /api/runtime/auth/bootstrap`
+   tworzy konto administratora i sesję; bootstrap można wykonać tylko raz.
+4. Link startowy jest tokenem legacy i może nadal działać po bootstrapie. Po utworzeniu
+   konta należy go jawnie unieważnić przez API administracyjne; Runtime UI nie ma jeszcze
+   ekranu zarządzania tokenami.
+5. Zalogowany użytkownik może wylogować się przez Runtime UI; żądanie wysyła token CSRF.
+   Podgląd Live Preview zachowuje dotychczasowe uwierzytelnianie izolowanym tokenem Preview.
+6. Administrator tworzy konta przez `POST /api/runtime/auth/invites`. Odpowiedź zawiera
    token ważny 48 godzin; przekaż go użytkownikowi bezpiecznym kanałem.
-5. Użytkownik przyjmuje zaproszenie przez `POST /api/runtime/auth/accept-invite`, ustawia
+7. Użytkownik przyjmuje zaproszenie przez `POST /api/runtime/auth/accept-invite`, ustawia
    własne hasło i otrzymuje sesję.
-6. Zweryfikuj zachowanie uprawnień `own`, role, wyłączenie konta, sesje i audyt na danych
+8. Zweryfikuj zachowanie uprawnień `own`, role, wyłączenie konta, sesje i audyt na danych
    syntetycznych.
 
 Używaj HTTPS także w sieci prywatnej, nie wyłączaj `Secure` cookies w środowisku TLS i
@@ -63,8 +72,12 @@ nie przekazuj tokenów w URL. Odpowiedzi endpointów auth nie powinny być bufor
 
 ## Ograniczenia i ryzyka, które nadal blokują produkcję
 
-- Runtime UI nie ma jeszcze formularzy logowania, bootstrapu, zarządzania kontami ani
-  sesjami. Obecny interfejs korzysta z tokenu Bearer przekazywanego w fragmencie URL.
+- Pierwszy przyrost Runtime UI obejmuje status sesji, logowanie, bootstrap konta
+  administratora, wylogowanie i nazwę/rolę zalogowanego użytkownika. Nie obejmuje jeszcze
+  zaproszeń, zarządzania kontami, resetowania haseł ani listy i unieważniania sesji.
+- Bootstrap usuwa token z paska adresu i używa go tylko w żądaniu tworzenia administratora,
+  ale nie unieważnia tokenu po stronie serwera. Do czasu jawnej rotacji/unieważnienia
+  token legacy nadal może służyć do uwierzytelniania żądań Runtime.
 - Tokeny ról pozostają wsteczną ścieżką dostępu do chwili jawnego unieważnienia. Nie mają
   automatycznego czasu wygaśnięcia; brak indywidualnej identyfikacji pozostaje przy tej
   ścieżce.
