@@ -103,14 +103,14 @@ test("mini CRM: Builder configuration survives reopening and Live Preview runs r
     await page.getByRole("navigation", { name: "Narzędzia projektu" }).getByRole("button", { name: "Workflow", exact: true }).click();
     await page.getByRole("button", { name: "+ Nowy workflow" }).click();
     const workflow = page.locator(".bs-workflow-card").last();
-    await workflow.getByLabel("Nazwa").fill(WORKFLOW_NAME);
+    await workflow.getByRole("textbox", { name: "Nazwa", exact: true }).fill(WORKFLOW_NAME);
     await expect(workflow.getByRole("button", { name: "Uruchom test w Live Preview" })).toBeVisible();
     await expectSaved(page);
 
     await page.reload();
     await page.getByRole("navigation", { name: "Narzędzia projektu" }).getByRole("button", { name: "Workflow", exact: true }).click();
     const reopenedWorkflow = page.locator(".bs-workflow-card").last();
-    await expect(reopenedWorkflow.getByLabel("Nazwa")).toHaveValue(WORKFLOW_NAME);
+    await expect(reopenedWorkflow.getByRole("textbox", { name: "Nazwa", exact: true })).toHaveValue(WORKFLOW_NAME);
     await expect(reopenedWorkflow.getByRole("heading", { name: "Przepływ automatyzacji" })).toBeVisible();
   });
 
