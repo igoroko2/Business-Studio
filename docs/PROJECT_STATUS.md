@@ -4,7 +4,7 @@
 
 - **Stan na:** 2026-12-10.
 - **Etap:** 11 — Business Intelligence & Reporting (w toku; bez deklarowania ukończenia Etapu 10).
-- **Podetap:** 11.6e — dzienne harmonogramy i historia wyników raportu. PR #101 jest gotowy do przeglądu; jego aktualny head `98186eb` przeszedł GitHub CI i PostgreSQL integration. PR #102 bazuje na #101 i dodaje zabezpieczony harmonogram dzienny oraz migawki wyników w Runtime. Lokalnie `backend/tests/test_runtime.py`: **85 passed**; Ruff i `git diff --check` zaliczone. CI/PostgreSQL PR #102 są oczekiwane. PR-y pozostają otwarte; użytkownik scala je ręcznie po kolei.
+- **Podetap:** 11.6e — dzienne harmonogramy i historia wyników raportu. PR #101 jest gotowy do przeglądu; jego aktualny head `98186eb` przeszedł GitHub CI i PostgreSQL integration. PR #102 bazuje na #101 i dodaje zabezpieczony harmonogram dzienny oraz migawki wyników w Runtime. Lokalnie `backend/tests/test_runtime.py`: **85 passed**; Ruff i `git diff --check` zaliczone. GitHub Actions CI i PostgreSQL integration dla PR #102 przeszły po poprawce zgodności kolejki z PostgreSQL. PR-y pozostają otwarte; użytkownik scala je ręcznie po kolei.
 - **`origin/main`:** `2009745` po scaleniu PR #98; kolejne PR-y Etapu 11 są układane jako mały stos zmian.
 - **PR #75–#78:** scalone kolejno do gałęzi bazowych stosu; później promowane do `main` przez PR #79–#82.
 - **PR #79–#82:** scalone kolejno do `main` (REST Connector, REST Runtime, Webhooks, Email), każdy z GitHub Actions **5/5**.
