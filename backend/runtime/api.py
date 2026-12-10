@@ -25,6 +25,7 @@ from runtime.data_transfer import (
     MAX_EXPORT_ROWS,
     DataTransferError,
     export_csv,
+    export_grouped_xlsx,
     export_json,
     export_xlsx,
     prepare_import,
@@ -448,6 +449,62 @@ def create_runtime_router(
             raise HTTPException(status_code=422, detail=str(error)) from error
         except PermissionDenied as error:
             raise HTTPException(status_code=403, detail=str(error)) from error
+
+    @router.get("/analytics/{entity}/export")
+    def export_grouped_analytics_xlsx(
+        entity: str,
+        active: RuntimePrincipal = principal,
+        aggregate_name: Literal["count", "sum", "avg", "min", "max"] = Query(
+            default="count", alias="aggregate"
+        ),
+        value_field: str | None = Query(default=None, max_length=63),
+        group_by: str = Query(min_length=1, max_length=63),
+        limit: int = Query(default=MAX_ANALYTICS_GROUPS, ge=1, le=MAX_ANALYTICS_GROUPS),
+        filter_values: Annotated[list[str] | None, Query(alias="filter")] = None,
+    ) -> StreamingResponse:
+        _entity_or_404(blueprint, entity)
+        scope = _scope(blueprint, active, entity, Action.READ)
+        try:
+            filters = parse_analytics_filters(filter_values)
+            result = store.aggregate(
+                entity,
+                active,
+                scope,
+                aggregate=aggregate_name,
+                value_field=value_field,
+                group_by=group_by,
+                limit=limit,
+                filters=filters,
+            )
+        except RecordValidationError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        except PermissionDenied as error:
+            raise HTTPException(status_code=403, detail=str(error)) from error
+
+        definition = blueprint.entity(entity)
+        assert definition is not None
+        field = next((item for item in definition.fields if item.name == group_by), None)
+        group_label = (field.label or field.name) if field is not None else group_by
+        aggregate_label = {
+            "count": "Liczba rekordów",
+            "sum": "Suma",
+            "avg": "Średnia",
+            "min": "Minimum",
+            "max": "Maksimum",
+        }[aggregate_name]
+        return StreamingResponse(
+            export_grouped_xlsx(
+                result["groups"],
+                group_label=group_label,
+                aggregate_label=aggregate_label,
+            ),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={
+                "Content-Disposition": 'attachment; filename="raport.xlsx"',
+                "X-Content-Type-Options": "nosniff",
+                "Cache-Control": "no-store",
+            },
+        )
 
     @router.get("/analytics/{entity}/comparison")
     def compare_aggregate_periods(

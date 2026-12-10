@@ -1,6 +1,6 @@
-import type { GroupedReportActionData } from "@business-studio/renderer";
+import type { GroupedReportOutputData } from "@business-studio/renderer";
 
-export type GroupedReportCsv = GroupedReportActionData;
+export type GroupedReportCsv = GroupedReportOutputData;
 
 const NUMERIC_VALUE = /^[+-]?\d+(?:\.\d*)?(?:[eE][+-]?\d+)?$/;
 

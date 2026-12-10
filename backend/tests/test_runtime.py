@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 from collections.abc import Iterator
@@ -9,6 +10,7 @@ from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
+from openpyxl import load_workbook
 from sqlalchemy import MetaData, Table, create_engine, event, inspect, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.pool import StaticPool
@@ -928,6 +930,83 @@ def test_runtime_analytics_enforces_entity_and_field_scope(blueprint, engine):
         )
     )
     assert reader_client.get("/api/runtime/analytics/customer").status_code == 403
+
+
+def test_runtime_analytics_xlsx_export_keeps_read_scope_filters_and_text_safe(blueprint, engine):
+    analytics_blueprint = blueprint.model_copy(deep=True)
+    task = next(entity for entity in analytics_blueprint.entities if entity.name == "task")
+    task.fields.append(EntityField(name="amount", label="Kwota", type=FieldType.DECIMAL))
+    owner_role = next(role for role in analytics_blueprint.roles if role.name == "owner")
+    owner_role.permissions.append(
+        Permission(entity="task", actions=[Action.READ], scope=Scope.OWN)
+    )
+    apply_schema(engine, analytics_blueprint)
+    store = RecordStore(analytics_blueprint, engine)
+    admin = RuntimePrincipal(role="admin", user_id="u-admin")
+    owner = RuntimePrincipal(role="owner", user_id="u-1")
+    formula_like_title = '=HYPERLINK("https://example.invalid")'
+    store.create(
+        "task",
+        {"title": formula_like_title, "status": "open", "amount": "12.5000"},
+        owner,
+    )
+    store.create("task", {"title": "Tylko obcy", "status": "open", "amount": "90.0000"}, admin)
+    store.create("task", {"title": "Zamknięte", "status": "done", "amount": "3.0000"}, owner)
+    client = TestClient(
+        create_app(
+            RuntimeConfig(
+                analytics_blueprint,
+                engine,
+                principal_dependency=lambda: owner,
+                migrate_on_startup=False,
+            )
+        )
+    )
+
+    response = client.get(
+        "/api/runtime/analytics/task/export",
+        params=[
+            ("format", "xlsx"),
+            ("aggregate", "sum"),
+            ("value_field", "amount"),
+            ("group_by", "title"),
+            ("filter", json.dumps({"field": "status", "operator": "equals", "value": "open"})),
+        ],
+    )
+
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.headers["Content-Type"].startswith(
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    workbook = load_workbook(io.BytesIO(response.content), read_only=True, data_only=False)
+    try:
+        sheet = workbook["Raport"]
+        assert [cell.value for cell in next(sheet.iter_rows())] == ["Tytuł", "Suma"]
+        rows = list(sheet.iter_rows(min_row=2))
+        assert len(rows) == 1
+        assert rows[0][0].value == formula_like_title
+        assert rows[0][0].data_type == "s"
+        assert rows[0][1].value == "12.5000"
+        assert rows[0][1].data_type == "s"
+    finally:
+        workbook.close()
+
+    reader_client = TestClient(
+        create_app(
+            RuntimeConfig(
+                analytics_blueprint,
+                engine,
+                principal_dependency=lambda: RuntimePrincipal(role="reader", user_id="u-2"),
+                migrate_on_startup=False,
+            )
+        )
+    )
+    denied = reader_client.get(
+        "/api/runtime/analytics/task/export", params={"group_by": "title"}
+    )
+    assert denied.status_code == 403
 
 
 def test_runtime_analytics_compares_date_windows_and_reports_exact_changes(
