@@ -75,6 +75,9 @@ def create_template_packages_router(
                 name=request.name,
                 description=request.description,
             )
+            # Never hand out a package that import would reject, e.g. a legacy pin without
+            # a trusted contribution inventory or a pin whose manifest is unavailable.
+            validate_template_package(package, module_registry)
         except (ValidationError, TemplatePackageError, RecursionError) as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
         response = {"package": package.model_dump(mode="json"), "redactions": redactions}

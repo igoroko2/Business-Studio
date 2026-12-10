@@ -1,5 +1,9 @@
 # Etap 11 — Business Intelligence & Reporting
 
+## Aktualizacja po PR #118 (2026-12-10)
+
+PR #118 z wykresami lejkowymi jest scalony do main. Wpisy poniżej dokumentują historyczne przyrosty i mogą zawierać dawny stan gałęzi/PR. Etap 11 pozostaje w toku; przed wyborem następnego zadania porównaj wszystkie kryteria z ../MASTER_ROADMAP.md z aktualnym kodem main, szczególnie raporty, eksporty, harmonogramy i odbiór użytkowy. Nie wyciągaj bieżącego statusu z historycznej wzmianki „otwarty PR”.
+
 ## Cel i kolejność
 
 Etap 11 buduje raportowanie na wersjonowanym Blueprint i istniejącym Runtime. Zapytania są deklaratywne, wykonywane przez backend i podlegają tym samym uprawnieniom do encji oraz rekordów co zwykły odczyt. Blueprint nie może przenosić dowolnego SQL.

@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 from pydantic import Field, ValidationError, model_validator
 
 from core.blueprint import Blueprint, StrictModel
-from core.module_registry import ModuleRegistry, ModuleRegistryError
+from core.module_registry import ModuleManifest, ModuleRegistry, ModuleRegistryError
 from core.validation import errors, is_publishable, validate
 
 MAX_TEMPLATE_PACKAGE_BYTES = 2 * 1024 * 1024
@@ -150,17 +150,26 @@ def validate_template_package(
 
     actual = {(item.id, item.version): item for item in blueprint.modules}
     expected: dict[str, str] = {}
+    plans: dict[str, list[ModuleManifest]] = {}
     for pin in blueprint.modules:
         manifest = module_registry.get(pin.id, pin.version)
         if manifest is None:
             raise TemplatePackageError(f"Brak wymaganej wersji modułu {pin.id}@{pin.version}.")
         if module_registry.fingerprint(manifest) != pin.manifest_sha256:
             raise TemplatePackageError(f"Manifest modułu {pin.id}@{pin.version} uległ zmianie.")
+        # Ownership comes only from the trusted manifest; never accept a package-supplied
+        # inventory that differs from it or infer ownership from identifier names.
+        if pin.contributions is None or pin.contributions != manifest.blueprint_contributions():
+            raise TemplatePackageError(
+                f"Spis wkładów modułu {pin.id}@{pin.version} nie odpowiada zaufanemu "
+                "manifestowi. Pakiet musi zawierać kompletny, dokładny spis wkładów."
+            )
         try:
             module_registry.validate_configuration(manifest, pin.configuration)
             dependencies = module_registry.dependency_plan(pin.id, pin.version)
         except ModuleRegistryError as error:
             raise TemplatePackageError(str(error)) from error
+        plans[pin.id] = dependencies
         for dependency in dependencies:
             previous = expected.get(dependency.id)
             if previous is not None and previous != dependency.version:
@@ -173,7 +182,49 @@ def validate_template_package(
         raise TemplatePackageError(
             "Piny modułów nie zawierają dokładnego, kompletnego grafu zależności."
         )
+    _require_valid_disabled_modules(blueprint, plans)
     return blueprint
+
+
+def _require_valid_disabled_modules(
+    blueprint: Blueprint, plans: dict[str, list[ModuleManifest]]
+) -> None:
+    """Apply the activation invariants to modules that arrive already disabled."""
+    disabled = {pin.id for pin in blueprint.modules if not pin.enabled}
+    if not disabled:
+        return
+    for pin in blueprint.modules:
+        if not pin.enabled:
+            continue
+        for dependency in plans[pin.id]:
+            if dependency.id != pin.id and dependency.id in disabled:
+                raise TemplatePackageError(
+                    f"Aktywny moduł {pin.id} zależy od wyłączonego modułu {dependency.id}."
+                )
+
+    # Imported lazily: runtime builds on core, and this is the only package check that
+    # needs the effective Runtime view with disabled contributions hidden.
+    from runtime.modules import active_runtime_blueprint
+
+    try:
+        runtime_blueprint = active_runtime_blueprint(blueprint)
+    except (ValueError, TypeError) as error:
+        raise TemplatePackageError(
+            f"Aktywny Runtime Blueprint pakietu z wyłączonymi modułami jest nieprawidłowy: {error}"
+        ) from error
+    problems = errors(validate(runtime_blueprint))
+    if not is_publishable(problems):
+        issue = problems[0]
+        raise TemplatePackageError(
+            "Aktywny Runtime Blueprint pakietu nie przechodzi walidacji "
+            f"({issue.where}): {issue.message}"
+        )
+    if any(role.admin for role in blueprint.roles) and not any(
+        role.admin for role in runtime_blueprint.roles
+    ):
+        raise TemplatePackageError(
+            "Wyłączone moduły pozostawiłyby Runtime bez aktywnej roli administratora."
+        )
 
 
 def check_template_safety(blueprint: Blueprint | PortableTemplatePackage) -> None:

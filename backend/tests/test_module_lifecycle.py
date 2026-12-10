@@ -9,7 +9,12 @@ from fastapi.testclient import TestClient
 from core.blueprint import Blueprint
 from core.module_registry import ModuleManifest, ModuleRegistry
 from studio.app import create_app
-from studio.module_lifecycle import ModuleUpgradeError, prepare_module_upgrade
+from studio.module_lifecycle import (
+    ModuleActivationError,
+    ModuleUpgradeError,
+    prepare_module_activation,
+    prepare_module_upgrade,
+)
 from studio.projects import ProjectStore
 
 
@@ -630,3 +635,97 @@ def test_bundled_crm_upgrade_adds_optional_tags_additively(tmp_path):
     }
     assert updated.status_code == 200, updated.text
     assert updated.json()["blueprint"]["modules"][0]["version"] == "1.2.0"
+
+
+def _activation_blueprint(manifest: ModuleManifest, registry: ModuleRegistry, **pin) -> Blueprint:
+    exports = manifest.exports
+    return Blueprint.model_validate(
+        {
+            "format_version": 1,
+            "meta": {"name": "Projekt testowy", "description": ""},
+            "entities": [item.model_dump(mode="json") for item in exports.entities]
+            + [
+                {
+                    "name": "project_note",
+                    "label": "Notatka",
+                    "fields": [{"name": "title", "label": "Tytuł", "type": "text"}],
+                }
+            ],
+            "pages": [],
+            "roles": [{"name": "admin", "label": "Administrator", "admin": True}],
+            "workflows": [],
+            "modules": [
+                {
+                    "id": manifest.id,
+                    "version": manifest.version,
+                    "manifest_sha256": registry.fingerprint(manifest),
+                    "configuration": {},
+                    "contributions": manifest.blueprint_contributions().model_dump(mode="json"),
+                    **pin,
+                }
+            ],
+        }
+    )
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_module_activation_accepts_exact_pin_including_no_op(enabled):
+    manifest = _manifest("1.0.0", [{"name": "name", "label": "Nazwa", "type": "text"}])
+    registry = ModuleRegistry(manifests=[manifest], runtime_version="0.2.0")
+    blueprint = _activation_blueprint(manifest, registry, enabled=enabled)
+
+    candidate, activation = prepare_module_activation(blueprint, registry, manifest.id, enabled)
+
+    assert candidate is blueprint
+    assert activation["changed"] is False
+    assert activation["contributions"]["entities"] == ["contact"]
+
+
+@pytest.mark.parametrize("target_enabled", [True, False])
+@pytest.mark.parametrize(
+    "corruption",
+    [
+        {"contributions": {"entities": ["contact", "project_note"]}},
+        {"contributions": {"entities": []}},
+        {"contributions": None},
+        {"manifest_sha256": "0" * 64},
+    ],
+    ids=["foreign-resource", "omitted-resource", "missing-inventory", "manifest-sha"],
+)
+def test_module_activation_rejects_corrupted_pin_even_for_no_op(corruption, target_enabled):
+    manifest = _manifest("1.0.0", [{"name": "name", "label": "Nazwa", "type": "text"}])
+    registry = ModuleRegistry(manifests=[manifest], runtime_version="0.2.0")
+    # The pin already has the requested state, so the old code returned a "safe" no-op.
+    blueprint = _activation_blueprint(manifest, registry, enabled=target_enabled, **corruption)
+
+    with pytest.raises(ModuleActivationError):
+        prepare_module_activation(blueprint, registry, manifest.id, target_enabled)
+
+
+def test_module_activation_api_rejects_no_op_for_forged_inventory(tmp_path):
+    manifest = _manifest("1.0.0", [{"name": "name", "label": "Nazwa", "type": "text"}])
+    registry = ModuleRegistry(manifests=[manifest], runtime_version="0.2.0")
+    forged = _activation_blueprint(
+        manifest, registry, contributions={"entities": ["contact", "project_note"]}
+    )
+    store = ProjectStore(tmp_path / "projects.sqlite3")
+    project = store.create(forged.model_dump(mode="json"), "Uszkodzony pin")
+    project_id = project["project"]["id"]
+
+    with TestClient(create_app(project_store=store, module_registry=registry)) as client:
+        plan = client.get(
+            f"/api/projects/{project_id}/modules/{manifest.id}/activation-plan?enabled=true"
+        )
+        assert plan.status_code == 409
+        assert "Spis wkładów" in plan.json()["detail"]
+
+        applied = client.put(
+            f"/api/projects/{project_id}/modules/{manifest.id}/activation",
+            json={
+                "enabled": True,
+                "expected_revision": project["project"]["revision"],
+                "confirm_changes": True,
+            },
+        )
+        assert applied.status_code == 409
+        assert store.get(project_id)["project"]["revision"] == project["project"]["revision"]

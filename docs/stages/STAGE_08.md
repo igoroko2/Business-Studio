@@ -1,6 +1,6 @@
 # Etap 8 — Professional Builder & UI/UX
 
-**Status:** PR #28–#52 są scalone do `main`. PR #42 dodaje typowane daty ISO jako wyniki workflow/formularzy, #43 agregacje wykresów, #44 ochronę przed usuwaniem używanych schematów, #45 powiązania wyników workflow z tabelami i wykresami, #46–#48 usprawnienia publikowania, ostrzeżenia zakresu `own` i akcji formularzy, a #49–#52 historię workflow oraz sterowanie krokami. Etap 8 pozostaje otwarty do ręcznego odbioru UI, pełnego syntetycznego scenariusza CRM, testu publikacji/wdrożenia/rollbacku oraz testu na fizycznym Raspberry Pi. Nie deklarujemy ich jako wykonanych bez dowodu.
+**Status po PR #120–#121 (2026-12-10):** PR #120 dodał headless E2E mini-CRM, a #121 poprawił dostępność App Shell/Inspectora; wymagane CI przeszło. Etap 8 pozostaje otwarty: automatyczne E2E nie zastępuje ręcznego odbioru UI przez Igora, testów pełnego cyklu wydania/wdrożenia/rollbacku ani weryfikacji na fizycznym Raspberry Pi. Szczegóły wcześniejszych przyrostów są poniżej.
 
 ## 1. Cel i granice
 
@@ -370,3 +370,14 @@ Testy: nowe `frontend/apps/builder/src/Builder.test.tsx` (5 testów) i 6 testów
 Weryfikacja lokalna po scaleniu aktualnego `main` (z PR #120): `npm run typecheck` (pięć projektów, w tym `e2e`) — zaliczone; `npm test` — **357 passed** w 45 plikach; `npm run build` (Builder i Runtime UI) — zaliczone, z istniejącym ostrzeżeniem o bundlu ponad 500 kB; `npm run test:e2e` (headless Chromium, mini-CRM) — **1 passed**; `git diff --check` — czysto. Backend nie był zmieniany.
 
 Wymaga ręcznego odbioru (nie wykonano): przejście całego App Shell klawiaturą i czytnikiem ekranu (NVDA/VoiceOver), kontrast i wygląd nowych pierścieni focusu w motywie jasnym i ciemnym, obcięty wizualnie szczegół błędu zapisu na wąskich ekranach, przełącznik „Siatka włączona/wyłączona” (zmienia zarówno tekst, jak i `aria-pressed`; pozostawiono bez zmian, aby nie zmieniać widocznego tekstu UI).
+
+### 8.7 — drugi przyrost E2E: rola z Buildera przełączona w Live Preview
+
+- Porównanie kryteriów z sekcji 7 z testem `e2e/mini-crm.spec.ts` (PR #120): test pokrywał kryteria 1 i 3 oraz CRUD w Preview, ale nie konfigurował ról i nie przełączał roli w Preview (kryteria 5 i 6). Nowy test `e2e/preview-roles.spec.ts` dodaje dokładnie ten jeden przepływ; CRUD nie jest powielany.
+- Przepływ wyłącznie przez UI: projekt z encją Klient i formularzem + tabelą → narzędzie „Uprawnienia”: nowa rola „Przeglądający” (`rola_2`) tylko z prawem Odczyt do Klienta → autozapis i przeładowanie z kontrolą zapisanej roli i uprawnień → Live Preview: administrator tworzy syntetyczny rekord → „Testuj jako” `rola_2`: tabela pokazuje rekord, utworzenie zwraca **403** z komunikatem w formularzu, usunięcie zwraca **403** z komunikatem przy wierszu → po przeładowaniu w bazie Preview nadal jest dokładnie jeden rekord → zatrzymanie Preview.
+- Rola w Preview to istniejący przełącznik testowy (`X-Preview-Role`) izolowanej instancji. Test nie tworzy kont ani tokenów i nie dotyczy SEC-02.
+- Kroki Buildera wspólne z testem mini-CRM przeniesiono do `e2e/support.ts` (bez zmiany asercji). Tworzenie projektu obsługuje teraz także sytuację, gdy w katalogu danych przebiegu istnieje już projekt, więc kolejność testów nie ma znaczenia.
+- Kontrola mutacyjna (lokalnie, nieskomitowana): po nadaniu roli prawa Tworzenie test nie przechodzi (`Expected: 403, Received: 201`).
+- Weryfikacja lokalna: `npm run test:e2e` — **2 passed** (Chrome for Testing 158 przez `BS_E2E_CHROMIUM_EXECUTABLE`); osobno `preview-roles` na pustym katalogu danych — **1 passed**; po przebiegach brak procesu `preview_worker` i katalogu `bs-e2e-*`. `npm run typecheck` (pięć projektów), `npm test` — **357 passed** w 45 plikach, `npm run build` i `git diff --check` — zaliczone. Kod aplikacji i backend bez zmian.
+- Obserwacje do decyzji (bez zmian w tym PR): selektor „Testuj jako” pokazuje identyfikatory ról (`rola_2`), a nie nazwy wyświetlane; Runtime UI pokazuje formularz oraz przyciski Edytuj/Usuń także roli bez tych uprawnień — ochrona działa po stronie API, ale użytkownik dowiaduje się o braku prawa dopiero z błędu.
+- Nadal poza automatycznym pokryciem: workflow i jego wynik/historia błędu (kryterium 4), motyw i układ urządzeń (5), walidacja przed publikacją (7), wydanie, testowe wdrożenie, health check i rollback (8), ręczny odbiór przez Igora i test na Raspberry Pi.

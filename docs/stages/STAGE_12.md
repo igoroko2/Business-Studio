@@ -1,5 +1,9 @@
 # Etap 12 — Production Hardening, Security & Operations
 
+## Aktualizacja po PR #117, #119 i #122 (2026-12-10)
+
+Te trzy przyrosty są scalone do main. #117 ogranicza powierzchnię API wdrożonego Runtime/Preview, #119 poprawia egzekwowanie bramek przy ASGI root_path, a #122 dodaje test BackupManager szyfrowania/odtwarzania PostgreSQL 16 i sprzątanie błędów. To częściowy hardening, nie odbiór Etapu 12 ani pełny plan DR. PR #122 nie obejmuje BUSINESS_STUDIO_DATA_ROOT, kopii poza urządzeniem, odzyskania klucza age, prawdziwego Compose/ARM ani fizycznego Raspberry Pi.
+
 Ten plik zapisuje postęp prac częściowych. Nie oznacza odbioru Etapu 12 ani spełnienia kryteriów akceptacji z `MASTER_ROADMAP.md`. Pełny audyt bezpieczeństwa nie został zakończony.
 
 ## 12.x — oddzielenie API Buildera od aplikacji Runtime (częściowe)

@@ -58,13 +58,9 @@ w tle (etap 10). ENG-04 i PERF-03 należy zrealizować wspólnym projektem kolej
 w tle z trwałymi stanami rozwiązuje oba ustalenia. Dotyczy to też semantyki ENG-01
 (workflow uruchamiany po commicie, bez outboxa i ponawiania).
 
-## Status realizacji — aktualizacja 2026-12-09
+## Status realizacji — aktualizacja po PR #63 i #122 (2026-12-10)
 
-- Wymagania SEC-02 pozostają otwarte i są produkcyjnym blockerem; prace nad indywidualnymi
-  kontami, sesjami, rotacją/unieważnianiem tokenów i audytem osoby przypisano Etapowi 12.
-- ENG-04 ma lokalną implementację trwałej kolejki na gałęzi
-  `codex/stage-10-workflow-queue` (commity `76473fd`, `10bc2c9`), lecz gałąź nie ma PR ani CI.
-  Nie zamykać zgłoszenia przed PostgreSQL/GitHub CI i odbiorem retry, odzyskiwania oraz
-  efektów biznesowych.
-- Zmiany pozostają poza `main`, dopóki właściciel repozytorium ręcznie nie utworzy i nie
-  scali PR. SEC-02 nadal nie jest rozwiązany przez samą dokumentację.
+- SEC-02 pozostaje otwarty i blokuje produkcję. Indywidualne konta, unikalny user_id, własność own per user, sesje, wygasanie/rotacja/unieważnianie tokenów i audyt osoby są zarezerwowane dla Codex, najpóźniej przed wdrożeniem produkcyjnym.
+- PR #63 z trwałą kolejką workflow jest scalony do main; to nie zamyka ENG-04. Implementacja ma trwałe stany, dzierżawy, retry z backoff/jitter, przejęcie i klucze idempotencji dla zapisów Runtime.
+- Pozostaje weryfikacja awarii i odzyskiwania running job, skutków zewnętrznych gdy provider nie deduplikuje klucza, retry operatora/audytu oraz odbiór end-to-end na aktualnym main. Nie deklarować exactly-once.
+- Dokumentacja nie zastępuje implementacji ani testów. PR-y scala ręcznie właściciel repozytorium.
