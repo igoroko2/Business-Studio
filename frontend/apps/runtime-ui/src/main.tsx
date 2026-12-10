@@ -355,6 +355,7 @@ function RuntimeApp() {
                 onCreateReportSchedule: reportScheduleApi.create,
                 onListReportScheduleRuns: reportScheduleApi.runs,
                 onDisableReportSchedule: reportScheduleApi.disable,
+                onExportReportScheduleRun: downloadGroupedReport,
                 onSubmit: submit,
                 onUpdate: updateRecord,
                 onDelete: deleteRecord,

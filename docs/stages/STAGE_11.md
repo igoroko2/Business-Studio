@@ -260,3 +260,13 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Lokalna weryfikacja: Vitest **330 passed** (42 pliki), TypeScript wszystkich czterech projektów, produkcyjne buildy Buildera i Runtime UI oraz `git diff --check` zaliczone. Testy użyły dostępnych lokalnych zależności Vite/Vitest (`5.4.11`/`2.1.8`), innych niż wersje lockfile (`8.4.2`/`5.1.2`); CI na lockfile jest wymagane. Nie wykonano testu wizualnego w przeglądarce ani na fizycznym Raspberry Pi.
 - Ten przyrost nie dodaje dostarczania raportów e-mailem ani pobierania migawki jako PDF/XLSX. Wysyłka e-mail nadal wymaga rzeczywistego mechanizmu wysyłania, a nie obecnego konektora testowego.
 - [PR #103](https://github.com/igoroko2/Business-Studio/pull/103) dodaje ten przyrost i bazuje na #102. Do `main` nie scalono zmian #101–#103; użytkownik scala je ręcznie po kolei.
+
+## 11.6g — podgląd migawki harmonogramu i eksport CSV
+
+- Historia zakończonych wykonań pokazuje zapisaną migawkę jako tabelę z etykietami wymiaru, serii i agregatu, wartościami grup oraz opcjonalnym wierszem „Ogółem”. Nie wykonuje ponownie raportu i nie pobiera aktualnych rekordów klienta.
+- Backend zapisuje etykiety definicji w każdej migawce podczas jej tworzenia. Starsze migawki bez etykiet pozostają czytelne z ogólnymi nazwami kolumn.
+- Runtime sprawdza strukturę migawki przed jej wyświetleniem i eksportem, respektuje limit 100 grup oraz jawnie sygnalizuje migawkę uszkodzoną lub ograniczoną do pierwszych 100 grup.
+- Eksport korzysta z istniejącego generatora CSV: zachowuje precyzję dziesiętną, poprawne cytowanie i ochronę tekstu przed formułami arkusza. Dane są dokładnie tymi, które zapisano w danym wykonaniu.
+- Zmiana dotyczy widoku Runtime; nie dodaje dostarczania e-mail ani nie tworzy sztucznego mechanizmu wysyłki. PDF/XLSX i rzeczywiste, bezpieczne dostarczanie zaplanowanych raportów pozostają otwarte.
+- Weryfikacja lokalna: `backend/tests/test_runtime.py` **85 passed**; pełny Vitest **334 passed** w 43 plikach; TypeScript wszystkich czterech projektów zaliczony. Produkcyjne buildy Buildera i Runtime UI, Ruff i `git diff --check` zaliczone. Lokalne Vite/Vitest (`5.4.11`/`2.1.8`) różnią się od wersji w lockfile (`8.4.2`/`5.1.2`); CI sprawdzi wersje lockfile i PostgreSQL. Nie wykonano odbioru w przeglądarce ani na fizycznym Raspberry Pi.
+- Zmiana jest układana na PR #103, który pozostaje otwarty i ma zielone **5/5** kontroli GitHub. Etap 11 pozostaje w toku; użytkownik scala stos ręcznie po kolei.

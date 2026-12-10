@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { normalizeReportScheduleSnapshot } from "@business-studio/renderer";
 
 import { buildGroupedReportCsv, buildGroupedReportPrintHtml, groupedReportFilename } from "./report-export";
 
@@ -95,5 +96,23 @@ describe("grouped report CSV export", () => {
     expect(html).toContain("&lt;svg onload=alert(1)&gt;");
     expect(html).toContain("Drukuj / Zapisz jako PDF");
     expect(html).not.toContain("<script>");
+  });
+
+  it("exports a validated scheduled snapshot with spreadsheet-safe labels", () => {
+    const snapshot = normalizeReportScheduleSnapshot({
+      title: "Historia",
+      group_label: "Klient",
+      aggregate_label: "Suma",
+      groups: [
+        { key: "=HYPERLINK(\"https://example.invalid\")", value: "12345678901234567890.1234" },
+      ],
+      total: "12345678901234567890.1234",
+    });
+
+    expect(snapshot).not.toBeNull();
+    expect(buildGroupedReportCsv(snapshot!)).toContain(
+      `"Klient","Suma"\r\n"'=HYPERLINK(""https://example.invalid"")","12345678901234567890.1234"`,
+    );
+    expect(buildGroupedReportCsv(snapshot!)).toContain('"Ogółem","12345678901234567890.1234"');
   });
 });

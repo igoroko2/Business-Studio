@@ -3211,6 +3211,9 @@ def test_daily_report_schedule_stores_permission_scoped_snapshot(blueprint, engi
     assert history[0]["status"] == "completed"
     assert history[0]["result"]["groups"] == [{"key": "Mój klient", "value": 1}]
     assert history[0]["result"]["total"] == 1
+    assert history[0]["result"]["group_label"] == "Nazwa"
+    assert history[0]["result"]["series_label"] is None
+    assert history[0]["result"]["aggregate_label"] == "Liczba rekordów"
 
 
 def test_daily_report_schedule_requires_read_access_and_stable_owner_identity(
