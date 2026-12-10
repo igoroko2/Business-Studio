@@ -1,0 +1,385 @@
+"""Szyfrowana kopia katalogu ``BUSINESS_STUDIO_DATA_ROOT``.
+
+Katalog danych Studio zawiera stan sterujący, którego nie obejmuje kopia PostgreSQL:
+rejestr wydań i audyt (``deployment-registry.sqlite3``), projekty, połączenia
+integracji, stan licencji, snapshoty sekretów Runtime i sekrety webhooków.
+
+Zasady:
+
+- archiwum tar.gz powstaje w pamięci i trafia od razu na wejście ``age``; jawna kopia
+  sekretów nigdy nie jest zapisywana na dysk;
+- pliki SQLite są kopiowane przez API kopii SQLite (spójny stan także w trybie WAL),
+  pliki ``-wal``/``-shm``/``-journal`` są pomijane;
+- domyślnie pomijane są ``apps/*/backups/`` (osobno szyfrowane kopie PostgreSQL);
+- wewnątrz archiwum leży ``MANIFEST.json`` z SHA-256 każdego pliku, a obok archiwum
+  jawny manifest zawiera tylko SHA-256 i rozmiar całego zaszyfrowanego pliku;
+- odtworzenie zapisuje wyłącznie do nowego lub pustego katalogu, odrzuca ścieżki
+  absolutne, ``..``, dowiązania i pliki specjalne oraz sprawdza każdą sumę.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import os
+import shutil
+import sqlite3
+import subprocess
+import tarfile
+from collections.abc import Iterator
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path, PurePosixPath
+from typing import IO, Any
+
+FORMAT = "business-studio-data-root-backup"
+FORMAT_VERSION = 1
+MANIFEST_MEMBER = "MANIFEST.json"
+SQLITE_SUFFIXES = (".sqlite3", ".sqlite", ".db")
+SKIPPED_SUFFIXES = ("-wal", "-shm", "-journal")
+COMMAND_TIMEOUT = 600
+
+
+class BackupError(Exception):
+    """Błąd, który można pokazać operatorowi (nie zawiera sekretów)."""
+
+
+@dataclass(frozen=True)
+class Member:
+    path: str
+    mode: int
+    sha256: str
+    size: int
+    sqlite: bool
+
+
+def default_data_root() -> Path:
+    configured = os.environ.get("BUSINESS_STUDIO_DATA_ROOT")
+    return Path(configured) if configured else Path.home() / ".business-studio"
+
+
+def _is_sqlite(path: Path) -> bool:
+    if path.suffix not in SQLITE_SUFFIXES:
+        return False
+    with path.open("rb") as stream:
+        return stream.read(16) == b"SQLite format 3\x00"
+
+
+def _sqlite_snapshot(path: Path) -> bytes:
+    source = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=30)
+    target = sqlite3.connect(":memory:")
+    try:
+        source.backup(target)
+        data = target.serialize()
+    finally:
+        source.close()
+        target.close()
+    snapshot = bytearray(data)
+    # Bajty 18-19 nagłówka oznaczają tryb WAL; kopia jest samodzielnym plikiem bez
+    # pliku -wal, więc zapisujemy ją w trybie rollback journal (Studio przy otwarciu
+    # i tak włącza WAL).
+    if snapshot[18:20] == b"\x02\x02":
+        snapshot[18:20] = b"\x01\x01"
+    return bytes(snapshot)
+
+
+def iter_files(root: Path, *, include_db_backups: bool = False) -> Iterator[tuple[str, Path]]:
+    """Zwraca (ścieżka względna POSIX, ścieżka) plików do kopii, w stałej kolejności."""
+    skipped_links: list[str] = []
+    for directory, dirnames, filenames in os.walk(root, followlinks=False):
+        current = Path(directory)
+        relative_dir = current.relative_to(root)
+        kept = []
+        for name in sorted(dirnames):
+            candidate = current / name
+            relative = (relative_dir / name).as_posix()
+            if candidate.is_symlink():
+                skipped_links.append(relative)
+                continue
+            parts = PurePosixPath(relative).parts
+            if (
+                not include_db_backups
+                and len(parts) == 3
+                and parts[0] == "apps"
+                and parts[2] == "backups"
+            ):
+                continue
+            kept.append(name)
+        dirnames[:] = kept
+        for name in sorted(filenames):
+            path = current / name
+            relative = (relative_dir / name).as_posix()
+            if path.is_symlink():
+                skipped_links.append(relative)
+                continue
+            if not path.is_file() or name.endswith(SKIPPED_SUFFIXES):
+                continue
+            if name.startswith(".") and name.endswith(".partial"):
+                continue
+            yield relative, path
+    if skipped_links:
+        raise BackupError(
+            "Katalog danych zawiera dowiązania symboliczne, których kopia nie obejmuje: "
+            + ", ".join(skipped_links[:5])
+        )
+
+
+def _add_bytes(archive: tarfile.TarFile, name: str, data: bytes, mode: int) -> None:
+    info = tarfile.TarInfo(name)
+    info.size = len(data)
+    info.mode = mode
+    info.mtime = 0
+    info.uid = info.gid = 0
+    info.uname = info.gname = ""
+    archive.addfile(info, io.BytesIO(data))
+
+
+def write_archive(
+    root: Path, stream: IO[bytes], *, include_db_backups: bool = False
+) -> list[Member]:
+    """Zapisuje tar.gz katalogu danych do ``stream`` i zwraca listę plików."""
+    root = root.resolve()
+    if not root.is_dir():
+        raise BackupError(f"Nie znaleziono katalogu danych: {root}")
+    members: list[Member] = []
+    with tarfile.open(fileobj=stream, mode="w|gz") as archive:
+        for relative, path in iter_files(root, include_db_backups=include_db_backups):
+            if relative == MANIFEST_MEMBER:
+                raise BackupError(f"Nazwa {MANIFEST_MEMBER} w katalogu danych jest zarezerwowana.")
+            sqlite = _is_sqlite(path)
+            data = _sqlite_snapshot(path) if sqlite else path.read_bytes()
+            mode = path.stat().st_mode & 0o777
+            _add_bytes(archive, relative, data, mode)
+            members.append(
+                Member(relative, mode, hashlib.sha256(data).hexdigest(), len(data), sqlite)
+            )
+        manifest = {
+            "format": FORMAT,
+            "format_version": FORMAT_VERSION,
+            "created_at": datetime.now(UTC).isoformat(),
+            "files": [member.__dict__ for member in members],
+        }
+        encoded = json.dumps(manifest, indent=2, sort_keys=True).encode("utf-8")
+        _add_bytes(archive, MANIFEST_MEMBER, encoded, 0o600)
+    return members
+
+
+def _safe_name(name: str) -> PurePosixPath:
+    path = PurePosixPath(name)
+    if path.is_absolute() or not path.parts or any(part in {"", ".", ".."} for part in path.parts):
+        raise BackupError(f"Niebezpieczna ścieżka w archiwum: {name!r}")
+    return path
+
+
+def read_archive(stream: IO[bytes]) -> tuple[dict[str, Any], dict[str, tuple[bytes, int]]]:
+    """Czyta archiwum, sprawdza manifest i sumy; zwraca (manifest, pliki)."""
+    files: dict[str, tuple[bytes, int]] = {}
+    manifest: dict[str, Any] | None = None
+    try:
+        with tarfile.open(fileobj=stream, mode="r|gz") as archive:
+            for info in archive:
+                name = _safe_name(info.name).as_posix()
+                if not info.isfile():
+                    raise BackupError(f"Archiwum zawiera element inny niż plik: {name!r}")
+                if name in files or (name == MANIFEST_MEMBER and manifest is not None):
+                    raise BackupError(f"Powtórzony plik w archiwum: {name!r}")
+                extracted = archive.extractfile(info)
+                if extracted is None:
+                    raise BackupError(f"Nie można odczytać pliku {name!r}.")
+                data = extracted.read()
+                if name == MANIFEST_MEMBER:
+                    manifest = json.loads(data.decode("utf-8"))
+                else:
+                    files[name] = (data, info.mode & 0o777)
+    except (tarfile.TarError, OSError, EOFError, json.JSONDecodeError) as error:
+        raise BackupError(f"Archiwum jest uszkodzone: {type(error).__name__}") from error
+    if manifest is None or manifest.get("format") != FORMAT:
+        raise BackupError("Archiwum nie zawiera manifestu kopii katalogu danych.")
+    if manifest.get("format_version") != FORMAT_VERSION:
+        raise BackupError("Nieobsługiwana wersja formatu kopii.")
+    expected = {item["path"]: item for item in manifest.get("files", [])}
+    if set(expected) != set(files):
+        raise BackupError("Lista plików w archiwum nie zgadza się z manifestem.")
+    for name, (data, _mode) in files.items():
+        item = expected[name]
+        if hashlib.sha256(data).hexdigest() != item["sha256"] or len(data) != item["size"]:
+            raise BackupError(f"Suma kontrolna pliku {name!r} nie zgadza się z manifestem.")
+        if item.get("sqlite"):
+            _check_sqlite(name, data)
+    return manifest, files
+
+
+def _check_sqlite(name: str, data: bytes) -> None:
+    connection = sqlite3.connect(":memory:")
+    try:
+        connection.deserialize(data)
+        result = connection.execute("PRAGMA integrity_check").fetchone()[0]
+    except sqlite3.DatabaseError as error:
+        raise BackupError(f"Baza SQLite {name!r} jest uszkodzona.") from error
+    finally:
+        connection.close()
+    if result != "ok":
+        raise BackupError(f"Baza SQLite {name!r} nie przeszła integrity_check.")
+
+
+def extract(files: dict[str, tuple[bytes, int]], target: Path) -> None:
+    """Zapisuje sprawdzone pliki do nowego lub pustego katalogu ``target``."""
+    if target.exists() and (not target.is_dir() or any(target.iterdir())):
+        raise BackupError("Katalog docelowy musi nie istnieć albo być pusty.")
+    target.mkdir(parents=True, exist_ok=True)
+    if os.name != "nt":
+        target.chmod(0o700)
+    root = target.resolve()
+    for name, (data, mode) in sorted(files.items()):
+        destination = root.joinpath(*_safe_name(name).parts)
+        if root not in destination.resolve().parents:
+            raise BackupError(f"Niebezpieczna ścieżka w archiwum: {name!r}")
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if os.name != "nt":
+            destination.parent.chmod(0o700)
+        descriptor = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(data)
+        if os.name != "nt":
+            destination.chmod(mode)
+
+
+# --------------------------------------------------------------------------- age
+
+
+def require_age() -> None:
+    if shutil.which("age") is None:
+        raise BackupError("Brakuje polecenia age (https://age-encryption.org).")
+
+
+def create_backup(
+    root: Path, output_dir: Path, recipient: str, *, include_db_backups: bool = False
+) -> dict[str, Any]:
+    """Tworzy ``data-root-<czas>.tar.gz.age`` i jawny manifest obok niego."""
+    require_age()
+    if not recipient.startswith("age1"):
+        raise BackupError("Odbiorca musi być kluczem publicznym age (age1...).")
+    output_dir.mkdir(parents=True, exist_ok=True)
+    if os.name != "nt":
+        output_dir.chmod(0o700)
+    root_resolved = root.resolve()
+    output_resolved = output_dir.resolve()
+    if output_resolved == root_resolved or root_resolved in output_resolved.parents:
+        raise BackupError("Katalog kopii nie może leżeć w katalogu danych.")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    name = f"data-root-{stamp}.tar.gz.age"
+    final = output_dir / name
+    partial = output_dir / f".{name}.partial"
+    manifest_path = output_dir / f"data-root-{stamp}.manifest.json"
+    if final.exists() or manifest_path.exists():
+        raise BackupError(f"Kopia {name} już istnieje.")
+    try:
+        descriptor = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, "wb") as encrypted:
+            process = subprocess.Popen(
+                ["age", "-r", recipient],
+                stdin=subprocess.PIPE,
+                stdout=encrypted,
+                stderr=subprocess.PIPE,
+            )
+            assert process.stdin is not None
+            try:
+                members = write_archive(root, process.stdin, include_db_backups=include_db_backups)
+            except BaseException:
+                process.kill()
+                process.wait()
+                raise
+            finally:
+                if not process.stdin.closed:
+                    try:
+                        process.stdin.close()
+                    except BrokenPipeError:
+                        pass
+            assert process.stderr is not None
+            error = process.stderr.read()
+            if process.wait(timeout=COMMAND_TIMEOUT) != 0:
+                raise BackupError(
+                    "Szyfrowanie age nie powiodło się: " + error.decode(errors="replace")[:300]
+                )
+        digest = hashlib.sha256(partial.read_bytes()).hexdigest()
+        summary = {
+            "format": FORMAT,
+            "format_version": FORMAT_VERSION,
+            "file": name,
+            "sha256": digest,
+            "size": partial.stat().st_size,
+            "files": len(members),
+            "created_at": datetime.now(UTC).isoformat(),
+            "include_db_backups": include_db_backups,
+        }
+        descriptor = os.open(manifest_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            json.dump(summary, stream, indent=2)
+        os.link(partial, final)
+    except BaseException:
+        if not final.exists():
+            manifest_path.unlink(missing_ok=True)
+        raise
+    finally:
+        partial.unlink(missing_ok=True)
+    return summary
+
+
+def _decrypt(archive_path: Path, identity: Path) -> bytes:
+    require_age()
+    if not identity.is_file():
+        raise BackupError("Nie znaleziono prywatnego klucza age.")
+    if os.name != "nt" and identity.stat().st_mode & 0o077:
+        raise BackupError("Plik klucza age musi mieć uprawnienia 0600.")
+    result = subprocess.run(
+        ["age", "-d", "-i", str(identity), str(archive_path)],
+        capture_output=True,
+        timeout=COMMAND_TIMEOUT,
+    )
+    if result.returncode != 0:
+        raise BackupError(
+            "Odszyfrowanie age nie powiodło się: " + result.stderr.decode(errors="replace")[:300]
+        )
+    return result.stdout
+
+
+def _check_outer(archive_path: Path) -> dict[str, Any] | None:
+    if not archive_path.is_file():
+        raise BackupError(f"Nie znaleziono kopii: {archive_path}")
+    suffix = ".tar.gz.age"
+    if not archive_path.name.endswith(suffix):
+        return None
+    manifest_path = archive_path.with_name(archive_path.name[: -len(suffix)] + ".manifest.json")
+    if not manifest_path.is_file():
+        return None
+    summary = json.loads(manifest_path.read_text(encoding="utf-8"))
+    digest = hashlib.sha256(archive_path.read_bytes()).hexdigest()
+    if digest != summary.get("sha256"):
+        raise BackupError("SHA-256 zaszyfrowanej kopii nie zgadza się z manifestem.")
+    return summary
+
+
+def _open_backup(
+    archive_path: Path, identity: Path
+) -> tuple[dict[str, Any], dict[str, tuple[bytes, int]]]:
+    outer = _check_outer(archive_path)
+    manifest, files = read_archive(io.BytesIO(_decrypt(archive_path, identity)))
+    summary = {
+        "file": archive_path.name,
+        "outer_manifest_checked": outer is not None,
+        "files": len(files),
+        "sqlite": sum(1 for item in manifest["files"] if item.get("sqlite")),
+        "created_at": manifest["created_at"],
+    }
+    return summary, files
+
+
+def verify_backup(archive_path: Path, identity: Path) -> dict[str, Any]:
+    return _open_backup(archive_path, identity)[0]
+
+
+def restore_backup(archive_path: Path, identity: Path, target: Path) -> dict[str, Any]:
+    summary, files = _open_backup(archive_path, identity)
+    extract(files, target)
+    return {**summary, "target": str(target)}
