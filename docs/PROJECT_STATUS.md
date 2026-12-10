@@ -1,13 +1,13 @@
 # Status Business Studio
 
-## Stan bieżący — po PR #148 (2026-12-10)
+## Stan bieżący — po PR #149 (2026-12-10)
 
-- Bieżący `main`: `60ed755f5a952b534b1ad4cc99389d66b7560d11`. PR #117–#147 (31 PR-ów) są scalone; dla każdego tej serii zakończyły się sukcesem standardowe CI oraz integracja PostgreSQL. PR #148 również jest scalony, a jego CI i PostgreSQL CI przeszły.
+- Bieżący `main`: `55dbf44` (PR #149). PR #117–#147 (31 PR-ów) są scalone; dla każdego tej serii zakończyły się sukcesem standardowe CI oraz integracja PostgreSQL. PR #148 i #149 również są scalone; CI oraz PostgreSQL CI PR #148 przeszły.
 - Jakość serii Claude: małe przyrosty z testami i zielonym CI to dobry sygnał; nie jest to równoważne niezależnemu przeglądowi każdego wiersza kodu ani pełnemu odbiorowi produktu. W PR #139 wystąpił problem instalacji `age` na obrazie Ubuntu; został poprawiony przez przypięcie wydania w #144. Szczegóły i wnioski dla kolejnych zadań są w `docs/audit/CLAUDE_PR_SERIES_REVIEW.md`.
 - Etap 8 pozostaje otwarty do pełnego odbioru użytkowego i sprawdzenia wdrożenia na urządzeniu docelowym. PR #142–#145 połączyły UI wdrożeń, API, health check, rollback i E2E symulacji; automatyczne E2E nie zastępuje odbioru UI ani testu na fizycznym Raspberry Pi.
 - Etapy 9–11 mają istotne funkcje w `main`, ale wymagają własnych kryteriów odbioru; nie oznaczać ich jako ukończonych bez weryfikacji.
 - Etap 12 trwa: #138 zabezpiecza walidację regex, #139 audytuje Deployment API, #141 dodaje szyfrowaną kopię data root, #144 przypina instalację `age`, #146 utwardza Compose i testuje wdrożenie Dockera, a #148 dodaje backendowy fundament kont i sesji. Audyt bezpieczeństwa i DR nadal jest otwarty.
-- SEC-02 jest częściowo zaimplementowane w `main` przez PR #148 i nadal blokuje produkcję. Brak Runtime UI kont, migracji właścicieli starych rekordów i pełnego odbioru tokenów/sesji. Szczegóły: `docs/audit/CODEX_HANDOFF.md`, `docs/audit/SEC-02_RUNTIME_AUTH.md`.
+- SEC-02: fundament backendowy z PR #148 jest w `main`. Gałąź robocza `codex/stage-12-runtime-auth-ui` dodaje logowanie, zaproszenia, obsługę hasła, sesje oraz administrację kontami/tokenami; lokalnie przeszły Vitest **399/399**, testy auth **8/8**, Ruff, TypeScript i build Runtime UI. Pełny backend: **611 passed, 23 skipped, 8 failed, 10 errors**; niepowiązane błędy testów uprawnień/procesów wynikają z Windowsowego sandboxa (`icacls`/subprocess) i wymagają rozstrzygnięcia przez CI. CI PR nie zostało jeszcze uruchomione. Nadal blokują produkcję decyzja/migracja właścicieli historycznych rekordów, integracje ze starymi tokenami oraz test rollout/odzyskiwania na izolowanej instalacji.
 - ENG-04 ma trwałą kolejkę w `main`, ale niezawodność skutków zewnętrznych i pełny odbiór nadal wymagają sprawdzenia.
 - Szczegółowy kontekst dla kontynuacji i promptów Claude: `docs/CLAUDE_HANDOFF.md`. Pomysł ankiety klienta: `docs/PRODUCT_INTAKE_PROPOSAL.md`.
 
@@ -238,7 +238,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Najpierw aktualizować kontekst na podstawie świeżego main, a następnie realizować małe, niezależne PR-y według docs/CLAUDE_HANDOFF.md. Otwarta gałąź codex/stage-9-template-pin-integrity wymaga przeglądu commitów i przeniesienia tylko nadal potrzebnych zmian. Etap 8 wymaga automatycznego pokrycia brakujących kryteriów oraz ręcznego odbioru przez Igora. SEC-02, pełny disaster recovery i testy na fizycznym Raspberry Pi pozostają niewykonane. Żadnego merge ani wdrożenia produkcyjnego automatycznie.
+Domknąć weryfikację i otworzyć PR dla gałęzi `codex/stage-12-runtime-auth-ui`. Po przygotowaniu tego PR utworzyć osobny PR dla Etapu 8.7: przygotowanie katalogu danych Studio i smoke test `/api/projects` w świeżym kontenerze. Nie przypisywać starych rekordów do użytkowników automatycznie. Pełny disaster recovery, formalny odbiór Etapu 8 oraz test na fizycznym Raspberry Pi pozostają otwarte. Nie wykonywać merge ani wdrożenia produkcyjnego automatycznie.
 ## Postęp 9.1 — deklaratywny Module Registry (2026-12-09)
 
 - Dodano manifest `manifest_version: 1` z namespaced ID, SemVer, zgodnością Runtime, dokładnymi zależnościami, polami konfiguracji bez sekretów, zasobami API opartymi na encjach oraz wkładami do Blueprintu.

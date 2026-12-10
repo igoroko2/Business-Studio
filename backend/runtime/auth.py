@@ -44,6 +44,7 @@ SESSION_LIFETIME = timedelta(hours=12)
 SESSION_IDLE_LIMIT = timedelta(minutes=30)
 INVITE_LIFETIME = timedelta(hours=48)
 RESET_LIFETIME = timedelta(hours=1)
+LEGACY_TOKEN_MIGRATION_LIFETIME = timedelta(days=90)
 LOGIN_WINDOW = timedelta(minutes=15)
 LOGIN_FAILURE_LIMIT = 8
 LOGIN_ADDRESS_FAILURE_LIMIT = 40
@@ -321,6 +322,17 @@ class RuntimeAuthManager:
                     )
                     .on_conflict_do_nothing(index_elements=[LEGACY_TOKENS.c.token_sha256])
                 )
+            # Existing role tokens predate user accounts. Give every active, unexpired
+            # legacy credential one fixed transition window; the WHERE clause ensures a
+            # Runtime restart never extends that deadline.
+            connection.execute(
+                update(LEGACY_TOKENS)
+                .where(
+                    LEGACY_TOKENS.c.expires_at.is_(None),
+                    LEGACY_TOKENS.c.revoked_at.is_(None),
+                )
+                .values(expires_at=_now() + LEGACY_TOKEN_MIGRATION_LIFETIME)
+            )
 
     def principal_from_request(self, request: Request) -> RuntimePrincipal:
         cookie_token = request.cookies.get(SESSION_COOKIE)
