@@ -51,7 +51,7 @@ test("Builder button runs its manual workflow in Live Preview and persists the r
     await inspector.getByLabel("Napis").fill(BUTTON_LABEL);
     await inspector.getByRole("tab", { name: "Akcje" }).click();
     await inspector.getByLabel("Akcja po kliknięciu").selectOption("run_workflow");
-    await inspector.getByLabel("Workflow ręczny").selectOption({ label: WORKFLOW_NAME });
+    await inspector.getByLabel("Workflow ręczny", { exact: true }).selectOption({ label: WORKFLOW_NAME });
     await expectSaved(page);
   });
 
