@@ -140,7 +140,7 @@
           "type": "enum",
           "label": "Rodzaj",
           "default": "bar",
-          "options": ["bar", "line", "pie"]
+          "options": ["bar", "line", "area", "pie", "donut"]
         },
         "aggregate": {
           "type": "enum",
