@@ -614,6 +614,8 @@ function PropEditor({
               value: option,
               label: name === "number_format"
                 ? ({ number: "Liczba", currency: "Waluta" }[option] ?? option)
+                : name === "kind" && node.type === "chart"
+                  ? ({ bar: "Słupkowy", line: "Liniowy", area: "Obszarowy", pie: "Kołowy", donut: "Pierścieniowy" }[option] ?? option)
                 : name === "number_locale"
                   ? ({ "pl-PL": "Polski (Polska)", "en-GB": "English (UK)", "en-US": "English (US)" }[option] ?? option)
                   : name === "currency_code"

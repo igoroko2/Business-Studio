@@ -100,6 +100,7 @@ describe("wbudowany katalog", () => {
     expect(registry.get("table")?.props["filter_field"]?.group).toBe("Dane");
     expect(registry.get("table")?.props["filter_required"]?.type).toBe("boolean");
     expect(registry.get("chart")?.props["value_field"]?.field_types).toEqual(["integer", "decimal"]);
+    expect(registry.get("chart")?.props["kind"]?.options).toEqual(["bar", "line", "area", "pie", "donut"]);
     expect(registry.get("chart")?.props["aggregate"]?.options).toEqual(["count", "sum", "avg", "min", "max"]);
     expect(registry.get("chart")?.props["analytics_filters"]?.type).toBe("analytics_filters");
     expect(registry.get("chart")?.props["number_format"]?.options).toEqual(["number", "currency"]);

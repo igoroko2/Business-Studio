@@ -1666,7 +1666,7 @@ function StatView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
   );
 }
 
-type ChartKind = "bar" | "line" | "pie";
+type ChartKind = "bar" | "line" | "area" | "pie" | "donut";
 type ChartGroup = { key: string; value: number; displayValue?: number | string };
 
 const PIE_CHART_COLORS = [
@@ -1723,7 +1723,7 @@ function BarChart({ groups, formatOptions }: { groups: ChartGroup[]; formatOptio
   );
 }
 
-function LineChart({ groups, formatOptions }: { groups: ChartGroup[]; formatOptions: MetricFormatOptions }): ReactNode {
+function LineChart({ groups, formatOptions, area = false }: { groups: ChartGroup[]; formatOptions: MetricFormatOptions; area?: boolean }): ReactNode {
   const width = 640;
   const height = 260;
   const left = 54;
@@ -1733,15 +1733,19 @@ function LineChart({ groups, formatOptions }: { groups: ChartGroup[]; formatOpti
   const minimum = Math.min(0, ...groups.map((group) => group.value));
   const maximum = Math.max(0, ...groups.map((group) => group.value));
   const range = maximum - minimum || 1;
+  const zeroY = top + (maximum / range) * (bottom - top);
   const points = groups.map((group, index) => ({
     ...group,
     x: groups.length === 1 ? (left + right) / 2 : left + (index / (groups.length - 1)) * (right - left),
     y: top + ((maximum - group.value) / range) * (bottom - top),
   }));
   const labelStep = Math.max(1, Math.ceil(groups.length / 6));
+  const areaPath = points.length > 0
+    ? `M ${points[0]!.x} ${zeroY} L ${points.map((point) => `${point.x} ${point.y}`).join(" L ")} L ${points[points.length - 1]!.x} ${zeroY} Z`
+    : "";
 
   return (
-    <svg className="bs-chart-svg bs-chart-line-svg" viewBox={`0 0 ${width} ${height}`} role="presentation" aria-hidden="true">
+    <svg className={`bs-chart-svg bs-chart-line-svg${area ? " bs-chart-area-svg" : ""}`} viewBox={`0 0 ${width} ${height}`} role="presentation" aria-hidden="true">
       {[0, 1, 2, 3, 4].map((tick) => {
         const y = top + (tick / 4) * (bottom - top);
         const value = maximum - (tick / 4) * range;
@@ -1752,6 +1756,7 @@ function LineChart({ groups, formatOptions }: { groups: ChartGroup[]; formatOpti
           </g>
         );
       })}
+      {area && <path className="bs-chart-area-fill" d={areaPath} />}
       <polyline className="bs-chart-line" points={points.map((point) => `${point.x},${point.y}`).join(" ")} />
       {points.map((point) => (
         <circle key={point.key} className="bs-chart-point" cx={point.x} cy={point.y} r="4">
@@ -1784,23 +1789,43 @@ function pieSlicePath(start: number, end: number): string {
   return `M 120 120 L ${startPoint.x} ${startPoint.y} A 96 96 0 ${largeArc} 1 ${endPoint.x} ${endPoint.y} Z`;
 }
 
-function PieChart({ groups, formatOptions }: { groups: ChartGroup[]; formatOptions: MetricFormatOptions }): ReactNode {
+function donutSlicePath(start: number, end: number): string {
+  const outerStart = polarPoint(start, 96);
+  const innerStart = polarPoint(start, 52);
+  if (end - start >= Math.PI * 2 - 0.000001) {
+    const outerMiddle = polarPoint(start + Math.PI, 96);
+    const innerMiddle = polarPoint(start + Math.PI, 52);
+    return `M ${outerStart.x} ${outerStart.y} A 96 96 0 1 1 ${outerMiddle.x} ${outerMiddle.y} A 96 96 0 1 1 ${outerStart.x} ${outerStart.y} L ${innerStart.x} ${innerStart.y} A 52 52 0 1 0 ${innerMiddle.x} ${innerMiddle.y} A 52 52 0 1 0 ${innerStart.x} ${innerStart.y} Z`;
+  }
+  const outerEnd = polarPoint(end, 96);
+  const innerEnd = polarPoint(end, 52);
+  const largeArc = end - start > Math.PI ? 1 : 0;
+  return `M ${outerStart.x} ${outerStart.y} A 96 96 0 ${largeArc} 1 ${outerEnd.x} ${outerEnd.y} L ${innerEnd.x} ${innerEnd.y} A 52 52 0 ${largeArc} 0 ${innerStart.x} ${innerStart.y} Z`;
+}
+
+function PieChart({ groups, formatOptions, donut = false }: { groups: ChartGroup[]; formatOptions: MetricFormatOptions; donut?: boolean }): ReactNode {
   const slices = groups.filter((group) => group.value > 0);
   const total = slices.reduce((sum, group) => sum + group.value, 0);
   let angle = -Math.PI / 2;
 
   return (
     <div className="bs-chart-pie-layout">
-      <svg className="bs-chart-svg bs-chart-pie-svg" viewBox="0 0 240 240" role="presentation" aria-hidden="true">
+      <svg className={`bs-chart-svg bs-chart-pie-svg${donut ? " bs-chart-donut-svg" : ""}`} viewBox="0 0 240 240" role="presentation" aria-hidden="true">
         {slices.map((group, index) => {
           const start = angle;
           angle += (group.value / total) * Math.PI * 2;
           return (
-            <path key={group.key} className="bs-chart-pie-slice" d={pieSlicePath(start, angle)} fill={chartColor(index)}>
+            <path key={group.key} className="bs-chart-pie-slice" d={donut ? donutSlicePath(start, angle) : pieSlicePath(start, angle)} fill={chartColor(index)} fillRule="evenodd">
               <title>{`${group.key}: ${formatChartValue(group.displayValue ?? group.value, formatOptions)}`}</title>
             </path>
           );
         })}
+        {donut && (
+          <>
+            <text className="bs-chart-donut-total" x="120" y="116" textAnchor="middle">{formatChartValue(total, formatOptions)}</text>
+            <text className="bs-chart-donut-caption" x="120" y="136" textAnchor="middle">Razem</text>
+          </>
+        )}
       </svg>
       <ul className="bs-chart-legend">
         {groups.map((group) => {
@@ -1865,15 +1890,16 @@ function ChartView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   const serverBacked = ctx.mode === "runtime" && !workflowOutputSource &&
     Boolean(entity && groupBy && ctx.data.queryAggregate);
   const configuredKind = prop<string>(node, "kind", "bar");
-  const kind: ChartKind = configuredKind === "line" || configuredKind === "pie" ? configuredKind : "bar";
+  const chartKinds: ChartKind[] = ["bar", "line", "area", "pie", "donut"];
+  const kind: ChartKind = chartKinds.includes(configuredKind as ChartKind) ? configuredKind as ChartKind : "bar";
   const groups: ChartGroup[] = serverBacked
     ? remote?.status === "loaded"
       ? remote.result.groups.map((group) => ({ key: group.key, value: Number(group.value), displayValue: group.value }))
           .filter((group) => Number.isFinite(group.value))
       : []
     : groupBy ? groupAggregate(sourceRecords, groupBy, aggregateKind, valueField) : [];
-  const label = kind === "line" ? "liniowy" : kind === "pie" ? "kołowy" : "słupkowy";
-  const hasNegativePieValue = kind === "pie" && groups.some((group) => group.value < 0);
+  const label = { bar: "słupkowy", line: "liniowy", area: "obszarowy", pie: "kołowy", donut: "pierścieniowy" }[kind];
+  const hasNegativePieValue = (kind === "pie" || kind === "donut") && groups.some((group) => group.value < 0);
   const hasPositivePieValue = groups.some((group) => group.value > 0);
   let emptyMessage = "";
   if (serverBacked && remote?.status === "error") emptyMessage = remote.message;
@@ -1882,12 +1908,12 @@ function ChartView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   else if (!groupBy || groups.length === 0) emptyMessage = workflowOutputSource && workflowCollection?.records.length === 0
     ? "Workflow nie zwrócił rekordów."
     : "Brak danych do wyświetlenia.";
-  else if (hasNegativePieValue) emptyMessage = "Wykres kołowy wymaga wartości nieujemnych; wybierz wykres słupkowy lub liniowy dla danych ujemnych.";
-  else if (kind === "pie" && !hasPositivePieValue) emptyMessage = "Brak dodatnich wartości do wyświetlenia.";
+  else if (hasNegativePieValue) emptyMessage = `Wykres ${kind === "donut" ? "pierścieniowy" : "kołowy"} wymaga wartości nieujemnych; wybierz wykres słupkowy, liniowy lub obszarowy dla danych ujemnych.`;
+  else if ((kind === "pie" || kind === "donut") && !hasPositivePieValue) emptyMessage = "Brak dodatnich wartości do wyświetlenia.";
 
   return (
     <div className={`bs-chart bs-chart-${kind}`} data-chart-kind={kind}>
-      {emptyMessage ? <ChartEmptyState>{emptyMessage}</ChartEmptyState> : kind === "line" ? <LineChart groups={groups} formatOptions={formatOptions} /> : kind === "pie" ? <PieChart groups={groups} formatOptions={formatOptions} /> : <BarChart groups={groups} formatOptions={formatOptions} />}
+      {emptyMessage ? <ChartEmptyState>{emptyMessage}</ChartEmptyState> : kind === "line" || kind === "area" ? <LineChart groups={groups} formatOptions={formatOptions} area={kind === "area"} /> : kind === "pie" || kind === "donut" ? <PieChart groups={groups} formatOptions={formatOptions} donut={kind === "donut"} /> : <BarChart groups={groups} formatOptions={formatOptions} />}
       {(workflowCollection?.truncated || (serverBacked && remote?.status === "loaded" && remote.result.truncated)) && (
         <small role="status">Wyniki ograniczono do limitu grup wykresu.</small>
       )}

@@ -304,6 +304,30 @@ describe("layout rendered from Blueprint", () => {
     expect(html).toContain("Lut: 20");
   });
 
+  it("renders area charts as a filled region down to the zero baseline", () => {
+    const root: ViewNode = {
+      id: "monthly-area-chart",
+      type: "chart",
+      props: { entity: "orders", kind: "area", group_by: "month", value_field: "amount", aggregate: "sum" },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{ data: { list: () => [
+          { id: 1, month: "Sty", amount: -10 },
+          { id: 2, month: "Lut", amount: 20 },
+        ] }, entities: [] }}
+      />,
+    );
+
+    expect(html).toContain('data-chart-kind="area"');
+    expect(html).toContain("bs-chart-area-fill");
+    expect(html).toContain("bs-chart-line");
+    expect(html).toContain("Sty");
+    expect(html).toContain("Lut: 20");
+  });
+
   it("formats chart labels with the configured currency", () => {
     const root: ViewNode = {
       id: "revenue-chart",
@@ -501,6 +525,32 @@ describe("layout rendered from Blueprint", () => {
     expect(html).toContain('<span class="bs-chart-value">70</span>');
   });
 
+  it("renders donut charts with a total and value legend", () => {
+    const root: ViewNode = {
+      id: "status-donut-chart",
+      type: "chart",
+      props: { entity: "orders", kind: "donut", group_by: "status", value_field: "amount", aggregate: "sum" },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{ data: { list: () => [
+          { id: 1, status: "open", amount: 30 },
+          { id: 2, status: "closed", amount: 70 },
+        ] }, entities: [] }}
+      />,
+    );
+
+    expect(html).toContain('data-chart-kind="donut"');
+    expect(html).toContain("bs-chart-donut-svg");
+    expect(html).toContain('class="bs-chart-donut-total" x="120" y="116" text-anchor="middle">100</text>');
+    expect(html.match(/class="bs-chart-pie-slice"/g)).toHaveLength(2);
+    expect(html).toContain("Dane wykresu pierścieniowy");
+    expect(html).toContain("open");
+    expect(html).toContain("closed");
+  });
+
   it("explains why pie charts cannot display negative values", () => {
     const root: ViewNode = {
       id: "profit-chart",
@@ -522,6 +572,27 @@ describe("layout rendered from Blueprint", () => {
     );
 
     expect(html).toContain("Wykres kołowy wymaga wartości nieujemnych");
+    expect(html).not.toContain("bs-chart-pie-slice");
+  });
+
+  it("explains why donut charts cannot display negative values", () => {
+    const root: ViewNode = {
+      id: "profit-donut-chart",
+      type: "chart",
+      props: { entity: "orders", kind: "donut", group_by: "status", value_field: "amount", aggregate: "sum" },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{ data: { list: () => [
+          { id: 1, status: "profit", amount: 10 },
+          { id: 2, status: "loss", amount: -4 },
+        ] }, entities: [] }}
+      />,
+    );
+
+    expect(html).toContain("Wykres pierścieniowy wymaga wartości nieujemnych");
     expect(html).not.toContain("bs-chart-pie-slice");
   });
 

@@ -179,5 +179,15 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Lokalne node_modules zawierają Vite 5.4.11 i Vitest 2.1.8, a lockfile przypina Vite 8.4.2 i Vitest 5.1.2; npm nie jest dostępny jako polecenie w tej sesji, więc istniejące node narzędzia uruchomiono bezpośrednio. Wersje z lockfile i PostgreSQL zweryfikuje GitHub Actions.
 - Commit implementacji PR #90 (517e81d) przeszedł wszystkie 5/5 kontroli GitHub Actions: backend, PostgreSQL 16, frontend, runtime-image i security-scan. PR jest ułożony na #89; scalać dopiero po #88 i #89.
 - Nie wykonano ręcznego odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.
+
+## 11.4d — wykresy obszarowe i pierścieniowe
+
+- Blueprint v1 i wspólny katalog komponentów udostępniają typy `area` (obszarowy) oraz `donut` (pierścieniowy). Inspector pokazuje polskie etykiety, a Builder i Runtime renderują je przez ten sam renderer.
+- Wykres obszarowy zachowuje osie, punkty i etykiety wykresu liniowego, wypełniając obszar do poziomu zero także przy wartościach ujemnych. Wykres pierścieniowy pokazuje proporcje, legendę i sformatowaną sumę w środku.
+- Wartości ujemne nie mają sensu dla wykresu udziałów: pie/donut pokazują wtedy wyjaśniający stan pusty. Nie dodano jeszcze wykresów skumulowanych, mieszanych, lejkowych ani zaawansowanego projektowania wizualnego.
+- Testy renderera obejmują geometrię obszaru względem zera, sumę i wycinki pierścienia oraz ujemne wartości. Walidacja Blueprintu nadal dopuszcza wyłącznie jawne typy z katalogu.
+- Weryfikacja lokalna: Vitest **315 passed** w 41 plikach; testy Blueprintu **140 passed**; TypeScript wszystkich czterech projektów; produkcyjne buildy Buildera i Runtime UI; Ruff, poprawność JSON katalogu i `git diff --check` zaliczone. Lokalne Vite/Vitest (`5.4.11`/`2.1.8`) różnią się od lockfile (`8.4.2`/`5.1.2`), więc CI na wersjach lockfile pozostaje wymagane.
+- Pełny backend na Windows: **454 passed, 6 skipped, 7 failed, 10 errors**. Niepowodzenia dotyczą istniejących testów `icacls`/kodowania wyjścia w `test_license_issuer.py` oraz procesów/ścieżek Windows w testach deployment/Preview/integracji; testy wykresów nie korzystają z tych modułów. Wynik pełnego backendu jest niezaliczony i wymaga potwierdzenia w CI.
+- Zmiana jest przygotowywana w osobnym PR opartym o PR #95, aby utrzymać kolejność scalania. Nie wykonano ręcznego odbioru przeglądarkowego ani testu na fizycznym Raspberry Pi.
 - [PR #89](https://github.com/igoroko2/Business-Studio/pull/89) jest gotowy do przeglądu i ułożony na gałęzi PR #88. Wszystkie **5/5** kontroli GitHub Actions przeszły na najnowszym commicie `42a38a1` (backend, frontend, runtime-image, security-scan i PostgreSQL 16). Scalać PR po #88.
 - Lokalne frontendowe zależności nie odpowiadają `package-lock.json` (lokalnie Vite 5.4.11/Vitest 2.1.8, lockfile Vite 8.4.2/Vitest 5.1.2), dlatego weryfikacją wersji lockfile będzie CI. Testy wizualne w przeglądarce i Raspberry Pi nie zostały wykonane.
