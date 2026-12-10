@@ -2130,7 +2130,7 @@ function ChartView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
       : groupAggregate(sourceRecords, groupBy, aggregateKind, valueField)
     : [];
   const groups = kind === "funnel"
-    ? [...groupedValues].sort((left, right) => right.value - left.value || (left.key < right.key ? -1 : left.key > right.key ? 1 : 0))
+    ? [...groupedValues].sort((left, right) => right.value - left.value || left.key.localeCompare(right.key, "pl-PL", { numeric: true }))
     : groupedValues;
   const label = { bar: "słupkowy", line: "liniowy", area: "obszarowy", pie: "kołowy", donut: "pierścieniowy", progress: "postępu", stacked: "słupkowy skumulowany", funnel: "lejkowy" }[kind];
   const hasNegativePieValue = (kind === "pie" || kind === "donut" || kind === "progress") && groups.some((group) => group.value < 0);

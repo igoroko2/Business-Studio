@@ -532,6 +532,27 @@ describe("layout rendered from Blueprint", () => {
     expect(html).toContain("a nie współczynnik konwersji");
   });
 
+  it("orders tied funnel groups by Polish collation and numeric keys like the Runtime query", () => {
+    const root: ViewNode = {
+      id: "tied-funnel",
+      type: "chart",
+      props: { entity: "orders", kind: "funnel", group_by: "status", aggregate: "count" },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView root={root} ctx={{ data: { list: () => [
+        { id: 1, status: "Zamknięty" },
+        { id: 2, status: "Ćwiczenie" },
+        { id: 3, status: "10" },
+        { id: 4, status: "9" },
+      ] }, entities: [] }} />,
+    );
+
+    const order = ["9", "10", "Ćwiczenie", "Zamknięty"].map((key) => html.indexOf(`title="${key}"`));
+    expect(order.every((position) => position >= 0)).toBe(true);
+    expect([...order].sort((left, right) => left - right)).toEqual(order);
+  });
+
   it("explains why funnel charts cannot display negative values", () => {
     const root: ViewNode = {
       id: "negative-funnel",

@@ -214,7 +214,7 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 ## 11.4g — wykres lejkowy
 
 - Dodano wykres lejkowy do katalogu komponentów i współdzielonego renderera, więc ten sam Blueprint jest wyświetlany spójnie w Builderze oraz aplikacji Runtime.
-- Grupy są sortowane malejąco według wartości agregatu przed ograniczeniem wyników po stronie Runtime; lokalny podgląd stosuje to samo sortowanie. Kategorie z równą wartością mają stabilny porządek według klucza.
+- Grupy są sortowane malejąco według wartości agregatu przed ograniczeniem wyników po stronie Runtime; lokalny podgląd stosuje to samo sortowanie. Kategorie z równą wartością są porządkowane według klucza w kolejności `pl-PL` z numerycznym porównaniem liczb, zarówno w podglądzie Buildera, jak i po stronie Runtime UI (wyniki serwera są sortowane tym samym komparatorem).
 - Wykres pokazuje wartość i udział względem największej grupy. Etykieta wyjaśnia, że jest to porównanie grup, a nie współczynnik konwersji. Wykres obsługuje agregacje `count` i `sum`; Inspector ukrywa pozostałe agregacje.
 - Ujemne wartości sumy są jawnie odrzucane w widoku z objaśnieniem. Nie dodano semantyki etapów sprzedaży ani pozornej konwersji — nazwy grup i ich kolejność pochodzą z danych aplikacji.
 - Dodano testy walidacji Blueprintu, biblioteki komponentów, Inspectora i renderowania kolejności/procentów oraz zachowania dla wartości ujemnych.
