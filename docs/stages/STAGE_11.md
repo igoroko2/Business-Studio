@@ -294,16 +294,26 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 
 ## Promocja stosu raportowego do main
 
-- PR #107 promuje skumulowane zmiany PR #99–#106 z gałęzi `codex/stage-11-report-xlsx-snapshot` do `main`. Obejmuje to agregacje i widoki raportów, filtry, sortowanie, sumy oraz harmonogramy, historię, CSV/XLSX i druk zapisanych migawek.
-- Każdy etap stosu miał własne zielone kontrole CI podczas przeglądu. PR #107 ponownie uruchomił kontrole na skumulowanym zestawie: backend, PostgreSQL 16, frontend, obraz Runtime i security scan przeszły **5/5**. Aktualizacja dokumentacji wymaga ponownego potwierdzenia checków przed scaleniem do `main`.
-- Wspólny lokalny zestaw na tej bazie przechodzi: backend **477 passed, 6 skipped**, Vitest **337 passed**, TypeScript czterech projektów, build Runtime UI i Ruff. Sześć pominiętych testów wymaga PostgreSQL. GitHub Actions dla PR #107 pozostaje wymagane.
-- PR #107 jest gotowy do przeglądu; użytkownik scala go ręcznie. Etap 11 pozostaje w toku.
+- PR #107 promował skumulowane zmiany PR #99–#106 z gałęzi `codex/stage-11-report-xlsx-snapshot` do `main`: raporty, filtry, sortowanie, sumy, harmonogramy, historia, CSV/XLSX i druk zapisanych migawek. Został scalony do `main`.
+- PR #107 ponownie uruchomił kontrole na skumulowanym zestawie: backend, PostgreSQL 16, frontend, obraz Runtime i security scan przeszły **5/5**. PR #108 z filtrem enum również został scalony po zielonym CI **5/5**.
+- Etap 11 pozostaje w toku.
 
 ## 11.6j — zachowanie filtra enum w harmonogramie raportu
 
 - Przy tworzeniu harmonogramu Runtime zapisuje wybraną wartość powiązanego globalnego filtra enum; opcja „Wszystkie” zapisuje brak wartości. Runtime pokazuje zapisaną wartość w istniejącym panelu historii harmonogramów.
 - Wartość jest sprawdzana względem aktualnych opcji enum przy tworzeniu i ponownie przed każdym wykonaniem. Nieprawidłowa lub usunięta opcja kończy wykonanie bez migawki. Definicja filtra (identyfikator, encja, pole i opcje) jest przypięta do konfiguracji harmonogramu; jej zmiana wymaga utworzenia harmonogramu ponownie.
-- Migawka nadal jest generowana przez bieżący mechanizm zapytań Runtime, z aktualnym dostępem READ i zakresem `own`; wybranie filtra nie rozszerza dostępu do danych. Globalne zakresy dat pozostają niedostępne dla harmonogramu do czasu obsługi względnego okresu.
+- Migawka nadal jest generowana przez bieżący mechanizm zapytań Runtime, z aktualnym dostępem READ i zakresem `own`; wybranie filtra nie rozszerza dostępu do danych. Względne okresy dat dla harmonogramów opisuje podetap 11.6k.
 - Test integracyjny sprawdza niedozwoloną wartość, zapis harmonogramu, zapamiętanie definicji filtra, wykonanie migawki dla wybranego statusu oraz zachowanie zakresu `own`.
 - Weryfikacja lokalna: backend `pytest backend/tests` **477 passed, 6 skipped**, pełny Vitest **337 passed** w 43 plikach, TypeScript czterech projektów, produkcyjny build Runtime UI, `ruff check backend` i `git diff --check` zaliczone. Sześć pominiętych testów wymaga PostgreSQL przez `TEST_DATABASE_URL`; test PostgreSQL CI pozostaje wymagany. Lokalny Vite/Vitest (`5.4.11`/`2.1.8`) różni się od lockfile (`8.4.2`/`5.1.2`). Nie wykonano odbioru w przeglądarce ani na fizycznym Raspberry Pi.
-- PR #108 zawiera tę funkcję i jest ułożony na bazie gałęzi PR #107. Oba PR-y celują w `main`, więc po scaleniu #107 różnica PR #108 ograniczy się do obsługi filtra enum. GitHub Actions PR #108 przeszło **5/5** dla commita przed synchronizacją dokumentacji; aktualna gałąź wymaga zielonego uruchomienia CI przed ręcznym scaleniem. Etap 11 pozostaje w toku.
+- PR #108 zawiera tę funkcję i został scalony do `main` po przejściu GitHub Actions **5/5**. Etap 11 pozostaje w toku.
+
+## 11.6k — względne okresy dat w harmonogramach raportów
+
+- Raport z globalnym filtrem dat można zaplanować z jednym z ograniczonych okresów: dzisiaj, wczoraj, ostatnie 7 lub 30 dni (włącznie z dniem wykonania), bieżący miesiąc do dnia wykonania albo poprzedni miesiąc.
+- Zakres jest wyliczany z pierwotnego `scheduled_for` w strefie IANA harmonogramu. Ponowienie tej samej migawki nie przesuwa zakresu; zmiana DST ani strefy procesu Runtime nie zmienia lokalnego dnia harmonogramu.
+- Harmonogram przypina wybrane pole daty i okres. Zmiana konfiguracji raportu powoduje bezpieczne niepowodzenie wykonania i wymaga utworzenia harmonogramu ponownie.
+- Wykonanie korzysta z istniejących zapytań analitycznych i zachowuje uprawnienia READ, zakres `own`, filtry raportu i globalny filtr enum. Niedozwolone/niezgodne pole, okres lub nadmiar filtrów kończy się walidacją bez zapisania migawki.
+- Runtime UI jawnie pokazuje wybór okresu i informuje, że ręczny zakres dat z widoku raportu nie jest zapisywany. Obowiązuje wybór relatywny dla każdego wykonania.
+- Dodano testy granic miesiąca i lokalnej daty strefy oraz test integracyjny wykonania zakresu, który sprawdza pin konfiguracji, odrzucenie rekordu spoza okresu i zakres `own`.
+- Weryfikacja lokalna: backend **479 passed, 6 skipped**, Vitest **337 passed** w 43 plikach, TypeScript czterech projektów, buildy Buildera i Runtime UI, Ruff i `git diff --check` zaliczone. Sześć pominiętych testów wymaga PostgreSQL przez `TEST_DATABASE_URL`; job PostgreSQL w GitHub Actions pozostaje wymagany. Lokalne Vite/Vitest (`5.4.11`/`2.1.8`) różnią się od wersji w lockfile (`8.4.2`/`5.1.2`). Nie wykonano odbioru w przeglądarce ani na fizycznym Raspberry Pi.
+- GitHub CI jest oczekiwane dla nowego PR-a. Rzeczywista wysyłka e-mail pozostaje niewdrożona; wymaga osobnego bezpiecznego konektora SMTP i nie jest częścią tego przyrostu.

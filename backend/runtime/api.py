@@ -54,6 +54,7 @@ from runtime.report_schedules import (
     find_report,
     report_query_config,
     report_snapshot,
+    scheduled_report_date_range,
 )
 from runtime.schema import apply_schema
 from runtime.webhooks import (
@@ -488,6 +489,10 @@ def create_runtime_router(
             public["global_select_filter_value"] = pinned_report.get(
                 "scheduled_global_select_value"
             )
+        if isinstance(pinned_report, dict) and isinstance(
+            pinned_report.get("scheduled_global_date_period"), str
+        ):
+            public["global_date_period"] = pinned_report["scheduled_global_date_period"]
         return public
 
     def ensure_report_schedules_writable() -> None:
@@ -524,6 +529,9 @@ def create_runtime_router(
         if not can_access_page(blueprint, active, page.id):
             raise HTTPException(status_code=403, detail="Brak dostępu do strony raportu.")
         try:
+            global_date_range = scheduled_report_date_range(
+                payload.global_date_period, datetime.now(UTC), payload.timezone
+            )
             report_snapshot(
                 blueprint,
                 store,
@@ -531,9 +539,11 @@ def create_runtime_router(
                 report,
                 active,
                 global_select_value=payload.global_select_value,
+                global_date_range=global_date_range,
             )
             report_config = report_query_config(blueprint, page, report)
             report_config["scheduled_global_select_value"] = payload.global_select_value
+            report_config["scheduled_global_date_period"] = payload.global_date_period
             schedule = report_schedules.create(
                 report_id=report.id,
                 page_id=page.id,

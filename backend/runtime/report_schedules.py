@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime, timedelta
-from typing import Any
+from datetime import UTC, date, datetime, timedelta
+from typing import Any, Literal
 from uuid import uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -34,7 +34,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
-from core.blueprint import IDENTIFIER, Action, Blueprint, Page, StrictModel, ViewNode
+from core.blueprint import IDENTIFIER, Action, Blueprint, FieldType, Page, StrictModel, ViewNode
 from runtime.permissions import RuntimePrincipal, authorize, can_access_page
 from runtime.records import (
     MAX_ANALYTICS_GROUPS,
@@ -53,6 +53,17 @@ REPORT_RUN_RETRY_MAX_SECONDS = 1800
 REPORT_RUN_RETENTION_DAYS = 90
 REPORT_RUN_MAX_RESULT_BYTES = 1_000_000
 MAX_REPORT_SCHEDULES = 100
+ReportDatePeriod = Literal[
+    "today", "yesterday", "last_7_days", "last_30_days", "this_month", "previous_month"
+]
+REPORT_DATE_PERIOD_LABELS = {
+    "today": "Dzisiaj",
+    "yesterday": "Wczoraj",
+    "last_7_days": "Ostatnie 7 dni (z dziś)",
+    "last_30_days": "Ostatnie 30 dni (z dziś)",
+    "this_month": "Bieżący miesiąc (do dnia wykonania)",
+    "previous_month": "Poprzedni miesiąc",
+}
 
 _metadata = MetaData()
 _schedules = Table(
@@ -197,16 +208,13 @@ def report_snapshot(
     principal: RuntimePrincipal,
     *,
     global_select_value: str | None = None,
+    global_date_range: tuple[str, str] | None = None,
     generated_at: datetime | None = None,
 ) -> dict[str, Any]:
     """Execute a Blueprint report through the same READ/own analytics path as Runtime."""
     if report.type != "report":
         raise RecordValidationError("Wskazany komponent nie jest raportem.")
     props = report.props
-    if props.get("global_date_field"):
-        raise RecordValidationError(
-            "Raport z globalnym zakresem dat nie ma jeszcze względnego okresu dla harmonogramu."
-        )
     entity_name = props.get("entity")
     entity = blueprint.entity(entity_name) if isinstance(entity_name, str) else None
     if entity is None:
@@ -239,6 +247,44 @@ def report_snapshot(
             raise RecordValidationError(
                 "Wybrana wartość globalnego filtra jest nieprawidłowa."
             ) from error
+    global_date_field = props.get("global_date_field")
+    if global_date_field:
+        date_definition = next(
+            (field for field in entity.fields if field.name == global_date_field), None
+        )
+        if date_definition is None or date_definition.type is not FieldType.DATE:
+            raise RecordValidationError("Globalny filtr raportu musi wskazywać pole typu date.")
+        if global_date_range is None:
+            raise RecordValidationError("Harmonogram wymaga względnego okresu dla filtra daty.")
+        try:
+            start_date = date.fromisoformat(global_date_range[0])
+            end_date = date.fromisoformat(global_date_range[1])
+        except (TypeError, ValueError) as error:
+            raise RecordValidationError("Zakres dat harmonogramu jest nieprawidłowy.") from error
+        if start_date > end_date:
+            raise RecordValidationError("Początek zakresu dat jest późniejszy niż koniec.")
+        filters.extend(
+            [
+                AnalyticsFilter.model_validate(
+                    {
+                        "field": date_definition.name,
+                        "operator": "gte",
+                        "value": start_date.isoformat(),
+                    }
+                ),
+                AnalyticsFilter.model_validate(
+                    {
+                        "field": date_definition.name,
+                        "operator": "lte",
+                        "value": end_date.isoformat(),
+                    }
+                ),
+            ]
+        )
+    elif global_date_range is not None:
+        raise RecordValidationError("Raport nie ma globalnego filtra daty.")
+    if len(filters) > 12:
+        raise RecordValidationError("Filtry raportu przekraczają limit 12 warunków.")
     result = store.aggregate(
         entity.name,
         principal,
@@ -302,6 +348,7 @@ def report_query_config(blueprint: Blueprint, page: Page, report: ViewNode) -> d
         "sort_direction",
         "show_total",
         "global_filter_id",
+        "global_date_field",
     )
     config = {key: report.props[key] for key in keys if key in report.props}
     if isinstance(report.props.get("global_filter_id"), str):
@@ -319,6 +366,7 @@ class DailyReportScheduleCreate(StrictModel):
     daily_time: str = Field(pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$")
     timezone: str = Field(min_length=1, max_length=64)
     global_select_value: str | None = Field(default=None, max_length=1000)
+    global_date_period: ReportDatePeriod | None = None
 
     @field_validator("timezone")
     @classmethod
@@ -336,6 +384,36 @@ class ReportScheduleLimitError(ValueError):
 
 def _utc(value: datetime) -> datetime:
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
+def scheduled_report_date_range(
+    period: ReportDatePeriod | None,
+    scheduled_for: datetime,
+    timezone: str,
+) -> tuple[str, str] | None:
+    """Resolve a supported relative period using the schedule's local calendar date."""
+    if period is None:
+        return None
+    if period not in REPORT_DATE_PERIOD_LABELS:
+        raise RecordValidationError("Względny okres harmonogramu jest nieobsługiwany.")
+    try:
+        local_today = _utc(scheduled_for).astimezone(ZoneInfo(timezone)).date()
+    except (ZoneInfoNotFoundError, ValueError) as error:
+        raise RecordValidationError("Strefa czasowa harmonogramu jest nieprawidłowa.") from error
+    if period == "today":
+        start = end = local_today
+    elif period == "yesterday":
+        start = end = local_today - timedelta(days=1)
+    elif period == "last_7_days":
+        start, end = local_today - timedelta(days=6), local_today
+    elif period == "last_30_days":
+        start, end = local_today - timedelta(days=29), local_today
+    elif period == "this_month":
+        start, end = local_today.replace(day=1), local_today
+    else:  # previous_month (validated by the request model and pinned config)
+        end = local_today.replace(day=1) - timedelta(days=1)
+        start = end.replace(day=1)
+    return start.isoformat(), end.isoformat()
 
 
 def _dialect_insert(connection: Any, table: Table) -> Any:
@@ -504,6 +582,7 @@ class ReportScheduleManager:
             page, report = found
             pinned_report_config = json.loads(schedule["report_config"])
             global_select_value = pinned_report_config.pop("scheduled_global_select_value", None)
+            global_date_period = pinned_report_config.pop("scheduled_global_date_period", None)
             if report_query_config(self.blueprint, page, report) != pinned_report_config:
                 raise RecordValidationError(
                     "Konfiguracja raportu zmieniła się; utwórz harmonogram ponownie."
@@ -517,6 +596,9 @@ class ReportScheduleManager:
                 report,
                 principal,
                 global_select_value=global_select_value,
+                global_date_range=scheduled_report_date_range(
+                    global_date_period, run["scheduled_for"], schedule["timezone"]
+                ),
                 generated_at=current,
             )
             encoded = json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"))

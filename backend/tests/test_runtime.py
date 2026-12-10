@@ -3528,3 +3528,156 @@ def test_scheduled_report_fails_closed_when_its_blueprint_query_changes(blueprin
     history = manager.history(schedule["id"])
     assert history[0]["result"] is None
     assert "Konfiguracja raportu zmieniła się" in history[0]["last_error"]
+
+
+def test_scheduled_report_date_periods_use_the_schedule_local_calendar_day():
+    from datetime import UTC, datetime
+
+    import pytest
+
+    from runtime.records import RecordValidationError
+    from runtime.report_schedules import scheduled_report_date_range
+
+    assert scheduled_report_date_range(
+        "last_7_days", datetime(2026, 1, 1, 0, 30, tzinfo=UTC), "America/Los_Angeles"
+    ) == ("2025-12-25", "2025-12-31")
+    assert scheduled_report_date_range(
+        "this_month", datetime(2026, 3, 1, 23, 30, tzinfo=UTC), "Europe/Warsaw"
+    ) == ("2026-03-01", "2026-03-02")
+    assert scheduled_report_date_range(
+        "previous_month", datetime(2024, 3, 31, 23, 30, tzinfo=UTC), "Europe/Warsaw"
+    ) == ("2024-03-01", "2024-03-31")
+    assert scheduled_report_date_range(None, datetime.now(UTC), "Europe/Warsaw") is None
+    with pytest.raises(RecordValidationError, match="nieobsługiwany"):
+        scheduled_report_date_range("forever", datetime.now(UTC), "Europe/Warsaw")  # type: ignore[arg-type]
+
+
+def test_daily_report_schedule_uses_a_pinned_relative_date_period(
+    blueprint, engine, monkeypatch
+):
+    from datetime import date, datetime, timedelta
+
+    async def idle_scheduler(*_args, **_kwargs):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr("studio.app._workflow_scheduler_loop", idle_scheduler)
+
+    scheduled_blueprint = blueprint.model_copy(deep=True)
+    customer_entity = scheduled_blueprint.entity("customer")
+    assert customer_entity is not None
+    customer_entity.fields.append(
+        EntityField(name="created_on", label="Data utworzenia", type=FieldType.DATE)
+    )
+    owner_role = next(role for role in scheduled_blueprint.roles if role.name == "owner")
+    owner_role.pages = ["dashboard"]
+    owner_role.permissions.append(
+        Permission(
+            entity="customer",
+            actions=[Action.READ, Action.CREATE],
+            scope=Scope.OWN,
+        )
+    )
+    scheduled_blueprint.pages = [
+        Page(
+            id="dashboard",
+            title="Raporty",
+            path="/",
+            root=ViewNode(
+                id="root",
+                type="container",
+                children=[
+                    ViewNode(id="date-range", type="date_filter"),
+                    ViewNode(
+                        id="customer-report",
+                        type="report",
+                        props={
+                            "title": "Nowi klienci",
+                            "entity": "customer",
+                            "group_by": "name",
+                            "aggregate": "count",
+                            "global_date_field": "created_on",
+                        },
+                    ),
+                ],
+            ),
+        )
+    ]
+    apply_schema(engine, scheduled_blueprint)
+    store = RecordStore(scheduled_blueprint, engine)
+    owner = RuntimePrincipal(role="owner", user_id="u-1")
+    other_owner = RuntimePrincipal(role="owner", user_id="u-2")
+    config = RuntimeConfig(
+        blueprint=scheduled_blueprint,
+        engine=engine,
+        principal_dependency=lambda: owner,
+        migrate_on_startup=False,
+    )
+
+    with TestClient(create_app(config, serve_builder_ui=False)) as client:
+        missing_period = client.post(
+            "/api/runtime/reports/schedules",
+            json={
+                "report_id": "customer-report",
+                "page_id": "dashboard",
+                "daily_time": "09:00",
+                "timezone": "Europe/Warsaw",
+            },
+        )
+        assert missing_period.status_code == 422
+        invalid_period = client.post(
+            "/api/runtime/reports/schedules",
+            json={
+                "report_id": "customer-report",
+                "page_id": "dashboard",
+                "daily_time": "09:00",
+                "timezone": "Europe/Warsaw",
+                "global_date_period": "forever",
+            },
+        )
+        assert invalid_period.status_code == 422
+        created = client.post(
+            "/api/runtime/reports/schedules",
+            json={
+                "report_id": "customer-report",
+                "page_id": "dashboard",
+                "daily_time": "09:00",
+                "timezone": "Europe/Warsaw",
+                "global_date_period": "last_7_days",
+            },
+        )
+        assert created.status_code == 201
+        schedule = created.json()
+        assert schedule["global_date_period"] == "last_7_days"
+
+    manager = ReportScheduleManager(scheduled_blueprint, engine)
+    pinned_config = json.loads(manager.get(schedule["id"])["report_config"])
+    assert pinned_config["global_date_field"] == "created_on"
+    assert pinned_config["scheduled_global_date_period"] == "last_7_days"
+
+    due = datetime.fromisoformat(schedule["next_run_at"]) + timedelta(seconds=1)
+    enqueued = manager.enqueue_due(now=due)
+    assert len(enqueued) == 1
+    scheduled_for = manager.history(schedule["id"])[0]["scheduled_for"]
+    from runtime.report_schedules import scheduled_report_date_range
+
+    start, end = scheduled_report_date_range(
+        "last_7_days", scheduled_for, schedule["timezone"]
+    )
+    assert date.fromisoformat(start) <= date.fromisoformat(end)
+    store.create("customer", {"name": "W zakresie", "created_on": start}, owner)
+    store.create(
+        "customer",
+        {
+            "name": "Poza zakresem",
+            "created_on": (date.fromisoformat(start) - timedelta(days=1)).isoformat(),
+        },
+        owner,
+    )
+    store.create("customer", {"name": "Cudzy rekord", "created_on": start}, other_owner)
+
+    assert manager.run_next(now=due + timedelta(seconds=1)) == {
+        "run_id": enqueued[0],
+        "status": "completed",
+    }
+    history = manager.history(schedule["id"])
+    assert history[0]["result"]["groups"] == [{"key": "W zakresie", "value": 1}]
