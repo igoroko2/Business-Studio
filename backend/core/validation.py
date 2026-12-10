@@ -44,6 +44,7 @@ from core.blueprint import (
     WorkflowValueReference,
 )
 from core.components import ComponentCatalog, load_catalog
+from core.regex_safety import has_exponential_backtracking
 from core.tags import normalize_tags
 
 _REPEAT_OPS = {"MAX_REPEAT", "MIN_REPEAT", "POSSESSIVE_REPEAT"}
@@ -343,6 +344,13 @@ class Validator:
                                 field_where,
                                 "pattern zawiera zagnieżdżone kwantyfikatory (np. (a+)+), "
                                 "które mogą zawiesić serwer (ReDoS). Uprość wyrażenie.",
+                            )
+                        elif has_exponential_backtracking(f.pattern):
+                            self._error(
+                                field_where,
+                                "pattern jest niejednoznaczny (np. (a|aa)+, (a?a?)+ albo "
+                                "\\d*\\d*\\d*) i może zawiesić serwer (ReDoS). Uprość "
+                                "wyrażenie, tak aby każdy znak pasował tylko w jeden sposób.",
                             )
 
             for bound_name, bound in (("min", f.min), ("max", f.max)):

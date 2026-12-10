@@ -76,6 +76,23 @@ Weryfikacja lokalna (Linux, Python 3.13): nowy plik **6 passed**; pełny backend
 
 Ograniczenia: limit nie zastępuje limitów reverse proxy (np. `client_max_body_size`) ani rate limitingu; nie mierzono zużycia pamięci na Raspberry Pi.
 
+## 12.x — ReDoS we wzorcach `pattern` z Blueprintu (SEC-03, częściowe)
+
+Stan przed zmianą: walidacja odrzucała tylko powtórzenie wewnątrz powtórzenia (`has_nested_quantifier`, np. `(a+)+`), a Runtime wykonuje `re.fullmatch(field.pattern, value)` bez limitu czasu, z limitem 1000 znaków wartości. Pomiar lokalny (CPython 3.13) pokazał wzorce przechodzące walidację i blokujące worker: `(a|a)+` ok. 4 s dla 26 znaków, `(a?a?)+` ok. 8 s dla 21 znaków, `(a|aa)+` i `(\d|\d\d)+` rosnące wykładniczo, `\d*\d*\d*\d*` ok. 1,8 s dla 300 znaków (przy 1000 znaków minuty), `\w+\s*\w+\s*\w+` ok. 0,9 s dla 1000 znaków.
+
+Zmiana: nowy moduł `backend/core/regex_safety.py` (bez nowych zależności) buduje z drzewa parsera `re` automat Glushkova z krotnościami ścieżek i sprawdza:
+
+- wykładniczą niejednoznaczność (EDA): dwie różne ścieżki tego samego słowa na wspólnym cyklu, przez automat iloczynowy i równoległe przejścia (np. `(a|aa)+`, `(a|a)+`, `(a?a?)+`, `(\w+\s?)+`);
+- wielomianową niejednoznaczność (IDA) od stopnia 3 (np. `\d*\d*\d*`); stopień 2 (`\d*\d*`) jest dopuszczony, bo przy 1000 znakach to milisekundy.
+
+`BlueprintValidator` zgłasza błąd „pattern jest niejednoznaczny … (ReDoS)” po dotychczasowej regule zagnieżdżonych kwantyfikatorów, więc wzorzec nie przejdzie walidacji, publikacji ani importu. Analiza jest konserwatywna: kotwice i asercje traktuje jak puste przejścia, `{m,n}` z `n > 1` jak powtórzenie nieograniczone, odwołania wsteczne jak dowolny znak, a wzorzec przekraczający budżet analizy (400 pozycji, 2 mln kroków) odrzuca jako zbyt złożony. Znany fałszywy alarm: `.*a.*b.*c` (CPython optymalizuje ten przypadek, ok. 0,04 s dla 1000 znaków).
+
+Testy: `backend/tests/test_regex_safety.py` — 15 groźnych wzorców wykrytych, 18 typowych wzorców pól (kod pocztowy, telefon, e-mail, IBAN, IP itd.) przepuszczonych, każdy przepuszczony wzorzec sprawdzony złośliwą wartością 1000 znaków (< 0,5 s), budżet analizy, komunikaty walidacji Blueprintu. Wzorce w repozytorium (przykłady, szablony) przechodzą bez zmian.
+
+Weryfikacja lokalna (Linux, Python 3.13, SQLite, dane syntetyczne): nowy plik i `test_blueprint.py` — **205 passed**; pełny `pytest backend/tests` — **584 passed, 12 skipped, 4 failed**; te same 4 testy (`test_deployments.py` ×3, `test_webhooks.py` ×1) padają na `main` z powodu uruchamiania jako root. Ruff check zaliczony.
+
+Ograniczenia: Runtime nadal nie ma limitu czasu `re.fullmatch`; Blueprinty opublikowane przed tą zmianą ze złym wzorcem działają dalej do ponownej publikacji (walidacja nie jest powtarzana przy starcie Runtime). Analiza dotyczy semantyki silnika `re` w CPython i nie jest dowodem formalnym dla wszystkich konstrukcji (np. odwołań wstecznych i asercji).
+
 Pozostałe prace Etapu 12:
 
 - Ta zmiana odcina API Buildera od aplikacji klienta, ale nie zastępuje pełnego audytu bezpieczeństwa, weryfikacji RBAC i izolacji klientów, cyklu życia tożsamości/sesji/tokenów ani przeglądu pozostałych ścieżek licencyjnych (np. wydawania i rotacji kluczy), wdrożeń oraz backupu poza bazą PostgreSQL (`BUSINESS_STUDIO_DATA_ROOT`, kopie poza serwerem, odzyskanie klucza age). Indywidualne konta i cykl życia tokenów (SEC-02) nie są częścią tej zmiany.
