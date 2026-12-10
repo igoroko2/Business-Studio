@@ -42,6 +42,7 @@ from runtime.permissions import (
 )
 from runtime.records import (
     MAX_ANALYTICS_GROUPS,
+    AnalyticsQueryTimeout,
     RecordNotFound,
     RecordStore,
     RecordValidationError,
@@ -552,6 +553,8 @@ def create_runtime_router(
                 daily_time=payload.daily_time,
                 timezone=payload.timezone,
             )
+        except AnalyticsQueryTimeout as error:
+            raise HTTPException(status_code=504, detail=str(error)) from error
         except PermissionDenied as error:
             raise HTTPException(status_code=403, detail=str(error)) from error
         except RecordValidationError as error:
@@ -726,6 +729,8 @@ def create_runtime_router(
                 "filter_count": len(filters),
                 **result,
             }
+        except AnalyticsQueryTimeout as error:
+            raise HTTPException(status_code=504, detail=str(error)) from error
         except RecordValidationError as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
         except PermissionDenied as error:
@@ -765,6 +770,8 @@ def create_runtime_router(
                 limit=limit,
                 filters=filters,
             )
+        except AnalyticsQueryTimeout as error:
+            raise HTTPException(status_code=504, detail=str(error)) from error
         except RecordValidationError as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
         except PermissionDenied as error:
@@ -875,6 +882,8 @@ def create_runtime_router(
                 "change": change,
                 "change_percent": change_percent,
             }
+        except AnalyticsQueryTimeout as error:
+            raise HTTPException(status_code=504, detail=str(error)) from error
         except (AnalyticsWindowError, RecordValidationError) as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
         except PermissionDenied as error:

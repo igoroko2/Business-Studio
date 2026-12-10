@@ -4,8 +4,8 @@
 
 - **Stan na:** 2026-12-10.
 - **Etap:** 11 — Business Intelligence & Reporting (w toku; bez deklarowania ukończenia Etapu 10).
-- **Podetap:** 11.6k — względne okresy dat w harmonogramach raportów ([PR #109](https://github.com/igoroko2/Business-Studio/pull/109), gotowy do przeglądu). PR #107 promujący stos raportowy i PR #108 z filtrem enum są scalone do `main`; GitHub Actions #109 przeszło **5/5** na implementacyjnym commicie `e2a232d` oraz ponownie na commicie dokumentacji `d6187a6`. Zmiana przypina wybór okresu, liczy daty według strefy harmonogramu i pierwotnego czasu wykonania oraz zachowuje READ/`own`. Lokalnie: backend **479 passed, 6 skipped**, Vitest **337 passed**, TypeScript czterech projektów, buildy Buildera/Runtime UI, Ruff i `git diff --check` zaliczone. Sześć pominiętych testów wymaga PostgreSQL; CI PostgreSQL przeszło. Etap 11 pozostaje w toku.
-- **`origin/main`:** `2cc8907` po scaleniu PR #108.
+- **Podetap:** 11.7a — limit czasu dla zapytań analitycznych SQLite ([PR #110](https://github.com/igoroko2/Business-Studio/pull/110), CI **5/5**: backend, PostgreSQL 16, frontend, runtime-image i security-scan). Lokalnie **98 testów Runtime/Analytics zaliczonych**; pełny backend na Windows: **463 passed, 6 skipped, 7 failed, 10 errors** w niezwiązanych testach `icacls`/procesów. [PR #109](https://github.com/igoroko2/Business-Studio/pull/109) dla względnych okresów raportów został scalony do `main`; jego końcowy head `463a7f6` przeszedł GitHub Actions **5/5**, w tym PostgreSQL. Obecna zmiana ogranicza czas zapytań analitycznych SQLite do 5 s i zwraca HTTP 504 po przerwaniu; limit PostgreSQL pozostaje 5 s. Etap 11 pozostaje w toku.
+- **`origin/main`:** `d33b309` po scaleniu PR #109.
 - **PR #75–#78:** scalone kolejno do gałęzi bazowych stosu; później promowane do `main` przez PR #79–#82.
 - **PR #79–#82:** scalone kolejno do `main` (REST Connector, REST Runtime, Webhooks, Email), każdy z GitHub Actions **5/5**.
 - **PR #83:** scalony do `main`; agregacje server-side, autoryzacja `own`, poprawne KPI/wykresy i ograniczenie pobieranych danych. GitHub CI **5/5**.

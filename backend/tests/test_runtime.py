@@ -961,6 +961,53 @@ def test_runtime_analytics_aggregates_all_rows_and_caps_groups(blueprint, engine
     ).status_code == 422
 
 
+def test_sqlite_analytics_queries_timeout_and_clear_progress_handler(
+    blueprint, tmp_path, monkeypatch
+):
+    from runtime import records as records_module
+
+    analytics_blueprint = blueprint.model_copy(deep=True)
+    customer = next(entity for entity in analytics_blueprint.entities if entity.name == "customer")
+    customer.fields.append(EntityField(name="created_on", label="Utworzono", type=FieldType.DATE))
+    database = create_engine(f"sqlite+pysqlite:///{tmp_path / 'analytics-timeout.db'}", future=True)
+    try:
+        apply_schema(database, analytics_blueprint)
+        admin = RuntimePrincipal(role="admin", user_id="u-admin")
+        client = TestClient(
+            create_app(
+                RuntimeConfig(
+                    analytics_blueprint,
+                    database,
+                    principal_dependency=lambda: admin,
+                    migrate_on_startup=False,
+                )
+            )
+        )
+
+        monkeypatch.setattr(records_module, "ANALYTICS_QUERY_TIMEOUT_MS", 0)
+        monkeypatch.setattr(records_module, "ANALYTICS_SQLITE_PROGRESS_OPCODES", 1)
+        endpoints = [
+            "/api/runtime/analytics/customer",
+            "/api/runtime/analytics/customer/export?group_by=name",
+            "/api/runtime/analytics/customer/comparison?date_field=created_on",
+        ]
+        for endpoint in endpoints:
+            response = client.get(endpoint)
+            assert response.status_code == 504
+            assert response.json()["detail"] == "Zapytanie analityczne przekroczyło limit czasu."
+
+            # A timed-out request must not leave the SQLite connection interrupted.
+            monkeypatch.setattr(records_module, "ANALYTICS_QUERY_TIMEOUT_MS", 5_000)
+            monkeypatch.setattr(records_module, "ANALYTICS_SQLITE_PROGRESS_OPCODES", 1_000)
+            recovered = client.get("/api/runtime/analytics/customer")
+            assert recovered.status_code == 200
+            assert recovered.json()["value"] == 0
+            monkeypatch.setattr(records_module, "ANALYTICS_QUERY_TIMEOUT_MS", 0)
+            monkeypatch.setattr(records_module, "ANALYTICS_SQLITE_PROGRESS_OPCODES", 1)
+    finally:
+        database.dispose()
+
+
 def test_runtime_analytics_enforces_entity_and_field_scope(blueprint, engine):
     _grant_customer_read(blueprint, Scope.OWN)
     apply_schema(engine, blueprint)
