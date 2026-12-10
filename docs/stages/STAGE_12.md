@@ -64,6 +64,18 @@ Weryfikacja lokalna (Linux, Python 3.13, lokalny PostgreSQL 16.15, `age` z Ubunt
 
 Ograniczenia: test zastępuje `docker compose exec` nakładką, więc nie sprawdza prawdziwego compose wdrożenia ani obrazu na Raspberry Pi/ARM. `BackupManager` nie obejmuje `BUSINESS_STUDIO_DATA_ROOT` (rejestr wydań, klucze, tokeny, stan licencji, sekrety), kopii poza serwerem ani odzyskania klucza age; to pozostaje do osobnej procedury operacyjnej (`deploy/README.md`).
 
+## 12.x — kopia `BUSINESS_STUDIO_DATA_ROOT` (CLI, częściowe)
+
+Decyzja Igora (2026-12-10): kopia katalogu danych jako narzędzie CLI w `tools/`, nie endpoint Deployment API.
+
+Zmiana: `tools/data_root_backup` (`create`, `verify`, `restore`; bez nowych zależności Pythona, wymaga `age`, jak kopie PostgreSQL). Szczegóły i procedura: `deploy/README.md`, sekcja „Kopia `BUSINESS_STUDIO_DATA_ROOT`”.
+
+Testy (`backend/tests/test_data_root_backup.py`, dane syntetyczne, prawdziwe `age` ze świeżym kluczem): pełny cykl z wierszem obecnym tylko w pliku WAL, sekretami i trybami `0640`/`0600`; brak sekretów i nazw plików w zaszyfrowanym pliku i jawnym manifeście; odtworzony rejestr otwiera `ReleaseStore`; opcjonalne dołączenie kopii PostgreSQL; zmieniony plik, cudzy klucz, katalog niepusty, katalog kopii w katalogu danych, zły odbiorca, dowiązanie; archiwa z `..`, ścieżką absolutną, dowiązaniem i plikiem spoza manifestu; CLI. CI: zadanie `backend` instaluje `age` (w CI brak `age` kończy test błędem, nie pominięciem) i lintuje `tools/data_root_backup`.
+
+Weryfikacja lokalna (Linux, Python 3.13, `age` z Ubuntu): nowy plik **11 passed**.
+
+Ograniczenia: brak wysyłki poza serwer, retencji i harmonogramu; właściciel i grupa plików nie są odtwarzane; pliki inne niż SQLite zmieniane w trakcie kopii mogą być w stanie pośrednim; odzyskanie klucza `age` pozostaje procedurą operatora.
+
 Pozostałe prace Etapu 12:
 
 - Ta zmiana odcina API Buildera od aplikacji klienta, ale nie zastępuje pełnego audytu bezpieczeństwa, weryfikacji RBAC i izolacji klientów, cyklu życia tożsamości/sesji/tokenów ani przeglądu pozostałych ścieżek licencyjnych (np. wydawania i rotacji kluczy), wdrożeń oraz backupu poza bazą PostgreSQL (`BUSINESS_STUDIO_DATA_ROOT`, kopie poza serwerem, odzyskanie klucza age). Indywidualne konta i cykl życia tokenów (SEC-02) nie są częścią tej zmiany.

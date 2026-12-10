@@ -148,6 +148,41 @@ Kopie chronią bazę PostgreSQL. Katalog `BUSINESS_STUDIO_DATA_ROOT` zawiera ró
 rejestr wydań, klucze konfiguracji i skróty tokenów — uwzględnij go w osobnej kopii
 serwera i zabezpiecz ją co najmniej tak samo jak kopie baz.
 
+### Kopia `BUSINESS_STUDIO_DATA_ROOT`
+
+Narzędzie `tools/data_root_backup` (uruchamiane z katalogu repozytorium na serwerze Studio)
+tworzy zaszyfrowaną `age` kopię katalogu danych: rejestru wydań, projektów, połączeń,
+stanu licencji, snapshotów sekretów Runtime i sekretów webhooków.
+
+```bash
+# klucz prywatny wygeneruj i przechowuj poza serwerem; na serwer trafia tylko age1...
+age-keygen -o data-root.agekey
+
+python -m tools.data_root_backup create --output /srv/kopie-data-root --recipient age1...
+python -m tools.data_root_backup verify /srv/kopie-data-root/data-root-<czas>.tar.gz.age \
+  --identity data-root.agekey
+python -m tools.data_root_backup restore /srv/kopie-data-root/data-root-<czas>.tar.gz.age \
+  --identity data-root.agekey --target /srv/nowy-data-root
+```
+
+- Archiwum powstaje w pamięci i trafia od razu do `age`; jawna kopia sekretów nie jest
+  zapisywana na dysk. Pliki SQLite są kopiowane przez API kopii SQLite (spójnie także
+  w trybie WAL). Plik kopii i manifest mają tryb `0600`, katalog kopii `0700` i nie może
+  leżeć w katalogu danych.
+- Domyślnie pomijane jest `apps/*/backups/` (osobno szyfrowane kopie PostgreSQL);
+  `--include-db-backups` je dołącza. Dowiązania symboliczne w katalogu danych przerywają
+  kopię.
+- `verify` sprawdza SHA-256 zaszyfrowanego pliku z jawnym manifestem, odszyfrowuje,
+  porównuje SHA-256 każdego pliku z manifestem wewnątrz archiwum i uruchamia
+  `PRAGMA integrity_check` dla baz SQLite.
+- `restore` zapisuje tylko do nowego lub pustego katalogu i odrzuca ścieżki absolutne,
+  `..`, dowiązania oraz pliki specjalne. Przywraca tryby plików, ale nie właściciela ani
+  grupy: po odtworzeniu ustaw grupę snapshotów `runtime-secrets` tak jak przy wdrożeniu,
+  zatrzymaj Studio, podmień katalog danych i uruchom Studio ponownie.
+- Pliki zmieniane w trakcie kopii (poza SQLite) mogą trafić do kopii w stanie pośrednim;
+  najpewniejsza kopia powstaje przy zatrzymanym Studio. Narzędzie nie wysyła kopii poza
+  serwer i nie ma retencji — przenieś kopie i klucz prywatny `age` w osobne miejsce.
+
 ## Uwierzytelnianie wdrożeń — tymczasowe ograniczenia (SEC-02)
 
 To **tymczasowe ograniczenie ryzyka**, a nie docelowy model uwierzytelniania. Docelowy
