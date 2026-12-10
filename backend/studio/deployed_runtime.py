@@ -15,7 +15,7 @@ from sqlalchemy import create_engine
 
 from core.integrations import IntegrationRegistry
 from core.loader import load_document
-from runtime.api import RuntimeConfig
+from runtime.api import RuntimeConfig, runtime_route_path
 from runtime.licensing import LicenseManager, TrustStore
 from runtime.permissions import RuntimePrincipal
 from runtime.rest_config import load_rest_integration_actions
@@ -120,8 +120,9 @@ def create_deployed_runtime():
 
     @app.middleware("http")
     async def require_runtime_token(request: Request, call_next):
-        public_webhook = is_public_webhook_request(request.method, request.url.path)
-        if request.url.path.startswith("/api/runtime") and not public_webhook:
+        path = runtime_route_path(request)
+        public_webhook = is_public_webhook_request(request.method, path)
+        if path.startswith("/api/runtime") and not public_webhook:
             try:
                 principal_from_bearer(request)
             except HTTPException as error:

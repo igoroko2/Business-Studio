@@ -14,7 +14,7 @@ from sqlalchemy import create_engine, event
 
 from core.integrations import IntegrationRegistry
 from core.loader import load_document
-from runtime.api import RuntimeConfig
+from runtime.api import RuntimeConfig, runtime_route_path
 from runtime.modules import active_runtime_blueprint
 from runtime.permissions import RuntimePrincipal
 from runtime.rest_config import load_rest_integration_actions
@@ -115,7 +115,7 @@ def create_preview_app():
             activity_path.touch(exist_ok=True)
         except OSError:
             pass
-        if request.url.path.startswith("/api/runtime"):
+        if runtime_route_path(request).startswith("/api/runtime"):
             supplied = request.headers.get("X-Preview-Token", "")
             if not hmac.compare_digest(token, supplied):
                 return JSONResponse(
