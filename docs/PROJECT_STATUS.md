@@ -4,7 +4,7 @@
 
 - **Stan na:** 2026-12-10.
 - **Etap:** 11 — Business Intelligence & Reporting (w toku; bez deklarowania ukończenia Etapu 10).
-- **Podetap:** 11.7c — opcjonalne indeksy analityczne. PR #111 pozostaje otwarty, gotowy do przeglądu, na bazie PR #110; jego CI przeszło **5/5**. PR #112 jest przygotowywany na bazie #111. Indeksy są tworzone tylko dla jawnie oznaczonych, obsługiwanych pól; migracja jest addytywna. Etap 11.7 pozostaje nieukończony: brakuje pomiarów wydajności na syntetycznym zbiorze i potwierdzenia alertów end-to-end.
+- **Podetap:** 11.7c — opcjonalne indeksy analityczne. PR #111 pozostaje otwarty, gotowy do przeglądu, na bazie PR #110; jego CI przeszło **5/5**. PR #112 jest otwarty jako draft na bazie #111; pierwsze CI przeszło **5/5**, a kontrola ponownie uruchomi się po aktualizacji dokumentacji. Indeksy są tworzone tylko dla jawnie oznaczonych, obsługiwanych pól; migracja jest addytywna. Etap 11.7 pozostaje nieukończony: brakuje pomiarów wydajności na syntetycznym zbiorze i potwierdzenia alertów end-to-end.
 - **Ostatni scalony etap:** PR #109 dla względnych okresów raportów został scalony do `main` (`d33b309` po promocji). PR #110: 98 ukierunkowanych testów lokalnych, ale pełny backend na Windows wykazał **463 passed, 6 skipped, 7 failed, 10 errors** w istniejących testach ACL/kodowania wyjścia i procesów/ścieżek; GitHub Actions dla PR #110 przeszły **5/5**. Etap 11 pozostaje w toku.
 - **`origin/main`:** `d33b309` po scaleniu PR #109.
 - **PR #75–#78:** scalone kolejno do gałęzi bazowych stosu; później promowane do `main` przez PR #79–#82.
