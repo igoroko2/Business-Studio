@@ -1,6 +1,15 @@
 # Status Business Studio
 
-## Aktualny etap
+## Stan bieżący — po PR #122 (2026-12-10)
+
+- Bieżący main: 6c6a6857b43e20f603f8a474258aefe10c44c528. PR #117–#122 są scalone; wymagane kontrole GitHub Actions i PostgreSQL CI dla tych zmian przeszły.
+- Etap 8 pozostaje otwarty do ręcznego odbioru i pełnego procesu publikacji/wdrożenia/rollbacku. #120 dodał headless E2E mini-CRM, #121 poprawił dostępność Buildera.
+- Etapy 9–11 mają istotne funkcje w main, ale wymagają jeszcze własnych kryteriów odbioru; nie oznaczać ich jako ukończonych bez weryfikacji.
+- Etap 12 jest rozpoczęty częściowo: #117 oddziela API Buildera od Runtime/Preview, #119 uszczelnia bramki root_path, a #122 ćwiczy zaszyfrowany backup/restore PostgreSQL 16. Pełny audyt bezpieczeństwa/DR pozostaje otwarty.
+- SEC-02 pozostaje produkcyjnym blockerem i jest zarezerwowany dla Codex. ENG-04 ma kolejkę z PR #63 w main, ale niezawodność efektów zewnętrznych i pełny odbiór pozostają do sprawdzenia.
+- Szczegółowy kontekst dla kontynuacji i promptów Claude: docs/CLAUDE_HANDOFF.md. Pomysł ankiety klienta: docs/PRODUCT_INTAKE_PROPOSAL.md.
+
+## Historyczny dziennik postępu (wpisy poniżej mogą poprzedzać scalone PR)
 
 - **Stan na:** 2026-12-10.
 - **Etap:** 11 — Business Intelligence & Reporting (w toku; bez deklarowania ukończenia Etapu 10).
@@ -225,8 +234,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Utworzyć draft PR dla wykresu lejkowego 11.4g z wypchniętej gałęzi, następnie analizować GitHub Actions i poprawić ewentualne błędy. Integracja GitHub zwraca 403 przy tworzeniu PR, a lokalny `gh` ma nieprawidłowy token; link porównania gałęzi jest w raporcie tej sesji. Po ręcznym scaleniu kontynuować pozostałe kryteria Etapu 11; nie oznaczać go ani wcześniejszych etapów jako ukończonych przed odbiorem. Ręczny odbiór UI, SEC-02, test na fizycznym Raspberry Pi i wdrożenie pilota pozostają niewykonane.
-
+Najpierw aktualizować kontekst na podstawie świeżego main, a następnie realizować małe, niezależne PR-y według docs/CLAUDE_HANDOFF.md. Otwarta gałąź codex/stage-9-template-pin-integrity wymaga przeglądu commitów i przeniesienia tylko nadal potrzebnych zmian. Etap 8 wymaga automatycznego pokrycia brakujących kryteriów oraz ręcznego odbioru przez Igora. SEC-02, pełny disaster recovery i testy na fizycznym Raspberry Pi pozostają niewykonane. Żadnego merge ani wdrożenia produkcyjnego automatycznie.
 ## Postęp 9.1 — deklaratywny Module Registry (2026-12-09)
 
 - Dodano manifest `manifest_version: 1` z namespaced ID, SemVer, zgodnością Runtime, dokładnymi zależnościami, polami konfiguracji bez sekretów, zasobami API opartymi na encjach oraz wkładami do Blueprintu.
