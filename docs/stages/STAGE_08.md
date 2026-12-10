@@ -388,3 +388,11 @@ Wymaga ręcznego odbioru (nie wykonano): przejście całego App Shell klawiatur�
 - Test sprawdza autozapis i ponowne otwarcie konfiguracji workflow, uruchomienie przez „Uruchom test w Live Preview” w bieżącym izolowanym Preview oraz wpis historii z `success`, zdarzeniem ręcznym i ukończonym krokiem.
 - To wykonanie przez narzędzie testowe workflow Buildera, bez mockowania API. Nie testuje jeszcze wiązania workflow z przyciskiem aplikacji ani błędnego przebiegu; te luki pozostają jawne.
 - Zostają też: motyw i podgląd rozmiarów urządzeń, walidacja przed publikacją, niezmienne wydanie, testowe wdrożenie i rollback, ręczny odbiór UI oraz test na fizycznym Raspberry Pi.
+
+- Nadal poza automatycznym pokryciem: workflow i jego wynik/historia błędu (kryterium 4), motyw i układ urządzeń (5), walidacja przed publikacją (7), wydanie, testowe wdrożenie, health check i rollback (8), ręczny odbiór przez Igora i test na Raspberry Pi.
+
+### Live Preview — „Testuj jako” pokazuje nazwy ról
+
+- Selektor roli w Live Preview pokazywał identyfikatory (`admin`, `rola_2`) zamiast nazw wyświetlanych nadanych w Builderze. Teraz opcje mają nazwę wyświetlaną; identyfikator pozostaje wartością wysyłaną w `X-Preview-Role` i jest dopisywany w nawiasie tylko przy pustej albo powtórzonej nazwie (`frontend/apps/runtime-ui/src/preview-roles.ts`).
+- Testy: `preview-roles.test.ts` (2 testy jednostkowe); E2E `preview-roles.spec.ts` sprawdza listę „Administrator”, „Przeglądający” i wybiera rolę po nazwie.
+- Weryfikacja lokalna: `npm run test:e2e` — **2 passed**; `npm run typecheck` (pięć projektów), `npm test` — **359 passed** w 46 plikach, `npm run build`, `git diff --check` — zaliczone. Backend bez zmian. Wygląd selektora wymaga ręcznego odbioru.
