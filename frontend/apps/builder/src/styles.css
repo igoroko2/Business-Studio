@@ -2546,6 +2546,24 @@ a:focus-visible {
   color: var(--danger);
 }
 
+.bs-workspace-load-error {
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--danger);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: var(--panel-muted);
+}
+
+.bs-workspace-load-error p {
+  margin: 0 0 8px;
+}
+
+.bs-workspace-load-detail,
+.bs-workspace-load-hint {
+  color: var(--muted, #64748b);
+  font-size: 13px;
+}
+
 .bs-save-error {
   max-width: 260px;
   overflow: hidden;
