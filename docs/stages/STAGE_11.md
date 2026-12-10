@@ -1,8 +1,23 @@
 # Etap 11 — Business Intelligence & Reporting
 
-## Aktualizacja po PR #118 (2026-12-10)
+## Stan na `main` (2026-12-10, `23d5c4d`)
 
-PR #118 z wykresami lejkowymi jest scalony do main. Wpisy poniżej dokumentują historyczne przyrosty i mogą zawierać dawny stan gałęzi/PR. Etap 11 pozostaje w toku; przed wyborem następnego zadania porównaj wszystkie kryteria z ../MASTER_ROADMAP.md z aktualnym kodem main, szczególnie raporty, eksporty, harmonogramy i odbiór użytkowy. Nie wyciągaj bieżącego statusu z historycznej wzmianki „otwarty PR”.
+Sprawdzono przez GitHub API: każdy PR wymieniony w tym pliku (#82–#116 i #118) jest zamknięty jako scalony, a jego ostatni commit jest zawarty w `main` (porównanie `compare/<head>...main` zwraca `ahead`). Dotyczy to także PR-ów scalanych najpierw do gałęzi stosu (#89–#97, #99–#106, #111, #112, #114, #115); trafiły do `main` przez PR #107 i #113 albo późniejsze scalenia. Wzmianki „otwarty”, „gotowy do przeglądu” lub „bazuje na” w sekcjach poniżej są historyczne.
+
+Kryteria Etapu 11 z `MASTER_ROADMAP.md` porównane z kodem `main` (przegląd kodu, bez odbioru w przeglądarce):
+
+| Obszar | W kodzie `main` | Brak lub niepotwierdzone |
+| --- | --- | --- |
+| Agregacje i metryki | `count`, `sum`, `avg`, `min`, `max` po stronie serwera (`runtime/api.py`, `runtime/analytics.py`); porównanie okresów z deltą i procentem; formatowanie metryk; cel w wykresie postępu | metryki wyliczane (formuły), trendy jako osobna metryka |
+| Wykresy | liniowy, słupkowy, obszarowy, kołowy, pierścieniowy, skumulowany, lejkowy, postęp | wykres kombinowany |
+| Filtry globalne | okres (KPI, wykresy, tabele), wybór enum (status/kategoria), relacja (np. klient/pracownik) | filtry własnych pól poza enum i relacją |
+| Raporty | tabelaryczny raport grupowany: dwa poziomy grupowania, sortowanie, suma końcowa | szablony raportów finansowych, magazynowych, projektowych i serwisowych |
+| Eksport | CSV, XLSX, widok druku z opcją „Zapisz jako PDF” w przeglądarce | PDF generowany po stronie serwera; logo, nagłówki, stopki i numeracja stron w eksporcie |
+| Harmonogramy | dzienne harmonogramy z migawką zależną od uprawnień, historia, eksport CSV/XLSX i druk migawki, filtry enum/relacji i względne okresy | odbiorcy i dostarczanie (e-mail istnieje tylko jako testowy sink Live Preview, test PR #115) |
+| Alerty | syntetyczny alert harmonogram → workflow → testowy sink e-mail | produkcyjne dostarczanie i gotowe typy alertów biznesowych |
+| Wydajność | agregacje backendowe, limit czasu zapytań SQLite, opcjonalne indeksy z benchmarkiem | cache wyników; pomiar na Raspberry Pi |
+
+Odbiór użytkowy („użytkownik bez kodu tworzy dashboard, metryki, filtry, raport, eksport i harmonogram; wyniki zweryfikowane na znanych danych”) nie został wykonany. Etap 11 pozostaje w toku.
 
 ## Cel i kolejność
 
@@ -108,7 +123,7 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Formatowanie wartości i walut opisuje następny podetap 11.3c. Odbiór wizualny w przeglądarce i Raspberry Pi pozostaje niewykonany.
 - Nie wykonano odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.
 
-## 11.3c — formatowanie prezentacji metryk (PR #95 otwarty)
+## 11.3c — formatowanie prezentacji metryk (PR #95)
 
 - Inspector `stat`, `chart` i `report` pozwala wybrać prezentację liczby albo waluty, lokalizację `pl-PL`, `en-GB` lub `en-US` oraz — dla waluty — kod ISO `PLN`, `EUR`, `USD` lub `GBP`. Ustawienia waluty są widoczne dopiero po wybraniu formatu „Waluta”.
 - Wspólny renderer Buildera i Runtime grupuje tysiące, używa separatora dziesiętnego właściwego dla lokalizacji i prezentuje walutę jako kod ISO. Wartości dziesiętne są nadal zaokrąglane bez przejścia przez niedokładną arytmetykę `Number`; waluty pokazują dwie cyfry ułamkowe.
@@ -129,7 +144,7 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - PR #88 jest gotowy do przeglądu; wszystkie **5/5** kontroli GitHub przeszło na najnowszym wówczas commicie `1d4fec8`, w tym PostgreSQL 16, pełny backend, frontend, oba obrazy i skan zależności.
 - Lokalne frontendowe zależności nie odpowiadają `package-lock.json` (lokalnie Vite 5.4.11/Vitest 2.1.8, lockfile Vite 8.4.2/Vitest 5.1.2), dlatego weryfikacją wersji lockfile będzie CI. Testy wizualne w przeglądarce i Raspberry Pi nie zostały wykonane.
 
-## 11.5a — tabelaryczny raport grupowany (PR #91 gotowy do przeglądu)
+## 11.5a — tabelaryczny raport grupowany (PR #91)
 
 - Katalog komponentów udostępnia „Raport grupowany”. W Builderze można wybrać encję, wspierane pole grupujące, agregację (`count`, `sum`, `avg`, `min`, `max`), pole liczbowe i warunki analityczne.
 - Raport może jawnie powiązać się z globalnym zakresem dat i selektorem enum tej samej strony. Backend waliduje obecność wymaganej encji i pola grupującego, dozwolone typy pól i wymagane pole liczbowe dla agregacji innych niż `count`.
@@ -139,7 +154,7 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Lokalna weryfikacja: pełny backend **469 passed, 6 skipped**; pełny Vitest **302 passed** w 40 plikach; TypeScript wszystkich czterech projektów; produkcyjne buildy Buildera i Runtime UI; Ruff, `pip check`, kontrola JSON katalogu i `git diff --check` zaliczone. Sześć pominiętych testów wymaga PostgreSQL. Pozostały dwa znane ostrzeżenia deprecacyjne FastAPI/OpenTelemetry oraz Starlette/httpx. GitHub Actions oraz PostgreSQL CI przeszły **5/5** dla commita `6b424c9`; PR #91 bazuje na PR #90 i nie został scalony.
 - Lokalny frontend używa Vite 5.4.11/Vitest 2.1.8 z istniejącego `node_modules`, podczas gdy lockfile przypina Vite 8.4.2/Vitest 5.1.2. GitHub Actions zweryfikuje wersje lockfile i PostgreSQL CI. Nie wykonano odbioru w przeglądarce ani testu na Raspberry Pi.
 
-## 11.6a — eksport CSV raportu grupowanego (PR #92 gotowy do przeglądu)
+## 11.6a — eksport CSV raportu grupowanego (PR #92)
 
 - Runtime udostępnia eksport CSV raportu grupowanego dopiero po otrzymaniu wyników z autoryzowanego Analytics API; eksport obejmuje dokładnie maksymalnie 100 grup widocznych w raporcie i nie wykonuje dodatkowego zapytania.
 - Przycisk jest pokazywany tylko, gdy aktywna rola ma uprawnienie odczytu/eksportu dla encji. Backend nadal egzekwuje READ i zakres `own` przy pobraniu raportu.
@@ -148,7 +163,7 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Lokalna weryfikacja: pełny Vitest **306 passed** w 41 plikach; TypeScript wszystkich czterech projektów; produkcyjne buildy Buildera i Runtime UI; `git diff --check` zaliczone. Lokalne narzędzia Vite/Vitest (`5.4.11`/`2.1.8`) różnią się od wersji z lockfile (`8.4.2`/`5.1.2`); CI na lockfile jest autorytatywne. GitHub Actions i PostgreSQL CI przeszły **5/5** dla commita `25d45e3`.
 - Nie wykonano odbioru w przeglądarce ani testu na Raspberry Pi.
 
-## 11.6b — drukowalny widok raportu grupowanego (PR #93 gotowy do przeglądu)
+## 11.6b — drukowalny widok raportu grupowanego (PR #93)
 
 - Runtime otwiera osobne, samodzielne podsumowanie do druku z maksymalnie 100 grup już załadowanych przez raport. Nie wykonuje nowego zapytania i pokazuje wyłącznie wyniki dostępne aktualnej roli.
 - Treść, tytuł i etykiety są kodowane jako tekst HTML; widok nie zawiera skryptów ani zewnętrznych zasobów. Drukowanie i zapis jako PDF odbywają się przez standardowy dialog przeglądarki.
@@ -156,7 +171,7 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Lokalna weryfikacja bieżącego drzewa: pełny Vitest **307 passed** w 41 plikach; TypeScript wszystkich czterech projektów; produkcyjne buildy Buildera i Runtime UI; testy ukierunkowane raportu (37 passed) i `git diff --check` zaliczone. Lokalne Vite/Vitest (`5.4.11`/`2.1.8`) różnią się od lockfile (`8.4.2`/`5.1.2`); GitHub Actions weryfikuje wersje lockfile. Nie wykonano odbioru w przeglądarce ani testu na Raspberry Pi.
 - GitHub Actions oraz PostgreSQL CI przeszły **5/5** dla commita `665dc29`. PR #93 jest ułożony na PR #92; nie został scalony.
 
-## 11.6c — eksport XLSX raportu grupowanego (PR #94 scalony do gałęzi stosu)
+## 11.6c — eksport XLSX raportu grupowanego (PR #94)
 
 - Runtime udostępnia `GET /api/runtime/analytics/{entity}/export` i generuje arkusz `Raport` po stronie serwera. Zapytanie korzysta z typowanych filtrów, dozwolonych agregacji i pól Blueprintu oraz ponownie egzekwuje `READ` i zakres `own`.
 - Eksport obejmuje najwyżej 100 grup, zgodnie z ograniczeniem widoku raportu. Wartości etykiet i agregatów dziesiętnych zapisuje jako tekst, aby zachować dokładność i uniemożliwić wykonanie tekstu formułą arkusza; agregaty liczbowe pozostają liczbowe.
