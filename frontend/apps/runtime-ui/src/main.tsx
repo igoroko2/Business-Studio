@@ -59,6 +59,18 @@ function downloadGroupedReport(report: GroupedReportCsv): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
+function downloadBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.hidden = true;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
 function openGroupedReportPrintView(report: GroupedReportCsv, onBlocked: () => void): void {
   const printWindow = window.open("", "_blank", "popup,width=900,height=700");
   if (!printWindow) {
@@ -356,6 +368,10 @@ function RuntimeApp() {
                 onListReportScheduleRuns: reportScheduleApi.runs,
                 onDisableReportSchedule: reportScheduleApi.disable,
                 onExportReportScheduleRun: downloadGroupedReport,
+                onExportReportScheduleRunXlsx: async (scheduleId, runId) => {
+                  const blob = await reportScheduleApi.exportRunXlsx(scheduleId, runId);
+                  downloadBlob(blob, `migawka-raportu-${runId}.xlsx`);
+                },
                 onSubmit: submit,
                 onUpdate: updateRecord,
                 onDelete: deleteRecord,

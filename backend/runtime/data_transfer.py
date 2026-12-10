@@ -672,10 +672,23 @@ def export_grouped_xlsx(
     series_label: str | None = None,
     total_value: int | float | str | None = None,
     include_total: bool = False,
+    title: str | None = None,
+    generated_at: str | None = None,
 ) -> Iterator[bytes]:
     """Export bounded aggregate rows, preserving decimal text and safe string cells."""
     workbook = Workbook(write_only=True)
     worksheet = workbook.create_sheet(title="Raport")
+
+    if title is not None:
+        title_cell = WriteOnlyCell(worksheet, value=title)
+        title_cell.data_type = "s"
+        worksheet.append([title_cell])
+    if generated_at is not None:
+        label_cell = WriteOnlyCell(worksheet, value="Wygenerowano")
+        label_cell.data_type = "s"
+        generated_at_cell = WriteOnlyCell(worksheet, value=generated_at)
+        generated_at_cell.data_type = "s"
+        worksheet.append([label_cell, generated_at_cell])
 
     headers = [group_label, *([series_label] if series_label else []), aggregate_label]
     header_cells = []
@@ -698,7 +711,11 @@ def export_grouped_xlsx(
             # Decimal aggregates arrive as strings so spreadsheet precision is preserved.
             value_cell.data_type = "s"
         elif isinstance(value, int | float) and not isinstance(value, bool):
-            value_cell = value
+            if isinstance(value, int) and len(str(abs(value))) > 15:
+                value_cell = WriteOnlyCell(worksheet, value=str(value))
+                value_cell.data_type = "s"
+            else:
+                value_cell = value
         elif value is None:
             value_cell = None
         else:
@@ -716,7 +733,11 @@ def export_grouped_xlsx(
             total_cell = WriteOnlyCell(worksheet, value=total_value)
             total_cell.data_type = "s"
         elif isinstance(total_value, int | float) and not isinstance(total_value, bool):
-            total_cell = total_value
+            if isinstance(total_value, int) and len(str(abs(total_value))) > 15:
+                total_cell = WriteOnlyCell(worksheet, value=str(total_value))
+                total_cell.data_type = "s"
+            else:
+                total_cell = total_value
         elif total_value is None:
             total_cell = None
         else:

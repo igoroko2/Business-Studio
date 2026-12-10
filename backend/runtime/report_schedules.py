@@ -485,6 +485,24 @@ class ReportScheduleManager:
             results.append(item)
         return results
 
+    def get_run(self, schedule_id: str, run_id: int) -> dict[str, Any] | None:
+        """Fetch one saved run, always binding it to its owning schedule."""
+        with self.engine.connect() as connection:
+            row = connection.execute(
+                select(_runs).where(
+                    _runs.c.id == run_id,
+                    _runs.c.schedule_id == schedule_id,
+                )
+            ).mappings().first()
+        if row is None:
+            return None
+        item = dict(row)
+        try:
+            item["result"] = json.loads(item["result"]) if item["result"] else None
+        except (json.JSONDecodeError, TypeError):
+            item["result"] = None
+        return item
+
     def _claim(self, now: datetime) -> dict[str, Any] | None:
         eligible = or_(
             and_(_runs.c.status == "pending", _runs.c.available_at <= now),

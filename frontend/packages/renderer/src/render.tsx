@@ -63,6 +63,7 @@ export interface RenderContext {
   onListReportScheduleRuns?: (scheduleId: string) => Promise<ReportScheduleRun[]>;
   onDisableReportSchedule?: (scheduleId: string) => Promise<void>;
   onExportReportScheduleRun?: (report: GroupedReportOutputData) => void;
+  onExportReportScheduleRunXlsx?: (scheduleId: string, runId: number) => Promise<void>;
 }
 
 export interface GroupedReportOutputData {
@@ -2178,6 +2179,7 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
             onListRuns={ctx.onListReportScheduleRuns}
             onDisable={ctx.onDisableReportSchedule}
             onExportRun={ctx.onExportReportScheduleRun}
+            onExportRunXlsx={ctx.onExportReportScheduleRunXlsx}
           />
         )}
       {message
@@ -2286,6 +2288,7 @@ function ReportSchedulePanel({
   onListRuns,
   onDisable,
   onExportRun,
+  onExportRunXlsx,
 }: {
   pageId: string;
   reportId: string;
@@ -2295,6 +2298,7 @@ function ReportSchedulePanel({
   onListRuns: (scheduleId: string) => Promise<ReportScheduleRun[]>;
   onDisable: (scheduleId: string) => Promise<void>;
   onExportRun?: (report: GroupedReportOutputData) => void;
+  onExportRunXlsx?: (scheduleId: string, runId: number) => Promise<void>;
 }): ReactNode {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<ReportSchedule[]>([]);
@@ -2306,6 +2310,19 @@ function ReportSchedulePanel({
   const [dailyTime, setDailyTime] = useState("09:00");
   const [timezone, setTimezone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
   const panelId = `report-schedules-${reportId}`;
+
+  const exportRunXlsx = async (scheduleId: string, runId: number) => {
+    if (!onExportRunXlsx) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await onExportRunXlsx(scheduleId, runId);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Nie udało się pobrać migawki XLSX.");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const refresh = async () => {
     setBusy(true);
@@ -2473,9 +2490,18 @@ function ReportSchedulePanel({
                                       </table>
                                     </div>
                                     {truncated && <small role="status">Migawka zawiera pierwsze 100 grup.</small>}
-                                    {onExportRun && (
+                                    {(onExportRun || onExportRunXlsx) && (
                                       <div className="bs-report-actions">
-                                        <button type="button" onClick={() => onExportRun(snapshot)}>Pobierz migawkę CSV</button>
+                                        {onExportRun && <button type="button" onClick={() => onExportRun(snapshot)}>Pobierz migawkę CSV</button>}
+                                        {onExportRunXlsx && (
+                                          <button
+                                            type="button"
+                                            disabled={busy}
+                                            onClick={() => void exportRunXlsx(schedule.id, run.id)}
+                                          >
+                                            Pobierz migawkę XLSX
+                                          </button>
+                                        )}
                                       </div>
                                     )}
                                   </>

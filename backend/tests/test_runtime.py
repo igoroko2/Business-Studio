@@ -12,7 +12,7 @@ from decimal import Decimal
 import pytest
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
-from sqlalchemy import MetaData, Table, create_engine, event, inspect, select
+from sqlalchemy import MetaData, Table, create_engine, event, inspect, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.pool import StaticPool
 
@@ -3134,6 +3134,9 @@ def test_daily_report_schedule_stores_permission_scoped_snapshot(blueprint, engi
     monkeypatch.setattr("studio.app._workflow_scheduler_loop", idle_scheduler)
 
     scheduled_blueprint = blueprint.model_copy(deep=True)
+    customer_entity = scheduled_blueprint.entity("customer")
+    assert customer_entity is not None
+    customer_entity.fields.append(EntityField(name="amount", label="Kwota", type=FieldType.DECIMAL))
     owner_role = next(role for role in scheduled_blueprint.roles if role.name == "owner")
     owner_role.pages = ["dashboard"]
     owner_role.permissions.append(
@@ -3159,7 +3162,8 @@ def test_daily_report_schedule_stores_permission_scoped_snapshot(blueprint, engi
                             "title": "Klienci",
                             "entity": "customer",
                             "group_by": "name",
-                            "aggregate": "count",
+                            "value_field": "amount",
+                            "aggregate": "sum",
                             "show_total": True,
                         },
                     )
@@ -3171,8 +3175,9 @@ def test_daily_report_schedule_stores_permission_scoped_snapshot(blueprint, engi
     store = RecordStore(scheduled_blueprint, engine)
     owner = RuntimePrincipal(role="owner", user_id="u-1")
     other_owner = RuntimePrincipal(role="owner", user_id="u-2")
-    store.create("customer", {"name": "Mój klient"}, owner)
-    store.create("customer", {"name": "Klient innej osoby"}, other_owner)
+    formula_like_name = '=HYPERLINK("https://example.invalid","link")'
+    store.create("customer", {"name": formula_like_name, "amount": "12.5000"}, owner)
+    store.create("customer", {"name": "Klient innej osoby", "amount": "90.0000"}, other_owner)
     active = {"principal": owner}
     config = RuntimeConfig(
         blueprint=scheduled_blueprint,
@@ -3201,6 +3206,9 @@ def test_daily_report_schedule_stores_permission_scoped_snapshot(blueprint, engi
         assert client.get(
             f"/api/runtime/reports/schedules/{schedule['id']}/runs"
         ).status_code == 404
+        assert client.get(
+            f"/api/runtime/reports/schedules/{schedule['id']}/runs/999999/export"
+        ).status_code == 404
 
     manager = ReportScheduleManager(scheduled_blueprint, engine)
     due = datetime.fromisoformat(schedule["next_run_at"]) + timedelta(seconds=1)
@@ -3217,11 +3225,64 @@ def test_daily_report_schedule_stores_permission_scoped_snapshot(blueprint, engi
     history = manager.history(schedule["id"])
     assert len(history) == 1
     assert history[0]["status"] == "completed"
-    assert history[0]["result"]["groups"] == [{"key": "Mój klient", "value": 1}]
-    assert history[0]["result"]["total"] == 1
+    assert history[0]["result"]["groups"] == [{"key": formula_like_name, "value": "12.5000"}]
+    assert history[0]["result"]["total"] == "12.5000"
     assert history[0]["result"]["group_label"] == "Nazwa"
     assert history[0]["result"]["series_label"] is None
-    assert history[0]["result"]["aggregate_label"] == "Liczba rekordów"
+    assert history[0]["result"]["aggregate_label"] == "Suma"
+
+    # Export must use only the completed snapshot, even after the underlying data changes.
+    store.create("customer", {"name": "Dodany po migawce", "amount": "90.0000"}, owner)
+    active["principal"] = owner
+    with TestClient(create_app(config, serve_builder_ui=False)) as client:
+        response = client.get(
+            f"/api/runtime/reports/schedules/{schedule['id']}/runs/{enqueued[0]}/export"
+        )
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
+        assert response.headers["cache-control"] == "no-store"
+        assert client.get(
+            f"/api/runtime/reports/schedules/{schedule['id']}/runs/999999/export"
+        ).status_code == 404
+
+    workbook = load_workbook(io.BytesIO(response.content), read_only=False, data_only=False)
+    sheet = workbook.active
+    assert sheet["A1"].value == "Klienci"
+    assert sheet["A2"].value == "Wygenerowano"
+    assert sheet["B2"].value == history[0]["result"]["generated_at"]
+    assert sheet["A3"].value == "Nazwa"
+    assert sheet["B3"].value == "Suma"
+    assert sheet["A4"].value == formula_like_name
+    assert sheet["A4"].data_type == "s"
+    assert sheet["B4"].value == "12.5000"
+    assert sheet["B4"].data_type == "s"
+    assert sheet["A5"].value == "Ogółem"
+    assert sheet["B5"].value == "12.5000"
+    assert sheet["B5"].data_type == "s"
+    assert sheet.max_row == 5
+    workbook.close()
+
+    with engine.begin() as connection:
+        connection.execute(
+            text("UPDATE business_studio_report_runs SET result = :result WHERE id = :run_id"),
+            {"result": json.dumps({"groups": ["malformed"]}), "run_id": enqueued[0]},
+        )
+    with TestClient(create_app(config, serve_builder_ui=False)) as client:
+        assert client.get(
+            f"/api/runtime/reports/schedules/{schedule['id']}/runs/{enqueued[0]}/export"
+        ).status_code == 409
+
+    with engine.begin() as connection:
+        connection.execute(
+            text("UPDATE business_studio_report_runs SET result = :result WHERE id = :run_id"),
+            {"result": "{invalid json", "run_id": enqueued[0]},
+        )
+    with TestClient(create_app(config, serve_builder_ui=False)) as client:
+        assert client.get(
+            f"/api/runtime/reports/schedules/{schedule['id']}/runs/{enqueued[0]}/export"
+        ).status_code == 409
 
 
 def test_daily_report_schedule_requires_read_access_and_stable_owner_identity(
