@@ -290,4 +290,4 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Eksport XLSX pozostaje osobnym endpointem, który ponownie sprawdza aktualny dostęp READ/`own`; ta zmiana nie omija istniejących kontroli API, a przycisk wydruku używa tylko danych już pokazanych w historii przez Runtime.
 - Weryfikacja lokalna: pełny Vitest **337 passed** w 43 plikach; testy ukierunkowane snapshotu/wydruku **54 passed**; TypeScript wszystkich czterech projektów; produkcyjny build Runtime UI i `git diff --check` zaliczone. Backend nie zmienił się, więc jego testów nie uruchamiano. Lokalny Vite/Vitest (`5.4.11`/`2.1.8`) różni się od lockfile (`8.4.2`/`5.1.2`); CI na lockfile jest wymagane.
 - Nie wykonano ręcznego odbioru przeglądarkowego ani testu na fizycznym Raspberry Pi.
-- PR bazuje na PR #105; zmiany należy scalać w kolejności stosu. Etap 11 pozostaje w toku.
+- PR #106 (draft) bazuje na PR #105; zmiany należy scalać w kolejności stosu. Pełny Vitest **337/337**, TypeScript czterech projektów, build Runtime UI oraz `git diff --check` są zielone lokalnie; GitHub CI uruchomiono dla tego PR-a. Etap 11 pozostaje w toku.

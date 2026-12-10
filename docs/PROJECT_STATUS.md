@@ -4,7 +4,7 @@
 
 - **Stan na:** 2026-12-10.
 - **Etap:** 11 — Business Intelligence & Reporting (w toku; bez deklarowania ukończenia Etapu 10).
-- **Podetap:** 11.6i — drukowanie/zapis jako PDF zapisanej migawki. PR #104 i #105 mają zielone CI **5/5**; oczekują na ręczne scalanie w kolejności. Bieżący branch dodaje drukowanie ukończonego, zwalidowanego snapshotu przez istniejący bezpieczny widok przeglądarki. Zachowuje czas wygenerowania, nie odpytuje ponownie danych i nie tworzy zewnętrznego PDF. Weryfikacja lokalna i CI dla bieżącego PR są w toku; Etap 11 pozostaje w toku.
+- **Podetap:** 11.6i — drukowanie/zapis jako PDF zapisanej migawki. PR #104 i #105 mają zielone CI **5/5**; oczekują na ręczne scalanie w kolejności. Draft PR #106 dodaje druk ukończonego, zwalidowanego snapshotu przez istniejący bezpieczny widok przeglądarki. Zachowuje czas wygenerowania, nie odpytuje ponownie danych i nie tworzy zewnętrznego PDF. Lokalnie: Vitest **337/337**, TypeScript czterech projektów, build Runtime UI i `git diff --check` zaliczone. GitHub CI PR #106 jest uruchomione; Etap 11 pozostaje w toku.
 - **`origin/main`:** `2009745` po scaleniu PR #98; kolejne PR-y Etapu 11 są układane jako mały stos zmian.
 - **PR #75–#78:** scalone kolejno do gałęzi bazowych stosu; później promowane do `main` przez PR #79–#82.
 - **PR #79–#82:** scalone kolejno do `main` (REST Connector, REST Runtime, Webhooks, Email), każdy z GitHub Actions **5/5**.
@@ -224,7 +224,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Zakończyć lokalną weryfikację PR 11.6i, otworzyć draft PR bazujący na #105 i przeanalizować wszystkie kontrole CI, poprawiając ewentualne błędy. Po przejściu CI oznaczyć PR jako gotowy do przeglądu, ale nie scalać. Następnie kontynuować Etap 11 od pozostałych wymagań raportów i bezpiecznego dostarczania; nie deklarować ukończenia harmonogramów ani całego Etapu 11 bez kryteriów odbioru. Etapy 8–10, SEC-02, test na fizycznym Raspberry Pi oraz wdrożenie pilota nadal wymagają formalnego odbioru.
+Zakończyć analizę GitHub CI dla draft PR #106, poprawić ewentualne błędy i po zielonych kontrolach oznaczyć go jako gotowy do przeglądu (bez merge). Następnie kontynuować Etap 11 od alertów raportowych, wydajności i bezpiecznego dostarczania. Nie deklarować ukończenia harmonogramów ani całego Etapu 11 bez kryteriów odbioru. Etapy 8–10, SEC-02, test na fizycznym Raspberry Pi oraz wdrożenie pilota nadal wymagają formalnego odbioru.
 
 ## Postęp 9.1 — deklaratywny Module Registry (2026-12-09)
 
