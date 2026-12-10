@@ -4,8 +4,9 @@
 
 - **Stan na:** 2026-12-10.
 - **Etap:** 11 — Business Intelligence & Reporting (w toku; bez deklarowania ukończenia Etapu 10).
-- **Podetap:** 11.7a — limit czasu dla zapytań analitycznych SQLite ([PR #110](https://github.com/igoroko2/Business-Studio/pull/110), CI **5/5**: backend, PostgreSQL 16, frontend, runtime-image i security-scan). Lokalnie **98 testów Runtime/Analytics zaliczonych**; pełny backend na Windows: **463 passed, 6 skipped, 7 failed, 10 errors** w niezwiązanych testach `icacls`/procesów. [PR #109](https://github.com/igoroko2/Business-Studio/pull/109) dla względnych okresów raportów został scalony do `main`; jego końcowy head `463a7f6` przeszedł GitHub Actions **5/5**, w tym PostgreSQL. Obecna zmiana ogranicza czas zapytań analitycznych SQLite do 5 s i zwraca HTTP 504 po przerwaniu; limit PostgreSQL pozostaje 5 s. Etap 11 pozostaje w toku.
-- **`origin/main`:** `d33b309` po scaleniu PR #109.
+- **Podetap:** 11.7c — opcjonalne indeksy analityczne. PR #110 został scalony do `main` (merge commit `b06680b`). PR #111 został scalony do gałęzi PR #110, a PR #112 do gałęzi PR #111; oba mają CI **5/5**, ale ich zmiany nie trafiły jeszcze do `main`. Ten PR promuje filtrowane odczyty workflow i indeksy analityczne jako jeden spójny stos. Etap 11.7 nadal wymaga syntetycznego benchmarku i testu alertów end-to-end.
+- **Ostatni scalony PR do `main`:** #110, limit czasu zapytań analitycznych SQLite. Pełny backend na Windows wykazał **463 passed, 6 skipped, 7 failed, 10 errors** w istniejących testach ACL/kodowania wyjścia i procesów/ścieżek; GitHub Actions PR #110 przeszły **5/5**. Etap 11 pozostaje w toku.
+- **`origin/main`:** `b06680b` po scaleniu PR #110.
 - **PR #75–#78:** scalone kolejno do gałęzi bazowych stosu; później promowane do `main` przez PR #79–#82.
 - **PR #79–#82:** scalone kolejno do `main` (REST Connector, REST Runtime, Webhooks, Email), każdy z GitHub Actions **5/5**.
 - **PR #83:** scalony do `main`; agregacje server-side, autoryzacja `own`, poprawne KPI/wykresy i ograniczenie pobieranych danych. GitHub CI **5/5**.
@@ -224,7 +225,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Oznaczyć PR #106 jako gotowy do przeglądu po zielonym CI na końcowym branchu (bez merge). Następnie kontynuować Etap 11 od alertów raportowych, wydajności i bezpiecznego dostarczania. Nie deklarować ukończenia harmonogramów ani całego Etapu 11 bez kryteriów odbioru. Etapy 8–10, SEC-02, test na fizycznym Raspberry Pi oraz wdrożenie pilota nadal wymagają formalnego odbioru.
+Najpierw promować PR #111 i #112 do `main` przez bieżący PR. Potem kontynuować Etap 11.7 od syntetycznego benchmarku i testów alertów end-to-end, bez deklarowania produkcyjnej wysyłki e-mail/SMS. Nie oznaczać całego Etapu 11 jako ukończonego przed kryteriami akceptacji. Etapy 8–10, SEC-02, test na fizycznym Raspberry Pi oraz wdrożenie pilota nadal wymagają formalnego odbioru.
 
 ## Postęp 9.1 — deklaratywny Module Registry (2026-12-09)
 

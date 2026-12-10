@@ -183,6 +183,29 @@ def test_postgres_schema_migrations_and_native_constraints(postgres_engine: Engi
             )
 
 
+def test_postgres_adds_opt_in_analytics_index_without_rebuilding_records(
+    postgres_engine: Engine,
+) -> None:
+    blueprint = _blueprint()
+    apply_schema(postgres_engine, blueprint)
+    with postgres_engine.begin() as connection:
+        _insert_customer(connection, name="Przed indeksem", email="indexed@example.test")
+
+    status_field = blueprint.entity("customer").fields[-1]
+    status_field.indexed = True
+    apply_schema(postgres_engine, blueprint)
+    apply_schema(postgres_engine, blueprint)
+
+    indexes = [
+        item for item in inspect(postgres_engine).get_indexes("customer")
+        if tuple(item.get("column_names") or ()) == ("status",)
+    ]
+    with postgres_engine.connect() as connection:
+        row_count = connection.execute(text("SELECT count(*) FROM customer")).scalar_one()
+    assert len(indexes) == 1
+    assert row_count == 1
+
+
 def test_postgres_transaction_rolls_back_record_changes(postgres_engine: Engine) -> None:
     apply_schema(postgres_engine, _blueprint())
     with pytest.raises(RuntimeError, match="rollback test"):

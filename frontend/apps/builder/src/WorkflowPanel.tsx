@@ -5,6 +5,7 @@ import type {
   WorkflowCondition,
   WorkflowOutput,
   WorkflowParameter,
+  WorkflowQueryFilter,
   WorkflowStep,
   WorkflowTrigger,
   WorkflowValue,
@@ -1094,6 +1095,117 @@ function WorkflowValueEditor({
   );
 }
 
+const workflowQueryOperatorLabels: Record<WorkflowQueryFilter["operator"], string> = {
+  equals: "Równa się",
+  contains: "Zawiera",
+  gt: "Większe niż",
+  gte: "Większe lub równe",
+  lt: "Mniejsze niż",
+  lte: "Mniejsze lub równe",
+};
+
+function workflowQueryOperators(field: EntityField | undefined): WorkflowQueryFilter["operator"][] {
+  if (!field || field.type === "tags") return [];
+  const operators: WorkflowQueryFilter["operator"][] = ["equals"];
+  if (["text", "long_text", "email", "phone", "enum"].includes(field.type)) {
+    operators.push("contains");
+  }
+  if (["integer", "decimal", "date", "datetime"].includes(field.type)) {
+    operators.push("gt", "gte", "lt", "lte");
+  }
+  return operators;
+}
+
+function WorkflowQueryFiltersEditor({
+  entity,
+  filters,
+  references,
+  onChange,
+}: {
+  entity: Entity | undefined;
+  filters: WorkflowQueryFilter[];
+  references: string[];
+  onChange: (filters: WorkflowQueryFilter[]) => void;
+}) {
+  const fields = (entity?.fields ?? []).filter((field) => field.type !== "tags");
+  const updateFilter = (index: number, filter: WorkflowQueryFilter) => {
+    onChange(filters.map((current, itemIndex) => itemIndex === index ? filter : current));
+  };
+
+  return (
+    <fieldset className="bs-workflow-query-filters">
+      <legend>Filtry rekordów</legend>
+      {filters.map((filter, index) => {
+        const field = fields.find((item) => item.name === filter.field);
+        const operators = workflowQueryOperators(field);
+        return (
+          <div className="bs-workflow-grid" key={`${index}-${filter.field}`}>
+            <label>
+              Pole filtra {index + 1}
+              <select
+                aria-label={`Pole filtra ${index + 1}`}
+                value={filter.field}
+                onChange={(event) => updateFilter(index, {
+                  field: event.target.value,
+                  operator: "equals",
+                  value: "",
+                })}
+              >
+                {fields.map((item) => <option key={item.name} value={item.name}>{item.label}</option>)}
+              </select>
+            </label>
+            <label>
+              Warunek filtra {index + 1}
+              <select
+                aria-label={`Warunek filtra ${index + 1}`}
+                value={operators.includes(filter.operator) ? filter.operator : "equals"}
+                onChange={(event) => updateFilter(index, {
+                  ...filter,
+                  operator: event.target.value as WorkflowQueryFilter["operator"],
+                })}
+              >
+                {operators.map((operator) => (
+                  <option key={operator} value={operator}>{workflowQueryOperatorLabels[operator]}</option>
+                ))}
+              </select>
+            </label>
+            <WorkflowValueEditor
+              key={`${index}-${filter.field}-value`}
+              label={`Wartość filtra ${index + 1}`}
+              value={filter.value}
+              field={field}
+              references={references}
+              onChange={(value) => updateFilter(index, { ...filter, value: value ?? "" })}
+            />
+            <button
+              type="button"
+              aria-label={`Usuń filtr ${index + 1}`}
+              onClick={() => onChange(filters.filter((_, itemIndex) => itemIndex !== index))}
+            >
+              Usuń filtr
+            </button>
+          </div>
+        );
+      })}
+      <button
+        type="button"
+        disabled={!fields.length || filters.length >= 12}
+        onClick={() => {
+          const first = fields[0];
+          if (!first) return;
+          onChange([...filters, { field: first.name, operator: "equals", value: "" }]);
+        }}
+      >
+        + Dodaj filtr
+      </button>
+      <small>
+        Maksymalnie 12 filtrów. Wyniki są ograniczone limitem rekordów; jeśli filtr dopasuje więcej,
+        workflow zakończy się błędem zamiast działać na części wyników.
+      </small>
+    </fieldset>
+  );
+}
+
 function ConditionEditor({
   label,
   value,
@@ -1393,9 +1505,15 @@ function WorkflowStepEditor({
         </div>;
       case "query_records":
         return <div className="bs-workflow-grid">
-          <label>Encja<select value={step.entity} onChange={(event) => onChange({ ...step, entity: event.target.value })}>{entities.map((item) => <option key={item.name} value={item.name}>{item.label}</option>)}</select></label>
+          <label>Encja<select value={step.entity} onChange={(event) => onChange({ ...step, entity: event.target.value, filters: [] })}>{entities.map((item) => <option key={item.name} value={item.name}>{item.label}</option>)}</select></label>
           <label>Zapisz wynik jako<input value={step.variable} onChange={(event) => onChange({ ...step, variable: event.target.value })} /></label>
           <label>Maksymalna liczba rekordów<input type="number" min={1} max={100} value={step.limit ?? 100} onChange={(event) => onChange({ ...step, limit: Math.max(1, Math.min(100, Number(event.target.value) || 1)) })} /></label>
+          <WorkflowQueryFiltersEditor
+            entity={entity}
+            filters={step.filters ?? []}
+            references={references}
+            onChange={(filters) => onChange({ ...step, filters })}
+          />
         </div>;
       case "branch":
         return <>

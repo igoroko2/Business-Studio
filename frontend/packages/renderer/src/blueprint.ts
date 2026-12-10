@@ -28,6 +28,7 @@ export interface EntityField {
   type: FieldType;
   required?: boolean;
   unique?: boolean;
+  indexed?: boolean;
   default?: string | number | boolean | string[] | null;
   max_length?: number | null;
   min?: number | null;
@@ -173,7 +174,13 @@ export type WorkflowStep =
   | { type: "create_record"; entity: string; values: Record<string, WorkflowValue> }
   | { type: "update_record"; entity: string; record_id: WorkflowValue; values: Record<string, WorkflowValue> }
   | { type: "delete_record"; entity: string; record_id: WorkflowValue }
-  | { type: "query_records"; entity: string; variable: string; limit?: number }
+  | {
+      type: "query_records";
+      entity: string;
+      variable: string;
+      limit?: number;
+      filters?: WorkflowQueryFilter[];
+    }
   | { type: "for_each"; items: WorkflowValue; item_variable: string; steps: WorkflowStep[] }
   | { type: "try_catch"; error_variable?: string; try_steps: WorkflowStep[]; catch_steps: WorkflowStep[] }
   | {
@@ -187,6 +194,12 @@ export type WorkflowStep =
       result_variable?: string | null;
     }
   | { type: "branch"; condition: WorkflowCondition; then_steps: WorkflowStep[]; else_steps: WorkflowStep[] };
+
+export interface WorkflowQueryFilter {
+  field: string;
+  operator: "equals" | "contains" | "gt" | "gte" | "lt" | "lte";
+  value: WorkflowValue;
+}
 
 export interface Workflow {
   id: string;

@@ -464,6 +464,30 @@ def test_apply_schema_adds_missing_indexes_to_existing_tables(blueprint, engine)
     assert ("created_by",) in _indexed_columns(engine, table_name)
 
 
+def test_apply_schema_adds_opt_in_analytics_index_to_existing_table(blueprint, engine):
+    indexed_blueprint = blueprint.model_copy(deep=True)
+    entity = indexed_blueprint.entity("customer")
+    field = next(
+        field
+        for field in entity.fields
+        if field.type in {FieldType.TEXT, FieldType.EMAIL, FieldType.PHONE}
+        and not field.unique
+        and (field.max_length or 255) <= 500
+    )
+    apply_schema(engine, indexed_blueprint)
+    assert (field.name,) not in _indexed_columns(engine, entity.name)
+
+    field.indexed = True
+    apply_schema(engine, indexed_blueprint)
+    apply_schema(engine, indexed_blueprint)
+
+    indexes = [
+        item for item in inspect(engine).get_indexes(entity.name)
+        if tuple(item.get("column_names") or ()) == (field.name,)
+    ]
+    assert len(indexes) == 1
+
+
 def _insert_run_log(engine, finished_at):
     from sqlalchemy import insert
 
@@ -3728,3 +3752,134 @@ def test_daily_report_schedule_uses_a_pinned_relative_date_period(
     }
     history = manager.history(schedule["id"])
     assert history[0]["result"]["groups"] == [{"key": "W zakresie", "value": 1}]
+
+
+def test_workflow_query_records_filters_typed_values_and_resolves_variables(blueprint, engine):
+    from core.blueprint import WorkflowOutput, WorkflowValueReference
+
+    customer = next(entity for entity in blueprint.entities if entity.name == "customer")
+    customer.fields.append(EntityField(name="rating", label="Ocena", type=FieldType.INTEGER))
+    blueprint.workflows = [
+        Workflow(
+            id="high_rated_customers",
+            name="Klienci z wysoką oceną",
+            trigger=WorkflowTrigger(event="manual"),
+            steps=[
+                {"type": "set_variable", "name": "minimum_rating", "value": 5},
+                {
+                    "type": "query_records",
+                    "entity": "customer",
+                    "variable": "matches",
+                    "filters": [
+                        {
+                            "field": "rating",
+                            "operator": "gte",
+                            "value": WorkflowValueReference(ref="variables.minimum_rating"),
+                        },
+                        {"field": "name", "operator": "contains", "value": "Beta"},
+                    ],
+                },
+            ],
+            outputs=[WorkflowOutput(
+                name="matches",
+                label="Dopasowani klienci",
+                value_type="records",
+                entity="customer",
+                fields=["name", "rating"],
+            )],
+        )
+    ]
+    apply_schema(engine, blueprint)
+    store = RecordStore(blueprint, engine)
+    admin = RuntimePrincipal(role="admin", user_id="u-admin")
+    store.create("customer", {"name": "Beta Systems", "rating": 8}, admin)
+    store.create("customer", {"name": "Beta Labs", "rating": 2}, admin)
+    store.create("customer", {"name": "Alpha Group", "rating": 9}, admin)
+
+    result = WorkflowExecutor(blueprint, engine).dispatch(
+        "manual", None, None, admin, workflow_id="high_rated_customers"
+    )
+
+    assert result[0]["status"] == "success"
+    assert [row["name"] for row in result[0]["outputs"]["matches"]["records"]] == [
+        "Beta Systems"
+    ]
+
+
+def test_workflow_query_records_filters_obey_own_read_scope(blueprint, engine):
+    from core.blueprint import WorkflowOutput
+
+    blueprint.workflows = [
+        Workflow(
+            id="own_low_stock",
+            name="Własne pozycje z niskim stanem",
+            trigger=WorkflowTrigger(event="manual"),
+            steps=[{
+                "type": "query_records",
+                "entity": "task",
+                "variable": "matches",
+                "filters": [{"field": "title", "operator": "contains", "value": "Low stock"}],
+            }],
+            outputs=[WorkflowOutput(
+                name="matches",
+                label="Dopasowane zadania",
+                value_type="records",
+                entity="task",
+                fields=["title"],
+            )],
+        )
+    ]
+    apply_schema(engine, blueprint)
+    store = RecordStore(blueprint, engine)
+    owner = RuntimePrincipal(role="owner", user_id="u-owner")
+    admin = RuntimePrincipal(role="admin", user_id="u-admin")
+    store.create("task", {"title": "Low stock - my item"}, owner)
+    store.create("task", {"title": "Low stock - other item"}, admin)
+
+    result = WorkflowExecutor(blueprint, engine).dispatch(
+        "manual", None, None, owner, workflow_id="own_low_stock"
+    )
+
+    assert result[0]["status"] == "success"
+    assert [row["title"] for row in result[0]["outputs"]["matches"]["records"]] == [
+        "Low stock - my item"
+    ]
+
+
+def test_filtered_workflow_query_refuses_partial_results_before_later_actions(blueprint, engine):
+    from core.blueprint import CreateRecordStep
+
+    blueprint.workflows = [
+        Workflow(
+            id="bounded_low_stock",
+            name="Ograniczone zadanie niskich stanów",
+            trigger=WorkflowTrigger(event="manual"),
+            steps=[
+                {
+                    "type": "query_records",
+                    "entity": "task",
+                    "variable": "matches",
+                    "limit": 1,
+                    "filters": [{"field": "title", "operator": "contains", "value": "Low stock"}],
+                },
+                CreateRecordStep(
+                    type="create_record",
+                    entity="customer",
+                    values={"name": "Nie powinien powstać"},
+                ),
+            ],
+        )
+    ]
+    apply_schema(engine, blueprint)
+    store = RecordStore(blueprint, engine)
+    admin = RuntimePrincipal(role="admin", user_id="u-admin")
+    store.create("task", {"title": "Low stock - first"}, admin)
+    store.create("task", {"title": "Low stock - second"}, admin)
+
+    result = WorkflowExecutor(blueprint, engine).dispatch(
+        "manual", None, None, admin, workflow_id="bounded_low_stock"
+    )
+
+    assert result[0]["status"] == "failed"
+    assert "przekracza limit" in result[0]["error"]
+    assert store.list("customer", admin, Scope.ALL) == []
