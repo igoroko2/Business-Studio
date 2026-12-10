@@ -4,7 +4,7 @@
 
 - **Stan na:** 2026-12-10.
 - **Etap:** 11 — Business Intelligence & Reporting (w toku; bez deklarowania ukończenia Etapu 10).
-- **Podetap:** 11.7b — filtrowane odczyty `query_records` w workflow. Implementacja dodaje bezpieczne filtry typowane i edytor Buildera, zachowuje zakres READ/`own`, limit 100 rekordów oraz odrzuca zbyt duży filtrowany wynik przed kolejnymi krokami. PR #110 pozostaje osobnym poprzednikiem stosu; nie wykonano jego merge. PR nowego podetapu i GitHub CI są jeszcze oczekiwane.
+- **Podetap:** 11.7b — filtrowane odczyty `query_records` w workflow. [PR #111](https://github.com/igoroko2/Business-Studio/pull/111) jest otwarty jako draft na bazie PR #110; GitHub Actions są w toku. Implementacja dodaje bezpieczne filtry typowane i edytor Buildera, zachowuje READ/`own`, limit 100 rekordów i przerywa zbyt duże filtrowane wyniki przed kolejnymi krokami. PR #110 pozostaje poprzednikiem stosu; asystent nie wykonał merge.
 - **Ostatni scalony etap:** PR #109 dla względnych okresów raportów został scalony do `main` (`d33b309` po promocji). PR #110: 98 ukierunkowanych testów lokalnych, ale pełny backend na Windows wykazał **463 passed, 6 skipped, 7 failed, 10 errors** w istniejących testach ACL/kodowania wyjścia i procesów/ścieżek; GitHub Actions dla PR #110 przeszły **5/5**. Etap 11 pozostaje w toku.
 - **`origin/main`:** `d33b309` po scaleniu PR #109.
 - **PR #75–#78:** scalone kolejno do gałęzi bazowych stosu; później promowane do `main` przez PR #79–#82.
