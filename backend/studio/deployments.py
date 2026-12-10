@@ -437,57 +437,26 @@ class BackupManager:
             "-T",
             "db",
         ]
-        check_database = f"backup_check_{secrets.token_hex(4)}"
-        self._run([*docker_base, "createdb", "-U", "studio", check_database])
-        decrypt = subprocess.Popen(
-            ["age", "-d", "-i", str(self.identity), str(partial)],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
-        assert decrypt.stdout is not None
-        restore = subprocess.Popen(
-            [
-                *docker_base,
-                "pg_restore",
-                "--exit-on-error",
-                "--no-owner",
-                "--no-acl",
-                "-U",
-                "studio",
-                "-d",
-                check_database,
-            ],
-            stdin=decrypt.stdout,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-        )
-        decrypt.stdout.close()
-        restore_error = restore.communicate(timeout=300)[1]
-        decrypt_error = decrypt.communicate(timeout=300)[1]
-        if restore.returncode != 0 or decrypt.returncode != 0:
-            self._run([*docker_base, "dropdb", "--if-exists", "-U", "studio", check_database])
-            partial.unlink(missing_ok=True)
-            detail = (restore_error or decrypt_error).decode(errors="replace")[-1000:]
-            raise DeploymentError(f"Kopia nie przeszła próby odtworzenia: {detail}")
-        self._run([*docker_base, "dropdb", "-U", "studio", check_database])
-
-        digest = hashlib.sha256(partial.read_bytes()).hexdigest()
-        manifest = {
-            "backup_id": backup_id,
-            "app_id": deployment["app_id"],
-            "version": deployment["version"],
-            "created_at": _now(),
-            "sha256": digest,
-            "file": final.name,
-            "encrypted": True,
-            "restore_test": "passed",
-        }
         try:
-            os.link(partial, final)  # Atomic no-overwrite publication on the same filesystem.
-        except FileExistsError as error:
+            self._restore_drill(partial, docker_base)
+            digest = hashlib.sha256(partial.read_bytes()).hexdigest()
+            manifest = {
+                "backup_id": backup_id,
+                "app_id": deployment["app_id"],
+                "version": deployment["version"],
+                "created_at": _now(),
+                "sha256": digest,
+                "file": final.name,
+                "encrypted": True,
+                "restore_test": "passed",
+            }
+            try:
+                os.link(partial, final)  # Atomic no-overwrite publication on the same filesystem.
+            except FileExistsError as error:
+                raise DeploymentError("Plik kopii już istnieje; nie zostanie nadpisany.") from error
+        finally:
+            # Never keep an archive that was not proven restorable and published.
             partial.unlink(missing_ok=True)
-            raise DeploymentError("Plik kopii już istnieje; nie zostanie nadpisany.") from error
-        partial.unlink()
         if os.name != "nt":
             final.chmod(0o600)
         (directory / f"{backup_id}.json").write_text(
@@ -495,6 +464,69 @@ class BackupManager:
         )
         self.prune(directory)
         return manifest
+
+    def _restore_drill(self, archive: Path, docker_base: list[str]) -> None:
+        """Decrypt ``archive`` and restore it into a throwaway database, always dropping it."""
+        check_database = f"backup_check_{secrets.token_hex(4)}"
+        try:
+            self._run([*docker_base, "createdb", "-U", "studio", check_database])
+        except subprocess.SubprocessError as error:
+            raise DeploymentError(
+                "Nie udało się utworzyć tymczasowej bazy do próby odtworzenia kopii."
+            ) from error
+        failure: DeploymentError | None = None
+        try:
+            decrypt = subprocess.Popen(
+                ["age", "-d", "-i", str(self.identity), str(archive)],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            assert decrypt.stdout is not None
+            restore = subprocess.Popen(
+                [
+                    *docker_base,
+                    "pg_restore",
+                    "--exit-on-error",
+                    "--no-owner",
+                    "--no-acl",
+                    "-U",
+                    "studio",
+                    "-d",
+                    check_database,
+                ],
+                stdin=decrypt.stdout,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+            )
+            decrypt.stdout.close()
+            try:
+                restore_error = restore.communicate(timeout=300)[1]
+                decrypt_error = decrypt.communicate(timeout=300)[1]
+            except subprocess.TimeoutExpired as error:
+                restore.kill()
+                decrypt.kill()
+                restore.communicate()
+                decrypt.communicate()
+                raise DeploymentError(
+                    "Próba odtworzenia kopii przekroczyła limit czasu."
+                ) from error
+            if restore.returncode != 0 or decrypt.returncode != 0:
+                detail = (restore_error or decrypt_error).decode(errors="replace")[-1000:]
+                raise DeploymentError(f"Kopia nie przeszła próby odtworzenia: {detail}")
+        except DeploymentError as error:
+            failure = error
+        finally:
+            try:
+                self._run([*docker_base, "dropdb", "--if-exists", "-U", "studio", check_database])
+            except subprocess.SubprocessError as error:
+                if failure is None:
+                    failure = DeploymentError(
+                        f"Nie udało się usunąć tymczasowej bazy {check_database} po próbie "
+                        "odtworzenia; kopia nie została opublikowana."
+                    )
+                    failure.__cause__ = error
+        if failure is not None:
+            raise failure
 
     def restore(self, manifest: dict[str, Any], directory: Path, target: dict[str, Any]) -> None:
         if not self.identity or not self.recipient:

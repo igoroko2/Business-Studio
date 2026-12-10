@@ -19,6 +19,25 @@ Testy regresji: `backend/tests/test_runtime_api_separation.py` sprawdzają zacho
 
 Weryfikacja lokalna po aktualizacji z `main`: cztery powyższe zestawy — **115 passed**; Ruff check i formatowanie zmienionych plików oraz `git diff --check` zaliczone. Wystąpiły dwa ostrzeżenia deprecacyjne z OpenTelemetry i `starlette.testclient`/httpx. Testów na fizycznym Raspberry Pi nie wykonywano.
 
+## 12.x — weryfikacja backupu i odtwarzania PostgreSQL (częściowe)
+
+Stan przed zmianą: `BackupManager` (`studio/deployments.py`) tworzy `pg_dump -Fc` przez `docker compose exec -T db`, szyfruje go `age`, odtwarza do tymczasowej bazy `backup_check_*`, zapisuje manifest z SHA-256 i publikuje plik bez nadpisywania. `restore` sprawdza sumę i wykonuje `pg_restore --clean`. Istniejące testy sprawdzały ten mechanizm tylko na atrapach poleceń; `test_postgres_dump_and_restore_preserve_runtime_schema` wywołuje `pg_dump`/`pg_restore` bezpośrednio, z pominięciem `BackupManager` i szyfrowania.
+
+Znaleziony błąd: gdy `createdb` lub `dropdb` próby odtworzenia kończył się błędem, `create` rzucał niezłapany `CalledProcessError`, a zaszyfrowany plik `.partial` zostawał w katalogu kopii na stałe (retencja usuwa tylko pliki z manifestem). Przekroczenie czasu `pg_restore` także zostawiało plik i działające procesy. Poprawka: próba odtworzenia jest w `_restore_drill`, który zawsze usuwa tymczasową bazę i zamienia błędy na `DeploymentError`; `create` usuwa `.partial` w każdym przypadku, a kopia jest publikowana tylko po udanej próbie.
+
+Testy (`backend/tests/test_backup_restore_postgres.py`, PostgreSQL 16, dane syntetyczne):
+
+- pełny cykl `create` → `restore` na prawdziwym serwerze: identyczne wiersze wszystkich tabel (rekordy, relacje, migracje, audyt), poprawne sekwencje, Decimal i polskie znaki, zastąpienie nieaktualnych danych w bazie docelowej, plik `0600`, katalog `0700`, archiwum zaszyfrowane (brak `PGDMP` i tekstu jawnego), brak pozostawionej bazy próby;
+- zmienione archiwum jest odrzucane przed dotknięciem bazy docelowej i znika z listy zweryfikowanych kopii;
+- niezgodny odbiorca age jest odrzucany przed `pg_dump`;
+- nieudany `createdb`, `pg_restore` lub `dropdb` w próbie: nic nie jest publikowane i nie zostają pliki (bez poprawki padają warianty `createdb` i `dropdb`).
+
+CI: `ci-postgres.yml` instaluje `age` i uruchamia nowy plik; narzędzia PostgreSQL działają w kontenerze `postgres:16`, tej samej wersji co w compose wdrożenia.
+
+Weryfikacja lokalna (Linux, Python 3.13, lokalny PostgreSQL 16.15, `age` z Ubuntu): nowy plik **5 passed**; pełny `pytest backend/tests` z `TEST_DATABASE_URL` — **511 passed, 4 failed**; te same 4 testy (`test_deployments.py` ×3, `test_webhooks.py` ×1) padają na `main` z powodu uruchamiania jako root. Ruff i `git diff --check` zaliczone. Ścieżka z `TEST_POSTGRES_DOCKER_CONTAINER` nie była uruchomiona lokalnie (brak demona Docker); sprawdza ją CI.
+
+Ograniczenia: test zastępuje `docker compose exec` nakładką, więc nie sprawdza prawdziwego compose wdrożenia ani obrazu na Raspberry Pi/ARM. `BackupManager` nie obejmuje `BUSINESS_STUDIO_DATA_ROOT` (rejestr wydań, klucze, tokeny, stan licencji, sekrety), kopii poza serwerem ani odzyskania klucza age; to pozostaje do osobnej procedury operacyjnej (`deploy/README.md`).
+
 Pozostałe prace Etapu 12:
 
 - Ta zmiana odcina API Buildera od aplikacji klienta, ale nie zastępuje pełnego audytu bezpieczeństwa, weryfikacji RBAC i izolacji klientów, cyklu życia tożsamości/sesji/tokenów ani przeglądu wszystkich ścieżek licencyjnych, backupu i wdrożeń.
