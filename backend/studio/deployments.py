@@ -733,6 +733,52 @@ def public_deployment(
     view["has_backup"] = bool(deployment.get("backup_path"))
     return view
 
+# SEC-06: ograniczenia kontenerów generowanego Compose. Runtime działa jako
+# użytkownik 10001, zapisuje tylko do woluminu /state i plików tymczasowych w /tmp,
+# więc może mieć system plików tylko do odczytu i nie potrzebuje żadnych capabilities.
+RUNTIME_MEMORY_LIMIT = "768m"
+RUNTIME_PIDS_LIMIT = 256
+RUNTIME_TMPFS_SIZE = "64m"
+DB_PIDS_LIMIT = 512
+LOG_MAX_SIZE = "10m"
+LOG_MAX_FILES = 5
+
+
+def _logging_lines() -> list[str]:
+    return [
+        "    logging:",
+        "      driver: json-file",
+        "      options:",
+        f'        max-size: "{LOG_MAX_SIZE}"',
+        f'        max-file: "{LOG_MAX_FILES}"',
+    ]
+
+
+def _db_hardening() -> list[str]:
+    # Obraz postgres startuje jako root i sam obniża uprawnienia (gosu), więc nie
+    # odbieramy mu capabilities; blokujemy tylko podnoszenie uprawnień przez setuid.
+    return [
+        "    security_opt:",
+        "      - no-new-privileges:true",
+        f"    pids_limit: {DB_PIDS_LIMIT}",
+        *_logging_lines(),
+    ]
+
+
+def _runtime_hardening() -> list[str]:
+    return [
+        "    read_only: true",
+        "    tmpfs:",
+        f"      - /tmp:rw,noexec,nosuid,nodev,size={RUNTIME_TMPFS_SIZE}",
+        "    cap_drop:",
+        "      - ALL",
+        "    security_opt:",
+        "      - no-new-privileges:true",
+        f"    mem_limit: {RUNTIME_MEMORY_LIMIT}",
+        f"    pids_limit: {RUNTIME_PIDS_LIMIT}",
+        *_logging_lines(),
+    ]
+
 
 class DeploymentManager:
     """Coordinates immutable releases and side-by-side Runtime cutovers."""
@@ -1551,6 +1597,11 @@ class DeploymentManager:
         def quote(value: Any) -> str:
             return json.dumps(str(value).replace("\\", "/"))
 
+        def mount(source: Path, name: str) -> str:
+            # Cały wpis musi być jednym skalarem YAML; `"ścieżka":/cel:ro` nie jest
+            # poprawnym YAML-em i parser Compose go odrzuca.
+            return "      - " + quote(f"{source}:/config/{name}:ro")
+
         trust_store_digest = hashlib.sha256(
             (version_root / "license-trust-store.json").read_bytes()
         ).hexdigest()
@@ -1580,6 +1631,7 @@ class DeploymentManager:
                     "      timeout: 3s",
                     "      retries: 20",
                     "    restart: unless-stopped",
+                    *_db_hardening(),
                     f"  {service}:",
                     "    image: business-studio-runtime:0.2.0",
                     "    build:",
@@ -1603,23 +1655,19 @@ class DeploymentManager:
                         else []
                     ),
                     "    volumes:",
-                    f"      - {quote(runtime_config)}:/config/runtime.json:ro",
-                    f"      - {quote(version_root / 'blueprint.json')}:/config/blueprint.json:ro",
-                    f"      - {quote(version_root / 'initial-license.json')}"
-                    ":/config/initial-license.json:ro",
-                    f"      - {quote(version_root / 'license-trust-store.json')}"
-                    ":/config/license-trust-store.json:ro",
-                    f"      - {quote(version_root / 'auth.json')}:/config/auth.json:ro",
+                    mount(runtime_config, "runtime.json"),
+                    mount(version_root / 'blueprint.json', "blueprint.json"),
+                    mount(version_root / 'initial-license.json', "initial-license.json"),
+                    mount(version_root / 'license-trust-store.json', "license-trust-store.json"),
+                    mount(version_root / 'auth.json', "auth.json"),
                     *(
                         [
-                            f"      - {quote(integration_secrets_path)}:"
-                            "/config/integration-secrets.json:ro"
+                            mount(integration_secrets_path, "integration-secrets.json")
                         ]
                         if integration_secrets_path is not None
                         else []
                     ),
-                    f"      - {quote(app_root / 'webhook-secrets.json')}"
-                    ":/config/webhook-secrets.json:ro",
+                    mount(app_root / 'webhook-secrets.json', "webhook-secrets.json"),
                     "      - license-state:/state",
                     *(
                         ["    group_add:", *[f"      - {gid}" for gid in secret_group_ids]]
@@ -1632,6 +1680,7 @@ class DeploymentManager:
                     "      db:",
                     "        condition: service_healthy",
                     "    restart: unless-stopped",
+                    *_runtime_hardening(),
                     "    healthcheck:",
                     '      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen(\'http://127.0.0.1:8000/healthz\')"]',
                     "      interval: 10s",

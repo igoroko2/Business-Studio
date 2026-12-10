@@ -314,6 +314,22 @@ Studio powinno być uruchomione z katalogiem repozytorium dostępnym jako kontek
 oraz z dostępem do tego samego katalogu wdrożeń z poziomu demona Docker. Deployment
 Manager nie buduje jeszcze konfiguracji Caddy ani certyfikatów TLS.
 
+Ograniczenia kontenerów w generowanym Compose (SEC-06):
+
+- Runtime: system plików tylko do odczytu (`read_only`), `/tmp` jako `tmpfs` 64 MiB
+  (`noexec,nosuid,nodev`), `cap_drop: [ALL]`, `no-new-privileges`, `mem_limit: 768m`,
+  `pids_limit: 256`. Zapis stanu idzie wyłącznie na wolumin `/state`.
+- PostgreSQL: `no-new-privileges` i `pids_limit: 512`. Obraz startuje jako root i sam
+  obniża uprawnienia, więc capabilities nie są odbierane; bez limitu pamięci, by nie
+  przerywać zapytań na małym urządzeniu.
+- Oba kontenery: rotacja logów `json-file` (5 × 10 MB).
+
+CI (`runtime-image`) wykonuje prawdziwe wdrożenie wygenerowanym Compose na danych
+syntetycznych (`backend/tests/test_compose_hardening.py`, `BUSINESS_STUDIO_DOCKER_SMOKE=1`)
+i sprawdza ograniczenia przez `docker inspect`, odpowiedź API Runtime i zapis stanu
+licencji. Limit 768 MiB nie był mierzony na Raspberry Pi pod obciążeniem. Obrazy bazowe
+nadal nie są przypięte digestem.
+
 ## Budowa na ARM64 (Raspberry Pi 5)
 
 Środowiskiem docelowym jest Raspberry Pi 5 (`linux/arm64`). Workflow
