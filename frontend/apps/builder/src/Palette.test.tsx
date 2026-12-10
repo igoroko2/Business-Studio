@@ -17,4 +17,14 @@ describe("biblioteka komponentów", () => {
     expect(markup).toContain('disabled=""');
     expect(markup).toContain("Na stronie może być tylko jeden taki element.");
   });
+
+  it("pokazuje globalny filtr wyboru jako komponent danych", () => {
+    const markup = renderToStaticMarkup(
+      <Palette registry={createBuiltinRegistry()} onAdd={() => undefined} />,
+    );
+
+    expect(markup).toContain("Filtr wyboru");
+    expect(markup).toContain('aria-label="Dodaj Filtr wyboru"');
+    expect(markup).toContain("Wspólny filtr wartości enum");
+  });
 });

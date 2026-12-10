@@ -256,6 +256,45 @@ export interface GlobalDateRange {
   end: string;
 }
 
+export interface GlobalSelectFilterDefinition {
+  id: string;
+  entity: string;
+  field: string;
+  options: readonly string[];
+}
+
+export const GLOBAL_SELECT_FILTER_MAX_OPTIONS = 100;
+
+/** Values must survive the Runtime analytics filter's trim and size checks unchanged. */
+export function isGlobalSelectFilterOption(value: unknown): value is string {
+  return typeof value === "string"
+    && value.length > 0
+    && value.length <= 1000
+    && value.trim() === value;
+}
+
+export function hasSupportedGlobalSelectFilterOptions(options: unknown): options is string[] {
+  return Array.isArray(options)
+    && options.length > 0
+    && options.length <= GLOBAL_SELECT_FILTER_MAX_OPTIONS
+    && options.every(isGlobalSelectFilterOption);
+}
+
+/** Adds one selected, page-scoped enum value to a data component's typed filters. */
+export function withGlobalSelectFilter(
+  filters: readonly AnalyticsFilter[],
+  entity: string,
+  filterId: string | undefined,
+  selectedValue: string | undefined,
+  definitions: readonly GlobalSelectFilterDefinition[],
+): AnalyticsFilter[] {
+  const definition = filterId
+    ? definitions.find((item) => item.id === filterId && item.entity === entity)
+    : undefined;
+  if (!definition || selectedValue === undefined || !definition.options.includes(selectedValue)) return [...filters];
+  return [...filters, { field: definition.field, operator: "equals", value: selectedValue }];
+}
+
 /** Adds the page-wide inclusive date bounds to a component's existing filters. */
 export function withGlobalDateRange(
   filters: readonly AnalyticsFilter[],

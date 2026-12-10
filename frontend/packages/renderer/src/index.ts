@@ -44,7 +44,7 @@ export {
   setProp,
 } from "./tree-ops";
 
-export { aggregate, buildRelationLookupRequests, filterAnalyticsRecords, formatMetricValue, groupAggregate, groupSum, nextTableSort, requiredRelationFilterIsMissing, SampleDataSource, tableFilterConfig } from "./data";
+export { aggregate, buildRelationLookupRequests, filterAnalyticsRecords, formatMetricValue, GLOBAL_SELECT_FILTER_MAX_OPTIONS, groupAggregate, groupSum, hasSupportedGlobalSelectFilterOptions, isGlobalSelectFilterOption, nextTableSort, requiredRelationFilterIsMissing, SampleDataSource, tableFilterConfig } from "./data";
 export type { Aggregate, AggregateComparisonQuery, AggregateComparisonResult, AggregateGroup, AggregateQuery, AggregateResult, AnalyticsFilter, AnalyticsFilterOperator, DataPage, DataRecord, DataSource, RecordHistoryEntry, RecordHistoryPage, RelationLookupRequest, TableQuery, TableQueryConfig, TableSort } from "./data";
 
 export { formFieldWorkflowOutputs, formWorkflowValueIsCompatible, mergeUntouchedFormValues, outputTypeForFormField, resolveFormWorkflowDefaults, retainFormWorkflowDefaults, resolveWorkflowFormInputs, workflowFormInputOptions } from "./formBindings";

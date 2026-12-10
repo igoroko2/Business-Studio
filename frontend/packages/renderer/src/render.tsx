@@ -9,13 +9,14 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 import type { Entity, EntityField, ResponsiveLayout, ViewNode, Workflow, WorkflowOutputValue, WorkflowParameter, WorkflowRecordCollectionValue } from "./blueprint";
-import { aggregate, buildRelationLookupRequests, filterAnalyticsRecords, formatMetricValue, groupAggregate, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, tableFilterConfig, withGlobalDateRange, type Aggregate, type AggregateComparisonQuery, type AggregateComparisonResult, type AggregateQuery, type AggregateResult, type AnalyticsFilter, type DataPage, type DataRecord, type DataSource, type GlobalDateRange, type RecordHistoryPage } from "./data";
+import { aggregate, buildRelationLookupRequests, filterAnalyticsRecords, formatMetricValue, groupAggregate, hasSupportedGlobalSelectFilterOptions, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, tableFilterConfig, withGlobalDateRange, withGlobalSelectFilter, type Aggregate, type AggregateComparisonQuery, type AggregateComparisonResult, type AggregateQuery, type AggregateResult, type AnalyticsFilter, type DataPage, type DataRecord, type DataSource, type GlobalDateRange, type GlobalSelectFilterDefinition, type RecordHistoryPage } from "./data";
 import { initialFormFieldValue, mergeUntouchedFormValues, resolveFormWorkflowDefaults, resolveWorkflowFormInputs, type WorkflowInputBindings } from "./formBindings";
 
 const EMPTY_COLUMNS: string[] = [];
 const EMPTY_RECORDS: DataRecord[] = [];
 const EMPTY_TAGS: string[] = [];
 const EMPTY_ANALYTICS_FILTERS: AnalyticsFilter[] = [];
+const EMPTY_GLOBAL_SELECT_FILTERS: GlobalSelectFilterDefinition[] = [];
 
 export interface RenderContext {
   data: DataSource;
@@ -29,6 +30,10 @@ export interface RenderContext {
   /** One date range shared by analytics components on the current rendered page. */
   globalDateRange?: GlobalDateRange;
   onGlobalDateRangeChange?: (range: GlobalDateRange) => void;
+  /** Enum selectors defined on the current rendered page. */
+  globalSelectFilters?: readonly GlobalSelectFilterDefinition[];
+  globalSelectValues?: Record<string, string>;
+  onGlobalSelectFilterChange?: (selectionKey: string, value: string | undefined) => void;
   /** Tryb edycji: węzły można zaznaczać (Canvas). W aplikacji klienta wyłączony. */
   editing?: boolean;
   /** Runtime udostępnia interakcje i zapis; Canvas pozostaje podglądem projektu. */
@@ -116,6 +121,8 @@ function renderLeaf(node: ViewNode, ctx: RenderContext): ReactNode {
       return <ChartView node={node} ctx={ctx} />;
     case "date_filter":
       return <DateRangeFilterView node={node} ctx={ctx} />;
+    case "global_select_filter":
+      return <GlobalSelectFilterView node={node} ctx={ctx} />;
     default:
       return <div data-unknown={node.type}>Nieznany komponent: {node.type}</div>;
   }
@@ -164,6 +171,47 @@ function DateRangeFilterView({ node, ctx }: { node: ViewNode; ctx: RenderContext
       {invalidRange && <small role="alert">Data początkowa nie może być późniejsza niż końcowa.</small>}
       <small>Zakres obejmuje oba dni i działa na wskaźnikach oraz wykresach z przypisanym polem daty.</small>
     </fieldset>
+  );
+}
+
+function GlobalSelectFilterView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactNode {
+  const label = prop(node, "label", "Filtruj");
+  const definition = ctx.globalSelectFilters?.find((item) => item.id === node.id);
+  const entityName = prop<string | undefined>(node, "entity", undefined);
+  const fieldName = prop<string | undefined>(node, "field", undefined);
+  const entity = ctx.entities.find((item) => item.name === entityName);
+  const field = entity?.fields.find((item) => item.name === fieldName);
+  const unsupportedOptions = field?.type === "enum" && !hasSupportedGlobalSelectFilterOptions(field.options);
+  const selectionKey = definition ? globalSelectFilterStateKey(definition) : undefined;
+  const selected = selectionKey ? ctx.globalSelectValues?.[selectionKey] : undefined;
+  const selectedIndex = definition?.options.findIndex((option) => option === selected) ?? -1;
+
+  return (
+    <label className="bs-enum-filter">
+      <span>{label}</span>
+      <select
+        aria-label={label}
+        value={selectedIndex < 0 ? "" : `option:${selectedIndex}`}
+        disabled={!definition}
+        onChange={(event) => {
+          if (!selectionKey || !definition) return;
+          const token = event.currentTarget.value;
+          if (token === "") {
+            ctx.onGlobalSelectFilterChange?.(selectionKey, undefined);
+            return;
+          }
+          const index = Number(token.slice("option:".length));
+          const value = Number.isSafeInteger(index) ? definition.options[index] : undefined;
+          if (value !== undefined) ctx.onGlobalSelectFilterChange?.(selectionKey, value);
+        }}
+      >
+        <option value="">Wszystkie</option>
+        {definition?.options.map((option, index) => <option key={`${index}:${option}`} value={`option:${index}`}>{option}</option>)}
+      </select>
+      {!definition && unsupportedOptions
+        ? <small role="alert">Filtr wymaga od 1 do 100 opcji tekstowych bez spacji brzegowych; każda może mieć do 1000 znaków.</small>
+        : !definition && <small role="status">Wybierz encję i pole typu Wybór w Inspectorze.</small>}
+    </label>
   );
 }
 
@@ -309,9 +357,21 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   const filterInteractive = prop<boolean>(node, "filter_interactive", false);
   const filterRequired = prop<boolean>(node, "filter_required", false);
   const globalDateField = prop<string | undefined>(node, "global_date_field", undefined);
-  const globalDateFilters = useMemo(
-    () => withGlobalDateRange([], globalDateField, ctx.globalDateRange),
-    [globalDateField, ctx.globalDateRange?.start, ctx.globalDateRange?.end],
+  const globalFilterId = prop<string | undefined>(node, "global_filter_id", undefined);
+  const globalSelectDefinitions = ctx.globalSelectFilters ?? EMPTY_GLOBAL_SELECT_FILTERS;
+  const globalSelectDefinition = globalSelectDefinitions.find((item) => item.id === globalFilterId);
+  const globalSelectValue = globalSelectDefinition
+    ? ctx.globalSelectValues?.[globalSelectFilterStateKey(globalSelectDefinition)]
+    : undefined;
+  const globalFilters = useMemo(
+    () => withGlobalSelectFilter(
+      withGlobalDateRange([], globalDateField, ctx.globalDateRange),
+      entity,
+      globalFilterId,
+      globalSelectValue,
+      globalSelectDefinitions,
+    ),
+    [entity, globalDateField, globalFilterId, globalSelectValue, globalSelectDefinitions, ctx.globalDateRange?.start, ctx.globalDateRange?.end],
   );
   const entityDefinition = ctx.entities.find((item) => item.name === entity);
   const filterFieldDefinition = entityDefinition?.fields.find((field) => field.name === filterField);
@@ -397,7 +457,7 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
     setServerError(null);
     void queryPage(entity, {
       columns,
-      analyticsFilters: globalDateFilters,
+      analyticsFilters: globalFilters,
       filterField,
       ...activeFilter,
       sortField,
@@ -423,7 +483,7 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
     queryPage,
     entity,
     columns,
-    globalDateFilters,
+    globalFilters,
     filterField,
     requiredFilterMissing,
     activeFilter.filterOperator,
@@ -436,7 +496,7 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
     pageSize,
   ]);
 
-  const filtered = queryPage || requiredFilterMissing ? [] : queryTableRecords(filterAnalyticsRecords(sourceRecords, globalDateFilters), {
+  const filtered = queryPage || requiredFilterMissing ? [] : queryTableRecords(filterAnalyticsRecords(sourceRecords, globalFilters), {
     columns,
     filterField,
     ...activeFilter,
@@ -1461,13 +1521,25 @@ function StatView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
   const valueField = prop<string | undefined>(node, "value_field", undefined);
   const filters = prop<AnalyticsFilter[]>(node, "analytics_filters", EMPTY_ANALYTICS_FILTERS);
   const globalDateField = prop<string | undefined>(node, "global_date_field", undefined);
+  const globalFilterId = prop<string | undefined>(node, "global_filter_id", undefined);
+  const globalSelectDefinitions = ctx.globalSelectFilters ?? EMPTY_GLOBAL_SELECT_FILTERS;
+  const globalSelectDefinition = globalSelectDefinitions.find((item) => item.id === globalFilterId);
+  const globalSelectValue = globalSelectDefinition
+    ? ctx.globalSelectValues?.[globalSelectFilterStateKey(globalSelectDefinition)]
+    : undefined;
   const effectiveFilters = useMemo(
-    () => withGlobalDateRange(
-      filters,
-      valueSource === "workflow_output" ? undefined : globalDateField,
-      ctx.globalDateRange,
+    () => withGlobalSelectFilter(
+      withGlobalDateRange(
+        filters,
+        valueSource === "workflow_output" ? undefined : globalDateField,
+        ctx.globalDateRange,
+      ),
+      entity,
+      globalFilterId,
+      valueSource === "workflow_output" ? undefined : globalSelectValue,
+      globalSelectDefinitions,
     ),
-    [filters, globalDateField, valueSource, ctx.globalDateRange?.start, ctx.globalDateRange?.end],
+    [filters, entity, globalDateField, globalFilterId, globalSelectValue, globalSelectDefinitions, valueSource, ctx.globalDateRange?.start, ctx.globalDateRange?.end],
   );
   const comparisonEnabled = prop<boolean>(node, "comparison_enabled", false);
   const comparisonDateField = prop(node, "comparison_date_field", "");
@@ -1719,13 +1791,25 @@ function ChartView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   const workflowOutputName = node.props?.workflow_output;
   const filters = prop<AnalyticsFilter[]>(node, "analytics_filters", EMPTY_ANALYTICS_FILTERS);
   const globalDateField = prop<string | undefined>(node, "global_date_field", undefined);
+  const globalFilterId = prop<string | undefined>(node, "global_filter_id", undefined);
+  const globalSelectDefinitions = ctx.globalSelectFilters ?? EMPTY_GLOBAL_SELECT_FILTERS;
+  const globalSelectDefinition = globalSelectDefinitions.find((item) => item.id === globalFilterId);
+  const globalSelectValue = globalSelectDefinition
+    ? ctx.globalSelectValues?.[globalSelectFilterStateKey(globalSelectDefinition)]
+    : undefined;
   const effectiveFilters = useMemo(
-    () => withGlobalDateRange(
-      filters,
-      workflowOutputSource ? undefined : globalDateField,
-      ctx.globalDateRange,
+    () => withGlobalSelectFilter(
+      withGlobalDateRange(
+        filters,
+        workflowOutputSource ? undefined : globalDateField,
+        ctx.globalDateRange,
+      ),
+      entity,
+      globalFilterId,
+      workflowOutputSource ? undefined : globalSelectValue,
+      globalSelectDefinitions,
     ),
-    [filters, globalDateField, workflowOutputSource, ctx.globalDateRange?.start, ctx.globalDateRange?.end],
+    [filters, entity, globalDateField, globalFilterId, globalSelectValue, globalSelectDefinitions, workflowOutputSource, ctx.globalDateRange?.start, ctx.globalDateRange?.end],
   );
   const workflowValue = typeof workflowId === "string" && typeof workflowOutputName === "string"
     ? ctx.workflowOutputs?.[workflowId]?.[workflowOutputName]
@@ -2023,6 +2107,11 @@ export function RenderView({ root, ctx, scopeKey }: { root: ViewNode; ctx: Rende
 function RenderViewPage({ root, ctx }: { root: ViewNode; ctx: RenderContext }): ReactNode {
   const [formValues, setFormValues] = useState<Record<string, Record<string, unknown>>>({});
   const [globalDateRange, setGlobalDateRange] = useState<GlobalDateRange>(EMPTY_GLOBAL_DATE_RANGE);
+  const [globalSelectValues, setGlobalSelectValues] = useState<Record<string, string>>({});
+  const globalSelectFilters = useMemo(
+    () => collectGlobalSelectFilters(root, ctx.entities),
+    [root, ctx.entities],
+  );
   const hasGlobalDateFilter = nodeTreeContainsType(root, "date_filter");
   const onFormValuesChange = useCallback((formId: string, values: Record<string, unknown>) => {
     setFormValues((current) => {
@@ -2035,16 +2124,73 @@ function RenderViewPage({ root, ctx }: { root: ViewNode; ctx: RenderContext }): 
   useEffect(() => {
     if (!hasGlobalDateFilter) setGlobalDateRange(EMPTY_GLOBAL_DATE_RANGE);
   }, [hasGlobalDateFilter]);
+  useEffect(() => {
+    const activeDefinitions = new Map(
+      globalSelectFilters.map((definition) => [globalSelectFilterStateKey(definition), definition]),
+    );
+    setGlobalSelectValues((current) => {
+      let changed = false;
+      const next: Record<string, string> = {};
+      for (const [key, value] of Object.entries(current)) {
+        const definition = activeDefinitions.get(key);
+        if (definition && definition.options.includes(value)) next[key] = value;
+        else changed = true;
+      }
+      return changed ? next : current;
+    });
+  }, [globalSelectFilters]);
   const onGlobalDateRangeChange = useCallback((range: GlobalDateRange) => {
     setGlobalDateRange((current) => current.start === range.start && current.end === range.end ? current : range);
   }, []);
+  const onGlobalSelectFilterChange = useCallback((selectionKey: string, value: string | undefined) => {
+    setGlobalSelectValues((current) => {
+      if (value === undefined) {
+        if (!(selectionKey in current)) return current;
+        const next = { ...current };
+        delete next[selectionKey];
+        return next;
+      }
+      return current[selectionKey] === value ? current : { ...current, [selectionKey]: value };
+    });
+  }, []);
   const pageContext = useMemo(
-    () => ({ ...ctx, formValues, onFormValuesChange, globalDateRange, onGlobalDateRangeChange }),
-    [ctx, formValues, onFormValuesChange, globalDateRange, onGlobalDateRangeChange],
+    () => ({
+      ...ctx,
+      formValues,
+      onFormValuesChange,
+      globalDateRange,
+      onGlobalDateRangeChange,
+      globalSelectFilters,
+      globalSelectValues,
+      onGlobalSelectFilterChange,
+    }),
+    [ctx, formValues, onFormValuesChange, globalDateRange, onGlobalDateRangeChange, globalSelectFilters, globalSelectValues, onGlobalSelectFilterChange],
   );
   return <RenderNode node={root} ctx={pageContext} />;
 }
 
 function nodeTreeContainsType(root: ViewNode, type: string): boolean {
   return root.type === type || (root.children ?? []).some((child) => nodeTreeContainsType(child, type));
+}
+
+function globalSelectFilterStateKey(definition: GlobalSelectFilterDefinition): string {
+  return JSON.stringify([definition.id, definition.entity, definition.field]);
+}
+
+function collectGlobalSelectFilters(root: ViewNode, entities: Entity[]): GlobalSelectFilterDefinition[] {
+  const definitions: GlobalSelectFilterDefinition[] = [];
+  const visit = (node: ViewNode) => {
+    if (node.type === "global_select_filter") {
+      const entityName = node.props?.entity;
+      const fieldName = node.props?.field;
+      const entity = typeof entityName === "string" ? entities.find((item) => item.name === entityName) : undefined;
+      const field = entity?.fields.find((item) => item.name === fieldName);
+      if (entity && field?.type === "enum" && hasSupportedGlobalSelectFilterOptions(field.options)) {
+        definitions.push({ id: node.id, entity: entity.name, field: field.name, options: field.options });
+      }
+    }
+    for (const child of node.children ?? []) visit(child);
+  };
+  visit(root);
+  return definitions;
 }
