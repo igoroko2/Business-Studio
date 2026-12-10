@@ -126,13 +126,13 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Lokalna weryfikacja: pełny backend **469 passed, 6 skipped**; pełny Vitest **302 passed** w 40 plikach; TypeScript wszystkich czterech projektów; produkcyjne buildy Buildera i Runtime UI; Ruff, `pip check`, kontrola JSON katalogu i `git diff --check` zaliczone. Sześć pominiętych testów wymaga PostgreSQL. Pozostały dwa znane ostrzeżenia deprecacyjne FastAPI/OpenTelemetry oraz Starlette/httpx. GitHub Actions oraz PostgreSQL CI przeszły **5/5** dla commita `6b424c9`; PR #91 bazuje na PR #90 i nie został scalony.
 - Lokalny frontend używa Vite 5.4.11/Vitest 2.1.8 z istniejącego `node_modules`, podczas gdy lockfile przypina Vite 8.4.2/Vitest 5.1.2. GitHub Actions zweryfikuje wersje lockfile i PostgreSQL CI. Nie wykonano odbioru w przeglądarce ani testu na Raspberry Pi.
 
-## 11.6a — eksport CSV raportu grupowanego (draft PR #92)
+## 11.6a — eksport CSV raportu grupowanego (PR #92 gotowy do przeglądu)
 
 - Runtime udostępnia eksport CSV raportu grupowanego dopiero po otrzymaniu wyników z autoryzowanego Analytics API; eksport obejmuje dokładnie maksymalnie 100 grup widocznych w raporcie i nie wykonuje dodatkowego zapytania.
 - Przycisk jest pokazywany tylko, gdy aktywna rola ma uprawnienie odczytu/eksportu dla encji. Backend nadal egzekwuje READ i zakres `own` przy pobraniu raportu.
 - CSV zawiera etykiety kolumn oraz oryginalną precyzję agregatów, używa UTF-8 BOM i poprawnego cytowania. Tekst rozpoczynający się od składni formuł arkusza jest neutralizowany; nazwa pliku jest ograniczona i bezpieczna dla systemu plików.
 - Ten przyrost nie realizuje PDF, XLSX, drukowania, planowania, dostarczania ani historii raportów. Należą one do kolejnych podetapów 11.6.
-- Lokalna weryfikacja: pełny Vitest **306 passed** w 41 plikach; TypeScript wszystkich czterech projektów; produkcyjne buildy Buildera i Runtime UI; `git diff --check` zaliczone. Lokalne narzędzia Vite/Vitest (`5.4.11`/`2.1.8`) różnią się od wersji z lockfile (`8.4.2`/`5.1.2`); CI na lockfile jest autorytatywne. Do uruchomienia pozostaje GitHub Actions dla PR-a.
+- Lokalna weryfikacja: pełny Vitest **306 passed** w 41 plikach; TypeScript wszystkich czterech projektów; produkcyjne buildy Buildera i Runtime UI; `git diff --check` zaliczone. Lokalne narzędzia Vite/Vitest (`5.4.11`/`2.1.8`) różnią się od wersji z lockfile (`8.4.2`/`5.1.2`); CI na lockfile jest autorytatywne. GitHub Actions i PostgreSQL CI przeszły **5/5** dla commita `25d45e3`.
 - Nie wykonano odbioru w przeglądarce ani testu na Raspberry Pi.
 
 ## 11.4b — globalny zakres dat dla tabel Runtime (PR #89)
