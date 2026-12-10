@@ -596,6 +596,53 @@ describe("layout rendered from Blueprint", () => {
     expect(html).not.toContain("bs-chart-pie-slice");
   });
 
+  it("renders grouped progress against the configured target and caps the visual fill", () => {
+    const root: ViewNode = {
+      id: "goal-progress-chart",
+      type: "chart",
+      props: { entity: "orders", kind: "progress", group_by: "status", value_field: "amount", aggregate: "sum", target_value: 100 },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{ data: { list: () => [
+          { id: 1, status: "open", amount: 40 },
+          { id: 2, status: "done", amount: 150 },
+        ] }, entities: [] }}
+      />,
+    );
+
+    expect(html).toContain('data-chart-kind="progress"');
+    expect(html.match(/role="progressbar"/g)).toHaveLength(2);
+    expect(html).toContain('aria-valuenow="40"');
+    expect(html).toContain('aria-valuenow="100"');
+    expect(html).toContain("150%");
+    expect(html).toContain('style="width:40%"');
+    expect(html).toContain('style="width:100%"');
+    expect(html).toContain("40 / 100");
+  });
+
+  it("explains why progress charts cannot display negative values", () => {
+    const root: ViewNode = {
+      id: "negative-progress-chart",
+      type: "chart",
+      props: { entity: "orders", kind: "progress", group_by: "status", value_field: "amount", aggregate: "sum", target_value: 100 },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={root}
+        ctx={{ data: { list: () => [
+          { id: 1, status: "loss", amount: -5 },
+        ] }, entities: [] }}
+      />,
+    );
+
+    expect(html).toContain("Wykres postępu wymaga wartości nieujemnych");
+    expect(html).not.toContain("role=\"progressbar\"");
+  });
+
   it("renders negative bars from the shared zero baseline", () => {
     const root: ViewNode = {
       id: "balance-chart",

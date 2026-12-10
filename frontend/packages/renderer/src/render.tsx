@@ -1666,7 +1666,7 @@ function StatView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
   );
 }
 
-type ChartKind = "bar" | "line" | "area" | "pie" | "donut";
+type ChartKind = "bar" | "line" | "area" | "pie" | "donut" | "progress";
 type ChartGroup = { key: string; value: number; displayValue?: number | string };
 
 const PIE_CHART_COLORS = [
@@ -1716,6 +1716,44 @@ function BarChart({ groups, formatOptions }: { groups: ChartGroup[]; formatOptio
               <span className="bs-chart-bar" style={{ left: `${left}%`, width: `${width}%` }} />
             </span>
             <span className="bs-chart-value">{formatChartValue(group.displayValue ?? group.value, formatOptions)}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function ProgressChart({ groups, target, formatOptions }: { groups: ChartGroup[]; target: number; formatOptions: MetricFormatOptions }): ReactNode {
+  return (
+    <div className="bs-chart-progress">
+      {groups.map((group) => {
+        const percentage = (group.value / target) * 100;
+        const boundedPercentage = Math.min(100, Math.max(0, percentage));
+        const percentLabel = Number.isFinite(percentage)
+          ? new Intl.NumberFormat(formatOptions.locale ?? "pl-PL", {
+              style: "percent",
+              maximumFractionDigits: 1,
+            }).format(percentage / 100)
+          : "powyżej 100%";
+        const formattedValue = formatChartValue(group.displayValue ?? group.value, formatOptions);
+        const formattedTarget = formatChartValue(target, formatOptions);
+        return (
+          <div key={group.key} className="bs-chart-progress-item">
+            <div className="bs-chart-progress-heading">
+              <span className="bs-chart-key" title={group.key}>{group.key}</span>
+              <span className="bs-chart-progress-value">{formattedValue} / {formattedTarget} · {percentLabel}</span>
+            </div>
+            <div
+              className="bs-chart-progress-track"
+              role="progressbar"
+              aria-label={`${group.key}: postęp`}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={boundedPercentage}
+              aria-valuetext={`${percentLabel}; ${formattedValue} z ${formattedTarget}`}
+            >
+              <span className="bs-chart-progress-fill" style={{ width: `${boundedPercentage}%` }} />
+            </div>
           </div>
         );
       })}
@@ -1890,30 +1928,34 @@ function ChartView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   const serverBacked = ctx.mode === "runtime" && !workflowOutputSource &&
     Boolean(entity && groupBy && ctx.data.queryAggregate);
   const configuredKind = prop<string>(node, "kind", "bar");
-  const chartKinds: ChartKind[] = ["bar", "line", "area", "pie", "donut"];
+  const chartKinds: ChartKind[] = ["bar", "line", "area", "pie", "donut", "progress"];
   const kind: ChartKind = chartKinds.includes(configuredKind as ChartKind) ? configuredKind as ChartKind : "bar";
+  const targetValue = prop<number>(node, "target_value", 100);
   const groups: ChartGroup[] = serverBacked
     ? remote?.status === "loaded"
       ? remote.result.groups.map((group) => ({ key: group.key, value: Number(group.value), displayValue: group.value }))
           .filter((group) => Number.isFinite(group.value))
       : []
     : groupBy ? groupAggregate(sourceRecords, groupBy, aggregateKind, valueField) : [];
-  const label = { bar: "słupkowy", line: "liniowy", area: "obszarowy", pie: "kołowy", donut: "pierścieniowy" }[kind];
-  const hasNegativePieValue = (kind === "pie" || kind === "donut") && groups.some((group) => group.value < 0);
+  const label = { bar: "słupkowy", line: "liniowy", area: "obszarowy", pie: "kołowy", donut: "pierścieniowy", progress: "postępu" }[kind];
+  const hasNegativePieValue = (kind === "pie" || kind === "donut" || kind === "progress") && groups.some((group) => group.value < 0);
   const hasPositivePieValue = groups.some((group) => group.value > 0);
   let emptyMessage = "";
   if (serverBacked && remote?.status === "error") emptyMessage = remote.message;
   else if (serverBacked && remote?.status !== "loaded") emptyMessage = "Ładowanie wykresu…";
   else if (workflowOutputSource && !workflowCollection) emptyMessage = "Dane pojawią się po ręcznym uruchomieniu workflow.";
+  else if (kind === "progress" && (!Number.isFinite(targetValue) || targetValue <= 0)) emptyMessage = "Wskaż dodatnią wartość docelową w Inspectorze.";
   else if (!groupBy || groups.length === 0) emptyMessage = workflowOutputSource && workflowCollection?.records.length === 0
     ? "Workflow nie zwrócił rekordów."
     : "Brak danych do wyświetlenia.";
-  else if (hasNegativePieValue) emptyMessage = `Wykres ${kind === "donut" ? "pierścieniowy" : "kołowy"} wymaga wartości nieujemnych; wybierz wykres słupkowy, liniowy lub obszarowy dla danych ujemnych.`;
+  else if (hasNegativePieValue) emptyMessage = kind === "progress"
+    ? "Wykres postępu wymaga wartości nieujemnych. Sprawdź agregację lub wybierz inny rodzaj wykresu."
+    : `Wykres ${kind === "donut" ? "pierścieniowy" : "kołowy"} wymaga wartości nieujemnych; wybierz wykres słupkowy, liniowy lub obszarowy dla danych ujemnych.`;
   else if ((kind === "pie" || kind === "donut") && !hasPositivePieValue) emptyMessage = "Brak dodatnich wartości do wyświetlenia.";
 
   return (
     <div className={`bs-chart bs-chart-${kind}`} data-chart-kind={kind}>
-      {emptyMessage ? <ChartEmptyState>{emptyMessage}</ChartEmptyState> : kind === "line" || kind === "area" ? <LineChart groups={groups} formatOptions={formatOptions} area={kind === "area"} /> : kind === "pie" || kind === "donut" ? <PieChart groups={groups} formatOptions={formatOptions} donut={kind === "donut"} /> : <BarChart groups={groups} formatOptions={formatOptions} />}
+      {emptyMessage ? <ChartEmptyState>{emptyMessage}</ChartEmptyState> : kind === "line" || kind === "area" ? <LineChart groups={groups} formatOptions={formatOptions} area={kind === "area"} /> : kind === "pie" || kind === "donut" ? <PieChart groups={groups} formatOptions={formatOptions} donut={kind === "donut"} /> : kind === "progress" ? <ProgressChart groups={groups} target={targetValue} formatOptions={formatOptions} /> : <BarChart groups={groups} formatOptions={formatOptions} />}
       {(workflowCollection?.truncated || (serverBacked && remote?.status === "loaded" && remote.result.truncated)) && (
         <small role="status">Wyniki ograniczono do limitu grup wykresu.</small>
       )}

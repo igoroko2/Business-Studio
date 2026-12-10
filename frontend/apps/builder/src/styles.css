@@ -4189,6 +4189,18 @@ fieldset.bs-prop {
   min-width: 0;
 }
 
+.bs-chart-progress {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.bs-chart-progress-item { display: grid; gap: 6px; min-width: 0; }
+.bs-chart-progress-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; min-width: 0; align-items: baseline; }
+.bs-chart-progress-value { flex: 0 0 auto; font-size: .9em; font-variant-numeric: tabular-nums; }
+.bs-chart-progress-track { height: 12px; overflow: hidden; border-radius: 999px; background: var(--app-surface-muted, #eef2ff); }
+.bs-chart-progress-fill { display: block; height: 100%; border-radius: inherit; background: var(--app-primary, var(--accent)); }
+
 .bs-chart-key {
   overflow: hidden;
   text-overflow: ellipsis;
