@@ -3197,7 +3197,10 @@ def test_daily_report_schedule_stores_permission_scoped_snapshot(blueprint, engi
     manager = ReportScheduleManager(scheduled_blueprint, engine)
     due = datetime.fromisoformat(schedule["next_run_at"]) + timedelta(seconds=1)
     enqueued = manager.enqueue_due(now=due)
-    assert len(enqueued) == 1
+    assert len(enqueued) == 1, (
+        f"due={due!r}, schedule={manager.get(schedule['id'])!r}, "
+        f"history={manager.history(schedule['id'])!r}"
+    )
     assert manager.enqueue_due(now=due) == []
     assert manager.run_next(now=due + timedelta(seconds=1)) == {
         "run_id": enqueued[0],
@@ -3320,7 +3323,11 @@ def test_scheduled_report_fails_closed_when_its_blueprint_query_changes(blueprin
         now=created_at,
     )
     due = schedule["next_run_at"] + timedelta(seconds=1)
-    assert len(manager.enqueue_due(now=due)) == 1
+    enqueued = manager.enqueue_due(now=due)
+    assert len(enqueued) == 1, (
+        f"due={due!r}, schedule={manager.get(schedule['id'])!r}, "
+        f"history={manager.history(schedule['id'])!r}"
+    )
 
     updated = scheduled_blueprint.model_copy(deep=True)
     updated.pages[0].root.children[0].props["group_by"] = "email"
