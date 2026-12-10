@@ -233,6 +233,8 @@ describe("layout rendered from Blueprint", () => {
           ] },
           entities: [entity],
           mode: "builder",
+          canExportGroupedReport: () => true,
+          onExportGroupedReport: () => undefined,
         }}
       />,
     );
@@ -243,6 +245,7 @@ describe("layout rendered from Blueprint", () => {
     expect(html).toContain("Suma");
     expect(html).toContain("12.75");
     expect(html).not.toContain("closed");
+    expect(html).not.toContain("Pobierz CSV");
   });
 
   it("renders line charts as an SVG plot with axes, points, and category labels", () => {

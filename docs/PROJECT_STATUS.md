@@ -4,7 +4,7 @@
 
 - **Stan na:** 2026-12-10.
 - **Etap:** 11 — Business Intelligence & Reporting (w toku; bez deklarowania ukończenia Etapu 10).
-- **Podetap:** 11.5a — tabelaryczny raport grupowany. [PR #91](https://github.com/igoroko2/Business-Studio/pull/91) jest gotowy do przeglądu i ułożony na PR #90. GitHub Actions i PostgreSQL CI przeszły **5/5** dla commita `6b424c9`; lokalnie backend **469 passed, 6 skipped**, Vitest **302 passed**, wszystkie cztery TypeScript i buildy UI przeszły. Kolejność stosu: #88 → #89 → #90 → #91.
+- **Podetap:** 11.6a — eksport CSV raportu grupowanego. [PR #92](https://github.com/igoroko2/Business-Studio/pull/92) jest gotowy do przeglądu na bazie PR #91; jego kod przeszedł GitHub Actions i PostgreSQL CI **5/5** dla commita `25d45e3`. [PR #91](https://github.com/igoroko2/Business-Studio/pull/91) jest gotowy do przeglądu i ułożony na PR #90; najnowszy commit `c90564b` również przeszedł **5/5** kontroli. Dla #92 pełny Vitest: **306 passed**; TypeScript i buildy Buildera/Runtime zaliczone. Kolejność stosu: #88 → #89 → #90 → #91 → #92.
 - **`origin/main`:** `44335ad` po scaleniu PR #87; PR #84–#87 są scalone do `main`.
 - **PR #75–#78:** scalone kolejno do gałęzi bazowych stosu; później promowane do `main` przez PR #79–#82.
 - **PR #79–#82:** scalone kolejno do `main` (REST Connector, REST Runtime, Webhooks, Email), każdy z GitHub Actions **5/5**.
