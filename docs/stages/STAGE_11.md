@@ -209,7 +209,7 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Builderowy podgląd używa przykładowych rekordów, a Builder i Runtime renderują ten sam wykres: segmenty kolorystyczne, legendę i tekstową listę dostępnych wartości dla technologii asystujących. Ujemne sumy pokazują wyjaśniający stan pusty.
 - Walidacja odrzuca brak pola serii, powtórzenie pola kategorii, niedozwolone typy pól, nieobsługiwane agregacje i pola nieudostępnione przez wynik workflow.
 - Weryfikacja lokalna: Vitest **320 passed** (41 plików); backendowe testy Blueprint i Runtime **224 passed**; Ruff, TypeScript czterech projektów, produkcyjne buildy Buildera i Runtime UI oraz `git diff --check` zaliczone. Worktree korzystał z lokalnych zależności Vite/Vitest (`5.4.11`/`2.1.8`), innych niż wersje lockfile; CI rozstrzyga wynik na zależnościach repozytorium.
-- [PR #98](https://github.com/igoroko2/Business-Studio/pull/98) jest otwarty do przeglądu na `main`; implementacyjny commit `def113c` przeszedł GitHub Actions **5/5**, w tym PostgreSQL integration. Nie wykonano wizualnego odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.
+- [PR #98](https://github.com/igoroko2/Business-Studio/pull/98) został scalony do `main`; implementacyjny commit `def113c` przeszedł GitHub Actions **5/5**, w tym PostgreSQL integration. Nie wykonano wizualnego odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.
 
 ## 11.5b — drugie pole grupowania raportu
 
@@ -226,4 +226,13 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Typowany Analytics API ogranicza parametry do zamkniętych enumów (`group`/`value`, `asc`/`desc`). Ten sam kontrakt i kolejność obowiązują zapytanie raportu oraz eksport XLSX. Eksport CSV i druk/PDF korzystają z już posortowanych wierszy Runtime; podgląd Buildera stosuje odpowiadający im porządek do przykładowych danych.
 - Sortowanie nie zmienia zakresu READ/`own`, filtrów ani limitu 100 grup; Blueprint odrzuca wartości spoza katalogu komponentu.
 - Lokalna weryfikacja: backendowe testy `test_runtime.py` i `test_blueprint.py` **224 passed**; pełny Vitest **322 passed** (41 plików); TypeScript wszystkich czterech projektów; produkcyjne buildy Buildera i Runtime UI; Ruff, JSON katalogu i `git diff --check` zaliczone. Lokalny Vite/Vitest (`5.4.11`/`2.1.8`) różni się od lockfile (`8.4.2`/`5.1.2`), dlatego CI sprawdzi wersje lockfile i PostgreSQL.
-- Nie wykonano ręcznego odbioru UI w przeglądarce ani testu na fizycznym Raspberry Pi. PR #100 bazuje na PR #99; jego GitHub Actions są wymagane przed scaleniem. Etap 11 pozostaje w toku.
+- [PR #100](https://github.com/igoroko2/Business-Studio/pull/100) pozostaje otwarty i bazuje na gałęzi PR #99, scalonej do gałęzi #98. GitHub Actions oraz PostgreSQL integration dla aktualnego commita zakończyły się powodzeniem. Nie wykonano ręcznego odbioru UI w przeglądarce ani testu na fizycznym Raspberry Pi. Etap 11 pozostaje w toku.
+
+## 11.5d — opcjonalne podsumowanie raportu
+
+- Blueprint v1 dodaje opcję „Pokaż wiersz podsumowania” dla raportu; domyślnie pozostaje wyłączona, więc istniejące raporty zachowują dotychczasowy wygląd.
+- Builder pokazuje wiersz „Ogółem” w tabeli i liczy go na wszystkich przefiltrowanych rekordach przykładowych. Runtime prosi o podsumowanie z API; SQL oblicza je osobnym skalarnym agregatem, stosując identyczne uprawnienia `READ`, zakres `own` i filtry. Podsumowanie pozostaje niezależne od limitu 100 grup widocznych w tabeli.
+- `count`, `sum`, `avg`, `min` i `max` liczą podsumowanie na pełnym zbiorze rekordów. Średnia jest ważona liczbą rekordów, a nie liczona jako średnia wartości wierszy grup.
+- Opcja obejmuje widok Runtime, CSV, druk/PDF oraz XLSX. Dwuwymiarowy raport pozostawia drugą komórkę wymiaru pustą; eksport zachowuje dokładną wartość dziesiętną.
+- API włącza dodatkowe zapytanie tylko po jawnym `include_total=true`; oba zapytania wykonują się w tym samym połączeniu i zakresie czasu zapytania. Nie zmieniono istniejącego zakresu autoryzacji ani danych zwracanych domyślnie.
+- Lokalna weryfikacja: backendowe `test_runtime.py` i `test_blueprint.py` **224 passed**; pełny Vitest **324 passed** (41 plików); TypeScript wszystkich czterech projektów; produkcyjne buildy Buildera i Runtime UI; Ruff, JSON katalogu i `git diff --check` zaliczone. Lokalne Vite/Vitest (`5.4.11`/`2.1.8`) różnią się od wersji lockfile (`8.4.2`/`5.1.2`), więc GitHub CI i PostgreSQL integration pozostają wymagane. Nie wykonano ręcznego odbioru UI ani testu na fizycznym Raspberry Pi.

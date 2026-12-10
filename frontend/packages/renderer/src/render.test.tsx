@@ -298,6 +298,7 @@ describe("layout rendered from Blueprint", () => {
         aggregate: "sum",
         sort_by: "value",
         sort_direction: "desc",
+        show_total: true,
       },
       children: [],
     };
@@ -322,6 +323,7 @@ describe("layout rendered from Blueprint", () => {
     expect(html).toContain('<th scope="row" class="bs-report-group" title="Serwis">Serwis</th><td class="bs-report-group" title="W toku">W toku</td>');
     expect(html).toContain("120");
     expect(html).toContain("35");
+    expect(html).toContain('<tr class="bs-report-total"><th scope="row">Ogółem</th><td></td><td class="bs-report-value">235</td></tr>');
     expect(html.indexOf('title="Serwis">Serwis</th><td class="bs-report-group" title="Nowe">Nowe')).toBeLessThan(
       html.indexOf('title="Sprzedaż">Sprzedaż</th><td class="bs-report-group" title="Nowe">Nowe'),
     );

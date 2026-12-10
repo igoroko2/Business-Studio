@@ -210,6 +210,7 @@
           "default": "asc",
           "options": ["asc", "desc"]
         },
+        "show_total": { "type": "boolean", "label": "Pokaż wiersz podsumowania", "group": "Dane", "default": false },
         "aggregate": {
           "type": "enum",
           "label": "Agregacja",

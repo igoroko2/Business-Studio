@@ -107,6 +107,7 @@ button:disabled { opacity: .6; cursor: default; }
 .bs-report-actions button { min-height: 32px; padding: 5px 10px; color: var(--app-text, #172033); background: var(--app-surface, #fff); border: 1px solid var(--app-border, #cbd5e1); border-radius: var(--app-radius, 8px); font: inherit; cursor: pointer; }
 .bs-report-actions button:focus-visible { outline: 2px solid var(--app-primary, #4f46e5); outline-offset: 2px; }
 .bs-report-table { min-width: 320px; }
+.bs-report-total th, .bs-report-total td { border-top: 2px solid var(--app-border, #94a3b8); font-weight: 700; }
 .bs-report-value-heading, .bs-report-value { text-align: right !important; font-variant-numeric: tabular-nums; }
 .bs-report-group { max-width: 28rem; overflow-wrap: anywhere; text-align: left; }
 .bs-report-caption { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }

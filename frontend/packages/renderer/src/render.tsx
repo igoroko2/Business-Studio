@@ -63,6 +63,7 @@ export interface GroupedReportOutputData {
   seriesLabel?: string;
   aggregateLabel: string;
   groups: AggregateResult["groups"];
+  total?: number | string | null;
 }
 
 export interface GroupedReportActionData extends GroupedReportOutputData {
@@ -2040,6 +2041,7 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
   const seriesField = prop<string | undefined>(node, "series_field", undefined);
   const sortBy = prop<"group" | "value">(node, "sort_by", "group");
   const sortDirection = prop<"asc" | "desc">(node, "sort_direction", "asc");
+  const showTotal = prop(node, "show_total", false);
   const aggregateKind = prop<Aggregate>(node, "aggregate", "count");
   const valueField = prop<string | undefined>(node, "value_field", undefined);
   const title = prop(node, "title", "Raport").trim();
@@ -2064,7 +2066,7 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
   const remote = useRuntimeAggregate(
     ctx,
     entity,
-    { aggregate: aggregateKind, valueField, groupBy, seriesField, sortBy, sortDirection, limit: 100, filters: effectiveFilters },
+    { aggregate: aggregateKind, valueField, groupBy, seriesField, sortBy, sortDirection, includeTotal: showTotal, limit: 100, filters: effectiveFilters },
     Boolean(groupBy),
   );
   const serverBacked = ctx.mode === "runtime" && Boolean(entity && groupBy && ctx.data.queryAggregate);
@@ -2093,6 +2095,11 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
   const truncated = serverBacked
     ? remote?.status === "loaded" && remote.result.truncated
     : localGroups.length > 100;
+  const total = showTotal
+    ? serverBacked
+      ? remote?.status === "loaded" ? remote.result.total : undefined
+      : aggregate(filteredRecords, aggregateKind, valueField)
+    : undefined;
   const canExport = serverBacked && remote?.status === "loaded" && groups.length > 0 &&
     Boolean(
       (ctx.onExportGroupedReport || ctx.onPrintGroupedReport || ctx.onExportGroupedReportXlsx) &&
@@ -2104,11 +2111,12 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
     ...(seriesField ? { seriesLabel: fieldLabel(ctx, entity, seriesField) } : {}),
     aggregateLabel: REPORT_AGGREGATE_LABELS[aggregateKind],
     groups,
+    ...(showTotal ? { total } : {}),
   };
   const reportAction: GroupedReportActionData = {
     ...reportOutput,
     entity,
-    query: { aggregate: aggregateKind, valueField, groupBy, seriesField, sortBy, sortDirection, limit: 100, filters: effectiveFilters },
+    query: { aggregate: aggregateKind, valueField, groupBy, seriesField, sortBy, sortDirection, includeTotal: showTotal, limit: 100, filters: effectiveFilters },
   };
   let message = "";
   if (!entity) message = "Wskaż encję w ustawieniach raportu.";
@@ -2170,6 +2178,19 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
                   </tr>
                 ))}
               </tbody>
+              {showTotal && (
+                <tfoot>
+                  <tr className="bs-report-total">
+                    <th scope="row">Ogółem</th>
+                    {seriesField && <td />}
+                    <td className="bs-report-value">{formatMetricValue(total ?? null, {
+                      ...valueFormat,
+                      minimumFractionDigits: valueFormat.currency ? 2 : undefined,
+                      fixedFractionForNonInteger: false,
+                    })}</td>
+                  </tr>
+                </tfoot>
+              )}
             </table>
             <p className="bs-table-summary" role="status">{groups.length} {groups.length === 1 ? "grupa" : "grup"}</p>
             {truncated && <small role="status">Raport pokazuje pierwsze 100 grup. Zawęź filtry, aby zobaczyć mniej grup naraz.</small>}

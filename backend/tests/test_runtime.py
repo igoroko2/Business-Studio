@@ -786,13 +786,19 @@ def test_runtime_analytics_aggregates_all_rows_and_caps_groups(blueprint, engine
 
     grouped = client.get(
         "/api/runtime/analytics/task",
-        params={"aggregate": "sum", "value_field": "amount", "group_by": "status"},
+        params={
+            "aggregate": "sum",
+            "value_field": "amount",
+            "group_by": "status",
+            "include_total": "true",
+        },
     )
     assert grouped.status_code == 200
     assert {item["key"]: item["value"] for item in grouped.json()["groups"]} == {
         "done": "4.0000",
         "open": "30.5000",
     }
+    assert grouped.json()["total"] == "34.5000"
     value_sorted = client.get(
         "/api/runtime/analytics/task",
         params={
@@ -802,6 +808,7 @@ def test_runtime_analytics_aggregates_all_rows_and_caps_groups(blueprint, engine
             "sort_by": "value",
             "sort_direction": "desc",
             "limit": 1,
+            "include_total": "true",
         },
     )
     assert value_sorted.status_code == 200
@@ -811,6 +818,21 @@ def test_runtime_analytics_aggregates_all_rows_and_caps_groups(blueprint, engine
         ("open", "30.5000")
     ]
     assert value_sorted.json()["truncated"] is True
+    assert value_sorted.json()["total"] == "34.5000"
+    average_with_limit = client.get(
+        "/api/runtime/analytics/task",
+        params={
+            "aggregate": "avg",
+            "value_field": "amount",
+            "group_by": "status",
+            "limit": 1,
+            "include_total": "true",
+        },
+    )
+    assert average_with_limit.status_code == 200
+    assert average_with_limit.json()["truncated"] is True
+    # The grand average is weighted over the three records, not the two group averages.
+    assert average_with_limit.json()["total"] == "11.5"
     group_descending = client.get(
         "/api/runtime/analytics/task",
         params={"group_by": "status", "sort_direction": "desc"},
@@ -1033,6 +1055,7 @@ def test_runtime_analytics_xlsx_export_keeps_read_scope_filters_and_text_safe(bl
             ("series_field", "status"),
             ("sort_by", "value"),
             ("sort_direction", "asc"),
+            ("include_total", "true"),
         ],
     )
 
@@ -1047,7 +1070,7 @@ def test_runtime_analytics_xlsx_export_keeps_read_scope_filters_and_text_safe(bl
         sheet = workbook["Raport"]
         assert [cell.value for cell in next(sheet.iter_rows())] == ["Tytuł", "Status", "Suma"]
         rows = list(sheet.iter_rows(min_row=2))
-        assert len(rows) == 2
+        assert len(rows) == 3
         assert rows[0][0].value == "Zamknięte"
         assert rows[0][1].value == "done"
         assert rows[0][2].value == "3.0000"
@@ -1058,6 +1081,8 @@ def test_runtime_analytics_xlsx_export_keeps_read_scope_filters_and_text_safe(bl
         assert rows[1][1].data_type == "s"
         assert rows[1][2].value == "12.5000"
         assert rows[1][2].data_type == "s"
+        assert [cell.value for cell in rows[2]] == ["Ogółem", None, "15.5000"]
+        assert rows[2][2].data_type == "s"
     finally:
         workbook.close()
 

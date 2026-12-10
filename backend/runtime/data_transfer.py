@@ -670,6 +670,8 @@ def export_grouped_xlsx(
     group_label: str,
     aggregate_label: str,
     series_label: str | None = None,
+    total_value: int | float | str | None = None,
+    include_total: bool = False,
 ) -> Iterator[bytes]:
     """Export bounded aggregate rows, preserving decimal text and safe string cells."""
     workbook = Workbook(write_only=True)
@@ -703,6 +705,24 @@ def export_grouped_xlsx(
             value_cell = WriteOnlyCell(worksheet, value=str(value))
             value_cell.data_type = "s"
         worksheet.append([group_cell, *([series_cell] if series_label else []), value_cell])
+
+    if include_total:
+        total_group = WriteOnlyCell(worksheet, value="Ogółem")
+        total_group.data_type = "s"
+        total_series = WriteOnlyCell(worksheet, value="") if series_label else None
+        if total_series is not None:
+            total_series.data_type = "s"
+        if isinstance(total_value, str):
+            total_cell = WriteOnlyCell(worksheet, value=total_value)
+            total_cell.data_type = "s"
+        elif isinstance(total_value, int | float) and not isinstance(total_value, bool):
+            total_cell = total_value
+        elif total_value is None:
+            total_cell = None
+        else:
+            total_cell = WriteOnlyCell(worksheet, value=str(total_value))
+            total_cell.data_type = "s"
+        worksheet.append([total_group, *([total_series] if series_label else []), total_cell])
 
     temporary = SpooledTemporaryFile(max_size=1024 * 1024, mode="w+b")
     try:
