@@ -110,6 +110,10 @@ jobs:
         env:
           BUSINESS_STUDIO_DOCKER_SMOKE: '1'
         run: python -m pytest -q -rs backend/tests/test_compose_hardening.py
+      - name: Studio data-root and first-project smoke test
+        env:
+          BUSINESS_STUDIO_STUDIO_DOCKER_SMOKE: '1'
+        run: python -m pytest -q -rs backend/tests/test_studio_install.py
 
   # Skanery zaleznosci w trybie raportowania.
   # Znaleziska NIE blokuja jobu (swiadomie obslugiwany kod wyjscia skanera),
