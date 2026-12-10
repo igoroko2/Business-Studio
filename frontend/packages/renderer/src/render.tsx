@@ -82,6 +82,17 @@ export interface GroupedReportActionData extends GroupedReportOutputData {
   query: AggregateQuery;
 }
 
+export const REPORT_DATE_PERIOD_OPTIONS = [
+  { value: "today", label: "Dzisiaj" },
+  { value: "yesterday", label: "Wczoraj" },
+  { value: "last_7_days", label: "Ostatnie 7 dni (z dziś)" },
+  { value: "last_30_days", label: "Ostatnie 30 dni (z dziś)" },
+  { value: "this_month", label: "Bieżący miesiąc (do dnia wykonania)" },
+  { value: "previous_month", label: "Poprzedni miesiąc" },
+] as const;
+
+export type ReportDatePeriod = typeof REPORT_DATE_PERIOD_OPTIONS[number]["value"];
+
 export interface ReportSchedule {
   id: string;
   report_id: string;
@@ -92,6 +103,7 @@ export interface ReportSchedule {
   enabled: boolean;
   created_at: string;
   global_select_filter_value?: string | null;
+  global_date_period?: ReportDatePeriod | null;
 }
 
 export interface ReportScheduleRun {
@@ -113,6 +125,7 @@ export interface CreateReportScheduleInput {
   daily_time: string;
   timezone: string;
   global_select_value?: string | null;
+  global_date_period?: ReportDatePeriod | null;
 }
 
 function prop<T>(node: ViewNode, name: string, fallback: T): T {
@@ -2177,7 +2190,12 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
           <ReportSchedulePanel
             pageId={ctx.reportSchedulePageId}
             reportId={node.id}
-            unsupportedFilters={Boolean(globalDateField || (globalFilterId && !globalSelectDefinition))}
+            unsupportedFilters={Boolean(
+              (globalDateField && !ctx.entities.find((item) => item.name === entity)?.fields.some(
+                (field) => field.name === globalDateField && field.type === "date",
+              )) || (globalFilterId && !globalSelectDefinition),
+            )}
+            globalDateFieldLabel={globalDateField ? fieldLabel(ctx, entity, globalDateField) : undefined}
             globalSelectFilterLabel={globalSelectDefinition ? fieldLabel(ctx, entity, globalSelectDefinition.field) : undefined}
             selectedGlobalFilterValue={globalSelectDefinition ? globalSelectValue : undefined}
             onList={ctx.onListReportSchedules}
@@ -2290,6 +2308,7 @@ function ReportSchedulePanel({
   pageId,
   reportId,
   unsupportedFilters,
+  globalDateFieldLabel,
   globalSelectFilterLabel,
   selectedGlobalFilterValue,
   onList,
@@ -2303,6 +2322,7 @@ function ReportSchedulePanel({
   pageId: string;
   reportId: string;
   unsupportedFilters: boolean;
+  globalDateFieldLabel?: string;
   globalSelectFilterLabel?: string;
   selectedGlobalFilterValue?: string;
   onList: () => Promise<ReportSchedule[]>;
@@ -2322,6 +2342,7 @@ function ReportSchedulePanel({
   const [message, setMessage] = useState<string | null>(null);
   const [dailyTime, setDailyTime] = useState("09:00");
   const [timezone, setTimezone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
+  const [globalDatePeriod, setGlobalDatePeriod] = useState<ReportDatePeriod>("last_30_days");
   const panelId = `report-schedules-${reportId}`;
 
   const exportRunXlsx = async (scheduleId: string, runId: number) => {
@@ -2372,6 +2393,7 @@ function ReportSchedulePanel({
         daily_time: dailyTime,
         timezone: timezone.trim(),
         global_select_value: globalSelectFilterLabel ? selectedGlobalFilterValue ?? null : null,
+        global_date_period: globalDateFieldLabel ? globalDatePeriod : null,
       });
       setMessage("Harmonogram został dodany.");
       await refresh();
@@ -2422,9 +2444,14 @@ function ReportSchedulePanel({
         <div id={panelId} className="bs-report-schedule-content">
           <h4>Harmonogram raportu</h4>
           {unsupportedFilters ? (
-            <p className="bs-report-schedule-note" role="status">Raport korzysta z globalnego zakresu dat. Wybierz raport bez tego filtra, aby zaplanować wykonanie.</p>
+            <p className="bs-report-schedule-note" role="status">Konfiguracja filtrów raportu jest nieprawidłowa lub nieobsługiwana. Popraw powiązania w Builderze, aby zaplanować wykonanie.</p>
           ) : (
             <>
+              {globalDateFieldLabel && (
+                <p className="bs-report-schedule-note" role="status">
+                  Filtr „{globalDateFieldLabel}” będzie liczony względem lokalnej daty wykonania. Ręczny zakres z widoku raportu nie jest zapisywany.
+                </p>
+              )}
               {globalSelectFilterLabel && (
                 <p className="bs-report-schedule-note" role="status">
                   Zapiszemy bieżący filtr „{globalSelectFilterLabel}”: {selectedGlobalFilterValue ?? "Wszystkie"}.
@@ -2439,6 +2466,16 @@ function ReportSchedulePanel({
                   <span>Strefa czasowa (IANA)</span>
                   <input type="text" required maxLength={64} value={timezone} onChange={(event) => setTimezone(event.target.value)} placeholder="Europe/Warsaw" />
                 </label>
+                {globalDateFieldLabel && (
+                  <label>
+                    <span>Okres dat raportu</span>
+                    <select value={globalDatePeriod} onChange={(event) => setGlobalDatePeriod(event.target.value as ReportDatePeriod)}>
+                      {REPORT_DATE_PERIOD_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>{option.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 <button type="submit" disabled={busy || !dailyTime || !timezone.trim()}>Dodaj harmonogram</button>
               </form>
             </>
@@ -2457,6 +2494,9 @@ function ReportSchedulePanel({
                       {` · codziennie ${schedule.daily_time} (${schedule.timezone})`}
                       {schedule.global_select_filter_value !== undefined && (
                         <small> Filtr: {schedule.global_select_filter_value ?? "Wszystkie"}</small>
+                      )}
+                      {schedule.global_date_period && (
+                        <small> Okres: {REPORT_DATE_PERIOD_OPTIONS.find((option) => option.value === schedule.global_date_period)?.label ?? schedule.global_date_period}</small>
                       )}
                       {schedule.enabled && <small> Następne wykonanie: {formatScheduleDate(schedule.next_run_at, schedule.timezone)}</small>}
                     </span>

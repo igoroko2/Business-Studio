@@ -1,7 +1,10 @@
-import type { CreateReportScheduleInput, ReportSchedule, ReportScheduleRun } from "@business-studio/renderer";
+import type { CreateReportScheduleInput, ReportDatePeriod, ReportSchedule, ReportScheduleRun } from "@business-studio/renderer";
 
 type Fetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 const XLSX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const REPORT_DATE_PERIODS = new Set<ReportDatePeriod>([
+  "today", "yesterday", "last_7_days", "last_30_days", "this_month", "previous_month",
+]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -14,7 +17,9 @@ function parseSchedules(value: unknown): ReportSchedule[] {
     typeof item.timezone !== "string" || typeof item.next_run_at !== "string" ||
     typeof item.enabled !== "boolean" || typeof item.created_at !== "string" ||
     !(item.global_select_filter_value === undefined || item.global_select_filter_value === null ||
-      (typeof item.global_select_filter_value === "string" && item.global_select_filter_value.length <= 1000)),
+      (typeof item.global_select_filter_value === "string" && item.global_select_filter_value.length <= 1000)) ||
+    !(item.global_date_period === undefined || item.global_date_period === null ||
+      (typeof item.global_date_period === "string" && REPORT_DATE_PERIODS.has(item.global_date_period as ReportDatePeriod))),
   )) throw new Error("Runtime zwrócił nieprawidłową listę harmonogramów.");
   return value as ReportSchedule[];
 }

@@ -8,6 +8,7 @@ const schedule = {
   page_id: "dashboard",
   daily_time: "09:30",
   timezone: "Europe/Warsaw",
+  global_date_period: "last_7_days",
   next_run_at: "2026-12-11T08:30:00+00:00",
   enabled: true,
   created_at: "2026-12-10T12:00:00+00:00",
@@ -43,6 +44,7 @@ describe("Runtime report schedule API", () => {
       daily_time: "09:30",
       timezone: "Europe/Warsaw",
       global_select_value: "Aktywny",
+      global_date_period: "last_7_days",
     })).resolves.toEqual(schedule);
     expect(fetcher).toHaveBeenCalledWith("/api/runtime/reports/schedules", {
       method: "POST",
@@ -54,6 +56,7 @@ describe("Runtime report schedule API", () => {
         daily_time: "09:30",
         timezone: "Europe/Warsaw",
         global_select_value: "Aktywny",
+        global_date_period: "last_7_days",
       }),
     });
   });
@@ -140,5 +143,11 @@ describe("Runtime report schedule API", () => {
 
     const malformed = createReportScheduleApi(vi.fn(async () => jsonResponse([{ id: "missing-fields" }])), () => ({}));
     await expect(malformed.list()).rejects.toThrow("nieprawidłową listę harmonogramów");
+
+    const invalidPeriod = createReportScheduleApi(
+      vi.fn(async () => jsonResponse([{ ...schedule, global_date_period: "forever" }])),
+      () => ({}),
+    );
+    await expect(invalidPeriod.list()).rejects.toThrow("nieprawidłową listę harmonogramów");
   });
 });
