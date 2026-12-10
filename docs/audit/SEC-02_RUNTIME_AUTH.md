@@ -7,11 +7,12 @@ Backendowy fundament został scalony do `main` w PR #148 (merge commit
 Standardowe CI oraz integracja PostgreSQL przeszły dla tego PR. Aktualizacja przeglądu i
 handoff Claude’a została scalona w PR #149. Gałąź SEC-02 rozbudowuje Runtime UI o logowanie,
 bootstrap administratora, zaproszenia, zmianę/reset hasła, zarządzanie sesjami, kontami i
- tokenami legacy. Testy auth (8/8), Vitest (399/399), Ruff, TypeScript i build Runtime UI
- przeszły lokalnie. Pełny backend na Windows zakończył się wynikiem 611 passed,
- 23 skipped, 8 failed i 10 errors w testach zależnych od `icacls`/subprocess w sandboxie;
- musi zostać sprawdzony przez Linux CI. SEC-02 pozostaje otwarte i blokuje
-wdrożenie produkcyjne do czasu spełnienia kryteriów poniżej.
+tokenami legacy. Zmiany są w otwartym [PR #150](https://github.com/igoroko2/Business-Studio/pull/150).
+Jego Linux CI — backend, frontend, E2E, security scan, runtime image i PostgreSQL integration —
+przeszło. Lokalnie przeszły testy auth (8/8), Vitest (399/399), Ruff, TypeScript i build
+Runtime UI. Pełny backend na Windows: 611 passed, 23 skipped, 8 failed i 10 errors w testach
+zależnych od `icacls`/subprocess; te błędy sandboxa nie powtórzyły się w Linux CI.
+SEC-02 pozostaje otwarte i blokuje wdrożenie produkcyjne do czasu spełnienia kryteriów poniżej.
 
 ## Co obejmuje przyrost
 
