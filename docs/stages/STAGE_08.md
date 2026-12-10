@@ -1,6 +1,6 @@
 # Etap 8 — Professional Builder & UI/UX
 
-**Status po PR #120–#121 (2026-12-10):** PR #120 dodał headless E2E mini-CRM, a #121 poprawił dostępność App Shell/Inspectora; wymagane CI przeszło. Etap 8 pozostaje otwarty: automatyczne E2E nie zastępuje ręcznego odbioru UI przez Igora, testów pełnego cyklu wydania/wdrożenia/rollbacku ani weryfikacji na fizycznym Raspberry Pi. Szczegóły wcześniejszych przyrostów są poniżej.
+**Status po PR #126 (2026-12-10):** headless E2E pokrywa mini-CRM, przełączanie ról w Preview oraz zapis i wykonanie ręcznego workflow z historią. PR #124 rozszerzył test ról, a #126 dodał test wykonania workflow; kontrole CI przeszły. Bieżący przyrost dodaje E2E wiązania przycisku z workflow i obserwuje zapisany rekord w Runtime. Etap 8 pozostaje otwarty: automatyczne E2E nie zastępuje ręcznego odbioru UI, testu pełnego cyklu wydania/wdrożenia/rollbacku ani weryfikacji na fizycznym Raspberry Pi.
 
 ## 1. Cel i granice
 
