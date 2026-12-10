@@ -35,6 +35,16 @@ dostępne tylko lokalnie. Aby udostępnić je w LAN/Tailscale, ustaw adres wiąz
 interfejs serwera i host osiągalny z komputera. Endpoint zwraca HTTP; terminację TLS
 i publiczną domenę należy skonfigurować przed wystawieniem aplikacji do Internetu.
 
+Każde żądanie do API wdrożeń (także odrzucone) jest zapisywane w tabeli `release_audit`
+rejestru `deployment-registry.sqlite3`: czas, metoda, szablon trasy, `app_id`, wersja,
+wynik (`ok`, `denied`, `rejected`, `rate_limited`, `error`), kod HTTP i adres klienta.
+Audyt nie zawiera klucza, treści Blueprintu ani licencji. Odczyt: `GET /api/deployment/audit?limit=100`
+(wymaga klucza). Po 10 błędnych kluczach z jednego adresu w ciągu 5 minut API zwraca
+temu adresowi 429 do końca okna, także przy poprawnym kluczu. Licznik jest w pamięci
+procesu i znika po restarcie; adres klienta to bezpośredni adres połączenia
+(`X-Forwarded-For` nie jest brany pod uwagę), więc za reverse proxy wszyscy klienci
+dzielą jeden licznik. Audyt nie jest automatycznie przycinany.
+
 ## Cykl wydania
 
 1. `POST /api/deployment/apps` z polem `blueprint` i opcjonalnym `change_note` tworzy

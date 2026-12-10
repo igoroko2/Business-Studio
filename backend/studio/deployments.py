@@ -23,7 +23,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from core.integrations import IntegrationRegistry
@@ -133,6 +133,18 @@ class ReleaseStore:
                     backup_path TEXT,
                     last_update TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS release_audit (
+                    audit_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    occurred_at TEXT NOT NULL,
+                    method TEXT NOT NULL,
+                    route TEXT NOT NULL,
+                    app_id TEXT,
+                    version INTEGER,
+                    outcome TEXT NOT NULL,
+                    status_code INTEGER NOT NULL,
+                    client_host TEXT NOT NULL,
+                    detail TEXT NOT NULL
+                );
                 """
             )
             app_columns = {
@@ -187,6 +199,44 @@ class ReleaseStore:
                 "VALUES (?, ?, ?, ?, ?)",
                 (app_id, name, installation_id, _now(), source_project_id),
             )
+
+    def record_audit(
+        self,
+        *,
+        method: str,
+        route: str,
+        app_id: str | None,
+        version: int | None,
+        outcome: str,
+        status_code: int,
+        client_host: str,
+        detail: str = "",
+    ) -> None:
+        """Dopisuje wpis audytu Deployment API (bez klucza, treści żądań i sekretów)."""
+        with self._lock, self._session() as connection:
+            connection.execute(
+                "INSERT INTO release_audit "
+                "(occurred_at, method, route, app_id, version, outcome, status_code, "
+                "client_host, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    _now(),
+                    method[:16],
+                    route[:200],
+                    app_id[:128] if app_id else None,
+                    version,
+                    outcome,
+                    status_code,
+                    client_host[:255],
+                    detail[:500],
+                ),
+            )
+
+    def list_audit(self, limit: int = 100) -> list[dict[str, Any]]:
+        with self._session() as connection:
+            rows = connection.execute(
+                "SELECT * FROM release_audit ORDER BY audit_id DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     def get_app(self, app_id: str) -> dict[str, Any] | None:
         with self._session() as connection:
@@ -1568,6 +1618,53 @@ class DeploymentManager:
             return int(candidate.getsockname()[1])
 
 
+class FailedAuthLimiter:
+    """Blokuje adres klienta po serii nieudanych prób klucza Deployment API.
+
+    Po ``max_failures`` błędnych kluczach w oknie ``window_seconds`` kolejne
+    żądania z tego adresu dostają 429 bez sprawdzania klucza, aż okno minie.
+    Stan jest w pamięci procesu (jeden proces Buildera); restart go zeruje.
+    """
+
+    def __init__(
+        self,
+        max_failures: int = 10,
+        window_seconds: float = 300.0,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.max_failures = max_failures
+        self.window_seconds = window_seconds
+        self._clock = clock
+        self._failures: dict[str, list[float]] = {}
+        self._lock = threading.Lock()
+
+    def _recent(self, client: str, now: float) -> list[float]:
+        recent = [
+            moment
+            for moment in self._failures.get(client, [])
+            if now - moment < self.window_seconds
+        ]
+        if recent:
+            self._failures[client] = recent
+        else:
+            self._failures.pop(client, None)
+        return recent
+
+    def is_blocked(self, client: str) -> bool:
+        with self._lock:
+            return len(self._recent(client, self._clock())) >= self.max_failures
+
+    def record_failure(self, client: str) -> None:
+        with self._lock:
+            now = self._clock()
+            recent = self._recent(client, now)
+            recent.append(now)
+            self._failures[client] = recent[-self.max_failures :]
+
+
+_AUDIT_OUTCOMES = {401: "denied", 429: "rate_limited"}
+
+
 class CreateReleaseRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     blueprint: dict[str, Any]
@@ -1590,16 +1687,64 @@ def create_deployment_router(
     *,
     integration_runtime_provider: Callable[[str | None, dict[str, Any]], dict[str, Any]]
     | None = None,
+    auth_limiter: FailedAuthLimiter | None = None,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/deployment", tags=["Deployment Manager"])
+    limiter = auth_limiter or FailedAuthLimiter()
 
-    def authenticate(x_deployment_key: str | None = Header(default=None)) -> None:
+    def client_host(request: Request) -> str:
+        # Bez zaufania do X-Forwarded-For: API ma działać w zaufanej sieci,
+        # a nagłówek mógłby posłużyć do obejścia blokady.
+        return request.client.host if request.client else "unknown"
+
+    def audit(request: Request) -> Iterator[None]:
+        client = client_host(request)
+        route = request.scope.get("route")
+        params = request.path_params
+        version = params.get("version") or request.query_params.get("version")
+        try:
+            version_number = int(version) if version is not None else None
+        except ValueError:
+            version_number = None
+
+        def record(outcome: str, status_code: int, detail: str = "") -> None:
+            manager.store.record_audit(
+                method=request.method,
+                route=getattr(route, "path", request.url.path),
+                app_id=params.get("app_id"),
+                version=version_number,
+                outcome=outcome,
+                status_code=status_code,
+                client_host=client,
+                detail=detail,
+            )
+
+        if limiter.is_blocked(client):
+            record("rate_limited", 429)
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Zbyt wiele nieudanych prób klucza API. Spróbuj później.",
+            )
+        try:
+            yield
+        except HTTPException as error:
+            outcome = _AUDIT_OUTCOMES.get(error.status_code, "rejected")
+            record(outcome, error.status_code, str(error.detail))
+            raise
+        except Exception as error:
+            record("error", 500, type(error).__name__)
+            raise
+        else:
+            record("ok", getattr(route, "status_code", None) or 200)
+
+    def authenticate(request: Request, x_deployment_key: str | None = Header(default=None)) -> None:
         if not x_deployment_key or not hmac.compare_digest(manager.access_key, x_deployment_key):
+            limiter.record_failure(client_host(request))
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED, detail="Nieprawidłowy klucz API."
             )
 
-    auth = [Depends(authenticate)]
+    auth = [Depends(audit), Depends(authenticate)]
 
     def call(function, *args, **kwargs):
         try:
@@ -1695,5 +1840,9 @@ def create_deployment_router(
     @router.get("/apps/{app_id}/backups", dependencies=auth)
     def list_backups(app_id: str) -> list[dict[str, Any]]:
         return call(manager.list_backups, app_id)
+
+    @router.get("/audit", dependencies=auth)
+    def list_audit(limit: int = Query(default=100, ge=1, le=1000)) -> list[dict[str, Any]]:
+        return manager.store.list_audit(limit)
 
     return router

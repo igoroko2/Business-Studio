@@ -93,6 +93,22 @@ Weryfikacja lokalna (Linux, Python 3.13, SQLite, dane syntetyczne): nowy plik i 
 
 Ograniczenia: Runtime nadal nie ma limitu czasu `re.fullmatch`; Blueprinty opublikowane przed tą zmianą ze złym wzorcem działają dalej do ponownej publikacji (walidacja nie jest powtarzana przy starcie Runtime). Analiza dotyczy semantyki silnika `re` w CPython i nie jest dowodem formalnym dla wszystkich konstrukcji (np. odwołań wstecznych i asercji).
 
+## 12.x — audyt i limit prób Deployment API (SEC-05, częściowe)
+
+Stan przed zmianą: `/api/deployment/**` chroni statyczny klucz `X-Deployment-Key` (porównanie `hmac.compare_digest`), ale ani działania (utworzenie wydania, publikacja, licencja, wdrożenie, rollback, backup), ani nieudane próby klucza nie były nigdzie zapisywane, a liczba prób nie była ograniczona.
+
+Zmiana (`backend/studio/deployments.py`):
+
+- nowa tabela `release_audit` w rejestrze wydań (`CREATE TABLE IF NOT EXISTS`, migracja wyłącznie addytywna); zależność `audit` zapisuje każde żądanie do routera z wynikiem `ok`, `denied` (401), `rejected` (np. 422/404), `rate_limited` (429) lub `error` (500), szablonem trasy, `app_id`, wersją, kodem HTTP i adresem klienta; bez klucza, treści Blueprintu i licencji;
+- `FailedAuthLimiter`: po 10 błędnych kluczach z jednego adresu w 5 minut kolejne żądania z tego adresu dostają 429 bez sprawdzania klucza i bez wykonania akcji;
+- `GET /api/deployment/audit?limit=` (wymaga klucza) do odczytu ostatnich wpisów.
+
+Testy: `backend/tests/test_deployment_api_audit.py` — audyt udanych, odrzuconych i nieautoryzowanych żądań bez sekretów, blokada po serii błędnych kluczy (z poprawnym kluczem też 429, brak zapisu do rejestru) i odblokowanie po oknie, udane żądania nie zwiększają licznika, dodanie tabeli do istniejącego rejestru.
+
+Weryfikacja lokalna (Linux, Python 3.13, SQLite, dane syntetyczne): nowy plik **4 passed**; pełny `pytest backend/tests` — **534 passed, 15 skipped, 4 failed**; te same 4 testy (`test_deployments.py` ×3, `test_webhooks.py` ×1) padają na `main` z powodu uruchamiania jako root. Ruff check zaliczony.
+
+Ograniczenia: klucz pozostaje jeden i statyczny (bez rotacji i tożsamości operatora — to część SEC-02/kont, poza tym zadaniem); licznik prób jest w pamięci procesu; za reverse proxy wszyscy klienci dzielą adres; audyt nie ma retencji ani ochrony przed modyfikacją przez kogoś z dostępem do `BUSINESS_STUDIO_DATA_ROOT`. API nadal musi działać w zaufanej sieci.
+
 ## 12.x — kopia `BUSINESS_STUDIO_DATA_ROOT` (CLI, częściowe)
 
 Decyzja Igora (2026-12-10): kopia katalogu danych jako narzędzie CLI w `tools/`, nie endpoint Deployment API.
