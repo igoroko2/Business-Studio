@@ -1,14 +1,20 @@
 import type { Blueprint } from "@business-studio/renderer";
 import { useEffect, useState } from "react";
 
+import { ReleaseDeployments } from "./ReleaseDeployments";
 import {
   createProjectRelease,
   createReleaseVersion,
+  deployReleaseVersion,
   getProjectRelease,
+  getReleaseDeploymentStatus,
   listReleaseVersions,
   publishReleaseVersion,
   ReleaseRequestError,
+  rollbackReleaseDeployment,
   type ProjectRelease,
+  type ReleaseDeploymentResult,
+  type ReleaseDeploymentStatus,
   type ReleaseVersion,
 } from "./releases";
 import type { ProjectSummary } from "./projects";
@@ -37,6 +43,11 @@ export function ReleasePanel({
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
+  const [deploymentStatus, setDeploymentStatus] = useState<ReleaseDeploymentStatus | null>(null);
+  const [deploymentBusy, setDeploymentBusy] = useState(false);
+  const [deploymentError, setDeploymentError] = useState<string | null>(null);
+  const [deploymentMessage, setDeploymentMessage] = useState<string | null>(null);
+
   const readyToRelease = Boolean(project && blueprintSaved && apiKey.trim() && connected && !busy);
 
   useEffect(() => {
@@ -45,7 +56,69 @@ export function ReleasePanel({
     setConnected(false);
     setError(null);
     setMessage(null);
+    setDeploymentStatus(null);
+    setDeploymentError(null);
+    setDeploymentMessage(null);
   }, [project?.id]);
+
+  // After a deploy or rollback the refresh keeps that action's outcome on screen; only a
+  // failed refresh replaces it.
+  async function loadDeployments(appId: string, keepOutcome = false) {
+    setDeploymentBusy(true);
+    if (!keepOutcome) {
+      setDeploymentError(null);
+      setDeploymentMessage(null);
+    }
+    try {
+      setDeploymentStatus(await getReleaseDeploymentStatus(appId, apiKey.trim()));
+    } catch (requestError) {
+      setDeploymentError(requestError instanceof Error ? requestError.message : String(requestError));
+    } finally {
+      setDeploymentBusy(false);
+    }
+  }
+
+  async function runDeploymentAction(
+    action: () => Promise<ReleaseDeploymentResult>,
+    success: (result: ReleaseDeploymentResult) => string,
+  ) {
+    if (!app || !apiKey.trim() || deploymentBusy) return;
+    setDeploymentBusy(true);
+    setDeploymentError(null);
+    setDeploymentMessage(null);
+    try {
+      const result = await action();
+      const notes = [success(result)];
+      if (result.stopWarning) notes.push(result.stopWarning);
+      if (result.credentialRoles.length > 0) {
+        notes.push(
+          `Wdrożenie wydało jednorazowe linki logowania dla ról: ${result.credentialRoles.join(", ")}. Builder ich nie wyświetla ani nie zapisuje.`,
+        );
+      }
+      setDeploymentMessage(notes.join(" "));
+    } catch (requestError) {
+      setDeploymentError(requestError instanceof Error ? requestError.message : String(requestError));
+    } finally {
+      setDeploymentBusy(false);
+    }
+    await loadDeployments(app.app_id, true);
+  }
+
+  function deploy(version: number) {
+    if (!app) return;
+    void runDeploymentAction(
+      () => deployReleaseVersion(app.app_id, version, apiKey.trim()),
+      (result) => `Wdrożono wersję ${version}. Kontrola zdrowia: ${result.deployment?.health === "healthy" ? "zdrowe" : result.deployment?.health || "brak danych"}.`,
+    );
+  }
+
+  function rollback(version: number) {
+    if (!app) return;
+    void runDeploymentAction(
+      () => rollbackReleaseDeployment(app.app_id, version, apiKey.trim()),
+      () => `Przywrócono wdrożenie wersji ${version}.`,
+    );
+  }
 
   async function connect() {
     if (!project || !apiKey.trim()) return;
@@ -60,6 +133,7 @@ export function ReleasePanel({
       setVersions(await listReleaseVersions(linked.app_id, apiKey.trim()));
       setConnected(true);
       setMessage("Połączono z rejestrem wydań tego projektu.");
+      void loadDeployments(linked.app_id);
     } catch (requestError) {
       if (requestError instanceof ReleaseRequestError && requestError.status === 404) {
         setConnected(true);
@@ -92,10 +166,12 @@ export function ReleasePanel({
         linked = await getProjectRelease(project.id, apiKey.trim());
       }
       if (!linked) throw new Error("Nie znaleziono rejestru wydań projektu.");
+      const firstRegistry = !app;
       setApp(linked);
       setVersions(await listReleaseVersions(linked.app_id, apiKey.trim()));
       setChangeNote("");
       setMessage("Utworzono szkic z zapisanego Blueprintu.");
+      if (firstRegistry) void loadDeployments(linked.app_id);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : String(requestError));
     } finally {
@@ -237,6 +313,18 @@ export function ReleasePanel({
                 </ol>
               )}
             </section>
+          )}
+          {app && (
+            <ReleaseDeployments
+              status={deploymentStatus}
+              versions={versions}
+              busy={deploymentBusy}
+              error={deploymentError}
+              message={deploymentMessage}
+              onRefresh={() => void loadDeployments(app.app_id)}
+              onDeploy={deploy}
+              onRollback={rollback}
+            />
           )}
         </>
       )}

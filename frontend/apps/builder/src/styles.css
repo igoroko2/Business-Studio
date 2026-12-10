@@ -2174,6 +2174,59 @@ body {
   color: var(--ok);
   background: color-mix(in srgb, var(--ok) 12%, var(--panel));
 }
+.bs-release-status.is-active {
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 12%, var(--panel));
+}
+.bs-release-status.is-failed {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, var(--panel));
+}
+.bs-release-status.is-inactive,
+.bs-release-status.is-preparing {
+  color: var(--muted);
+  background: var(--panel-muted);
+}
+
+.bs-deployment-active dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  margin: 12px 0;
+}
+.bs-deployment-active dt {
+  color: var(--muted);
+}
+.bs-deployment-active dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.bs-deployment-health.is-healthy {
+  color: var(--ok);
+}
+.bs-deployment-health.is-unhealthy,
+.bs-deployment-health.is-failed {
+  color: var(--danger);
+}
+.bs-deployment-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--warning);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: var(--panel-muted);
+}
+.bs-deployment-confirm p {
+  flex-basis: 100%;
+  margin: 0;
+}
+.bs-release-card h3 {
+  margin: 16px 0 8px;
+  font-size: 14px;
+}
 
 .bs-success-message {
   color: var(--ok) !important;

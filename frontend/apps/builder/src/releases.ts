@@ -104,3 +104,99 @@ export function publishReleaseVersion(
     { method: "POST" },
   );
 }
+
+// Deployment view used by the Builder. The Deployment Manager currently returns whole
+// registry rows, including server file paths (compose/env/backup); only the fields below
+// are kept, so those paths never enter UI state.
+export interface ReleaseDeployment {
+  deployment_id: string;
+  version: number;
+  status: string;
+  health: string;
+  license_state: string;
+  url: string;
+  last_update: string;
+  health_checked_at?: string | null;
+}
+
+export interface ReleaseDeploymentStatus {
+  app_id: string;
+  active_deployment: ReleaseDeployment | null;
+  deployments: ReleaseDeployment[];
+}
+
+function text(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+export function toReleaseDeployment(value: unknown): ReleaseDeployment | null {
+  if (typeof value !== "object" || value === null) return null;
+  const row = value as Record<string, unknown>;
+  const version = Number(row.version);
+  if (!text(row.deployment_id) || !Number.isInteger(version)) return null;
+  return {
+    deployment_id: text(row.deployment_id),
+    version,
+    status: text(row.status),
+    health: text(row.health),
+    license_state: text(row.license_state),
+    url: text(row.url),
+    last_update: text(row.last_update),
+    ...(row.health_checked_at === undefined ? {} : { health_checked_at: typeof row.health_checked_at === "string" ? row.health_checked_at : null }),
+  };
+}
+
+export async function getReleaseDeploymentStatus(appId: string, key: string): Promise<ReleaseDeploymentStatus> {
+  // The Deployment Manager runs a short live health check of the active deployment here.
+  const status = await request<{ app_id?: unknown; active_deployment?: unknown; deployments?: unknown }>(
+    `/api/deployment/apps/${encodeURIComponent(appId)}`,
+    key,
+  );
+  return {
+    app_id: text(status.app_id) || appId,
+    active_deployment: toReleaseDeployment(status.active_deployment),
+    deployments: (Array.isArray(status.deployments) ? status.deployments : [])
+      .map(toReleaseDeployment)
+      .filter((item): item is ReleaseDeployment => item !== null),
+  };
+}
+
+export interface ReleaseDeploymentResult {
+  deployment: ReleaseDeployment | null;
+  /** The new Runtime works but the previous one did not stop. */
+  stopWarning: string | null;
+  /**
+   * Roles for which the deployment issued one-time Runtime sign-in links. Only the role
+   * names are kept: the links carry tokens, and showing or storing them belongs to the
+   * account and token work reserved for SEC-02.
+   */
+  credentialRoles: string[];
+}
+
+function toDeploymentResult(value: unknown): ReleaseDeploymentResult {
+  const row = typeof value === "object" && value !== null ? value as Record<string, unknown> : {};
+  const logins = typeof row.login_urls === "object" && row.login_urls !== null ? row.login_urls : {};
+  return {
+    deployment: toReleaseDeployment(value),
+    stopWarning: typeof row.previous_runtime_stop_warning === "string" ? row.previous_runtime_stop_warning : null,
+    credentialRoles: Object.keys(logins).sort(),
+  };
+}
+
+export async function deployReleaseVersion(appId: string, version: number, key: string): Promise<ReleaseDeploymentResult> {
+  const result = await request<unknown>(
+    `/api/deployment/apps/${encodeURIComponent(appId)}/deployments?version=${encodeURIComponent(String(version))}`,
+    key,
+    { method: "POST", body: JSON.stringify({}) },
+  );
+  return toDeploymentResult(result);
+}
+
+export async function rollbackReleaseDeployment(appId: string, version: number, key: string): Promise<ReleaseDeploymentResult> {
+  const result = await request<unknown>(
+    `/api/deployment/apps/${encodeURIComponent(appId)}/deployment-rollback/${encodeURIComponent(String(version))}`,
+    key,
+    { method: "POST" },
+  );
+  return toDeploymentResult(result);
+}
