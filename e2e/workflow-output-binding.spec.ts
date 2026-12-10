@@ -36,7 +36,7 @@ test("Live Preview renders a text component from a manual workflow output", asyn
     // step added above rather than matching both copies of the same fields.
     const setVariable = workflow.locator('.bs-workflow-step[data-step-type="set_variable"]').last();
     await setVariable.getByLabel("Nazwa zmiennej").fill(VARIABLE_NAME);
-    await setVariable.getByLabel("Wartość").fill(OUTPUT_VALUE);
+    await setVariable.getByLabel("Wartość", { exact: true }).fill(OUTPUT_VALUE);
 
     const outputs = workflow.locator(".bs-workflow-outputs");
     await outputs.getByRole("button", { name: "+ Dodaj wynik", exact: true }).click();
