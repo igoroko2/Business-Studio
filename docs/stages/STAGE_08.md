@@ -1,6 +1,6 @@
 # Etap 8 — Professional Builder & UI/UX
 
-**Status:** PR #28–#52 są scalone do `main`. PR #42 dodaje typowane daty ISO jako wyniki workflow/formularzy, #43 agregacje wykresów, #44 ochronę przed usuwaniem używanych schematów, #45 powiązania wyników workflow z tabelami i wykresami, #46–#48 usprawnienia publikowania, ostrzeżenia zakresu `own` i akcji formularzy, a #49–#52 historię workflow oraz sterowanie krokami. Etap 8 pozostaje otwarty do ręcznego odbioru UI, pełnego syntetycznego scenariusza CRM, testu publikacji/wdrożenia/rollbacku oraz testu na fizycznym Raspberry Pi. Nie deklarujemy ich jako wykonanych bez dowodu.
+**Status po PR #120–#121 (2026-12-10):** PR #120 dodał headless E2E mini-CRM, a #121 poprawił dostępność App Shell/Inspectora; wymagane CI przeszło. Etap 8 pozostaje otwarty: automatyczne E2E nie zastępuje ręcznego odbioru UI przez Igora, testów pełnego cyklu wydania/wdrożenia/rollbacku ani weryfikacji na fizycznym Raspberry Pi. Szczegóły wcześniejszych przyrostów są poniżej.
 
 ## 1. Cel i granice
 
