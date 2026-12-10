@@ -4,7 +4,7 @@
 
 - **Stan na:** 2026-12-10.
 - **Etap:** 11 — Business Intelligence & Reporting (w toku; bez deklarowania ukończenia Etapu 10).
-- **Podetap:** 11.7d — benchmark analityki na syntetycznych danych. PR #113 promuje zmiany zamkniętych PR-ów #111 i #112 do `main`; jest gotowy do przeglądu z CI **5/5**. PR #114 dodaje benchmark syntetyczny jako draft na bazie #113, a jego kontrole GitHub Actions są w toku. Benchmark na 20 000 wierszy SQLite 3.53.4 dał medianę 4,357 ms bez indeksu i 3,320 ms z indeksem, identyczne wyniki i plan używający indeksu. Ukierunkowane testy Runtime/Analytics/benchmark: **108 passed**, Ruff i `git diff --check` zaliczone. Etap 11.7 nadal wymaga testu alertów end-to-end.
+- **Podetap:** 11.7e — end-to-end test syntetycznego alertu. PR #113 promuje zmiany zamkniętych PR-ów #111 i #112 do `main`; jest gotowy do przeglądu z CI **5/5**. PR #114 dodaje benchmark na bazie #113; jest gotowy do przeglądu z CI **5/5**. Osobny PR #115 dopina test alertu na bazie #114. Benchmark na 20 000 wierszy SQLite 3.53.4 dał medianę 4,357 ms bez indeksu i 3,320 ms z indeksem, identyczne wyniki i plan używający indeksu. Testy e-mail/workflow, Runtime i Blueprint lokalnie: **249 passed**; Ruff i `git diff --check` zaliczone. Alert używa wyłącznie syntetycznych danych oraz testowego sinka bez SMTP; rzeczywiste dostarczanie e-mail/SMS pozostaje brakującą funkcją.
 - **Ostatni scalony PR do `main`:** #110, limit czasu zapytań analitycznych SQLite. Pełny backend na Windows wykazał **463 passed, 6 skipped, 7 failed, 10 errors** w istniejących testach ACL/kodowania wyjścia i procesów/ścieżek; GitHub Actions PR #110 przeszły **5/5**. Etap 11 pozostaje w toku.
 - **`origin/main`:** `b06680b` po scaleniu PR #110.
 - **PR #75–#78:** scalone kolejno do gałęzi bazowych stosu; później promowane do `main` przez PR #79–#82.
@@ -225,7 +225,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Po scaleniu PR #113 zmienić bazę PR #114 na `main`, gdyż benchmark jest już otwarty na bazie #113. Następnie przeprowadzić testy alertów end-to-end i udokumentować ograniczenia dostarczania e-mail/SMS. Nie oznaczać całego Etapu 11 jako ukończonego przed kryteriami akceptacji. Etapy 8–10, SEC-02, test na fizycznym Raspberry Pi oraz wdrożenie pilota nadal wymagają formalnego odbioru.
+Po scaleniu PR #113 zmienić bazę PR #114 na `main`, a po jego scaleniu zmienić bazę PR #115 na `main`; następnie przejrzeć i scalić je kolejno. Nie oznaczać całego Etapu 11 jako ukończonego przed pozostałymi kryteriami akceptacji. Etapy 8–10, SEC-02, test na fizycznym Raspberry Pi oraz wdrożenie pilota nadal wymagają formalnego odbioru.
 
 ## Postęp 9.1 — deklaratywny Module Registry (2026-12-09)
 

@@ -381,3 +381,136 @@ def test_email_preview_sink_supports_durable_record_workflows_without_network(tm
         assert executor.queue.list_jobs(limit=10)[0]["status"] == "completed"
     finally:
         engine.dispose()
+
+
+def test_scheduled_filtered_alert_workflow_uses_preview_email_sink_without_network(tmp_path):
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import update
+
+    from runtime.workflows import _workflow_schedules
+
+    manifest = email_manifest()
+    registry = IntegrationRegistry(manifests=[manifest])
+    action_key = f"{manifest.id}@{manifest.version}:{manifest.actions[0].id}"
+    connection_key = f"{manifest.id}@{manifest.version}:safe-preview"
+    configured_actions = load_rest_integration_actions(
+        [manifest.model_dump(mode="json")],
+        {},
+        None,
+        config_root=tmp_path,
+        email_test_connections=[connection_key],
+        environment="test",
+    )
+    submitted_subjects: list[str] = []
+    preview_sink = configured_actions[action_key]
+
+    def record_preview_submission(
+        payload, principal, *, idempotency_key=None, timeout_seconds=None
+    ):
+        submitted_subjects.append(payload["subject"])
+        return preview_sink(
+            payload,
+            principal,
+            idempotency_key=idempotency_key,
+            timeout_seconds=timeout_seconds,
+        )
+
+    example = Path(__file__).resolve().parents[2] / "blueprint" / "examples" / "mini-crm.json"
+    document = json.loads(example.read_text(encoding="utf-8"))
+    document["workflows"] = [
+        {
+            "id": "daily_sent_offer_alert",
+            "name": "Codzienny alert wysłanych ofert",
+            "trigger": {
+                "event": "scheduled",
+                "interval_seconds": 60,
+            },
+            "run_as_role": "admin",
+            "steps": [
+                {
+                    "type": "query_records",
+                    "entity": "oferta",
+                    "variable": "alerts",
+                    "limit": 100,
+                    "filters": [
+                        {"field": "stan", "operator": "equals", "value": "wyslana"}
+                    ],
+                },
+                {
+                    "type": "for_each",
+                    "items": {"ref": "variables.alerts"},
+                    "item_variable": "alert",
+                    "steps": [
+                        {
+                            "type": "integration_call",
+                            "integration": manifest.id,
+                            "integration_version": manifest.version,
+                            "integration_sha256": registry.fingerprint(manifest),
+                            "action": manifest.actions[0].id,
+                            "connection_name": "safe-preview",
+                            "payload": {
+                                "recipient": "test@example.com",
+                                "subject": {"ref": "variables.alert.numer"},
+                                "text_body": "Syntetyczny alert testowy.",
+                            },
+                        }
+                    ],
+                },
+            ],
+        }
+    ]
+    loaded = load_document(document)
+    assert loaded.ok, loaded.problems
+    assert loaded.blueprint is not None
+
+    engine = create_engine(
+        "sqlite+pysqlite:///:memory:",
+        future=True,
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    try:
+        apply_schema(engine, loaded.blueprint)
+        executor = WorkflowExecutor(
+            loaded.blueprint,
+            engine,
+            integration_actions={action_key: record_preview_submission},
+            integration_registry=registry,
+        )
+        admin = RuntimePrincipal(role="admin", user_id="synthetic-alert-test")
+        client = executor.records.create("klient", {"nazwa": "Syntetyczny klient"}, admin)
+        executor.records.create(
+            "oferta",
+            {"numer": "SYN-ALERT-001", "klient": client["id"], "wartosc": 100, "stan": "wyslana"},
+            admin,
+        )
+        executor.records.create(
+            "oferta",
+            {"numer": "SYN-NO-ALERT-002", "klient": client["id"], "wartosc": 50, "stan": "szkic"},
+            admin,
+        )
+
+        now = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
+        with engine.begin() as connection:
+            connection.execute(
+                update(_workflow_schedules).values(next_run_at=now - timedelta(seconds=1))
+            )
+
+        scheduled = executor.run_due_schedules(now=now)
+        assert len(scheduled) == 1
+        assert scheduled[0]["workflow_id"] == "daily_sent_offer_alert"
+
+        result = executor.run_next_job(now=now)
+
+        assert result is not None
+        assert result["status"] == "completed", result
+        assert result["runs"][0]["status"] == "success"
+        assert submitted_subjects == ["SYN-ALERT-001"]
+        assert executor.queue.list_jobs(limit=10)[0]["status"] == "completed"
+        assert "Syntetyczny alert testowy." not in json.dumps(result)
+        with engine.connect() as connection:
+            details = connection.execute(select(_workflow_runs.c.detail)).scalars().all()
+        assert all("Syntetyczny alert testowy." not in detail for detail in details)
+    finally:
+        engine.dispose()
