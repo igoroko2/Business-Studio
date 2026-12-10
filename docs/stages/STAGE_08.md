@@ -414,6 +414,14 @@ Wymaga ręcznego odbioru (nie wykonano): przejście całego App Shell klawiatur�
 - Kontrola mutacyjna (lokalnie, nieskomitowana): bez porównania wersji Blueprintu E2E nie przechodzi na kroku poprawy ostrzeżenia (brak komunikatu o nieaktualnym wyniku).
 - Ograniczenie: walidacja w Builderze jest pomocą dla integratora; publikację i wdrożenie nadal sprawdza backend. Kryterium 8 (niezmienne wydanie, testowe wdrożenie, health check, rollback) pozostaje poza tym testem.
 
+### 8.7 — niezmienne wydanie z Buildera (część kryterium 8)
+
+- Nowy test `e2e/release-publish.spec.ts` przechodzi przez narzędzie „Wydania” Buildera i prawdziwe API Deployment Managera lokalnego procesu Studio. Klucz Deployment Managera jest syntetyczny i jednorazowy (`BS_E2E_DEPLOYMENT_KEY`, generowany w `e2e/playwright.config.ts`); rejestr wydań powstaje w tymczasowym katalogu danych przebiegu.
+- Przepływ: zapisany projekt z encją Klient → błędny klucz: serwer odrzuca połączenie, komunikat `role="alert"`, brak formularza szkicu → poprawny klucz: „Projekt nie ma jeszcze rejestru wydań” → „Utwórz rejestr i pierwsze wydanie” (szkic v1 z opisem) → „Opublikuj wydanie”: status „Opublikowane”, komunikat „Nie uruchomiono wdrożenia”, brak ponownej publikacji, 64-znakowy SHA-256 → zmiana projektu (strona Pulpit) i autozapis → nowy szkic z zapisanego Blueprintu: opublikowane wydanie zachowuje ten sam SHA-256, szkic ma inny.
+- Kontrola mutacyjna (lokalnie, nieskomitowana): gdy „Opublikuj wydanie” nie wywołuje API, test nie przechodzi (wydanie pozostaje „Szkic”).
+- Nadal poza automatycznym pokryciem kryterium 8: testowe wdrożenie, health check i powrót do poprzedniego wydania. Builder nie ma dla nich interfejsu (API `/deployments` i `/rollback/{version}` istnieją tylko po stronie Deployment Managera), a wdrożenie wymaga Dockera, magazynu zaufania licencji i prywatnej grupy plików sekretów. Dodanie tego UI to osobna decyzja produktowa i zakres backendu; ten przyrost go nie zmienia.
+- Obserwacja: typ `ReleaseVersion.status` w Builderze zna tylko `draft` i `published`, a backend tworzy też wersje `rollback`; lista pokazałaby je jako „Szkic”. Obecnie nieosiągalne z UI.
+
 ### Builder — ekran startowy przy błędzie wczytania projektów
 
 - Wcześniej, gdy odczyt listy projektów ze Studio API się nie udał, ekran startowy pokazywał sam komunikat błędu, pustą listę i aktywne „Pusty projekt” / „Utwórz z szablonu”. Nie było ponowienia, a przestrzeń robocza wyglądała na pustą, co zachęcało do utworzenia duplikatu istniejącego projektu.
