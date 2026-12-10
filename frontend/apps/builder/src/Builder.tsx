@@ -113,7 +113,9 @@ export function Builder({ initial }: { initial?: Blueprint }) {
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [newProjectName, setNewProjectName] = useState("");
   const [copyCurrentProject, setCopyCurrentProject] = useState(false);
-  const [validation, setValidation] = useState<ValidationResult | null>(null);
+  // The result is kept together with the Blueprint it describes, so an edit made after the
+  // check can never leave "gotowy do publikacji" on screen for a different Blueprint.
+  const [validation, setValidation] = useState<{ result: ValidationResult; snapshot: string } | null>(null);
   const [checking, setChecking] = useState(false);
   const [preferences, setPreferences] = useState<BuilderPreferences>(loadBuilderPreferences);
   const mode = preferences.mode;
@@ -343,13 +345,18 @@ export function Builder({ initial }: { initial?: Blueprint }) {
 
   async function check() {
     setChecking(true);
+    const blueprint = state.blueprint;
+    const snapshot = JSON.stringify(blueprint);
     try {
-      setValidation(await validateBlueprint(state.blueprint));
+      setValidation({ result: await validateBlueprint(blueprint), snapshot });
     } catch (error) {
       setValidation({
-        valid: false,
-        publishable: false,
-        problems: [{ severity: "error", where: "(sieć)", message: String(error) }],
+        result: {
+          valid: false,
+          publishable: false,
+          problems: [{ severity: "error", where: "(sieć)", message: String(error) }],
+        },
+        snapshot,
       });
     } finally {
       setChecking(false);
@@ -1487,7 +1494,7 @@ export function Builder({ initial }: { initial?: Blueprint }) {
               }
             />
           )}
-          {validation && <ValidationReport result={validation} />}
+          {validation && <ValidationReport result={validation.result} stale={validation.snapshot !== currentBlueprintSnapshot} />}
           </div>}
         </aside>
       </div>
@@ -2094,12 +2101,19 @@ function Pages({
   );
 }
 
-function ValidationReport({ result }: { result: ValidationResult }) {
+export function ValidationReport({ result, stale = false }: { result: ValidationResult; stale?: boolean }) {
+  if (stale) {
+    return (
+      <p className="bs-validation-stale" role="status">
+        Projekt zmienił się od ostatniego sprawdzenia. Uruchom „Sprawdź Blueprint” ponownie przed publikacją.
+      </p>
+    );
+  }
   if (result.problems.length === 0) {
-    return <p className="bs-ok">Blueprint jest poprawny i gotowy do publikacji.</p>;
+    return <p className="bs-ok" role="status">Blueprint jest poprawny i gotowy do publikacji.</p>;
   }
   return (
-    <div className="bs-validation">
+    <div className="bs-validation" role="status">
       <strong>{result.publishable ? "Można publikować (są ostrzeżenia):" : "Błędy do poprawienia:"}</strong>
       <ul>
         {result.problems.map((p, i) => (

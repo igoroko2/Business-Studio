@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { emptyBlueprint, type Blueprint } from "@business-studio/renderer";
 
-import { Builder, Toolbar } from "./Builder";
+import { Builder, Toolbar, ValidationReport } from "./Builder";
 import { ConnectionsPanel } from "./ConnectionsPanel";
 import { initialState } from "./state";
 
@@ -87,5 +87,33 @@ describe("Builder App Shell accessibility", () => {
   it("keeps the skip-link target focusable in the connections empty state", () => {
     const markup = renderToStaticMarkup(<ConnectionsPanel projectId={null} projectName={null} />);
     expect(markup).toMatch(/<main class="bs-connections" id="bs-main-content" tabindex="-1">/);
+  });
+});
+
+describe("pre-publish validation report", () => {
+  const valid = { valid: true, publishable: true, problems: [] };
+
+  it("confirms a Blueprint that was checked and has not changed since", () => {
+    const markup = renderToStaticMarkup(<ValidationReport result={valid} />);
+    expect(markup).toContain("Blueprint jest poprawny i gotowy do publikacji.");
+    expect(markup).toContain('role="status"');
+  });
+
+  it("does not report an edited Blueprint as ready to publish", () => {
+    const markup = renderToStaticMarkup(<ValidationReport result={valid} stale />);
+    expect(markup).not.toContain("gotowy do publikacji");
+    expect(markup).toContain("Projekt zmienił się od ostatniego sprawdzenia.");
+  });
+
+  it("hides stale errors too, so fixed problems are not shown as current", () => {
+    const failed = {
+      valid: false,
+      publishable: false,
+      problems: [{ severity: "error" as const, where: "pages[0]", message: "Komponent 'form' wymaga wskazania encji." }],
+    };
+    expect(renderToStaticMarkup(<ValidationReport result={failed} />)).toContain("Błędy do poprawienia:");
+    const stale = renderToStaticMarkup(<ValidationReport result={failed} stale />);
+    expect(stale).not.toContain("wymaga wskazania encji");
+    expect(stale).toContain("Uruchom „Sprawdź Blueprint” ponownie");
   });
 });

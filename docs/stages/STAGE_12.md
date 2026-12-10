@@ -64,6 +64,18 @@ Weryfikacja lokalna (Linux, Python 3.13, lokalny PostgreSQL 16.15, `age` z Ubunt
 
 Ograniczenia: test zastępuje `docker compose exec` nakładką, więc nie sprawdza prawdziwego compose wdrożenia ani obrazu na Raspberry Pi/ARM. `BackupManager` nie obejmuje `BUSINESS_STUDIO_DATA_ROOT` (rejestr wydań, klucze, tokeny, stan licencji, sekrety), kopii poza serwerem ani odzyskania klucza age; to pozostaje do osobnej procedury operacyjnej (`deploy/README.md`).
 
+## 12.x — wspólny limit rozmiaru treści żądania (SEC-04, częściowe)
+
+Problem: poza webhookami (1 MiB), importem (2 MiB), pakietami szablonów i ręcznym uruchomieniem workflow (32 KiB) żaden endpoint nie ograniczał treści żądania. Zwykły JSON CRUD Runtime, zapis projektu w Builderze czy instalacja licencji wczytywały całe ciało do pamięci, więc uwierzytelniony klient mógł zmusić Raspberry Pi do buforowania dowolnie dużego żądania.
+
+Zmiana: `studio/body_limit.py` (`RequestBodyLimitMiddleware`, czyste ASGI) jest dodawany w `create_app` dla Buildera, wdrożonego Runtime i Live Preview z limitem 4 MiB. Odrzuca żądanie od razu na podstawie `Content-Length` i liczy bajty treści przesyłanej strumieniowo (chunked), zwracając `413`. Middleware jest najbardziej wewnętrzny, więc bramki tokenu i licencji odpowiadają wcześniej (np. `401` dla nieuwierzytelnionego żądania bez czytania treści). Mniejsze limity poszczególnych endpointów działają jak dotąd.
+
+Testy: `backend/tests/test_request_body_limit.py` — `413` dla zadeklarowanej i strumieniowej treści (JSON i surowe ciało), brak zapisu rekordu po odmowie, zapis projektu w Builderze, zachowanie własnego limitu importu poniżej 4 MiB. Bez middleware padają testy CRUD Runtime i zapisu projektu.
+
+Weryfikacja lokalna (Linux, Python 3.13): nowy plik **6 passed**; pełny backend **532 passed, 12 skipped, 4 failed** (te same 4 testy środowiskowe co na `main`). Ruff i `git diff --check` zaliczone.
+
+Ograniczenia: limit nie zastępuje limitów reverse proxy (np. `client_max_body_size`) ani rate limitingu; nie mierzono zużycia pamięci na Raspberry Pi.
+
 ## 12.x — ReDoS we wzorcach `pattern` z Blueprintu (SEC-03, częściowe)
 
 Stan przed zmianą: walidacja odrzucała tylko powtórzenie wewnątrz powtórzenia (`has_nested_quantifier`, np. `(a+)+`), a Runtime wykonuje `re.fullmatch(field.pattern, value)` bez limitu czasu, z limitem 1000 znaków wartości. Pomiar lokalny (CPython 3.13) pokazał wzorce przechodzące walidację i blokujące worker: `(a|a)+` ok. 4 s dla 26 znaków, `(a?a?)+` ok. 8 s dla 21 znaków, `(a|aa)+` i `(\d|\d\d)+` rosnące wykładniczo, `\d*\d*\d*\d*` ok. 1,8 s dla 300 znaków (przy 1000 znaków minuty), `\w+\s*\w+\s*\w+` ok. 0,9 s dla 1000 znaków.
