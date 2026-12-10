@@ -68,7 +68,7 @@ describe("PropertiesPanel field picker", () => {
         node={{
           id: "client-report",
           type: "report",
-          props: { entity: "klient", title: "Klienci według statusu", group_by: "status", aggregate: "sum", value_field: "wartosc", global_filter_id: "status-filter" },
+        props: { entity: "klient", title: "Klienci według statusu", group_by: "status", series_field: "nazwa", aggregate: "sum", value_field: "wartosc", global_filter_id: "status-filter" },
         }}
         pageRoot={pageRoot}
         responsiveViewport="desktop"
@@ -80,6 +80,10 @@ describe("PropertiesPanel field picker", () => {
 
     expect(markup).toContain('id="prop-group_by-search"');
     expect(markup).toContain("Status · status · Wybór");
+    expect(markup).toContain('id="prop-series_field-search"');
+    const seriesOptions = markup.match(/<select id="prop-series_field"[\s\S]*?<\/select>/)?.[0] ?? "";
+    expect(seriesOptions).toContain('<option value="nazwa" selected="">Nazwa · nazwa · Tekst</option>');
+    expect(seriesOptions).not.toContain('value="status"');
     expect(markup).toContain('id="prop-aggregate"');
     expect(markup).toContain('<option value="sum" selected="">Suma</option>');
     expect(markup).toContain('id="prop-value_field-search"');

@@ -202,6 +202,7 @@ describe("RuntimeDataSource.queryAggregate", () => {
       aggregate: "sum" as const,
       valueField: "amount",
       groupBy: "status",
+      seriesField: "department",
       limit: 100,
       filters: [
         { field: "status", operator: "equals" as const, value: "open" },
@@ -217,6 +218,7 @@ describe("RuntimeDataSource.queryAggregate", () => {
     expect(url.searchParams.get("aggregate")).toBe("sum");
     expect(url.searchParams.get("value_field")).toBe("amount");
     expect(url.searchParams.get("group_by")).toBe("status");
+    expect(url.searchParams.get("series_field")).toBe("department");
     expect(url.searchParams.get("limit")).toBe("100");
     expect(url.searchParams.getAll("filter")).toEqual([
       JSON.stringify({ field: "status", operator: "equals", value: "open" }),

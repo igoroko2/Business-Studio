@@ -210,3 +210,11 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Walidacja odrzuca brak pola serii, powtórzenie pola kategorii, niedozwolone typy pól, nieobsługiwane agregacje i pola nieudostępnione przez wynik workflow.
 - Weryfikacja lokalna: Vitest **320 passed** (41 plików); backendowe testy Blueprint i Runtime **224 passed**; Ruff, TypeScript czterech projektów, produkcyjne buildy Buildera i Runtime UI oraz `git diff --check` zaliczone. Worktree korzystał z lokalnych zależności Vite/Vitest (`5.4.11`/`2.1.8`), innych niż wersje lockfile; CI rozstrzyga wynik na zależnościach repozytorium.
 - [PR #98](https://github.com/igoroko2/Business-Studio/pull/98) jest otwarty do przeglądu na `main`; implementacyjny commit `def113c` przeszedł GitHub Actions **5/5**, w tym PostgreSQL integration. Nie wykonano wizualnego odbioru w przeglądarce ani testu na fizycznym Raspberry Pi.
+
+## 11.5b — drugie pole grupowania raportu
+
+- Raport może grupować według pola głównego i opcjonalnego pola dodatkowego. Builder pokazuje drugi wybór dopiero po ustawieniu głównego pola i wyklucza powtórzenie tego samego pola.
+- Builderowy podgląd i Runtime używają tych samych agregatów. Tabela, CSV, druk/PDF i XLSX wyświetlają etykiety obu wymiarów; XLSX zachowuje wartości grup jako bezpieczny tekst.
+- Walidator Blueprint odrzuca zduplikowane wymiary. Runtime nadal wykonuje ograniczone zapytanie serwerowe z filtrowaniem, uprawnieniami `READ`/`own` i limitem 100 kombinacji; eksport XLSX używa tej samej autoryzacji i filtrów.
+- Lokalna weryfikacja po zmianie: Vitest **322 passed** w 41 plikach; backendowe testy Blueprint/Runtime **224 passed**; TypeScript dla komponentów, renderera, Buildera i Runtime UI; produkcyjne buildy Buildera i Runtime UI; Ruff oraz `git diff --check` zaliczone. Lokalne testy korzystają z Vite/Vitest `5.4.11`/`2.1.8`, inne niż wersje lockfile; GitHub CI weryfikuje lockfile.
+- Nie wykonano ręcznego odbioru interfejsu w przeglądarce ani testu na fizycznym Raspberry Pi. Etap 11 pozostaje w toku.

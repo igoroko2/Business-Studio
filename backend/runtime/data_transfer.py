@@ -669,12 +669,13 @@ def export_grouped_xlsx(
     *,
     group_label: str,
     aggregate_label: str,
+    series_label: str | None = None,
 ) -> Iterator[bytes]:
     """Export bounded aggregate rows, preserving decimal text and safe string cells."""
     workbook = Workbook(write_only=True)
     worksheet = workbook.create_sheet(title="Raport")
 
-    headers = [group_label, aggregate_label]
+    headers = [group_label, *([series_label] if series_label else []), aggregate_label]
     header_cells = []
     for label in headers:
         cell = WriteOnlyCell(worksheet, value=label)
@@ -685,6 +686,10 @@ def export_grouped_xlsx(
     for group in groups:
         group_cell = WriteOnlyCell(worksheet, value=str(group.get("key", "")))
         group_cell.data_type = "s"
+        series_cell = None
+        if series_label:
+            series_cell = WriteOnlyCell(worksheet, value=str(group.get("series_key", "—")))
+            series_cell.data_type = "s"
         value = group.get("value")
         if isinstance(value, str):
             value_cell = WriteOnlyCell(worksheet, value=value)
@@ -697,7 +702,7 @@ def export_grouped_xlsx(
         else:
             value_cell = WriteOnlyCell(worksheet, value=str(value))
             value_cell.data_type = "s"
-        worksheet.append([group_cell, value_cell])
+        worksheet.append([group_cell, *([series_cell] if series_label else []), value_cell])
 
     temporary = SpooledTemporaryFile(max_size=1024 * 1024, mode="w+b")
     try:

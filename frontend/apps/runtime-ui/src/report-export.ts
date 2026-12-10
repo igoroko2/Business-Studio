@@ -16,9 +16,14 @@ function csvCell(value: string | number, allowNumeric: boolean): string {
 }
 
 export function buildGroupedReportCsv(report: GroupedReportCsv): string {
-  const header = [csvCell(report.groupLabel, false), csvCell(report.aggregateLabel, false)].join(",");
+  const header = [
+    csvCell(report.groupLabel, false),
+    ...(report.seriesLabel ? [csvCell(report.seriesLabel, false)] : []),
+    csvCell(report.aggregateLabel, false),
+  ].join(",");
   const rows = report.groups.map((group) => [
     csvCell(group.key, false),
+    ...(report.seriesLabel ? [csvCell(group.series_key ?? "—", false)] : []),
     csvCell(group.value, true),
   ].join(","));
   return `\uFEFF${[header, ...rows].join("\r\n")}\r\n`;
@@ -46,8 +51,10 @@ function htmlText(value: string | number): string {
 
 export function buildGroupedReportPrintHtml(report: GroupedReportCsv): string {
   const rows = report.groups.map((group) =>
-    `<tr><th scope="row">${htmlText(group.key)}</th><td>${htmlText(group.value)}</td></tr>`,
+    `<tr><th scope="row">${htmlText(group.key)}</th>${report.seriesLabel ? `<td>${htmlText(group.series_key ?? "—")}</td>` : ""}<td>${htmlText(group.value)}</td></tr>`,
   ).join("");
+  const seriesSummary = report.seriesLabel ? ` · ${htmlText(report.seriesLabel)}` : "";
+  const seriesHeader = report.seriesLabel ? `<th scope="col">${htmlText(report.seriesLabel)}</th>` : "";
   return `<!doctype html>
 <html lang="pl">
 <head>
@@ -72,10 +79,10 @@ export function buildGroupedReportPrintHtml(report: GroupedReportCsv): string {
 <body>
   <main>
     <h1>${htmlText(report.title)}</h1>
-    <p>${htmlText(report.groupLabel)} · ${htmlText(report.aggregateLabel)}</p>
+    <p>${htmlText(report.groupLabel)}${seriesSummary} · ${htmlText(report.aggregateLabel)}</p>
     <button id="print-action" type="button">Drukuj / Zapisz jako PDF</button>
     <table>
-      <thead><tr><th scope="col">${htmlText(report.groupLabel)}</th><th scope="col">${htmlText(report.aggregateLabel)}</th></tr></thead>
+      <thead><tr><th scope="col">${htmlText(report.groupLabel)}</th>${seriesHeader}<th scope="col">${htmlText(report.aggregateLabel)}</th></tr></thead>
       <tbody>${rows}</tbody>
     </table>
   </main>

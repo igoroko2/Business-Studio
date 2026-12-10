@@ -118,6 +118,7 @@ describe("wbudowany katalog", () => {
     expect(registry.get("table")?.props["global_filter_id"]?.group).toBe("Dane");
     expect(registry.get("chart")?.props["global_filter_id"]?.group).toBe("Dane");
     expect(registry.get("report")?.props["group_by"]?.field_types).toEqual(["text", "integer", "boolean", "date", "email", "phone", "enum"]);
+    expect(registry.get("report")?.props["series_field"]?.field_types).toEqual(["text", "integer", "boolean", "date", "email", "phone", "enum"]);
     expect(registry.get("report")?.props["analytics_filters"]?.type).toBe("analytics_filters");
     expect(registry.get("report")?.props["aggregate"]?.default).toBe("count");
     expect(registry.get("stat")?.props["global_filter_id"]?.group).toBe("Dane");

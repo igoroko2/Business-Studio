@@ -1001,6 +1001,7 @@ def test_runtime_analytics_xlsx_export_keeps_read_scope_filters_and_text_safe(bl
             ("aggregate", "sum"),
             ("value_field", "amount"),
             ("group_by", "title"),
+            ("series_field", "status"),
             ("filter", json.dumps({"field": "status", "operator": "equals", "value": "open"})),
         ],
     )
@@ -1014,13 +1015,15 @@ def test_runtime_analytics_xlsx_export_keeps_read_scope_filters_and_text_safe(bl
     workbook = load_workbook(io.BytesIO(response.content), read_only=True, data_only=False)
     try:
         sheet = workbook["Raport"]
-        assert [cell.value for cell in next(sheet.iter_rows())] == ["Tytuł", "Suma"]
+        assert [cell.value for cell in next(sheet.iter_rows())] == ["Tytuł", "Status", "Suma"]
         rows = list(sheet.iter_rows(min_row=2))
         assert len(rows) == 1
         assert rows[0][0].value == formula_like_title
         assert rows[0][0].data_type == "s"
-        assert rows[0][1].value == "12.5000"
+        assert rows[0][1].value == "open"
         assert rows[0][1].data_type == "s"
+        assert rows[0][2].value == "12.5000"
+        assert rows[0][2].data_type == "s"
     finally:
         workbook.close()
 

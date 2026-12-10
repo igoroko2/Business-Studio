@@ -4,7 +4,7 @@
 
 - **Stan na:** 2026-12-10.
 - **Etap:** 11 — Business Intelligence & Reporting (w toku; bez deklarowania ukończenia Etapu 10).
-- **Podetap:** 11.4f — wykres słupkowy skumulowany. PR #95–#97 są scalone do `main`, każdy z GitHub CI **5/5**. [PR #98](https://github.com/igoroko2/Business-Studio/pull/98) dodaje skumulowane serie z ograniczoną agregacją po stronie Runtime; implementacyjny commit `def113c` przeszedł GitHub CI **5/5**. Lokalnie: Vitest **320 passed** (41 plików), testy Blueprint/Runtime **224 passed**, Ruff, TypeScript czterech projektów, produkcyjne buildy Buildera i Runtime UI oraz `git diff --check` — zaliczone. Wersje lokalnego Vite/Vitest (`5.4.11`/`2.1.8`) różnią się od lockfile (`8.4.2`/`5.1.2`); CI używa zależności z lockfile. Odbioru w przeglądarce ani na Raspberry Pi nie wykonano.
+- **Podetap:** 11.5b — raporty z drugim wymiarem grupowania. PR #98 jest otwarty na `main`, jego CI **5/5** przeszło; użytkownik scali go przed PR #99. Lokalnie: Vitest **322 passed** (41 plików), backendowe testy Blueprint/Runtime **224 passed**, TypeScript czterech projektów, produkcyjne buildy Buildera i Runtime UI, Ruff i `git diff --check` — zaliczone. TypeScript/buildy użyły tymczasowych aliasów do źródeł worktree, bo lokalne `node_modules` jest współdzielone ze starszym checkoutem. Wersje lokalnego Vite/Vitest (`5.4.11`/`2.1.8`) różnią się od lockfile (`8.4.2`/`5.1.2`); CI weryfikuje zależności z lockfile. Ręcznego odbioru w przeglądarce ani testu na Raspberry Pi nie wykonano.
 - **`origin/main`:** `b60e25b` po scaleniu PR #97; PR #95–#97 są scalone do `main`.
 - **PR #75–#78:** scalone kolejno do gałęzi bazowych stosu; później promowane do `main` przez PR #79–#82.
 - **PR #79–#82:** scalone kolejno do `main` (REST Connector, REST Runtime, Webhooks, Email), każdy z GitHub Actions **5/5**.
@@ -224,7 +224,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-PR #88 jest gotowy do przeglądu, a jego 5/5 kontroli GitHub przeszło; merge pozostawić użytkownikowi. PR #89 dodaje wspólny zakres dat dla tabel Runtime i jest draftem oczekującym na CI; scalać go po #88. Po weryfikacji CI kontynuować pozostałe filtry dashboardu małymi PR-ami. PR #86 i #87 są już scalone. Pełny odbiór etapów 8–10, SEC-02, test na fizycznym Raspberry Pi oraz wdrożenie pilota pozostają otwarte.
+PR #98 (wykresy skumulowane) czeka na scalenie użytkownika do `main`. PR #99 (drugie pole grupowania raportu) jest ułożony na PR #98 i można go scalać po nim po przejściu CI. Następne prace Etapu 11 realizować w małych PR-ach; etap nie jest zakończony. Pełny odbiór etapów 8–10, SEC-02, test na fizycznym Raspberry Pi oraz wdrożenie pilota pozostają otwarte.
 
 ## Postęp 9.1 — deklaratywny Module Registry (2026-12-09)
 

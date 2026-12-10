@@ -190,6 +190,12 @@
           "group": "Dane",
           "field_types": ["text", "integer", "boolean", "date", "email", "phone", "enum"]
         },
+        "series_field": {
+          "type": "field",
+          "label": "Dodatkowo grupuj po",
+          "group": "Dane",
+          "field_types": ["text", "integer", "boolean", "date", "email", "phone", "enum"]
+        },
         "aggregate": {
           "type": "enum",
           "label": "Agregacja",
