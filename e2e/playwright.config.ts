@@ -1,4 +1,5 @@
-import { mkdtempSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -19,6 +20,18 @@ process.env.BS_E2E_PREVIEW_KEY ??= `e2e-${Date.now()}-${Math.random().toString(3
 // requires at least 32 characters.
 process.env.BS_E2E_DEPLOYMENT_KEY ??= `e2e-${Date.now()}-${Math.random().toString(36).slice(2)}-deployment-key`;
 process.env.BS_E2E_PREVIEW_ROOT = path.join(root, "previews");
+process.env.BS_E2E_DATA_ROOT = path.join(root, "data");
+// Deployments run in the Deployment Manager simulation (no Docker, loopback only). The
+// license check stays real: a per-run Ed25519 test key signs licenses, and only this
+// run's Studio trusts it.
+process.env.BS_E2E_SIMULATION_KEYS = path.join(root, "sim-keys");
+if (!existsSync(process.env.BS_E2E_SIMULATION_KEYS)) {
+  execFileSync(python, ["-m", "tools.deploy_simulation", "init", process.env.BS_E2E_SIMULATION_KEYS], {
+    cwd: repositoryRoot,
+    env: { ...process.env, PYTHONPATH: path.join(repositoryRoot, "backend") },
+    stdio: "ignore",
+  });
+}
 process.env.BS_E2E_BASE_URL = `http://127.0.0.1:${port}`;
 
 export default defineConfig({
@@ -60,11 +73,13 @@ export default defineConfig({
     stdout: "ignore",
     stderr: "pipe",
     env: {
-      BUSINESS_STUDIO_DATA_ROOT: path.join(root, "data"),
+      BUSINESS_STUDIO_DATA_ROOT: process.env.BS_E2E_DATA_ROOT,
       BUSINESS_STUDIO_PREVIEW_KEY: process.env.BS_E2E_PREVIEW_KEY,
       BUSINESS_STUDIO_PREVIEW_ROOT: process.env.BS_E2E_PREVIEW_ROOT,
       BUSINESS_STUDIO_PREVIEW_BIND_HOST: "127.0.0.1",
       BUSINESS_STUDIO_DEPLOYMENT_KEY: process.env.BS_E2E_DEPLOYMENT_KEY,
+      BUSINESS_STUDIO_DEPLOY_SIMULATION: "1",
+      BUSINESS_STUDIO_LICENSE_TRUST_STORE: path.join(process.env.BS_E2E_SIMULATION_KEYS, "trust-store.json"),
     },
   },
 });

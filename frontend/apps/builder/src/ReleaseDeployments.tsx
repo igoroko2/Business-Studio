@@ -60,7 +60,9 @@ export interface ReleaseDeploymentsProps {
   error: string | null;
   message: string | null;
   onRefresh: () => void;
-  onDeploy: (version: number) => void;
+  onCheckHealth: () => void;
+  /** licenseText is the pasted license JSON, or "" to use the stored license. */
+  onDeploy: (version: number, licenseText: string) => void;
   onRollback: (version: number) => void;
 }
 
@@ -71,9 +73,11 @@ export function ReleaseDeployments({
   error,
   message,
   onRefresh,
+  onCheckHealth,
   onDeploy,
   onRollback,
 }: ReleaseDeploymentsProps) {
+  const [licenseText, setLicenseText] = useState("");
   const published = versions.filter((version) => version.status === "published");
   const [selected, setSelected] = useState<number | null>(null);
   const [pending, setPending] = useState<PendingAction>(null);
@@ -87,7 +91,7 @@ export function ReleaseDeployments({
     if (!pending) return;
     const action = pending;
     setPending(null);
-    if (action.kind === "deploy") onDeploy(action.version);
+    if (action.kind === "deploy") onDeploy(action.version, licenseText);
     else onRollback(action.version);
   }
 
@@ -96,12 +100,22 @@ export function ReleaseDeployments({
       <div className="bs-release-list-heading">
         <div>
           <h2 id="bs-release-deployments">Wdrożenia testowe</h2>
-          <p>Stan zdrowia sprawdza Deployment Manager przy każdym odświeżeniu.</p>
+          <p>Stan zdrowia pochodzi z ostatniej kontroli Deployment Managera.</p>
         </div>
         <button type="button" onClick={onRefresh} disabled={busy}>
-          {busy ? "Sprawdzam…" : "Odśwież stan"}
+          {busy ? "Wczytuję…" : "Odśwież"}
         </button>
       </div>
+      {status?.simulated && (
+        <p className="bs-release-warning" role="note">
+          Tryb symulacji: Deployment Manager nie uruchamia Dockera ani prawdziwego Runtime. Wyniki służą tylko testom.
+        </p>
+      )}
+      {status?.installation_id && (
+        <p className="bs-release-project">
+          Identyfikator instalacji (do wystawienia licencji): <code>{status.installation_id}</code>
+        </p>
+      )}
       {error && <p className="bs-error-message" role="alert">{error}</p>}
       {message && <p className="bs-success-message" role="status">{message}</p>}
 
@@ -113,7 +127,10 @@ export function ReleaseDeployments({
             <dt>Status</dt>
             <dd>{deploymentStatusLabel(active.status)}</dd>
             <dt>Kontrola zdrowia</dt>
-            <dd className={`bs-deployment-health is-${active.health || "unknown"}`}>{deploymentHealthLabel(active.health)}</dd>
+            <dd className={`bs-deployment-health is-${active.health || "unknown"}`}>
+              {deploymentHealthLabel(active.health)}
+              {active.health_checked_at && <> · <time dateTime={active.health_checked_at}>{formatTime(active.health_checked_at)}</time></>}
+            </dd>
             {active.url && (
               <>
                 <dt>Adres</dt>
@@ -123,6 +140,9 @@ export function ReleaseDeployments({
             <dt>Ostatnia zmiana</dt>
             <dd><time dateTime={active.last_update}>{formatTime(active.last_update)}</time></dd>
           </dl>
+        ) : null}
+        {active ? (
+          <button type="button" onClick={onCheckHealth} disabled={busy}>Sprawdź zdrowie</button>
         ) : (
           <p>{status ? "Brak aktywnego wdrożenia." : "Stan wdrożeń nie został jeszcze wczytany."}</p>
         )}
@@ -155,6 +175,19 @@ export function ReleaseDeployments({
               Wdróż testowo
             </button>
           </div>
+          <label htmlFor="bs-deployment-license">Licencja (JSON)</label>
+          <textarea
+            id="bs-deployment-license"
+            aria-describedby="bs-deployment-license-hint"
+            value={licenseText}
+            onChange={(event) => setLicenseText(event.target.value)}
+            rows={3}
+            spellCheck={false}
+            disabled={busy}
+          />
+          <p id="bs-deployment-license-hint" className="bs-release-note">
+            Wymagana przy pierwszym wdrożeniu. Puste pole oznacza licencję zapisaną już dla tej aplikacji.
+          </p>
         </div>
       )}
 

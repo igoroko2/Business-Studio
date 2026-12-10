@@ -2,12 +2,10 @@ import { expect, test } from "@playwright/test";
 
 import { addCustomerEntity, createBlankProject, deploymentKey, expectSaved, openTool } from "./support";
 
-// Stage 8 acceptance 8, deployment UI on the existing Deployment Manager API. The E2E
-// Studio has no license trust store and no Docker, so the real API refuses the deployment
-// before starting anything: this checks the confirmation step, that the request really
-// reaches the API, and that the refusal is shown without a fake "active" deployment.
-// A successful deployment, health check and rollback need the simulated deployment mode
-// requested from the backend (see docs/stages/STAGE_08.md).
+// Stage 8 acceptance 8, deployment UI: the confirmation step and an honest refusal. A
+// first deployment without a license is refused by the real Deployment Manager (simulated,
+// see e2e/playwright.config.ts) before anything starts; the refusal is shown without a
+// fake "active" deployment. The successful path is e2e/release-deploy-simulated.spec.ts.
 const PROJECT_NAME = "E2E Wdrożenie testowe";
 
 test("deployments: a published release can be sent to test deployment and a refusal is reported honestly", async ({ page }) => {
@@ -44,7 +42,7 @@ test("deployments: a published release can be sent to test deployment and a refu
       candidate.request().method() === "POST" && new URL(candidate.url()).pathname.endsWith("/deployments"));
     await deployments.getByRole("button", { name: "Potwierdź wdrożenie" }).click();
     expect((await response).status()).toBeGreaterThanOrEqual(400);
-    await expect(deployments.getByRole("alert")).toContainText("magazynu zaufanych kluczy licencji");
+    await expect(deployments.getByRole("alert")).toHaveText("Najpierw aktywuj licencję tej instalacji.");
     await expect(deployments).toContainText("Brak aktywnego wdrożenia.");
     await expect(deployments.getByRole("list", { name: "Historia wdrożeń" })).toHaveCount(0);
   });
