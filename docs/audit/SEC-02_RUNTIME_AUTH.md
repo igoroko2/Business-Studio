@@ -1,13 +1,17 @@
-# SEC-02 — konta i sesje Runtime (częściowa implementacja)
+# SEC-02 — konta i sesje Runtime (implementacja; odbiór pozostaje otwarty)
 
 ## Status
 
 Backendowy fundament został scalony do `main` w PR #148 (merge commit
 `60ed755f5a952b534b1ad4cc99389d66b7560d11`; head `c3cf0a07e1b98c105a3cb522e4cdecd7f2a2aa98`).
 Standardowe CI oraz integracja PostgreSQL przeszły dla tego PR. Aktualizacja przeglądu i
-handoff Claude’a została scalona w PR #149. Ten przyrost dodaje do Runtime UI logowanie,
-bootstrap administratora i wylogowanie; będzie dostępny po scaleniu. SEC-02 pozostaje
-częściowe, otwarte i blokuje wdrożenie produkcyjne do czasu spełnienia kryteriów poniżej.
+handoff Claude’a została scalona w PR #149. Gałąź SEC-02 rozbudowuje Runtime UI o logowanie,
+bootstrap administratora, zaproszenia, zmianę/reset hasła, zarządzanie sesjami, kontami i
+ tokenami legacy. Testy auth (8/8), Vitest (399/399), Ruff, TypeScript i build Runtime UI
+ przeszły lokalnie. Pełny backend na Windows zakończył się wynikiem 611 passed,
+ 23 skipped, 8 failed i 10 errors w testach zależnych od `icacls`/subprocess w sandboxie;
+ musi zostać sprawdzony przez Linux CI. SEC-02 pozostaje otwarte i blokuje
+wdrożenie produkcyjne do czasu spełnienia kryteriów poniżej.
 
 ## Co obejmuje przyrost
 
@@ -27,6 +31,11 @@ częściowe, otwarte i blokuje wdrożenie produkcyjne do czasu spełnienia kryte
   dezaktywacji konta.
 - Zgodnościowe tokeny ról przechowywane w bazie jako skróty, z administracyjnym
   unieważnieniem bez ponownego wdrożenia.
+- Przy pierwszym utworzeniu rejestru wszystkie aktywne tokeny legacy bez terminu dostają
+  jednorazowe, 90-dniowe okno migracji. Ponowne uruchomienie Runtime nie przesuwa terminu.
+- Runtime UI ma ekran konta: przyjęcie zaproszenia, zmianę hasła, sesje i ich rotację;
+  administrator może zapraszać konta, zmieniać role/status, wydawać link resetu,
+  przeglądać i unieważniać legacy tokeny oraz czytać zdarzenia bezpieczeństwa.
 
 Tabele mają prefiks `business_studio_` i są tworzone w bazie danych konkretnej instalacji
 Runtime. Hasła, surowe tokeny sesji, zaproszeń i resetu nie są zapisywane w bazie.
@@ -54,50 +63,56 @@ do danych klienta. Potrzebna jest jawna decyzja i test migracji przed zamknięci
 3. Przy pierwszym koncie formularz wymaga linku startowego z tokenem administratora.
    Runtime UI usuwa fragment `runtime_token` z adresu przed renderowaniem formularza i
    wysyła token wyłącznie w nagłówku żądania bootstrapu. `POST /api/runtime/auth/bootstrap`
-   tworzy konto administratora i sesję; bootstrap można wykonać tylko raz.
-4. Link startowy jest tokenem legacy i może nadal działać po bootstrapie. Po utworzeniu
-   konta należy go jawnie unieważnić przez API administracyjne; Runtime UI nie ma jeszcze
-   ekranu zarządzania tokenami.
+   tworzy konto administratora i sesję; bootstrap można wykonać tylko raz. Token startowy
+   pozostaje aktywny jako ścieżka odzyskiwania do czasu jawnego unieważnienia lub wygaśnięcia.
+4. Zalogowany użytkownik otwiera „Konto i dostęp”, gdzie zmienia hasło, przegląda swoje
+   sesje, obraca bieżącą sesję lub unieważnia pozostałe.
 5. Zalogowany użytkownik może wylogować się przez Runtime UI; żądanie wysyła token CSRF.
    Podgląd Live Preview zachowuje dotychczasowe uwierzytelnianie izolowanym tokenem Preview.
-6. Administrator tworzy konta przez `POST /api/runtime/auth/invites`. Odpowiedź zawiera
-   token ważny 48 godzin; przekaż go użytkownikowi bezpiecznym kanałem.
-7. Użytkownik przyjmuje zaproszenie przez `POST /api/runtime/auth/accept-invite`, ustawia
-   własne hasło i otrzymuje sesję.
+6. Administrator powinien po bootstrapie przejrzeć tokeny legacy i unieważnić te, które nie
+   są już potrzebne. Może zarządzać kontami, generować jednorazowe linki zaproszeń (48 h) i
+   resetu hasła (1 h), unieważniać tokeny legacy oraz przeglądać zdarzenia bezpieczeństwa.
+   Business Studio nie dostarcza wiadomości e-mail; linki pokaż tylko uprawnionemu adminowi,
+   przekaż bezpiecznym kanałem i nie zapisuj ich do logów ani zgłoszeń.
+7. Nowa osoba otwiera link zaproszenia, ustawia hasło i otrzymuje indywidualną sesję.
+   Po resecie hasła wszystkie sesje tego konta są unieważniane i użytkownik loguje się ponownie.
 8. Zweryfikuj zachowanie uprawnień `own`, role, wyłączenie konta, sesje i audyt na danych
    syntetycznych.
 
-Używaj HTTPS także w sieci prywatnej, nie wyłączaj `Secure` cookies w środowisku TLS i
-nie przekazuj tokenów w URL. Odpowiedzi endpointów auth nie powinny być buforowane.
+Używaj HTTPS także w sieci prywatnej i nie wyłączaj `Secure` cookies w środowisku TLS.
+Tokeny zaproszeń i resetu są przekazywane wyłącznie we fragmencie `#...` jednorazowego linku
+(nie w ścieżce ani parametrach zapytania); przeglądarka nie wysyła fragmentu w żądaniu HTTP,
+a Runtime UI usuwa go z paska przed pokazaniem formularza. Traktuj mimo to link jak sekret:
+przekazuj go bezpiecznym kanałem, nie zapisuj w logach ani zgłoszeniach i nie udostępniaj
+zrzutów ekranu z linkiem. Odpowiedzi endpointów auth nie powinny być buforowane.
 
 ## Ograniczenia i ryzyka, które nadal blokują produkcję
 
-- Pierwszy przyrost Runtime UI obejmuje status sesji, logowanie, bootstrap konta
-  administratora, wylogowanie i nazwę/rolę zalogowanego użytkownika. Nie obejmuje jeszcze
-  zaproszeń, zarządzania kontami, resetowania haseł ani listy i unieważniania sesji.
-- Bootstrap usuwa token z paska adresu i używa go tylko w żądaniu tworzenia administratora,
-  ale nie unieważnia tokenu po stronie serwera. Do czasu jawnej rotacji/unieważnienia
-  token legacy nadal może służyć do uwierzytelniania żądań Runtime.
-- Tokeny ról pozostają wsteczną ścieżką dostępu do chwili jawnego unieważnienia. Nie mają
-  automatycznego czasu wygaśnięcia; brak indywidualnej identyfikacji pozostaje przy tej
-  ścieżce.
-- Nie ma UI ani SMTP do dostarczenia zaproszenia i resetu. API zwraca ich jednorazowy
-  sekret w odpowiedzi administratorowi. Nie zapisuj tej odpowiedzi w logach.
-- Uprawnienia kont są przypisywane przez role Blueprintu; nie ma osobnych wyjątków
-  uprawnień przypisanych pojedynczemu użytkownikowi ani MFA.
+- Ta gałąź dodaje Runtime UI dla kont, ale wymaga przejścia testów i przeglądu CI przed
+  uznaniem przepływu za zintegrowany.
+- Niewykorzystane tokeny legacy wygasną 90 dni po pierwszym uruchomieniu wersji wdrażającej
+  migrację. Administrator może je unieważnić wcześniej. Trzeba zinwentaryzować integracje,
+  które nadal używają tokenów ról, przed aktualizacją klienta.
+- Nie ma UI ani SMTP do wysyłania zaproszeń i resetu. Jednorazowy sekret wyświetla się
+  administratorowi; Business Studio nie może go logować ani odkładać do trwałego storage.
+- Uprawnienia kont są przypisane przez role Blueprintu i egzekwowane backendowo; nie ma
+  osobnych wyjątków uprawnień dla pojedynczego użytkownika ani MFA.
 - Stare rekordy `own` nie są mapowane z tożsamości roli na UUID konta. Historia działań
   sprzed migracji nie może zostać przypisana do konkretnej osoby.
-- Nie ma jeszcze testu wdrożenia/rollbacku na Raspberry Pi ani testu odzyskiwania konta
-  przez użytkownika nietechnicznego.
+- Nie wykonano testu wdrożenia/rollbacku na fizycznym Raspberry Pi ani testu odzyskiwania
+  konta przez użytkownika nietechnicznego.
 - Sesje i tokeny są per instalacja, lecz brak automatycznego czyszczenia wszystkich
   wygasłych rekordów oraz polityki retencji audytu.
-- Reset hasła unieważnia aktywne sesje; użytkownik musi zalogować się ponownie. Nie jest
-  to jeszcze pełny przepływ samoobsługowego odzyskiwania konta w Runtime UI.
+- Reset hasła unieważnia aktywne sesje; użytkownik musi zalogować się ponownie. Link wydaje
+  administrator poza kanałem e-mail, więc odzyskiwanie pozostaje zależne od obsługi admina.
 
 ## Kryteria zamknięcia SEC-02
 
-SEC-02 można zamknąć dopiero po dostarczeniu UI użytkownika, decyzji i przetestowaniu
-migracji starych rekordów i tokenów, potwierdzeniu rotacji/wygaśnięcia/unieważniania,
+SEC-02 można zamknąć dopiero po odbiorze UI użytkownika, decyzji i przetestowaniu
+migracji właścicieli starych rekordów, potwierdzeniu rotacji/wygaśnięcia/unieważniania,
 sprawdzeniu pełnego audytu aktorów i działania na PostgreSQL, a także przeprowadzeniu
-testowego rollout/rollback/odzyskiwania konta na izolowanym środowisku. Przegląd kodu
-i zielone testy API same nie spełniają tych kryteriów.
+testowego rollout/rollback/odzyskiwania konta na izolowanym środowisku. Historycznych
+rekordów `own` nie wolno automatycznie przypisywać administratorowi ani pierwszemu
+użytkownikowi: przed migracją właściciel biznesowy musi wskazać regułę, a migracja musi
+zachować oryginalne wartości i mieć test odtworzenia. Przegląd kodu i zielone testy API
+same nie spełniają tych kryteriów.

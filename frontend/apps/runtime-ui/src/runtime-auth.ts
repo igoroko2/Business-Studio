@@ -9,12 +9,26 @@ export interface RuntimeAuthStatus {
   configured: boolean;
 }
 
-export function parseRuntimeAuthHash(hash: string): { legacyToken: string | null; cleanedHash: string } {
+export function parseRuntimeAuthHash(hash: string): {
+  legacyToken: string | null;
+  inviteToken: string | null;
+  passwordResetToken: string | null;
+  cleanedHash: string;
+} {
   const params = new URLSearchParams(hash.startsWith("#") ? hash.slice(1) : hash);
   const legacyToken = params.get("runtime_token");
+  const inviteToken = params.get("invite_token");
+  const passwordResetToken = params.get("password_reset_token");
   params.delete("runtime_token");
+  params.delete("invite_token");
+  params.delete("password_reset_token");
   const remaining = params.toString();
-  return { legacyToken, cleanedHash: remaining ? `#${remaining}` : "" };
+  return {
+    legacyToken,
+    inviteToken,
+    passwordResetToken,
+    cleanedHash: remaining ? `#${remaining}` : "",
+  };
 }
 
 export function csrfHeaders(cookieHeader: string): Record<string, string> {
@@ -51,6 +65,17 @@ export function createRuntimeAuthApi(
   fetcher: typeof fetch = fetch,
   readCookieHeader: () => string = browserCookieHeader,
 ) {
+  async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const response = await fetcher(path, {
+      credentials: "same-origin",
+      cache: "no-store",
+      ...init,
+    });
+    if (!response.ok) throw await responseError(response);
+    if (response.status === 204) return undefined as T;
+    return await response.json() as T;
+  }
+
   async function getStatus(): Promise<RuntimeAuthStatus> {
     const response = await fetcher("/api/runtime/auth/status", {
       credentials: "same-origin",
@@ -114,6 +139,63 @@ export function createRuntimeAuthApi(
       { email, display_name: displayName, password },
       legacyToken,
     ),
+    acceptInvite: async (token: string, password: string) => {
+      const body = await request<{ user?: RuntimeAuthUser }>("/api/runtime/auth/accept-invite", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token, password }),
+      });
+      if (!body.user?.id || !body.user.role) throw new Error("Runtime nie zwrócił danych nowego konta.");
+      return body.user;
+    },
+    completePasswordReset: (token: string, password: string) => request<{ user: RuntimeAuthUser }>(
+      "/api/runtime/auth/password-reset",
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, password }) },
+    ),
+    changePassword: (currentPassword: string, newPassword: string) => request<{ status: string }>(
+      "/api/runtime/auth/password",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...csrfHeaders(readCookieHeader()) },
+        body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+      },
+    ),
+    rotateSession: () => request<{ user: RuntimeAuthUser }>("/api/runtime/auth/rotate", {
+      method: "POST",
+      headers: csrfHeaders(readCookieHeader()),
+    }),
+    listSessions: () => request<RuntimeAuthSession[]>("/api/runtime/auth/sessions"),
+    revokeSession: (sessionId: string) => request<void>(
+      `/api/runtime/auth/sessions/${encodeURIComponent(sessionId)}`,
+      { method: "DELETE", headers: csrfHeaders(readCookieHeader()) },
+    ),
+    listUsers: () => request<RuntimeManagedUser[]>("/api/runtime/auth/users"),
+    inviteUser: (email: string, displayName: string, role: string) => request<RuntimeInvite>(
+      "/api/runtime/auth/invites",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...csrfHeaders(readCookieHeader()) },
+        body: JSON.stringify({ email, display_name: displayName, role }),
+      },
+    ),
+    updateUser: (userId: string, values: { role?: string; active?: boolean }) => request<RuntimeManagedUser>(
+      `/api/runtime/auth/users/${encodeURIComponent(userId)}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", ...csrfHeaders(readCookieHeader()) },
+        body: JSON.stringify(values),
+      },
+    ),
+    issuePasswordReset: (userId: string) => request<RuntimePasswordReset>(
+      `/api/runtime/auth/users/${encodeURIComponent(userId)}/password-reset`,
+      { method: "POST", headers: csrfHeaders(readCookieHeader()) },
+    ),
+    listLegacyTokens: () => request<RuntimeLegacyToken[]>("/api/runtime/auth/legacy-tokens"),
+    revokeLegacyToken: (tokenId: string) => request<void>(
+      `/api/runtime/auth/legacy-tokens/${encodeURIComponent(tokenId)}`,
+      { method: "DELETE", headers: csrfHeaders(readCookieHeader()) },
+    ),
+    listSecurityEvents: () => request<RuntimeSecurityEvent[]>("/api/runtime/auth/security-events?limit=100"),
     async logout(): Promise<void> {
       const response = await fetcher("/api/runtime/auth/logout", {
         method: "POST",
@@ -124,4 +206,52 @@ export function createRuntimeAuthApi(
       if (!response.ok) throw await responseError(response);
     },
   };
+}
+
+export interface RuntimeAuthSession {
+  id: string;
+  created_at: string;
+  last_seen_at: string;
+  expires_at: string;
+  current: boolean;
+  revoked: boolean;
+}
+
+export interface RuntimeManagedUser {
+  id: string;
+  email: string;
+  display_name: string;
+  role: string;
+  active: boolean;
+  created_at: string;
+}
+
+export interface RuntimeInvite {
+  id: string;
+  email: string;
+  role: string;
+  expires_at: string;
+  token: string;
+}
+
+export interface RuntimePasswordReset {
+  user_id: string;
+  expires_at: string;
+  token: string;
+}
+
+export interface RuntimeLegacyToken {
+  id: string;
+  role: string;
+  created_at: string;
+  expires_at: string | null;
+  revoked: boolean;
+}
+
+export interface RuntimeSecurityEvent {
+  id: number;
+  actor_user_id: string | null;
+  event: string;
+  target_id: string | null;
+  occurred_at: string;
 }

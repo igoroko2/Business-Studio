@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,7 @@ from core.loader import load_document
 from runtime.api import RuntimeConfig
 from runtime.auth import (
     CSRF_COOKIE,
+    LEGACY_TOKEN_MIGRATION_LIFETIME,
     LEGACY_TOKENS,
     LOGIN_LIMITS,
     SECURITY_EVENTS,
@@ -89,6 +91,26 @@ def _csrf(client: TestClient) -> dict[str, str]:
     token = client.cookies.get(CSRF_COOKIE)
     assert token
     return {"X-CSRF-Token": token}
+
+
+def test_legacy_token_transition_expiry_is_set_once(auth_app):
+    engine, auth, _ = auth_app
+    before = datetime.now(UTC)
+    auth.ensure_schema()
+    with engine.connect() as connection:
+        first = connection.execute(select(LEGACY_TOKENS.c.expires_at)).scalar_one()
+    auth.ensure_schema()
+    with engine.connect() as connection:
+        second = connection.execute(select(LEGACY_TOKENS.c.expires_at)).scalar_one()
+
+    if first.tzinfo is None:
+        first = first.replace(tzinfo=UTC)
+    if second.tzinfo is None:
+        second = second.replace(tzinfo=UTC)
+    assert first == second
+    assert timedelta(days=89) < first - before <= (
+        LEGACY_TOKEN_MIGRATION_LIFETIME + timedelta(seconds=1)
+    )
 
 
 def test_bootstrap_creates_unique_account_and_enforces_csrf(auth_app):
@@ -196,6 +218,8 @@ def test_login_rotates_session_and_legacy_token_can_be_revoked(auth_app):
 
         legacy = admin.get("/api/runtime/auth/legacy-tokens")
         assert legacy.status_code == 200
+        assert len(legacy.json()) == 1
+        assert legacy.json()[0]["revoked"] is False
         token_id = legacy.json()[0]["id"]
         revoked = admin.delete(f"/api/runtime/auth/legacy-tokens/{token_id}", headers=_csrf(admin))
         assert revoked.status_code == 204

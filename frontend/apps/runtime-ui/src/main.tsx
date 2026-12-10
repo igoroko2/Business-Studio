@@ -19,6 +19,7 @@ import { roleCanWriteRecords } from "./record-access";
 import { RuntimeDataSource } from "./runtime-data";
 import { DataTransferDialog } from "./DataTransferDialog";
 import { RuntimeAuthGate } from "./RuntimeAuthGate";
+import { RuntimeAccountPanel } from "./RuntimeAccountPanel";
 import { transferCapabilities } from "./data-transfer";
 import { createRuntimeAuthApi, csrfHeaders, parseRuntimeAuthHash, type RuntimeAuthUser } from "./runtime-auth";
 import {
@@ -47,7 +48,9 @@ interface RuntimeLicenseStatus {
 const previewToken = new URLSearchParams(window.location.hash.slice(1)).get("token");
 const runtimeAuthHash = parseRuntimeAuthHash(window.location.hash);
 let runtimeBootstrapToken = runtimeAuthHash.legacyToken;
-if (runtimeBootstrapToken && !previewToken) {
+let runtimeInviteToken = runtimeAuthHash.inviteToken;
+let runtimePasswordResetToken = runtimeAuthHash.passwordResetToken;
+if ((runtimeBootstrapToken || runtimeInviteToken || runtimePasswordResetToken) && !previewToken) {
   const cleanUrl = new URL(window.location.href);
   cleanUrl.hash = runtimeAuthHash.cleanedHash;
   window.history.replaceState(window.history.state, "", `${cleanUrl.pathname}${cleanUrl.search}${cleanUrl.hash}`);
@@ -149,9 +152,11 @@ function NavigationItems({
 function RuntimeApp({
   user,
   onLogout,
+  onSessionRevoked,
 }: {
   user?: RuntimeAuthUser;
   onLogout?: () => Promise<void>;
+  onSessionRevoked?: () => void;
 }) {
   const [runtime, setRuntime] = useState<RuntimeState | null>(null);
   const [pageId, setPageId] = useState<string | null>(null);
@@ -165,6 +170,7 @@ function RuntimeApp({
   const activeRoleRef = useRef(previewRole);
   const [license, setLicense] = useState<RuntimeLicenseStatus | null>(null);
   const [dataTransferOpen, setDataTransferOpen] = useState(false);
+  const [accountPanelOpen, setAccountPanelOpen] = useState(false);
 
   const load = useCallback(async (requestedRole = previewRole) => {
     setLoading(true);
@@ -375,6 +381,7 @@ function RuntimeApp({
         )}
         {user && <span className="runtime-session-user">{user.display_name} · {user.role}</span>}
         <div className="runtime-header-actions">
+          {user && !previewToken && <button type="button" onClick={() => setAccountPanelOpen(true)}>Konto i dostęp</button>}
           {canTransferData && (
             <button type="button" onClick={() => setDataTransferOpen(true)}>
               Import / eksport
@@ -482,6 +489,14 @@ function RuntimeApp({
           }}
         />
       )}
+      {accountPanelOpen && user && !previewToken && (
+        <RuntimeAccountPanel
+          user={user}
+          roles={runtime.blueprint.roles}
+          onClose={() => setAccountPanelOpen(false)}
+          onSessionRevoked={onSessionRevoked ?? (() => undefined)}
+        />
+      )}
     </div>
   );
 }
@@ -489,19 +504,33 @@ function RuntimeApp({
 function RuntimeRoot() {
   const [user, setUser] = useState<RuntimeAuthUser | null>(null);
   const [bootstrapToken, setBootstrapToken] = useState<string | null>(runtimeBootstrapToken);
+  const [inviteToken, setInviteToken] = useState<string | null>(runtimeInviteToken);
+  const [passwordResetToken, setPasswordResetToken] = useState<string | null>(runtimePasswordResetToken);
   const onAuthenticated = useCallback((nextUser: RuntimeAuthUser) => {
     runtimeBootstrapToken = null;
+    runtimeInviteToken = null;
+    runtimePasswordResetToken = null;
     setBootstrapToken(null);
+    setInviteToken(null);
+    setPasswordResetToken(null);
     setUser(nextUser);
   }, []);
   const onLogout = useCallback(async () => {
     await createRuntimeAuthApi().logout();
     setUser(null);
   }, []);
+  const onSessionRevoked = useCallback(() => setUser(null), []);
 
   if (previewToken) return <RuntimeApp />;
-  if (user) return <RuntimeApp user={user} onLogout={onLogout} />;
-  return <RuntimeAuthGate legacyToken={bootstrapToken} onAuthenticated={onAuthenticated} />;
+  if (user) return <RuntimeApp user={user} onLogout={onLogout} onSessionRevoked={onSessionRevoked} />;
+  return (
+    <RuntimeAuthGate
+      legacyToken={bootstrapToken}
+      inviteToken={inviteToken}
+      passwordResetToken={passwordResetToken}
+      onAuthenticated={onAuthenticated}
+    />
+  );
 }
 
 const root = document.getElementById("root");

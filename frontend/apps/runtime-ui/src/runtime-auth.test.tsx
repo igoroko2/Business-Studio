@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 import { RuntimeAuthForm } from "./RuntimeAuthGate";
+import { RuntimeAccountPanel } from "./RuntimeAccountPanel";
 import { createRuntimeAuthApi, csrfHeaders, parseRuntimeAuthHash } from "./runtime-auth";
 
 const user = {
@@ -22,9 +23,17 @@ describe("Runtime authentication client", () => {
   it("removes a legacy credential from the fragment while preserving unrelated values", () => {
     expect(parseRuntimeAuthHash("#runtime_token=secret&source=deployment")).toEqual({
       legacyToken: "secret",
+      inviteToken: null,
+      passwordResetToken: null,
       cleanedHash: "#source=deployment",
     });
-    expect(parseRuntimeAuthHash("")).toEqual({ legacyToken: null, cleanedHash: "" });
+    expect(parseRuntimeAuthHash("#invite_token=invite-secret&password_reset_token=reset-secret&source=mail")).toEqual({
+      legacyToken: null,
+      inviteToken: "invite-secret",
+      passwordResetToken: "reset-secret",
+      cleanedHash: "#source=mail",
+    });
+    expect(parseRuntimeAuthHash("")).toEqual({ legacyToken: null, inviteToken: null, passwordResetToken: null, cleanedHash: "" });
   });
 
   it("reads only the CSRF cookie and safely handles a missing or malformed cookie", () => {
@@ -103,6 +112,37 @@ describe("Runtime authentication client", () => {
     ));
     await expect(failing.login(user.email, "password")).rejects.toThrow("Logowanie czasowo zablokowane.");
   });
+
+  it("completes account setup, password changes, session rotation and admin actions with CSRF", async () => {
+    const invite = { id: "invite-1", email: "new@example.test", role: "handlowiec", expires_at: "2026-12-10T12:00:00Z", token: "one-time" };
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ user }))
+      .mockResolvedValueOnce(jsonResponse({ user }))
+      .mockResolvedValueOnce(jsonResponse({ status: "changed" }))
+      .mockResolvedValueOnce(jsonResponse(invite))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(jsonResponse({ user_id: user.id, expires_at: "2026-12-10T12:00:00Z", token: "reset" }));
+    const api = createRuntimeAuthApi(fetcher, () => "business_studio_csrf=csrf-token");
+    await expect(api.acceptInvite("invite", "a sufficiently long password")).resolves.toEqual(user);
+    await api.rotateSession();
+    await api.changePassword("current password", "new sufficiently long password");
+    await api.inviteUser("new@example.test", "New user", "handlowiec");
+    await api.revokeLegacyToken("legacy-token-id");
+    await api.issuePasswordReset(user.id);
+
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
+      "/api/runtime/auth/accept-invite",
+      "/api/runtime/auth/rotate",
+      "/api/runtime/auth/password",
+      "/api/runtime/auth/invites",
+      "/api/runtime/auth/legacy-tokens/legacy-token-id",
+      `/api/runtime/auth/users/${user.id}/password-reset`,
+    ]);
+    expect(fetcher.mock.calls[2]?.[1]?.headers).toMatchObject({ "X-CSRF-Token": "csrf-token" });
+    expect(fetcher.mock.calls[3]?.[1]?.headers).toMatchObject({ "X-CSRF-Token": "csrf-token" });
+    expect(fetcher.mock.calls[4]?.[1]?.headers).toMatchObject({ "X-CSRF-Token": "csrf-token" });
+    expect(fetcher.mock.calls[5]?.[1]?.headers).toMatchObject({ "X-CSRF-Token": "csrf-token" });
+  });
 });
 
 describe("Runtime auth forms", () => {
@@ -122,5 +162,32 @@ describe("Runtime auth forms", () => {
     expect(enabled).toContain("utwórz konto administratora");
     expect(enabled).toContain("może nadal dawać dostęp po utworzeniu konta");
     expect(enabled).toContain('autocomplete="new-password"');
+  });
+
+  it("renders password setup for a one-time invitation link", () => {
+    const markup = renderToStaticMarkup(<RuntimeAuthForm mode="invite" />).toLowerCase();
+    expect(markup).toContain("utwórz konto z zaproszenia");
+    expect(markup).toContain("48 godzinach");
+    expect(markup).toContain('autocomplete="new-password"');
+  });
+
+  it("shows account administration only to a Blueprint administrator", () => {
+    const adminMarkup = renderToStaticMarkup(
+      <RuntimeAccountPanel user={user} roles={[{ name: "admin", admin: true }]} onClose={() => undefined} onSessionRevoked={() => undefined} />,
+    ).toLowerCase();
+    expect(adminMarkup).toContain("użytkownicy");
+    expect(adminMarkup).toContain("tokeny zgodności");
+    expect(adminMarkup).toContain("zdarzenia bezpieczeństwa");
+
+    const userMarkup = renderToStaticMarkup(
+      <RuntimeAccountPanel
+        user={{ ...user, role: "handlowiec" }}
+        roles={[{ name: "handlowiec", admin: false }]}
+        onClose={() => undefined}
+        onSessionRevoked={() => undefined}
+      />,
+    ).toLowerCase();
+    expect(userMarkup).not.toContain("tokeny zgodności");
+    expect(userMarkup).not.toContain("zdarzenia bezpieczeństwa");
   });
 });
