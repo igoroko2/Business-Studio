@@ -1,13 +1,14 @@
 # Status Business Studio
 
-## Stan bieżący — po PR #126 (2026-12-10)
+## Stan bieżący — po PR #147 (2026-12-10)
 
-- Bieżący main: `23d5c4d0b3bcc831438408b0a89007225911db84`. PR #117–#126 są scalone; dla #126 wymagane kontrole GitHub Actions przeszły. PR #127 (czytelne nazwy ról w Live Preview) pozostaje otwarty.
-- Etap 8 pozostaje otwarty do pełnej walidacji użytkowej i cyklu publikacji/wdrożenia/rollbacku. #120 dodał headless E2E mini-CRM, #121 dostępność App Shell/Inspectora, #124 przełączanie ról, a #126 zapis i uruchomienie workflow z historią w Preview. Następny przyrost sprawdza przypisanie workflow do przycisku i skutek w Runtime.
-- Etapy 9–11 mają istotne funkcje w main, ale wymagają jeszcze własnych kryteriów odbioru; nie oznaczać ich jako ukończonych bez weryfikacji.
-- Etap 12 jest rozpoczęty częściowo: #117 oddziela API Buildera od Runtime/Preview, #119 uszczelnia bramki root_path, a #122 ćwiczy zaszyfrowany backup/restore PostgreSQL 16. Pełny audyt bezpieczeństwa/DR pozostaje otwarty.
-- SEC-02 pozostaje produkcyjnym blockerem i jest zarezerwowany dla Codex. ENG-04 ma kolejkę z PR #63 w main, ale niezawodność efektów zewnętrznych i pełny odbiór pozostają do sprawdzenia.
-- Szczegółowy kontekst dla kontynuacji i promptów Claude: docs/CLAUDE_HANDOFF.md. Pomysł ankiety klienta: docs/PRODUCT_INTAKE_PROPOSAL.md.
+- Bieżący `main`: `53289007c88dfd3dd7833be8661da1b0fb00f8ce`. PR #139–#147 są scalone; #147 dodał wykres kombinowany.
+- Etap 8 pozostaje otwarty do pełnego odbioru użytkowego i sprawdzenia wdrożenia na urządzeniu docelowym. PR #142–#145 połączyły UI wdrożeń, API, health check, rollback i E2E symulacji.
+- Etapy 9–11 mają istotne funkcje w `main`, ale wymagają własnych kryteriów odbioru; nie oznaczać ich jako ukończonych bez weryfikacji.
+- Etap 12 trwa: #138 zabezpiecza walidację regex, #139 audytuje Deployment API, #141 dodaje szyfrowaną kopię data root, #144 przypina instalację `age`, a #146 utwardza Compose i testuje wdrożenie Dockera. Audyt bezpieczeństwa i DR nadal jest otwarty.
+- SEC-02 jest rozpoczęte na gałęzi `codex/stage-12-sec02-auth`, nie w `main`; jest częściowo zaimplementowane i nadal blokuje produkcję. Brak Runtime UI kont, migracji właścicieli starych rekordów i pełnego odbioru tokenów/sesji. Szczegóły: `docs/audit/CODEX_HANDOFF.md`, `docs/audit/SEC-02_RUNTIME_AUTH.md`.
+- ENG-04 ma trwałą kolejkę w `main`, ale niezawodność skutków zewnętrznych i pełny odbiór nadal wymagają sprawdzenia.
+- Szczegółowy kontekst dla kontynuacji i promptów Claude: `docs/CLAUDE_HANDOFF.md`. Pomysł ankiety klienta: `docs/PRODUCT_INTAKE_PROPOSAL.md`.
 
 ## Historyczny dziennik postępu (wpisy poniżej mogą poprzedzać scalone PR)
 

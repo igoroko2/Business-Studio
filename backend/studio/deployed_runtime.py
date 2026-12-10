@@ -2,22 +2,20 @@
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
 import os
 from pathlib import Path
 from typing import Any
 
-from fastapi import HTTPException, Request, status
+from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import create_engine
 
 from core.integrations import IntegrationRegistry
 from core.loader import load_document
 from runtime.api import RuntimeConfig, runtime_route_path
+from runtime.auth import LegacyCredential, RuntimeAuthManager
 from runtime.licensing import LicenseManager, TrustStore
-from runtime.permissions import RuntimePrincipal
 from runtime.rest_config import load_rest_integration_actions
 from runtime.webhooks import is_public_webhook_request, load_inbound_webhook_configs
 from studio.app import create_app
@@ -64,7 +62,12 @@ def create_deployed_runtime():
     users = auth.get("tokens")
     if not isinstance(users, list) or not users:
         raise RuntimeError("Brakuje tokenów logowania Runtime.")
-    token_map: dict[str, RuntimePrincipal] = {}
+    rate_limit_key = auth.get("rate_limit_key")
+    if rate_limit_key is not None and (
+        not isinstance(rate_limit_key, str) or len(rate_limit_key.encode("utf-8")) < 32
+    ):
+        raise RuntimeError("Klucz limitowania logowania Runtime jest niepoprawny.")
+    legacy_credentials: list[LegacyCredential] = []
     for user in users:
         try:
             token_hash = user["token_sha256"]
@@ -74,34 +77,35 @@ def create_deployed_runtime():
                 raise ValueError("Niepoprawny skrót tokenu.")
             if not any(item.name == role for item in blueprint.roles):
                 raise ValueError("Token wskazuje nieznaną rolę.")
-            token_map[token_hash] = RuntimePrincipal(role=role, user_id=user_id)
+            legacy_credentials.append(
+                LegacyCredential(token_sha256=token_hash, role=role, user_id=user_id)
+            )
         except (KeyError, TypeError, ValueError) as error:
             raise RuntimeError("Lista tokenów logowania jest niepoprawna.") from error
 
-    def principal_from_bearer(request: Request) -> RuntimePrincipal:
-        authorization = request.headers.get("Authorization", "")
-        scheme, _, supplied = authorization.partition(" ")
-        if scheme.lower() != "bearer" or not supplied:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED, detail="Wymagane logowanie."
-            )
-        supplied_hash = hashlib.sha256(supplied.encode("utf-8")).hexdigest()
-        for expected_hash, principal in token_map.items():
-            if hmac.compare_digest(expected_hash, supplied_hash):
-                return principal
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Nieprawidłowy token.")
+    secure_cookie_setting = os.environ.get("BUSINESS_STUDIO_AUTH_COOKIE_SECURE", "true").casefold()
+    if secure_cookie_setting not in {"true", "false"}:
+        raise RuntimeError("BUSINESS_STUDIO_AUTH_COOKIE_SECURE musi mieć wartość true lub false.")
+    engine = create_engine(database_url, future=True, pool_pre_ping=True)
+    auth_manager = RuntimeAuthManager(
+        engine,
+        blueprint,
+        legacy_credentials,
+        secure_cookies=secure_cookie_setting == "true",
+        rate_limit_key=rate_limit_key,
+    )
 
     license_manager = LicenseManager(
         trust_store, installation_id, storage_path=license_state, app_id=app_id
     )
     if not license_state.exists():
         license_manager.install(initial_license)
-    engine = create_engine(database_url, future=True, pool_pre_ping=True)
     app = create_app(
         RuntimeConfig(
             blueprint=blueprint,
             engine=engine,
-            principal_dependency=principal_from_bearer,
+            principal_dependency=auth_manager.principal_from_request,
+            auth_manager=auth_manager,
             migrate_on_startup=True,
             license_manager=license_manager,
             workflow_activation_file=workflow_activation_file,
@@ -122,9 +126,10 @@ def create_deployed_runtime():
     async def require_runtime_token(request: Request, call_next):
         path = runtime_route_path(request)
         public_webhook = is_public_webhook_request(request.method, path)
-        if path.startswith("/api/runtime") and not public_webhook:
+        public_auth = auth_manager.allows_anonymous_auth(request.method, path)
+        if path.startswith("/api/runtime") and not public_webhook and not public_auth:
             try:
-                principal_from_bearer(request)
+                auth_manager.principal_from_request(request)
             except HTTPException as error:
                 return JSONResponse(status_code=error.status_code, content={"detail": error.detail})
         return await call_next(request)

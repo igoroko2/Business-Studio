@@ -22,6 +22,7 @@ from starlette.concurrency import run_in_threadpool
 from core.blueprint import Action, Blueprint, FieldType, Scope, Workflow
 from core.integrations import IntegrationRegistry
 from runtime.analytics import AnalyticsWindowError, comparison_change, comparison_windows
+from runtime.auth import RuntimeAuthManager
 from runtime.data_transfer import (
     MAX_EXPORT_ROWS,
     DataTransferError,
@@ -116,6 +117,8 @@ class RuntimeConfig:
     ] | None = None
     integration_registry: IntegrationRegistry | None = None
     inbound_webhooks: Mapping[str, InboundWebhookConfig] | None = None
+    # Configured only by deployed Runtime; Builder previews retain their isolated role switch.
+    auth_manager: RuntimeAuthManager | None = None
 
     @property
     def effective_blueprint(self) -> Blueprint:
@@ -262,6 +265,8 @@ def create_runtime_router(
     integration_registry: IntegrationRegistry | None = None,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/runtime", tags=["Runtime"])
+    if config.auth_manager is not None:
+        router.include_router(config.auth_manager.router())
     blueprint = config.effective_blueprint
     workflows = WorkflowExecutor(
         blueprint,
@@ -1327,3 +1332,5 @@ def prepare_runtime(config: RuntimeConfig) -> None:
     """Applies Blueprint schema migrations before Runtime starts serving."""
     apply_schema(config.engine, config.effective_blueprint)
     ensure_workflow_log_table(config.engine)
+    if config.auth_manager is not None:
+        config.auth_manager.ensure_schema()

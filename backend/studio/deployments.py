@@ -1365,6 +1365,11 @@ class DeploymentManager:
             raise DeploymentError("Nie można odczytać rejestru tokenów Runtime.") from error
         login_urls: dict[str, str] = {}
         role_users = dict(registry.get("roles", {}))
+        rate_limit_key = registry.get("rate_limit_key")
+        if rate_limit_key is None:
+            rate_limit_key = secrets.token_urlsafe(32)
+        elif not isinstance(rate_limit_key, str) or len(rate_limit_key.encode("utf-8")) < 32:
+            raise DeploymentError("Niepoprawny klucz limitowania logowania Runtime.")
         for role in roles:
             role_name = role["name"]
             if role_name not in role_users:
@@ -1375,9 +1380,10 @@ class DeploymentManager:
                 }
                 login_urls[role_name] = token
         snapshot = {
-            "tokens": [{"role": role["name"], **role_users[role["name"]]} for role in roles]
+            "tokens": [{"role": role["name"], **role_users[role["name"]]} for role in roles],
+            "rate_limit_key": rate_limit_key,
         }
-        return login_urls, snapshot, {"roles": role_users}
+        return login_urls, snapshot, {"roles": role_users, "rate_limit_key": rate_limit_key}
 
     def backup(self, app_id: str) -> dict[str, Any]:
         deployment = self.store.active_deployment(app_id)
@@ -1640,6 +1646,8 @@ class DeploymentManager:
                     "    environment:",
                     "      BUSINESS_STUDIO_RUNTIME_CONFIG: /config/runtime.json",
                     "      BUSINESS_STUDIO_DB_URL: postgresql+psycopg://studio:${DB_PASSWORD}@db:5432/business_studio",
+                    "      BUSINESS_STUDIO_AUTH_COOKIE_SECURE: "
+                    "${BUSINESS_STUDIO_AUTH_COOKIE_SECURE:-true}",
                     "      BUSINESS_STUDIO_WEBHOOK_SECRETS_FILE: /config/webhook-secrets.json",
                     "      BUSINESS_STUDIO_LICENSE_TRUST_STORE: /config/license-trust-store.json",
                     f"      BUSINESS_STUDIO_LICENSE_TRUST_STORE_SHA256: {trust_store_digest}",

@@ -332,11 +332,17 @@ def test_deployment_stages_candidate_and_leaves_old_runtime_active_on_failed_hea
         auth["tokens"][0]["token_sha256"]
         == hashlib.sha256(runtime_token.encode("utf-8")).hexdigest()
     )
+    assert isinstance(auth["rate_limit_key"], str)
+    assert len(auth["rate_limit_key"].encode("utf-8")) >= 32
     assert runtime_token not in auth_file.read_text(encoding="utf-8")
     assert Path(first["compose_path"]).is_file()
     compose = Path(first["compose_path"]).read_text(encoding="utf-8")
     assert "image: postgres:16" in compose
     assert "deploy/Dockerfile.runtime" in compose
+    assert (
+        "BUSINESS_STUDIO_AUTH_COOKIE_SECURE: ${BUSINESS_STUDIO_AUTH_COOKIE_SECURE:-true}"
+        in compose
+    )
     assert "BUSINESS_STUDIO_WEBHOOK_SECRETS_FILE: /config/webhook-secrets.json" in compose
     assert ":/config/webhook-secrets.json:ro" in compose
     if os.name != "nt":
@@ -405,6 +411,22 @@ def test_deployment_stages_candidate_and_leaves_old_runtime_active_on_failed_hea
     assert restored_commands[-2][-3:] == ["up", "-d", active["service_name"]]
     assert restored_commands[-1][-5:-2] == ["exec", "-T", active["service_name"]]
     assert restored_commands[-1][-2] == "touch"
+
+
+def test_runtime_rate_limit_secret_persists_in_private_token_registry(
+    deployment_manager, tmp_path
+):
+    manager, *_ = deployment_manager
+    app_root = tmp_path / "app"
+    app_root.mkdir()
+    registry_path = app_root / "runtime-token-registry.json"
+
+    _, first_auth, registry = manager._prepare_auth(app_root, [{"name": "admin"}])
+    manager._write_private(registry_path, json.dumps(registry))
+    _, next_auth, _ = manager._prepare_auth(app_root, [{"name": "admin"}])
+
+    assert first_auth["rate_limit_key"] == next_auth["rate_limit_key"]
+    assert first_auth["rate_limit_key"] == registry["rate_limit_key"]
 
 
 def test_deployment_rollback_restarts_previous_isolated_database(deployment_manager):
