@@ -56,7 +56,27 @@ function htmlText(value: string | number): string {
   })[character] ?? character);
 }
 
-export function buildGroupedReportPrintHtml(report: GroupedReportCsv): string {
+// Inside a CSS string every character outside [A-Za-z0-9 ] becomes a hex escape, so no
+// text from the Blueprint or data can close the string, the rule or the <style> element.
+function cssString(value: string): string {
+  const escaped = Array.from(value)
+    .map((character) => /[A-Za-z0-9 ]/.test(character)
+      ? character
+      : `\\${character.codePointAt(0)!.toString(16)} `)
+    .join("");
+  return `"${escaped}"`;
+}
+
+export interface ReportPrintContext {
+  /** Application name from the Blueprint (meta.name). */
+  appName?: string;
+  /** Short brand text from the application theme (theme.logo_text). */
+  logoText?: string;
+  /** When the print view was opened, already formatted for the reader. */
+  printedAt?: string;
+}
+
+export function buildGroupedReportPrintHtml(report: GroupedReportCsv, context: ReportPrintContext = {}): string {
   const rows = report.groups.map((group) =>
     `<tr><th scope="row">${htmlText(group.key)}</th>${report.seriesLabel ? `<td>${htmlText(group.series_key ?? "—")}</td>` : ""}<td>${htmlText(group.value)}</td></tr>`,
   ).join("");
@@ -68,6 +88,18 @@ export function buildGroupedReportPrintHtml(report: GroupedReportCsv): string {
   const generatedAt = report.generatedAt
     ? `<p>Wygenerowano: ${htmlText(report.generatedAt)}</p>`
     : "";
+  const appName = context.appName?.trim() ?? "";
+  const logoText = context.logoText?.trim() ?? "";
+  const brandName = logoText || appName;
+  const brandHeader = brandName
+    ? `<header class="report-brand"><strong>${htmlText(brandName)}</strong>${logoText && appName && appName !== logoText ? `<span>${htmlText(appName)}</span>` : ""}</header>`
+    : "";
+  const printedAt = context.printedAt?.trim()
+    ? `<p class="report-printed">Wydrukowano: ${htmlText(context.printedAt.trim())}</p>`
+    : "";
+  // Repeated on every printed page through @page margin boxes; the page counter is
+  // filled in by the browser's print engine (Chromium supports it; others ignore it).
+  const footerText = [brandName, report.title].filter(Boolean).join(" · ");
   return `<!doctype html>
 <html lang="pl">
 <head>
@@ -86,14 +118,26 @@ export function buildGroupedReportPrintHtml(report: GroupedReportCsv): string {
     thead { background: #f1f5f9; }
     tbody td { text-align: right; font-variant-numeric: tabular-nums; }
     tfoot, .report-total { font-weight: 700; }
-    @page { margin: 15mm; }
-    @media print { body { margin: 0; } button { display: none; } tr { break-inside: avoid; } }
+    .report-brand { display: flex; align-items: baseline; gap: 10px; margin: 0 0 14px; padding: 0 0 10px; border-bottom: 2px solid #172033; }
+    .report-brand strong { font-size: 18px; }
+    .report-brand span { color: #475569; }
+    .report-printed { font-size: 13px; }
+    @page {
+      margin: 15mm 15mm 18mm;
+      @bottom-left { content: ${cssString(footerText)}; font: 9pt system-ui, sans-serif; color: #475569; }
+      @bottom-right { content: "Strona " counter(page) " z " counter(pages); font: 9pt system-ui, sans-serif; color: #475569; }
+    }
+    /* The grand total is printed once, after the last group: a repeated <tfoot> would read
+       as a per-page subtotal. Column headers (<thead>) still repeat on every page. */
+    @media print { body { margin: 0; } button { display: none; } tr { break-inside: avoid; } tfoot { display: table-row-group; } }
   </style>
 </head>
 <body>
   <main>
+    ${brandHeader}
     <h1>${htmlText(report.title)}</h1>
     ${generatedAt}
+    ${printedAt}
     <p>${htmlText(report.groupLabel)}${seriesSummary} · ${htmlText(report.aggregateLabel)}</p>
     <button id="print-action" type="button">Drukuj / Zapisz jako PDF</button>
     <table>

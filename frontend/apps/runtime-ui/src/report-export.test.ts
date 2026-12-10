@@ -136,3 +136,42 @@ describe("grouped report CSV export", () => {
     expect(html).toContain("Drukuj / Zapisz jako PDF");
   });
 });
+
+describe("print view branding, footer and page numbers", () => {
+  const report = {
+    title: "Sprzedaż",
+    groupLabel: "Dział",
+    aggregateLabel: "Suma",
+    groups: [{ key: "Serwis", value: "120.50" }],
+  };
+
+  it("adds the application brand, print time and a numbered footer on every page", () => {
+    const html = buildGroupedReportPrintHtml(report, { appName: "Mini CRM", logoText: "ACME", printedAt: "10 gru 2026, 19:30" });
+    expect(html).toContain('<header class="report-brand"><strong>ACME</strong><span>Mini CRM</span></header>');
+    expect(html).toContain('<p class="report-printed">Wydrukowano: 10 gru 2026, 19:30</p>');
+    expect(html).toContain('@bottom-right { content: "Strona " counter(page) " z " counter(pages);');
+    expect(html).toContain('@bottom-left { content: "ACME \\b7  Sprzeda\\17c ";');
+    expect(html).toContain("tfoot { display: table-row-group; }");
+  });
+
+  it("falls back to the application name and stays unbranded without context", () => {
+    expect(buildGroupedReportPrintHtml(report, { appName: "Mini CRM" }))
+      .toContain('<header class="report-brand"><strong>Mini CRM</strong></header>');
+    const plain = buildGroupedReportPrintHtml(report);
+    expect(plain).not.toContain("report-brand\"");
+    expect(plain).not.toContain("Wydrukowano");
+    expect(plain).toContain("counter(pages)");
+  });
+
+  it("cannot break out of the footer CSS string or the style element", () => {
+    const html = buildGroupedReportPrintHtml(
+      { ...report, title: '"; } </style><script>alert(1)</script>' },
+      { appName: "x\\\" }", logoText: "" },
+    );
+    const style = html.slice(html.indexOf("<style>"), html.indexOf("</style>") + "</style>".length);
+    expect(html.match(/<\/style>/g)).toHaveLength(1);
+    expect(html).not.toContain("<script>");
+    expect(style).not.toContain('"; }');
+    expect(style).toContain("\\3c \\2f style\\3e ");
+  });
+});
