@@ -1,8 +1,27 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { RuntimeDataSource } from "./runtime-data";
 
 describe("RuntimeDataSource.queryPage", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("calls the browser fetch without binding it to the data source", async () => {
+    // Browsers reject window.fetch invoked with another `this` ("Illegal invocation").
+    vi.stubGlobal("fetch", function (this: unknown) {
+      if (this !== undefined && this !== globalThis) throw new TypeError("Illegal invocation");
+      return Promise.resolve(new Response("[]", {
+        status: 200,
+        headers: { "Content-Type": "application/json", "X-Total-Count": "0" },
+      }));
+    });
+    const source = new RuntimeDataSource({}, () => ({}));
+
+    await expect(source.queryPage("customer", { columns: [], search: "", limit: 10, offset: 0 }))
+      .resolves.toMatchObject({ total: 0 });
+  });
+
   it("sends bounded table options and reads the permission-scoped total", async () => {
     let requestedUrl = "";
     let requestedHeaders: HeadersInit | undefined;
