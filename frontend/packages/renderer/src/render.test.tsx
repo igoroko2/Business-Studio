@@ -296,6 +296,8 @@ describe("layout rendered from Blueprint", () => {
         series_field: "status",
         value_field: "amount",
         aggregate: "sum",
+        sort_by: "value",
+        sort_direction: "desc",
       },
       children: [],
     };
@@ -320,6 +322,12 @@ describe("layout rendered from Blueprint", () => {
     expect(html).toContain('<th scope="row" class="bs-report-group" title="Serwis">Serwis</th><td class="bs-report-group" title="W toku">W toku</td>');
     expect(html).toContain("120");
     expect(html).toContain("35");
+    expect(html.indexOf('title="Serwis">Serwis</th><td class="bs-report-group" title="Nowe">Nowe')).toBeLessThan(
+      html.indexOf('title="Sprzedaż">Sprzedaż</th><td class="bs-report-group" title="Nowe">Nowe'),
+    );
+    expect(html.indexOf('title="Sprzedaż">Sprzedaż</th><td class="bs-report-group" title="Nowe">Nowe')).toBeLessThan(
+      html.indexOf('title="Serwis">Serwis</th><td class="bs-report-group" title="W toku">W toku'),
+    );
   });
 
   it("renders line charts as an SVG plot with axes, points, and category labels", () => {

@@ -420,6 +420,8 @@ def create_runtime_router(
         value_field: str | None = Query(default=None, max_length=63),
         group_by: str | None = Query(default=None, max_length=63),
         series_field: str | None = Query(default=None, max_length=63),
+        sort_by: Literal["group", "value"] = Query(default="group"),
+        sort_direction: Literal["asc", "desc"] = Query(default="asc"),
         limit: int = Query(default=50, ge=1, le=MAX_ANALYTICS_GROUPS),
         filter_values: Annotated[list[str] | None, Query(alias="filter")] = None,
     ) -> dict[str, Any]:
@@ -435,6 +437,8 @@ def create_runtime_router(
                 value_field=value_field,
                 group_by=group_by,
                 series_field=series_field,
+                sort_by=sort_by,
+                sort_direction=sort_direction,
                 limit=limit,
                 filters=filters,
             )
@@ -445,6 +449,8 @@ def create_runtime_router(
                 "value_field": value_field,
                 "group_by": group_by,
                 "series_field": series_field,
+                "sort_by": sort_by,
+                "sort_direction": sort_direction,
                 "filter_count": len(filters),
                 **result,
             }
@@ -463,6 +469,8 @@ def create_runtime_router(
         value_field: str | None = Query(default=None, max_length=63),
         group_by: str = Query(min_length=1, max_length=63),
         series_field: str | None = Query(default=None, max_length=63),
+        sort_by: Literal["group", "value"] = Query(default="group"),
+        sort_direction: Literal["asc", "desc"] = Query(default="asc"),
         limit: int = Query(default=MAX_ANALYTICS_GROUPS, ge=1, le=MAX_ANALYTICS_GROUPS),
         filter_values: Annotated[list[str] | None, Query(alias="filter")] = None,
     ) -> StreamingResponse:
@@ -478,6 +486,8 @@ def create_runtime_router(
                 value_field=value_field,
                 group_by=group_by,
                 series_field=series_field,
+                sort_by=sort_by,
+                sort_direction=sort_direction,
                 limit=limit,
                 filters=filters,
             )

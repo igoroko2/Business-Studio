@@ -29,6 +29,8 @@ function aggregateParameters(query: AggregateQuery): URLSearchParams {
   if (query.valueField) parameters.set("value_field", query.valueField);
   if (query.groupBy) parameters.set("group_by", query.groupBy);
   if (query.seriesField) parameters.set("series_field", query.seriesField);
+  if (query.sortBy) parameters.set("sort_by", query.sortBy);
+  if (query.sortDirection) parameters.set("sort_direction", query.sortDirection);
   if (query.limit !== undefined) parameters.set("limit", String(query.limit));
   for (const filter of query.filters ?? []) parameters.append("filter", JSON.stringify(filter));
   return parameters;

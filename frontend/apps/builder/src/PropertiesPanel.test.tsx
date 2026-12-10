@@ -85,6 +85,10 @@ describe("PropertiesPanel field picker", () => {
     expect(seriesOptions).toContain('<option value="nazwa" selected="">Nazwa · nazwa · Tekst</option>');
     expect(seriesOptions).not.toContain('value="status"');
     expect(markup).toContain('id="prop-aggregate"');
+    expect(markup).toContain('id="prop-sort_by"');
+    expect(markup).toContain('<option value="value">Wartość agregatu</option>');
+    expect(markup).toContain('id="prop-sort_direction"');
+    expect(markup).toContain('<option value="desc">Malejąco</option>');
     expect(markup).toContain('<option value="sum" selected="">Suma</option>');
     expect(markup).toContain('id="prop-value_field-search"');
     expect(markup).toContain('id="prop-global_filter_id"');

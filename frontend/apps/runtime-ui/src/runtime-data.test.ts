@@ -145,6 +145,8 @@ describe("RuntimeDataSource.queryAggregate", () => {
       valueField: "amount",
       groupBy: "status",
       seriesField: "channel",
+      sortBy: "value",
+      sortDirection: "desc",
       limit: 50,
       filters: [
         { field: "status", operator: "equals", value: "open" },
@@ -162,6 +164,8 @@ describe("RuntimeDataSource.queryAggregate", () => {
     expect(url.searchParams.get("value_field")).toBe("amount");
     expect(url.searchParams.get("group_by")).toBe("status");
     expect(url.searchParams.get("series_field")).toBe("channel");
+    expect(url.searchParams.get("sort_by")).toBe("value");
+    expect(url.searchParams.get("sort_direction")).toBe("desc");
     expect(url.searchParams.get("limit")).toBe("50");
     expect(url.searchParams.getAll("filter")).toEqual([
       JSON.stringify({ field: "status", operator: "equals", value: "open" }),
@@ -203,6 +207,8 @@ describe("RuntimeDataSource.queryAggregate", () => {
       valueField: "amount",
       groupBy: "status",
       seriesField: "department",
+      sortBy: "value" as const,
+      sortDirection: "asc" as const,
       limit: 100,
       filters: [
         { field: "status", operator: "equals" as const, value: "open" },
@@ -219,6 +225,8 @@ describe("RuntimeDataSource.queryAggregate", () => {
     expect(url.searchParams.get("value_field")).toBe("amount");
     expect(url.searchParams.get("group_by")).toBe("status");
     expect(url.searchParams.get("series_field")).toBe("department");
+    expect(url.searchParams.get("sort_by")).toBe("value");
+    expect(url.searchParams.get("sort_direction")).toBe("asc");
     expect(url.searchParams.get("limit")).toBe("100");
     expect(url.searchParams.getAll("filter")).toEqual([
       JSON.stringify({ field: "status", operator: "equals", value: "open" }),
