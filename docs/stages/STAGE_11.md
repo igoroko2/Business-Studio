@@ -281,3 +281,13 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Lokalna weryfikacja: `backend/tests/test_runtime.py` **85 passed**, pełny Vitest **336 passed** (43 pliki), TypeScript wszystkich czterech projektów, produkcyjne buildy Buildera i Runtime UI, Ruff całego backendu oraz `git diff --check` zaliczone. Lokalny Vite/Vitest (`5.4.11`/`2.1.8`) różnią się od lockfile (`8.4.2`/`5.1.2`). GitHub Actions wraz z PostgreSQL integration przeszły **5/5** na commicie `528ae6e`. Testy obejmują `own`, brak dostępu do cudzego harmonogramu, brak bieżących danych po migawce, dokładną wartość dziesiętną, ochronę tekstu formułopodobnego i błędne migawki.
 - Nie wykonano ręcznego odbioru UI w przeglądarce ani testu na fizycznym Raspberry Pi. Nie dodano wysyłki e-mail ani eksportu PDF.
 - PR #105 bazuje na PR #104; użytkownik scala stos ręcznie po kolei. Etap 11 pozostaje w toku.
+
+## 11.6i — drukowanie zapisanej migawki raportu
+
+- Historia harmonogramu udostępnia „Drukuj / Zapisz jako PDF” dla ukończonej, poprawnej migawki. Widok powstaje z tego samego zatwierdzonego snapshotu co tabela/CSV; nie odpytuje ponownie danych ani endpointu raportu.
+- Wydruk zawiera tytuł, czas wygenerowania, etykiety, zapisane grupy i opcjonalne „Ogółem”. Nie zmienia danych i nie wysyła ich do zewnętrznej usługi; drukowanie lub zapis PDF wykonuje lokalny dialog przeglądarki.
+- Wartości i etykiety nadal przechodzą walidację snapshotu i escaping HTML istniejącego generatora widoku wydruku. Nieprawidłowa lub zbyt duża migawka nie udostępnia akcji wydruku.
+- Eksport XLSX pozostaje osobnym endpointem, który ponownie sprawdza aktualny dostęp READ/`own`; ta zmiana nie omija istniejących kontroli API, a przycisk wydruku używa tylko danych już pokazanych w historii przez Runtime.
+- Weryfikacja lokalna: pełny Vitest **337 passed** w 43 plikach; testy ukierunkowane snapshotu/wydruku **54 passed**; TypeScript wszystkich czterech projektów; produkcyjny build Runtime UI i `git diff --check` zaliczone. Backend nie zmienił się, więc jego testów nie uruchamiano. Lokalny Vite/Vitest (`5.4.11`/`2.1.8`) różni się od lockfile (`8.4.2`/`5.1.2`); CI na lockfile jest wymagane.
+- Nie wykonano ręcznego odbioru przeglądarkowego ani testu na fizycznym Raspberry Pi.
+- PR #106 bazuje na PR #105; zmiany należy scalać w kolejności stosu. Pełny Vitest **337/337**, TypeScript czterech projektów, build Runtime UI i `git diff --check` są zielone lokalnie. GitHub CI: **5/5** dla commita `7a6c793` (backend, PostgreSQL, frontend, runtime-image, security-scan). PR pozostaje osobną zmianą Etapu 11. Etap 11 nadal jest w toku.

@@ -4,7 +4,7 @@
 
 - **Stan na:** 2026-12-10.
 - **Etap:** 11 — Business Intelligence & Reporting (w toku; bez deklarowania ukończenia Etapu 10).
-- **Podetap:** 11.6h — eksport XLSX zapisanej migawki. PR #104 przeszedł GitHub CI **5/5** i jest gotowy do przeglądu, nadal oczekuje na scalanie przed kolejnymi elementami stosu. W PR #105 Runtime pobiera wyłącznie ukończoną migawkę po sprawdzeniu uprawnień użytkownika; plik zachowuje etykiety, dokładne wartości dziesiętne i tekst jako komórki niebędące formułami. Panel Runtime udostępnia XLSX obok CSV. Lokalna weryfikacja: backend `test_runtime.py` **85 passed**, pełny Vitest **336 passed** (43 pliki), TypeScript wszystkich 4 projektów, produkcyjne buildy Buildera i Runtime UI, Ruff i `git diff --check` zaliczone. Buildy korzystały z lokalnego Vite/Vitest `5.4.11`/`2.1.8`, innych niż wersje lockfile `8.4.2`/`5.1.2`. GitHub Actions i PostgreSQL integration przeszły **5/5** dla commita `528ae6e`. PR #105 jest ułożony na PR #104; Etap 11 pozostaje w toku.
+- **Podetap:** 11.6i — drukowanie/zapis jako PDF zapisanej migawki. PR #104 i #105 mają zielone CI **5/5**; oczekują na ręczne scalanie w kolejności. PR #106 dodaje druk ukończonego, zwalidowanego snapshotu przez istniejący bezpieczny widok przeglądarki. Zachowuje czas wygenerowania, nie odpytuje ponownie danych i nie tworzy zewnętrznego PDF. Lokalnie: Vitest **337/337**, TypeScript czterech projektów, build Runtime UI i `git diff --check` zaliczone. GitHub CI PR #106 przeszło **5/5** na commicie `7a6c793`; Etap 11 pozostaje w toku.
 - **`origin/main`:** `2009745` po scaleniu PR #98; kolejne PR-y Etapu 11 są układane jako mały stos zmian.
 - **PR #75–#78:** scalone kolejno do gałęzi bazowych stosu; później promowane do `main` przez PR #79–#82.
 - **PR #79–#82:** scalone kolejno do `main` (REST Connector, REST Runtime, Webhooks, Email), każdy z GitHub Actions **5/5**.
@@ -224,7 +224,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Poczekać na ponowne CI dla PR #104 po izolacji pollera w teście. Jeśli wszystkie pięć kontroli przejdzie, oznaczyć PR jako gotowy do przeglądu i kontynuować Etap 11 od pozostałych wymagań raportów, bez deklarowania ukończenia harmonogramów, dostarczania e-mail/PDF/XLSX ani odbioru pełnego Business Studio. Etapy 8–10, SEC-02, test na fizycznym Raspberry Pi oraz wdrożenie pilota nadal wymagają formalnego odbioru.
+Oznaczyć PR #106 jako gotowy do przeglądu po zielonym CI na końcowym branchu (bez merge). Następnie kontynuować Etap 11 od alertów raportowych, wydajności i bezpiecznego dostarczania. Nie deklarować ukończenia harmonogramów ani całego Etapu 11 bez kryteriów odbioru. Etapy 8–10, SEC-02, test na fizycznym Raspberry Pi oraz wdrożenie pilota nadal wymagają formalnego odbioru.
 
 ## Postęp 9.1 — deklaratywny Module Registry (2026-12-09)
 

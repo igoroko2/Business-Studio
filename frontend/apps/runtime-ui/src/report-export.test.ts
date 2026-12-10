@@ -115,4 +115,24 @@ describe("grouped report CSV export", () => {
     );
     expect(buildGroupedReportCsv(snapshot!)).toContain('"Ogółem","12345678901234567890.1234"');
   });
+
+  it("prints the validated historical snapshot and its generation time without executing a new query", () => {
+    const snapshot = normalizeReportScheduleSnapshot({
+      title: "Historia <sprzedaży>",
+      generated_at: "2026-12-10T11:00:00+00:00",
+      group_label: "Klient",
+      aggregate_label: "Suma",
+      groups: [{ key: "<Klient>", value: "12345678901234567890.1234" }],
+      total: "12345678901234567890.1234",
+    });
+
+    expect(snapshot).not.toBeNull();
+    const html = buildGroupedReportPrintHtml(snapshot!);
+    expect(html).toContain("Historia &lt;sprzedaży&gt;");
+    expect(html).toContain("Wygenerowano: 2026-12-10T11:00:00+00:00");
+    expect(html).toContain("&lt;Klient&gt;");
+    expect(html).toContain("12345678901234567890.1234");
+    expect(html).toContain("Ogółem");
+    expect(html).toContain("Drukuj / Zapisz jako PDF");
+  });
 });
