@@ -407,6 +407,13 @@ Wymaga ręcznego odbioru (nie wykonano): przejście całego App Shell klawiatur�
 - Do decyzji (poza zakresem): we wdrożonej aplikacji `previewRole` przyjmuje pierwszą rolę Blueprintu także bez tokenu Preview, więc istniejący przycisk „Import / eksport” zależy od tej roli, a nie od roli użytkownika. Rozwiązanie wiąże się z SEC-02 (Codex).
 - Ręczny odbiór: wygląd komunikatu i zablokowanego formularza w Preview.
 
+### 8.7 — walidacja Blueprintu przed publikacją (kryterium 7)
+
+- Nowy test `e2e/prepublish-validation.spec.ts` przechodzi wyłącznie przez UI Buildera i prawdziwy walidator Studio (`POST /api/blueprint/validate`, bez mocków; test czeka na faktyczną odpowiedź API). Przepływ: encja Klient → „Sprawdź Blueprint” pokazuje ostrzeżenie o braku pola nazwy rekordu („Można publikować (są ostrzeżenia)”) → ustawienie „Pole nazwy rekordu” w modelu danych → ponowne sprawdzenie: „gotowy do publikacji” → formularz bez encji → sprawdzenie zgłasza błąd blokujący `form_1` „wymaga wskazania encji” → wskazanie encji w Inspectorze → ponowne sprawdzenie: „gotowy do publikacji” → w „Wydaniach” bez klucza Deployment Managera przycisk „Połącz” jest wyłączony, a tworzenie i publikacja wydania są niedostępne.
+- Znaleziony i naprawiony błąd: wynik „Blueprint jest poprawny i gotowy do publikacji” zostawał na ekranie po kolejnych zmianach projektu (np. po dodaniu formularza bez encji), a stare błędy po ich poprawieniu. Builder zapamiętuje teraz, którego Blueprintu dotyczy wynik; po każdej zmianie zamiast werdyktu pokazuje „Projekt zmienił się od ostatniego sprawdzenia. Uruchom „Sprawdź Blueprint” ponownie przed publikacją.”. Raport ma `role="status"`, więc czytnik ekranu ogłasza wynik.
+- Kontrola mutacyjna (lokalnie, nieskomitowana): bez porównania wersji Blueprintu E2E nie przechodzi na kroku poprawy ostrzeżenia (brak komunikatu o nieaktualnym wyniku).
+- Ograniczenie: walidacja w Builderze jest pomocą dla integratora; publikację i wdrożenie nadal sprawdza backend. Kryterium 8 (niezmienne wydanie, testowe wdrożenie, health check, rollback) pozostaje poza tym testem.
+
 ### Builder — ekran startowy przy błędzie wczytania projektów
 
 - Wcześniej, gdy odczyt listy projektów ze Studio API się nie udał, ekran startowy pokazywał sam komunikat błędu, pustą listę i aktywne „Pusty projekt” / „Utwórz z szablonu”. Nie było ponowienia, a przestrzeń robocza wyglądała na pustą, co zachęcało do utworzenia duplikatu istniejącego projektu.

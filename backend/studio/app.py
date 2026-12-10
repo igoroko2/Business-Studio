@@ -29,6 +29,7 @@ from runtime.licensing import LicenseManager, load_trust_store_from_env
 from runtime.report_schedules import ReportScheduleManager, blueprint_has_reports
 from runtime.rest_integrations import RestOriginAllowlist
 from runtime.workflows import WorkflowExecutor
+from studio.body_limit import RequestBodyLimitMiddleware
 from studio.connections import ConnectionManager, create_connections_router
 from studio.deployments import DeploymentError, DeploymentManager, create_deployment_router
 from studio.integrations import create_integrations_router
@@ -174,6 +175,8 @@ def create_app(
         {} if include_builder_api else {"docs_url": None, "redoc_url": None, "openapi_url": None}
     )
     app = FastAPI(title="Business Studio", version=VERSION, lifespan=lifespan, **docs_routes)
+    # Innermost of the app's middleware: auth and license gates still answer first.
+    app.add_middleware(RequestBodyLimitMiddleware)
     if include_builder_api:
         module_registry = module_registry or ModuleRegistry(
             root=Path(__file__).resolve().parent / "module_manifests",
