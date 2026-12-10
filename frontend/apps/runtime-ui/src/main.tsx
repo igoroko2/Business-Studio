@@ -401,6 +401,9 @@ function RuntimeApp() {
                 onPrintGroupedReport: (report) => openGroupedReportPrintView(report, () => {
                   setNotice("Przeglądarka zablokowała wyskakujące okno. Zezwól na nie, aby otworzyć widok do druku.");
                 }),
+                onPrintReportScheduleRun: (report) => openGroupedReportPrintView(report, () => {
+                  setNotice("Przeglądarka zablokowała wyskakujące okno. Zezwól na nie, aby otworzyć widok do druku.");
+                }),
               }}
             />
           ) : (

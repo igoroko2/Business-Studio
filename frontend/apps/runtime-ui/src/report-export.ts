@@ -65,6 +65,9 @@ export function buildGroupedReportPrintHtml(report: GroupedReportCsv): string {
     : `<tr class="report-total"><th scope="row">Ogółem</th>${report.seriesLabel ? "<td></td>" : ""}<td>${htmlText(report.total ?? "—")}</td></tr>`;
   const seriesSummary = report.seriesLabel ? ` · ${htmlText(report.seriesLabel)}` : "";
   const seriesHeader = report.seriesLabel ? `<th scope="col">${htmlText(report.seriesLabel)}</th>` : "";
+  const generatedAt = report.generatedAt
+    ? `<p>Wygenerowano: ${htmlText(report.generatedAt)}</p>`
+    : "";
   return `<!doctype html>
 <html lang="pl">
 <head>
@@ -90,6 +93,7 @@ export function buildGroupedReportPrintHtml(report: GroupedReportCsv): string {
 <body>
   <main>
     <h1>${htmlText(report.title)}</h1>
+    ${generatedAt}
     <p>${htmlText(report.groupLabel)}${seriesSummary} · ${htmlText(report.aggregateLabel)}</p>
     <button id="print-action" type="button">Drukuj / Zapisz jako PDF</button>
     <table>

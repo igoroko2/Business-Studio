@@ -63,6 +63,7 @@ export interface RenderContext {
   onListReportScheduleRuns?: (scheduleId: string) => Promise<ReportScheduleRun[]>;
   onDisableReportSchedule?: (scheduleId: string) => Promise<void>;
   onExportReportScheduleRun?: (report: GroupedReportOutputData) => void;
+  onPrintReportScheduleRun?: (report: GroupedReportOutputData) => void;
   onExportReportScheduleRunXlsx?: (scheduleId: string, runId: number) => Promise<void>;
 }
 
@@ -73,6 +74,7 @@ export interface GroupedReportOutputData {
   aggregateLabel: string;
   groups: AggregateResult["groups"];
   total?: number | string | null;
+  generatedAt?: string;
 }
 
 export interface GroupedReportActionData extends GroupedReportOutputData {
@@ -2179,6 +2181,7 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
             onListRuns={ctx.onListReportScheduleRuns}
             onDisable={ctx.onDisableReportSchedule}
             onExportRun={ctx.onExportReportScheduleRun}
+            onPrintRun={ctx.onPrintReportScheduleRun}
             onExportRunXlsx={ctx.onExportReportScheduleRunXlsx}
           />
         )}
@@ -2288,6 +2291,7 @@ function ReportSchedulePanel({
   onListRuns,
   onDisable,
   onExportRun,
+  onPrintRun,
   onExportRunXlsx,
 }: {
   pageId: string;
@@ -2298,6 +2302,7 @@ function ReportSchedulePanel({
   onListRuns: (scheduleId: string) => Promise<ReportScheduleRun[]>;
   onDisable: (scheduleId: string) => Promise<void>;
   onExportRun?: (report: GroupedReportOutputData) => void;
+  onPrintRun?: (report: GroupedReportOutputData) => void;
   onExportRunXlsx?: (scheduleId: string, runId: number) => Promise<void>;
 }): ReactNode {
   const [open, setOpen] = useState(false);
@@ -2490,9 +2495,18 @@ function ReportSchedulePanel({
                                       </table>
                                     </div>
                                     {truncated && <small role="status">Migawka zawiera pierwsze 100 grup.</small>}
-                                    {(onExportRun || onExportRunXlsx) && (
+                                    {(onExportRun || onPrintRun || onExportRunXlsx) && (
                                       <div className="bs-report-actions">
                                         {onExportRun && <button type="button" onClick={() => onExportRun(snapshot)}>Pobierz migawkę CSV</button>}
+                                        {onPrintRun && (
+                                          <button
+                                            type="button"
+                                            aria-label={`Drukuj migawkę ${snapshot.title} lub zapisz ją jako PDF`}
+                                            onClick={() => onPrintRun(snapshot)}
+                                          >
+                                            Drukuj / Zapisz jako PDF
+                                          </button>
+                                        )}
                                         {onExportRunXlsx && (
                                           <button
                                             type="button"
@@ -2507,7 +2521,7 @@ function ReportSchedulePanel({
                                   </>
                                 )}
                                 {run.result && !snapshot && run.status === "completed" && (
-                                  <small className="bs-error">Zapisana migawka ma nieprawidłowy format i nie może zostać wyświetlona ani wyeksportowana.</small>
+                                  <small className="bs-error">Zapisana migawka ma nieprawidłowy format i nie może zostać wyświetlona, wyeksportowana ani wydrukowana.</small>
                                 )}
                                 {run.last_error && <small className="bs-error">{run.last_error}</small>}
                               </li>

@@ -7,6 +7,7 @@ export interface ReportScheduleSnapshotOutput {
   aggregateLabel: string;
   groups: AggregateGroup[];
   total?: number | string | null;
+  generatedAt?: string;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -54,5 +55,8 @@ export function normalizeReportScheduleSnapshot(value: unknown): ReportScheduleS
     aggregateLabel,
     groups,
     ...(total !== undefined ? { total } : {}),
+    ...(typeof value.generated_at === "string" && value.generated_at.length <= 64 && Number.isFinite(Date.parse(value.generated_at))
+      ? { generatedAt: value.generated_at }
+      : {}),
   };
 }
