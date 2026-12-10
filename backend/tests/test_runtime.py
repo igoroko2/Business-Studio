@@ -3285,6 +3285,123 @@ def test_daily_report_schedule_stores_permission_scoped_snapshot(blueprint, engi
         ).status_code == 409
 
 
+def test_daily_report_schedule_pins_global_enum_filter(blueprint, engine, monkeypatch):
+    from datetime import datetime, timedelta
+
+    async def idle_scheduler(*_args, **_kwargs):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr("studio.app._workflow_scheduler_loop", idle_scheduler)
+
+    scheduled_blueprint = blueprint.model_copy(deep=True)
+    customer_entity = scheduled_blueprint.entity("customer")
+    assert customer_entity is not None
+    customer_entity.fields.append(
+        EntityField(
+            name="status",
+            label="Status",
+            type=FieldType.ENUM,
+            options=["active", "inactive"],
+        )
+    )
+    owner_role = next(role for role in scheduled_blueprint.roles if role.name == "owner")
+    owner_role.pages = ["dashboard"]
+    owner_role.permissions.append(
+        Permission(
+            entity="customer",
+            actions=[Action.READ, Action.CREATE],
+            scope=Scope.OWN,
+        )
+    )
+    scheduled_blueprint.pages = [
+        Page(
+            id="dashboard",
+            title="Raporty",
+            path="/",
+            root=ViewNode(
+                id="root",
+                type="container",
+                children=[
+                    ViewNode(
+                        id="customer-report",
+                        type="report",
+                        props={
+                            "title": "Klienci według statusu",
+                            "entity": "customer",
+                            "group_by": "status",
+                            "aggregate": "count",
+                            "show_total": True,
+                            "global_filter_id": "customer-status-filter",
+                        },
+                        children=[],
+                    ),
+                    ViewNode(
+                        id="customer-status-filter",
+                        type="global_select_filter",
+                        props={"entity": "customer", "field": "status", "label": "Status"},
+                        children=[],
+                    ),
+                ],
+            ),
+        )
+    ]
+    apply_schema(engine, scheduled_blueprint)
+    store = RecordStore(scheduled_blueprint, engine)
+    owner = RuntimePrincipal(role="owner", user_id="u-1")
+    another_owner = RuntimePrincipal(role="owner", user_id="u-2")
+    store.create("customer", {"name": "Aktywny", "status": "active"}, owner)
+    store.create("customer", {"name": "Nieaktywny", "status": "inactive"}, owner)
+    store.create("customer", {"name": "Cudzy aktywny", "status": "active"}, another_owner)
+    config = RuntimeConfig(
+        blueprint=scheduled_blueprint,
+        engine=engine,
+        principal_dependency=lambda: owner,
+        migrate_on_startup=False,
+    )
+    schedule_payload = {
+        "report_id": "customer-report",
+        "page_id": "dashboard",
+        "daily_time": "09:00",
+        "timezone": "Europe/Warsaw",
+    }
+
+    with TestClient(create_app(config, serve_builder_ui=False)) as client:
+        invalid = client.post(
+            "/api/runtime/reports/schedules",
+            json={**schedule_payload, "global_select_value": "unknown"},
+        )
+        assert invalid.status_code == 422
+        created = client.post(
+            "/api/runtime/reports/schedules",
+            json={**schedule_payload, "global_select_value": "active"},
+        )
+        assert created.status_code == 201
+        schedule = created.json()
+        assert schedule["global_select_filter_value"] == "active"
+        assert client.get("/api/runtime/reports/schedules").json()[0][
+            "global_select_filter_value"
+        ] == "active"
+
+    manager = ReportScheduleManager(scheduled_blueprint, engine)
+    pinned_config = json.loads(manager.get(schedule["id"])["report_config"])
+    assert pinned_config["global_select_filter"] == {
+        "id": "customer-status-filter",
+        "entity": "customer",
+        "field": "status",
+        "options": ["active", "inactive"],
+    }
+    due = datetime.fromisoformat(schedule["next_run_at"]) + timedelta(seconds=1)
+    enqueued = manager.enqueue_due(now=due)
+    assert len(enqueued) == 1
+    assert manager.run_next(now=due + timedelta(seconds=1)) == {
+        "run_id": enqueued[0],
+        "status": "completed",
+    }
+    result = manager.history(schedule["id"])[0]["result"]
+    assert result["groups"] == [{"key": "active", "value": 1}]
+    assert result["total"] == 1
+
+
 def test_daily_report_schedule_requires_read_access_and_stable_owner_identity(
     blueprint, engine
 ):

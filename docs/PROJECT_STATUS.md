@@ -4,7 +4,7 @@
 
 - **Stan na:** 2026-12-10.
 - **Etap:** 11 — Business Intelligence & Reporting (w toku; bez deklarowania ukończenia Etapu 10).
-- **Podetap:** promocja stosu raportowego do `main`. PR #99–#106 zostały scalone kolejno do swoich gałęzi nadrzędnych, lecz te scalenia nie zaktualizowały `main`; obecny `main` kończy się na PR #98. PR #107 promuje skumulowane zmiany raportów do `main`; GitHub Actions przeszło **5/5** dla zmian kodu, PR jest gotowy do przeglądu i czeka na ręczne scalenie. Etap 11 pozostaje w toku.
+- **Podetap:** 11.6j — filtry globalne w harmonogramie raportu (PR #108, zależny od promocji #107; scalać w tej kolejności). PR #107 promuje stos #99–#106 do `main`, bo ich wcześniejsze merge commity pozostały na gałęziach nadrzędnych; jego kontrola CI przeszła **5/5** przed aktualizacją dokumentacji. Nowy zakres przypina wartość i definicję filtra enum, ponownie sprawdza je przy wykonaniu i zachowuje READ/`own`; globalny zakres dat nadal wymaga obsługi względnego okresu. Lokalnie: backend **477 passed, 6 skipped**, Vitest **337 passed**, TypeScript czterech projektów, build Runtime UI, Ruff i `git diff --check` zaliczone. Sześć pominiętych testów wymaga PostgreSQL; GitHub Actions dla aktualnej wersji PR #107 i PR #108 musi być zielone przed scaleniem. Etap 11 pozostaje w toku.
 - **`origin/main`:** `2009745` po scaleniu PR #98; kolejne PR-y Etapu 11 są układane jako mały stos zmian.
 - **PR #75–#78:** scalone kolejno do gałęzi bazowych stosu; później promowane do `main` przez PR #79–#82.
 - **PR #79–#82:** scalone kolejno do `main` (REST Connector, REST Runtime, Webhooks, Email), każdy z GitHub Actions **5/5**.

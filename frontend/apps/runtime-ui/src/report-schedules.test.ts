@@ -33,7 +33,7 @@ describe("Runtime report schedule API", () => {
     });
   });
 
-  it("creates a daily schedule with the page, report, local time, and IANA zone", async () => {
+  it("creates a daily schedule with the page, report, local time, zone, and selected enum filter", async () => {
     const fetcher = vi.fn(async () => jsonResponse(schedule, 201));
     const api = createReportScheduleApi(fetcher, () => ({ Authorization: "Bearer test" }));
 
@@ -42,6 +42,7 @@ describe("Runtime report schedule API", () => {
       report_id: "report_1",
       daily_time: "09:30",
       timezone: "Europe/Warsaw",
+      global_select_value: "Aktywny",
     })).resolves.toEqual(schedule);
     expect(fetcher).toHaveBeenCalledWith("/api/runtime/reports/schedules", {
       method: "POST",
@@ -52,6 +53,7 @@ describe("Runtime report schedule API", () => {
         report_id: "report_1",
         daily_time: "09:30",
         timezone: "Europe/Warsaw",
+        global_select_value: "Aktywny",
       }),
     });
   });

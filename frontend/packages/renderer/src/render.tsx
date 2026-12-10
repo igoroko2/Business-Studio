@@ -91,6 +91,7 @@ export interface ReportSchedule {
   next_run_at: string;
   enabled: boolean;
   created_at: string;
+  global_select_filter_value?: string | null;
 }
 
 export interface ReportScheduleRun {
@@ -111,6 +112,7 @@ export interface CreateReportScheduleInput {
   report_id: string;
   daily_time: string;
   timezone: string;
+  global_select_value?: string | null;
 }
 
 function prop<T>(node: ViewNode, name: string, fallback: T): T {
@@ -2175,7 +2177,9 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
           <ReportSchedulePanel
             pageId={ctx.reportSchedulePageId}
             reportId={node.id}
-            unsupportedFilters={Boolean(globalDateField || globalFilterId)}
+            unsupportedFilters={Boolean(globalDateField || (globalFilterId && !globalSelectDefinition))}
+            globalSelectFilterLabel={globalSelectDefinition ? fieldLabel(ctx, entity, globalSelectDefinition.field) : undefined}
+            selectedGlobalFilterValue={globalSelectDefinition ? globalSelectValue : undefined}
             onList={ctx.onListReportSchedules}
             onCreate={ctx.onCreateReportSchedule}
             onListRuns={ctx.onListReportScheduleRuns}
@@ -2286,6 +2290,8 @@ function ReportSchedulePanel({
   pageId,
   reportId,
   unsupportedFilters,
+  globalSelectFilterLabel,
+  selectedGlobalFilterValue,
   onList,
   onCreate,
   onListRuns,
@@ -2297,6 +2303,8 @@ function ReportSchedulePanel({
   pageId: string;
   reportId: string;
   unsupportedFilters: boolean;
+  globalSelectFilterLabel?: string;
+  selectedGlobalFilterValue?: string;
   onList: () => Promise<ReportSchedule[]>;
   onCreate: (input: CreateReportScheduleInput) => Promise<ReportSchedule>;
   onListRuns: (scheduleId: string) => Promise<ReportScheduleRun[]>;
@@ -2358,7 +2366,13 @@ function ReportSchedulePanel({
     setError(null);
     setMessage(null);
     try {
-      await onCreate({ page_id: pageId, report_id: reportId, daily_time: dailyTime, timezone: timezone.trim() });
+      await onCreate({
+        page_id: pageId,
+        report_id: reportId,
+        daily_time: dailyTime,
+        timezone: timezone.trim(),
+        global_select_value: globalSelectFilterLabel ? selectedGlobalFilterValue ?? null : null,
+      });
       setMessage("Harmonogram został dodany.");
       await refresh();
     } catch (reason) {
@@ -2408,19 +2422,26 @@ function ReportSchedulePanel({
         <div id={panelId} className="bs-report-schedule-content">
           <h4>Harmonogram raportu</h4>
           {unsupportedFilters ? (
-            <p className="bs-report-schedule-note" role="status">Raport korzysta z filtra strony. Usuń powiązanie z filtrem globalnym, aby zaplanować jego wykonanie.</p>
+            <p className="bs-report-schedule-note" role="status">Raport korzysta z globalnego zakresu dat. Wybierz raport bez tego filtra, aby zaplanować wykonanie.</p>
           ) : (
-            <form className="bs-report-schedule-form" onSubmit={(event) => void create(event)}>
-              <label>
-                <span>Codziennie o</span>
-                <input type="time" required value={dailyTime} onChange={(event) => setDailyTime(event.target.value)} />
-              </label>
-              <label>
-                <span>Strefa czasowa (IANA)</span>
-                <input type="text" required maxLength={64} value={timezone} onChange={(event) => setTimezone(event.target.value)} placeholder="Europe/Warsaw" />
-              </label>
-              <button type="submit" disabled={busy || !dailyTime || !timezone.trim()}>Dodaj harmonogram</button>
-            </form>
+            <>
+              {globalSelectFilterLabel && (
+                <p className="bs-report-schedule-note" role="status">
+                  Zapiszemy bieżący filtr „{globalSelectFilterLabel}”: {selectedGlobalFilterValue ?? "Wszystkie"}.
+                </p>
+              )}
+              <form className="bs-report-schedule-form" onSubmit={(event) => void create(event)}>
+                <label>
+                  <span>Codziennie o</span>
+                  <input type="time" required value={dailyTime} onChange={(event) => setDailyTime(event.target.value)} />
+                </label>
+                <label>
+                  <span>Strefa czasowa (IANA)</span>
+                  <input type="text" required maxLength={64} value={timezone} onChange={(event) => setTimezone(event.target.value)} placeholder="Europe/Warsaw" />
+                </label>
+                <button type="submit" disabled={busy || !dailyTime || !timezone.trim()}>Dodaj harmonogram</button>
+              </form>
+            </>
           )}
           {message && <p className="bs-report-schedule-note" role="status">{message}</p>}
           {error && <p className="bs-error" role="alert">{error}</p>}
@@ -2434,6 +2455,9 @@ function ReportSchedulePanel({
                     <span>
                       <strong>{schedule.enabled ? "Aktywny" : "Wyłączony"}</strong>
                       {` · codziennie ${schedule.daily_time} (${schedule.timezone})`}
+                      {schedule.global_select_filter_value !== undefined && (
+                        <small> Filtr: {schedule.global_select_filter_value ?? "Wszystkie"}</small>
+                      )}
                       {schedule.enabled && <small> Następne wykonanie: {formatScheduleDate(schedule.next_run_at, schedule.timezone)}</small>}
                     </span>
                     <div className="bs-report-schedule-actions">
