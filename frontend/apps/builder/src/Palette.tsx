@@ -14,7 +14,7 @@ const componentInfo: Record<string, { category: string; icon: string; descriptio
   container: { category: "Układ", icon: "▱", description: "Grupuje elementy w pionie lub poziomie." },
   card: { category: "Treść", icon: "▣", description: "Karta z nagłówkiem i zagnieżdżoną zawartością." },
   text: { category: "Treść", icon: "T", description: "Tekst nagłówka, treści lub podpisu." },
-  button: { category: "Akcje", icon: "↗", description: "Przycisk wizualny; uruchamianie akcji pojawi się w następnym podetapie." },
+  button: { category: "Akcje", icon: "↗", description: "Uruchamia aktywny workflow ręczny przypisany w Inspectorze." },
   table: { category: "Dane", icon: "▦", description: "Tabela rekordów wybranej encji." },
   form: { category: "Dane", icon: "☷", description: "Formularz pól wybranej encji." },
   chart: { category: "Dane", icon: "▥", description: "Wykres danych z wybranej encji." },

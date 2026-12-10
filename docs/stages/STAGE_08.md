@@ -1,6 +1,6 @@
 # Etap 8 — Professional Builder & UI/UX
 
-**Status po PR #120–#121 (2026-12-10):** PR #120 dodał headless E2E mini-CRM, a #121 poprawił dostępność App Shell/Inspectora; wymagane CI przeszło. Etap 8 pozostaje otwarty: automatyczne E2E nie zastępuje ręcznego odbioru UI przez Igora, testów pełnego cyklu wydania/wdrożenia/rollbacku ani weryfikacji na fizycznym Raspberry Pi. Szczegóły wcześniejszych przyrostów są poniżej.
+**Status po PR #126 (2026-12-10):** headless E2E pokrywa mini-CRM, przełączanie ról w Preview oraz zapis i wykonanie ręcznego workflow z historią. PR #124 rozszerzył test ról, a #126 dodał test wykonania workflow; kontrole CI przeszły. Bieżący przyrost dodaje E2E wiązania przycisku z workflow i obserwuje zapisany rekord w Runtime. Etap 8 pozostaje otwarty: automatyczne E2E nie zastępuje ręcznego odbioru UI, testu pełnego cyklu wydania/wdrożenia/rollbacku ani weryfikacji na fizycznym Raspberry Pi.
 
 ## 1. Cel i granice
 
@@ -388,6 +388,14 @@ Wymaga ręcznego odbioru (nie wykonano): przejście całego App Shell klawiatur�
 - Test sprawdza autozapis i ponowne otwarcie konfiguracji workflow, uruchomienie przez „Uruchom test w Live Preview” w bieżącym izolowanym Preview oraz wpis historii z `success`, zdarzeniem ręcznym i ukończonym krokiem.
 - To wykonanie przez narzędzie testowe workflow Buildera, bez mockowania API. Nie testuje jeszcze wiązania workflow z przyciskiem aplikacji ani błędnego przebiegu; te luki pozostają jawne.
 - Zostają też: motyw i podgląd rozmiarów urządzeń, walidacja przed publikacją, niezmienne wydanie, testowe wdrożenie i rollback, ręczny odbiór UI oraz test na fizycznym Raspberry Pi.
+
+- Nadal poza automatycznym pokryciem: workflow i jego wynik/historia błędu (kryterium 4), motyw i układ urządzeń (5), walidacja przed publikacją (7), wydanie, testowe wdrożenie, health check i rollback (8), ręczny odbiór przez Igora i test na Raspberry Pi.
+
+### Live Preview — „Testuj jako” pokazuje nazwy ról
+
+- Selektor roli w Live Preview pokazywał identyfikatory (`admin`, `rola_2`) zamiast nazw wyświetlanych nadanych w Builderze. Teraz opcje mają nazwę wyświetlaną; identyfikator pozostaje wartością wysyłaną w `X-Preview-Role` i jest dopisywany w nawiasie tylko przy pustej albo powtórzonej nazwie (`frontend/apps/runtime-ui/src/preview-roles.ts`).
+- Testy: `preview-roles.test.ts` (2 testy jednostkowe); E2E `preview-roles.spec.ts` sprawdza listę „Administrator”, „Przeglądający” i wybiera rolę po nazwie.
+- Weryfikacja lokalna: `npm run test:e2e` — **2 passed**; `npm run typecheck` (pięć projektów), `npm test` — **359 passed** w 46 plikach, `npm run build`, `git diff --check` — zaliczone. Backend bez zmian. Wygląd selektora wymaga ręcznego odbioru.
 
 ### 8.7 — niezmienne wydanie z Buildera (część kryterium 8)
 
