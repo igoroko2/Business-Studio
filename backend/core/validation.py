@@ -1170,7 +1170,8 @@ class Validator:
                 if node.props.get("data_source") == "workflow_output":
                     self._error(
                         f"{where}.kind",
-                        "Wykres kombinowany wymaga danych encji; wynik workflow nie jest obsługiwany.",
+                        "Wykres kombinowany wymaga danych encji; "
+                        "wynik workflow nie jest obsługiwany.",
                     )
                 if line_aggregate not in {None, "count"}:
                     if not line_value_field:
