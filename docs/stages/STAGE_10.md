@@ -19,6 +19,18 @@ PR #63 scala kolejkę do `main`. GitHub CI run #189 i PostgreSQL run #84 zaliczo
 
 Ograniczenia: brak UI monitorowania kolejki. Retry API nie rejestruje oddzielnego audytu operatora; pełna tożsamość użytkownika zależy od SEC-02. Nie wykonano testów na fizycznym Raspberry Pi.
 
+### 10.1a — weryfikacja awarii i odzyskiwania (ENG-04, częściowe)
+
+`backend/tests/test_workflow_crash_recovery.py` symuluje śmierć workera wyjątkiem `BaseException`, którego executor nie obsługuje. Job zostaje wtedy w stanie `running` z dzierżawą, bez `complete`/`fail_or_retry`, tak jak po zabiciu procesu. Każdy scenariusz działa na SQLite i na PostgreSQL 16 (`TEST_DATABASE_URL`, w CI `ci-postgres.yml`):
+
+- awaria po zakolejkowaniu terminu: nowy worker wykonuje job, ponowne `run_due_schedules` dla tego samego slotu nie tworzy duplikatu;
+- awaria w transakcji harmonogramu przed commitem: przesunięcie `next_run_at` jest wycofane razem z nieudanym `enqueue`, slot pozostaje należny i wykonuje się po wznowieniu;
+- awaria w trakcie joba po zapisie rekordu i wywołaniu providera: dopóki trwa dzierżawa, nikt nie przejmuje joba; po jej wygaśnięciu drugi worker kończy go (`attempts == 2`). Rekord jest utworzony raz (efekt odtworzony z tabeli efektów), a provider dostaje drugie wywołanie z tym samym kluczem idempotencji.
+
+Semantyka po tej weryfikacji: zapisy Runtime są wykonywane raz, wywołania zewnętrzne co najmniej raz. Provider, który ignoruje klucz idempotencji, może dostać duplikat; Runtime nie gwarantuje exactly-once poza własną bazą. Kontrola mutacyjna: po wyłączeniu `claim_workflow_effect` test awarii w trakcie joba wykrywa zduplikowany rekord.
+
+Pozostaje otwarte: audyt operatora dla ręcznego ponowienia (zależy od SEC-02), deduplikacja po stronie konkretnych providerów, odbiór end-to-end i test na Raspberry Pi.
+
 ## 10.2 — wersjonowany rejestr integracji
 
 Gałąź `codex/stage-10-integration-registry` dodaje deklaratywne manifesty oraz katalog API. Manifest opisuje identyfikator, wersję, kompatybilność, limity, metody uwierzytelniania, metadane poświadczeń, triggery, akcje i typowane wejścia/wyjścia. Rejestr odrzuca zduplikowane klucze JSON/wersje, nieznane pola i deklaracje punktów wejścia; nie importuje ani nie uruchamia kodu.

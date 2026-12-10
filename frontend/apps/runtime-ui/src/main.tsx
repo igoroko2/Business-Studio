@@ -15,6 +15,7 @@ import { createRoot } from "react-dom/client";
 
 import { buildNavigationTree, findPageForPath, type NavigationNode } from "./navigation";
 import { previewRoleOptions } from "./preview-roles";
+import { roleCanWriteRecords } from "./record-access";
 import { RuntimeDataSource } from "./runtime-data";
 import { DataTransferDialog } from "./DataTransferDialog";
 import { transferCapabilities } from "./data-transfer";
@@ -382,6 +383,11 @@ function RuntimeApp() {
                   downloadBlob(blob, `migawka-raportu-${runId}.xlsx`);
                 },
                 onSubmit: submit,
+                // Only Live Preview knows the tested role (X-Preview-Role). A deployed app does not
+                // know the token's role here, so it keeps every control and the API decides.
+                canWriteRecords: previewToken && activeRole
+                  ? (entityName, action) => roleCanWriteRecords(activeRole, entityName, action)
+                  : undefined,
                 onUpdate: updateRecord,
                 onDelete: deleteRecord,
                 onHistory: data.history,
