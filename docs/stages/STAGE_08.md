@@ -341,7 +341,14 @@ Po całym etapie integrator może bez edycji JSON:
 - Test wykrył błąd Runtime UI: domyślny `fetcher` w `RuntimeDataSource` był wywoływany jako metoda obiektu, więc przeglądarka zgłaszała `Failed to execute 'fetch' on 'Window': Illegal invocation`, a każda tabela serwerowa w Runtime/Live Preview pokazywała „Nie udało się wczytać rekordów.”. Testy jednostkowe tego nie wykrywały, bo wstrzykiwały własny `fetcher`. Poprawka owija globalne `fetch`; dodano test regresyjny w `runtime-data.test.ts`. Bez poprawki test E2E nie przechodzi.
 - Lokalne uruchomienie: `npm run build`, następnie `npm run test:e2e`. Zmienne: `BS_E2E_PYTHON` (interpreter z zależnościami backendu, domyślnie `python3`, na Windows `python`), opcjonalnie `BS_E2E_PORT` (domyślnie 8765) i `BS_E2E_CHROMIUM_EXECUTABLE` (lokalny Chromium, gdy `npx playwright install chromium` jest niedostępne).
 - Weryfikacja lokalna (kontener Linux): E2E **1 passed** (Chrome for Testing 158 przez `BS_E2E_CHROMIUM_EXECUTABLE`, bo pobranie przeglądarki Playwright było zablokowane przez sieć); Vitest **346 passed** w 44 plikach; TypeScript pięciu projektów; buildy Vite Buildera i Runtime UI; Ruff. Pełny backend: **499 passed, 7 skipped, 4 failed** — te same cztery środowiskowe niepowodzenia co na `main` (pliki sekretów wymagają prywatnej grupy innej niż root); backend nie był zmieniany. CI uruchamia E2E na przeglądarce instalowanej przez Playwright.
-- Poza zakresem tego przyrostu (8.7 pozostaje otwarty): workflow, role i zmiana roli w Preview, motyw, logi i błędy Preview, odświeżenie Preview, relacje, pomiar czasu i liczby kroków, walidacja i niezmienne wydanie, testowe wdrożenie przez Deployment Manager (nadal zablokowane bez bezpiecznego dostępu), test na Raspberry Pi oraz ręczny odbiór wizualny przez użytkownika. Test sprawdza zachowanie, a nie wygląd.
+- W przyroście PR #120 poza zakresem były workflow, role i zmiana roli w Preview, motyw, logi i błędy Preview, odświeżenie Preview, relacje, walidacja i niezmienne wydanie, testowe wdrożenie przez Deployment Manager (nadal zablokowane bez bezpiecznego dostępu), test na Raspberry Pi oraz ręczny odbiór wizualny przez użytkownika. PR #120 sprawdza zachowanie, a nie wygląd; pokrycie workflow dodano osobno w 8.7.1.
+
+### 8.7.1 — zapis i wykonanie workflow w rzeczywistym Live Preview
+
+- Rozszerzono syntetyczny scenariusz Playwright mini-CRM: po ponownym otwarciu projektu użytkownik dodaje i nazywa ręczny workflow w Builderze, sprawdza zachowanie jego konfiguracji po odświeżeniu, uruchamia go w aktualnym Live Preview i odczytuje z Runtime historię sukcesu oraz wykonany krok.
+- Workflow jest domyślnym, ograniczonym krokiem `set_variable`; test nie zastępuje walidacji parametrów, uprawnień, ról ani workflow zapisującego dane. CRUD nadal sprawdza oddzielny scenariusz syntetycznych rekordów.
+- Przepływ nie mockuje API workflow i korzysta z izolowanej bazy oraz syntetycznego klucza skonfigurowanych przez `e2e/playwright.config.ts`. `afterEach` sprząta Preview również po błędzie testu.
+- Zakres E2E po tym przyroście nie obejmuje przełączania ról, motywu, workflow-triggera rekordowego, publikacji wdrożenia i rollbacku ani fizycznego Raspberry Pi. Etap 8 nadal wymaga ręcznego odbioru wizualnego i testowego cyklu wdrożeniowego.
 
 ### Dostępność App Shell Buildera i Inspectora (klawiatura, focus, etykiety)
 
@@ -373,6 +380,15 @@ Wymaga ręcznego odbioru (nie wykonano): przejście całego App Shell klawiatur�
 - Kontrola mutacyjna (lokalnie, nieskomitowana): po nadaniu roli prawa Tworzenie test nie przechodzi (`Expected: 403, Received: 201`).
 - Weryfikacja lokalna: `npm run test:e2e` — **2 passed** (Chrome for Testing 158 przez `BS_E2E_CHROMIUM_EXECUTABLE`); osobno `preview-roles` na pustym katalogu danych — **1 passed**; po przebiegach brak procesu `preview_worker` i katalogu `bs-e2e-*`. `npm run typecheck` (pięć projektów), `npm test` — **357 passed** w 45 plikach, `npm run build` i `git diff --check` — zaliczone. Kod aplikacji i backend bez zmian.
 - Obserwacje do decyzji (bez zmian w tym PR): selektor „Testuj jako” pokazuje identyfikatory ról (`rola_2`), a nie nazwy wyświetlane; Runtime UI pokazuje formularz oraz przyciski Edytuj/Usuń także roli bez tych uprawnień — ochrona działa po stronie API, ale użytkownik dowiaduje się o braku prawa dopiero z błędu.
+- Nadal poza automatycznym pokryciem: błąd/niepowodzenie workflow i powiązanie przycisku z workflow (kryterium 4), motyw i układ urządzeń (5), walidacja przed publikacją (7), wydanie, testowe wdrożenie, health check i rollback (8), ręczny odbiór przez Igora i test na Raspberry Pi.
+
+### 8.7 — kolejny przyrost: zapis i wykonanie workflow w Preview
+
+- Po PR #124, który dodał osobny E2E konfiguracji roli i przełączenia jej w Preview, ten przyrost rozszerza `e2e/mini-crm.spec.ts` o ręczny workflow `set_variable` skonfigurowany w Builderze.
+- Test sprawdza autozapis i ponowne otwarcie konfiguracji workflow, uruchomienie przez „Uruchom test w Live Preview” w bieżącym izolowanym Preview oraz wpis historii z `success`, zdarzeniem ręcznym i ukończonym krokiem.
+- To wykonanie przez narzędzie testowe workflow Buildera, bez mockowania API. Nie testuje jeszcze wiązania workflow z przyciskiem aplikacji ani błędnego przebiegu; te luki pozostają jawne.
+- Zostają też: motyw i podgląd rozmiarów urządzeń, walidacja przed publikacją, niezmienne wydanie, testowe wdrożenie i rollback, ręczny odbiór UI oraz test na fizycznym Raspberry Pi.
+
 - Nadal poza automatycznym pokryciem: workflow i jego wynik/historia błędu (kryterium 4), motyw i układ urządzeń (5), walidacja przed publikacją (7), wydanie, testowe wdrożenie, health check i rollback (8), ręczny odbiór przez Igora i test na Raspberry Pi.
 
 ### Live Preview — „Testuj jako” pokazuje nazwy ról

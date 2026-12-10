@@ -187,3 +187,24 @@
 - CRM 9.8 został scalony do `main` przez PR #61 po PR #59 (poprawka Dot) i #60 (aktywacja Runtime). Pełny lokalny test zestawu CRM i aktywacji przechodził przed scaleniem; PostgreSQL zależy od `TEST_DATABASE_URL`, a ręczny odbiór Buildera/Runtime Preview pozostaje otwarty.
 - Renderer Runtime pokazuje przy tabeli akcję „Historia”; panel pobiera historię dla aktywnej roli, jest stronicowany i bezpiecznie renderuje wartości jako tekst. Ekran pokazuje jawne ograniczenie: na razie nie przewija dalej niż do offsetu 5000. Nie wykonano kontroli w przeglądarce zgodnie z wcześniejszą prośbą.
 - Weryfikacja UI 9.8: Vitest **224 passed** w 30 plikach; TypeScript komponentów, renderera, Buildera i Runtime UI; produkcyjne buildy obu aplikacji — zaliczone. Pozostaje ręczne sprawdzenie wyglądu i zachowania w przeglądarce.
+
+## Integralność wkładów paczki szablonu i aktywacji modułu (częściowe utwardzenie)
+
+Źródło: zdalna gałąź `codex/stage-9-template-pin-integrity` (commity `3b85ee4`, `7e1fdd1`, `7f593db`), przeniesiona na świeżą gałąź od `main` bez zmian w oryginalnej gałęzi. Pliki tej zmiany nie były modyfikowane w `main` od bazy gałęzi (`8a67494`, PR #116), więc poprawka nie została zastąpiona przez PR #117–#122. Pominięto zmiany samego formatowania istniejącego kodu i testów.
+
+Luka na `main` (potwierdzona testami gałęzi uruchomionymi na kodzie `main`: 18 niepowodzeń): import pakietu przyjmował pin modułu z dowolnym spisem wkładów (`contributions`). Wyłączony moduł z podrobionym spisem mógł ukryć w Runtime cudze encje, strony, role lub workflow, a pin bez spisu albo ze zmienionym spisem był zgłaszany przez aktywację jako bezpieczny no-op. Eksport wydawał pakiety, których import i tak by nie przyjął.
+
+Zmiana:
+
+- Import wymaga dla każdego pinu kompletnego spisu wkładów dokładnie zgodnego z zaufanym manifestem. Brakujący, pusty lub zmieniony spis jest odrzucany; własność zasobów nie jest wyprowadzana z nazw.
+- Dla modułów wyłączonych w pakiecie importer sprawdza zależności aktywnych modułów oraz efektywny Blueprint Runtime po ukryciu wkładów; odrzuca pakiet z nieprawidłowymi odwołaniami albo bez aktywnej roli administratora.
+- Aktywacja weryfikuje manifest i spis wkładów przed rozpoznaniem no-op.
+- Eksport stosuje tę samą walidację co import (`422` dla starszego pinu bez spisu lub pinu z niedostępnym manifestem).
+
+Weryfikacja lokalna (Linux, Python 3.13): `test_template_packages.py`, `test_module_lifecycle.py`, `test_modules.py`, `test_templates.py` — **90 passed**; pełny backend bez PostgreSQL — **526 passed, 12 skipped, 4 failed**, z lokalnym PostgreSQL 16 (`TEST_DATABASE_URL`) — **538 passed, 4 failed**; te same 4 testy (`test_deployments.py` ×3, `test_webhooks.py` ×1) padają na `main` z powodu uruchamiania jako root. `ruff check backend` i `git diff --check` zaliczone. Zmiana nie dotyczy frontendu.
+
+Ryzyka i ograniczenia:
+
+- Projekty ze starszymi pinami bez spisu wkładów nie mogą eksportować pakietu ani zmieniać stanu aktywacji modułu (także jako no-op). Builder nie ma jeszcze operacji odtworzenia zaufanego spisu dla takich pinów.
+- `prepare_module_detach` nadal raportuje `retained_contributions` ze spisu w pinie bez porównania z manifestem; nie zmienia to danych, ale raport może być niedokładny dla starszych pinów.
+- To częściowa poprawka bezpieczeństwa, nie odbiór Etapu 9. Ręczny odbiór Buildera/Runtime Preview pozostaje otwarty.
