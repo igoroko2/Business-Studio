@@ -4,7 +4,7 @@
 
 - **Stan na:** 2026-12-10.
 - **Etap:** 11 — Business Intelligence & Reporting (w toku; bez deklarowania ukończenia Etapu 10).
-- **Podetap:** 11.7b — filtrowane odczyty `query_records` w workflow. [PR #111](https://github.com/igoroko2/Business-Studio/pull/111) jest otwarty jako draft na bazie PR #110; GitHub Actions są w toku. Implementacja dodaje bezpieczne filtry typowane i edytor Buildera, zachowuje READ/`own`, limit 100 rekordów i przerywa zbyt duże filtrowane wyniki przed kolejnymi krokami. PR #110 pozostaje poprzednikiem stosu; asystent nie wykonał merge.
+- **Podetap:** 11.7c — opcjonalne indeksy analityczne. PR #111 pozostaje otwarty, gotowy do przeglądu, na bazie PR #110; jego CI przeszło **5/5**. PR #112 jest przygotowywany na bazie #111. Indeksy są tworzone tylko dla jawnie oznaczonych, obsługiwanych pól; migracja jest addytywna. Etap 11.7 pozostaje nieukończony: brakuje pomiarów wydajności na syntetycznym zbiorze i potwierdzenia alertów end-to-end.
 - **Ostatni scalony etap:** PR #109 dla względnych okresów raportów został scalony do `main` (`d33b309` po promocji). PR #110: 98 ukierunkowanych testów lokalnych, ale pełny backend na Windows wykazał **463 passed, 6 skipped, 7 failed, 10 errors** w istniejących testach ACL/kodowania wyjścia i procesów/ścieżek; GitHub Actions dla PR #110 przeszły **5/5**. Etap 11 pozostaje w toku.
 - **`origin/main`:** `d33b309` po scaleniu PR #109.
 - **PR #75–#78:** scalone kolejno do gałęzi bazowych stosu; później promowane do `main` przez PR #79–#82.
@@ -225,7 +225,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-Oznaczyć PR #106 jako gotowy do przeglądu po zielonym CI na końcowym branchu (bez merge). Następnie kontynuować Etap 11 od alertów raportowych, wydajności i bezpiecznego dostarczania. Nie deklarować ukończenia harmonogramów ani całego Etapu 11 bez kryteriów odbioru. Etapy 8–10, SEC-02, test na fizycznym Raspberry Pi oraz wdrożenie pilota nadal wymagają formalnego odbioru.
+Kontynuować Etap 11.7 po PR #112: przygotować powtarzalny benchmark zapytań analitycznych na bazie i danych syntetycznych oraz sprawdzić, które alerty można obecnie zbudować przez Workflow bez twierdzenia, że jest dostępna wysyłka produkcyjnego e-mail/SMS. PR #111 ma zielone CI **5/5** i nie jest scalony. Nie deklarować ukończenia całego Etapu 11 przed kryteriami akceptacji. Etapy 8–10, SEC-02, test na fizycznym Raspberry Pi oraz wdrożenie pilota nadal wymagają formalnego odbioru.
 
 ## Postęp 9.1 — deklaratywny Module Registry (2026-12-09)
 

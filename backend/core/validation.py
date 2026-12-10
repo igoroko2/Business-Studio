@@ -186,6 +186,19 @@ Severity = Literal["error", "warning"]
 # Agregaty, które wymagają pola liczbowego ("count" działa bez pola).
 NUMERIC_AGGREGATES = frozenset({"sum", "avg", "min", "max"})
 NUMERIC_FIELD_TYPES = frozenset({FieldType.INTEGER, FieldType.DECIMAL})
+INDEXABLE_FIELD_TYPES = frozenset(
+    {
+        FieldType.TEXT,
+        FieldType.INTEGER,
+        FieldType.DECIMAL,
+        FieldType.BOOLEAN,
+        FieldType.DATE,
+        FieldType.DATETIME,
+        FieldType.EMAIL,
+        FieldType.PHONE,
+        FieldType.ENUM,
+    }
+)
 STRING_FIELD_TYPES = frozenset(
     {FieldType.TEXT, FieldType.LONG_TEXT, FieldType.EMAIL, FieldType.PHONE, FieldType.ENUM}
 )
@@ -270,6 +283,25 @@ class Validator:
 
             if f.type is FieldType.TAGS and f.unique:
                 self._error(field_where, "Pole tagów nie obsługuje ograniczenia unique.")
+            if f.indexed and f.type not in INDEXABLE_FIELD_TYPES:
+                self._error(
+                    field_where,
+                    "Indeks można włączyć dla pól tekstowych, liczbowych, dat, wartości "
+                    "Tak/Nie i list wyboru. "
+                    "Relacje i pola tagów nie obsługują tej opcji.",
+                )
+            if f.indexed and f.type in {FieldType.TEXT, FieldType.EMAIL, FieldType.PHONE}:
+                if (f.max_length or 255) > 500:
+                    self._error(
+                        field_where,
+                        "Indeksowane pole tekstowe może mieć maksymalnie 500 znaków.",
+                    )
+            if f.indexed and f.type is FieldType.ENUM:
+                if any(len(option) > 500 for option in f.options or []):
+                    self._error(
+                        field_where,
+                        "Wartość indeksowanego pola listy wyboru może mieć maksymalnie 500 znaków.",
+                    )
             if f.type is FieldType.TAGS and f.options is not None:
                 self._error(field_where, "Lista options jest dostępna tylko dla pól enum.")
             if f.type is FieldType.TAGS and f.default is not None:

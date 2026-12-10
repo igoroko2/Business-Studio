@@ -28,6 +28,7 @@ export interface EntityField {
   type: FieldType;
   required?: boolean;
   unique?: boolean;
+  indexed?: boolean;
   default?: string | number | boolean | string[] | null;
   max_length?: number | null;
   min?: number | null;

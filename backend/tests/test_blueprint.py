@@ -37,6 +37,19 @@ def test_example_is_publishable():
     assert result.ok
 
 
+def test_indexed_blueprint_fields_are_bounded_and_supported(doc):
+    field = doc["entities"][0]["fields"][0]
+    field["indexed"] = True
+    assert messages(doc) == []
+
+    field["max_length"] = 501
+    assert any("maksymalnie 500 znaków" in message for message in messages(doc))
+
+    field["type"] = "long_text"
+    field.pop("max_length", None)
+    assert any("nie obsługują tej opcji" in message for message in messages(doc))
+
+
 def test_daily_scheduled_workflow_requires_one_valid_wall_clock_schedule(doc):
     doc["workflows"] = [
         {
