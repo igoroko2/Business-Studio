@@ -18,12 +18,12 @@ from runtime.api import RuntimeConfig
 from runtime.auth import (
     CSRF_COOKIE,
     LEGACY_TOKENS,
-    LegacyCredential,
     LOGIN_LIMITS,
-    RuntimeAuthManager,
     SECURITY_EVENTS,
     SESSION_COOKIE,
     SESSIONS,
+    LegacyCredential,
+    RuntimeAuthManager,
 )
 from studio.app import create_app
 
@@ -75,7 +75,11 @@ def _bootstrap(client: TestClient) -> dict:
     response = client.post(
         "/api/runtime/auth/bootstrap",
         headers={"Authorization": f"Bearer {LEGACY_ADMIN_TOKEN}"},
-        json={"email": "admin@example.test", "display_name": "Administrator", "password": ADMIN_PASSWORD},
+        json={
+            "email": "admin@example.test",
+            "display_name": "Administrator",
+            "password": ADMIN_PASSWORD,
+        },
     )
     assert response.status_code == 201, response.text
     return response.json()["user"]
@@ -96,9 +100,7 @@ def test_bootstrap_creates_unique_account_and_enforces_csrf(auth_app):
         assert len(user["id"]) == 36
         assert client.get("/api/runtime/auth/status").json() == {"configured": True}
 
-        session_cookie = next(
-            item for item in client.cookies.jar if item.name == SESSION_COOKIE
-        )
+        session_cookie = next(item for item in client.cookies.jar if item.name == SESSION_COOKIE)
         assert session_cookie.has_nonstandard_attr("HttpOnly")
         assert client.get("/api/runtime/auth/me").json()["id"] == user["id"]
         assert client.get("/api/runtime/blueprint").status_code == 200
@@ -116,7 +118,11 @@ def test_bootstrap_creates_unique_account_and_enforces_csrf(auth_app):
         repeated = client.post(
             "/api/runtime/auth/bootstrap",
             headers={"Authorization": f"Bearer {LEGACY_ADMIN_TOKEN}"},
-            json={"email": "other@example.test", "display_name": "Drugi", "password": ADMIN_PASSWORD},
+            json={
+                "email": "other@example.test",
+                "display_name": "Drugi",
+                "password": ADMIN_PASSWORD,
+            },
         )
         assert repeated.status_code == 409
 
@@ -153,7 +159,9 @@ def test_invited_same_role_users_have_distinct_own_data(auth_app):
     )
     assert created.status_code == 201, created.text
     assert created.json()["created_by"] == users[0][1]["id"]
-    assert [row["tytul"] for row in users[0][0].get("/api/runtime/zadanie").json()] == ["Moje zadanie"]
+    assert [row["tytul"] for row in users[0][0].get("/api/runtime/zadanie").json()] == [
+        "Moje zadanie"
+    ]
     assert users[1][0].get("/api/runtime/zadanie").json() == []
     for client, _ in users:
         client.close()
@@ -179,17 +187,17 @@ def test_login_rotates_session_and_legacy_token_can_be_revoked(auth_app):
         assert rotated.status_code == 200, rotated.text
         with engine.connect() as connection:
             old_hash = hashlib.sha256(old_session.encode()).hexdigest()
-            old_row = connection.execute(
-                select(SESSIONS).where(SESSIONS.c.token_sha256 == old_hash)
-            ).mappings().one()
+            old_row = (
+                connection.execute(select(SESSIONS).where(SESSIONS.c.token_sha256 == old_hash))
+                .mappings()
+                .one()
+            )
             assert old_row["revoked_at"] is not None
 
         legacy = admin.get("/api/runtime/auth/legacy-tokens")
         assert legacy.status_code == 200
         token_id = legacy.json()[0]["id"]
-        revoked = admin.delete(
-            f"/api/runtime/auth/legacy-tokens/{token_id}", headers=_csrf(admin)
-        )
+        revoked = admin.delete(f"/api/runtime/auth/legacy-tokens/{token_id}", headers=_csrf(admin))
         assert revoked.status_code == 204
         old_client = TestClient(app)
         legacy_request = old_client.get(
@@ -259,7 +267,11 @@ def test_last_admin_is_protected_and_disabling_user_revokes_sessions(auth_app):
         invitation = admin.post(
             "/api/runtime/auth/invites",
             headers=_csrf(admin),
-            json={"email": "employee@example.test", "display_name": "Employee", "role": "handlowiec"},
+            json={
+                "email": "employee@example.test",
+                "display_name": "Employee",
+                "role": "handlowiec",
+            },
         )
         assert invitation.status_code == 201, invitation.text
         with TestClient(app) as employee:
