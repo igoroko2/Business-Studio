@@ -422,6 +422,13 @@ Wymaga ręcznego odbioru (nie wykonano): przejście całego App Shell klawiatur�
 - Nadal poza automatycznym pokryciem kryterium 8: testowe wdrożenie, health check i powrót do poprzedniego wydania. Builder nie ma dla nich interfejsu (API `/deployments` i `/rollback/{version}` istnieją tylko po stronie Deployment Managera), a wdrożenie wymaga Dockera, magazynu zaufania licencji i prywatnej grupy plików sekretów. Dodanie tego UI to osobna decyzja produktowa i zakres backendu; ten przyrost go nie zmienia.
 - Obserwacja: typ `ReleaseVersion.status` w Builderze zna tylko `draft` i `published`, a backend tworzy też wersje `rollback`; lista pokazałaby je jako „Szkic”. Obecnie nieosiągalne z UI.
 
+### Builder — ekran startowy przy błędzie wczytania projektów
+
+- Wcześniej, gdy odczyt listy projektów ze Studio API się nie udał, ekran startowy pokazywał sam komunikat błędu, pustą listę i aktywne „Pusty projekt” / „Utwórz z szablonu”. Nie było ponowienia, a przestrzeń robocza wyglądała na pustą, co zachęcało do utworzenia duplikatu istniejącego projektu.
+- Teraz ekran mówi wprost, że zapisane projekty nie zostały usunięte, pokazuje szczegół błędu i przycisk „Spróbuj ponownie” (ponowny odczyt bez przeładowania strony). Dopóki lista nie zostanie wczytana, akcje tworzenia projektu są ukryte z wyjaśnieniem. Gdy lista się wczytała, a nie udało się otworzyć ostatniego projektu, lista i akcje zostają, a komunikat podpowiada wybór projektu z listy lub ponowienie.
+- E2E `e2e/workspace-load-error.spec.ts`: prawdziwy proces Studio; awarię API (503) wstrzykuje routing Playwright tylko dla odczytów `GET /api/projects` lub `GET /api/projects/{id}`, bo Studio nie ma przełącznika awarii. Przed ponowieniem routing jest zdejmowany, więc odzyskanie czyta rzeczywisty zapisany projekt.
+- Kontrola mutacyjna (lokalnie, nieskomitowana): bez zmiany w `Builder.tsx` test nie przechodzi (brak komunikatu o zachowanych projektach i przycisku ponowienia).
+
 ### 8.7 — UI wdrożeń testowych w „Wydaniach” (kryterium 8, część 1)
 
 - Decyzja Igora (2026-12-10): Builder dostaje UI wdrożenia, kontroli zdrowia i rollbacku. Mapa istniejącego i brakującego API Deployment Managera: `/mnt/project-files/specs/deployment-ui-api.md` (przekazana do Claude A: publiczny widok wdrożenia bez ścieżek serwera, jawny health check, decyzja o `POST /rollback/{v}`, tryb symulowany do E2E).
