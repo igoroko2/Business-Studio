@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import os
@@ -3122,8 +3123,15 @@ def test_workflow_update_cannot_link_unreadable_relation_target(blueprint, engin
     assert store.get("task", task["id"], owner, Scope.OWN)["customer_id"] == own_customer["id"]
 
 
-def test_daily_report_schedule_stores_permission_scoped_snapshot(blueprint, engine):
+def test_daily_report_schedule_stores_permission_scoped_snapshot(blueprint, engine, monkeypatch):
     from datetime import datetime, timedelta
+
+    async def idle_scheduler(*_args, **_kwargs):
+        await asyncio.Event().wait()
+
+    # This route test shares a StaticPool SQLite connection across TestClient threads.
+    # Keep the application poller idle; durable schedule execution is tested below.
+    monkeypatch.setattr("studio.app._workflow_scheduler_loop", idle_scheduler)
 
     scheduled_blueprint = blueprint.model_copy(deep=True)
     owner_role = next(role for role in scheduled_blueprint.roles if role.name == "owner")
@@ -3211,6 +3219,9 @@ def test_daily_report_schedule_stores_permission_scoped_snapshot(blueprint, engi
     assert history[0]["status"] == "completed"
     assert history[0]["result"]["groups"] == [{"key": "Mój klient", "value": 1}]
     assert history[0]["result"]["total"] == 1
+    assert history[0]["result"]["group_label"] == "Nazwa"
+    assert history[0]["result"]["series_label"] is None
+    assert history[0]["result"]["aggregate_label"] == "Liczba rekordów"
 
 
 def test_daily_report_schedule_requires_read_access_and_stable_owner_identity(

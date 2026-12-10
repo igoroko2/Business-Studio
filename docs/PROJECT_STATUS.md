@@ -4,7 +4,7 @@
 
 - **Stan na:** 2026-12-10.
 - **Etap:** 11 — Business Intelligence & Reporting (w toku; bez deklarowania ukończenia Etapu 10).
-- **Podetap:** 11.6f — Runtime UI do zarządzania harmonogramami i historią raportów. [PR #103](https://github.com/igoroko2/Business-Studio/pull/103) bazuje na #102. Interfejs umożliwia tworzenie dziennych harmonogramów, przegląd kolejnych uruchomień i wyłączanie harmonogramu z zachowaniem historii; Builder nie pokazuje tych kontrolek. Lokalnie pełny Vitest **330 passed** (42 pliki), TypeScript czterech projektów, buildy Vite Buildera i Runtime UI oraz `git diff --check` zaliczone. Lokalne Vite/Vitest (`5.4.11`/`2.1.8`) różnią się od wersji lockfile (`8.4.2`/`5.1.2`), więc GitHub CI sprawdzi wersje lockfile. Nie wykonano odbioru w przeglądarce ani na Raspberry Pi. PR #101–#103 pozostają w otwartym stosie; użytkownik scala PR-y ręcznie po kolei.
+- **Podetap:** 11.6g — podgląd migawki harmonogramu i eksport CSV; draft PR #104 oczekuje na ponowne CI po poprawce testu. Zmiana pokazuje zapisany wynik jako tabelę i eksportuje wyłącznie migawkę z historii przez istniejący bezpieczny generator CSV. Weryfikacja lokalna: Vitest **334 passed** (43 pliki), TypeScript wszystkich 4 projektów i `backend/tests/test_runtime.py` **85 passed**; produkcyjne buildy Buildera/Runtime UI, Ruff i `git diff --check` zaliczone. Lokalne Vite/Vitest (`5.4.11`/`2.1.8`) różnią się od lockfile (`8.4.2`/`5.1.2`), więc końcowe potwierdzenie zapewni GitHub CI. Zmiana bazuje na otwartym PR #103 (zielone 5/5); [PR #104](https://github.com/igoroko2/Business-Studio/pull/104) jest draftem. Pierwsze CI wykryło niestabilność testu API harmonogramu z pamięciowym SQLite; poprawka izoluje poller wyłącznie w tym teście, a Runtime `85 passed` lokalnie. Oczekuje na ponowne CI. Użytkownik scala po kolei; Etap 11 pozostaje w toku.
 - **`origin/main`:** `2009745` po scaleniu PR #98; kolejne PR-y Etapu 11 są układane jako mały stos zmian.
 - **PR #75–#78:** scalone kolejno do gałęzi bazowych stosu; później promowane do `main` przez PR #79–#82.
 - **PR #79–#82:** scalone kolejno do `main` (REST Connector, REST Runtime, Webhooks, Email), każdy z GitHub Actions **5/5**.
@@ -224,7 +224,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 
 ## Następne zadanie
 
-PR #100 (sortowanie raportu grupowanego) jest otwarty po scaleniu #99 do gałęzi #98; jego CI i PostgreSQL integration przeszły. [PR #101](https://github.com/igoroko2/Business-Studio/pull/101) dodaje sumę raportu i bazuje na #100; lokalna weryfikacja przeszła, a CI jest oczekiwane. Kolejne przyrosty Etapu 11 przygotuję osobno po sprawdzeniu tego CI. Etap 11 nie jest zakończony; pełny odbiór etapów 8–10, SEC-02, test na fizycznym Raspberry Pi oraz wdrożenie pilota pozostają otwarte.
+Poczekać na ponowne CI dla PR #104 po izolacji pollera w teście. Jeśli wszystkie pięć kontroli przejdzie, oznaczyć PR jako gotowy do przeglądu i kontynuować Etap 11 od pozostałych wymagań raportów, bez deklarowania ukończenia harmonogramów, dostarczania e-mail/PDF/XLSX ani odbioru pełnego Business Studio. Etapy 8–10, SEC-02, test na fizycznym Raspberry Pi oraz wdrożenie pilota nadal wymagają formalnego odbioru.
 
 ## Postęp 9.1 — deklaratywny Module Registry (2026-12-09)
 

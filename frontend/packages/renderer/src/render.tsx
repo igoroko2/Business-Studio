@@ -11,6 +11,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSPr
 import type { Entity, EntityField, ResponsiveLayout, ViewNode, Workflow, WorkflowOutputValue, WorkflowParameter, WorkflowRecordCollectionValue } from "./blueprint";
 import { aggregate, buildRelationLookupRequests, filterAnalyticsRecords, formatMetricValue, groupAggregate, groupStackedAggregate, hasSupportedGlobalSelectFilterOptions, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, tableFilterConfig, withGlobalDateRange, withGlobalSelectFilter, type Aggregate, type AggregateComparisonQuery, type AggregateComparisonResult, type AggregateGroup, type AggregateQuery, type AggregateResult, type AnalyticsFilter, type DataPage, type DataRecord, type DataSource, type GlobalDateRange, type GlobalSelectFilterDefinition, type MetricFormatOptions, type RecordHistoryPage } from "./data";
 import { initialFormFieldValue, mergeUntouchedFormValues, resolveFormWorkflowDefaults, resolveWorkflowFormInputs, type WorkflowInputBindings } from "./formBindings";
+import { normalizeReportScheduleSnapshot } from "./reportScheduleSnapshot";
 
 const EMPTY_COLUMNS: string[] = [];
 const EMPTY_RECORDS: DataRecord[] = [];
@@ -61,6 +62,7 @@ export interface RenderContext {
   onCreateReportSchedule?: (input: CreateReportScheduleInput) => Promise<ReportSchedule>;
   onListReportScheduleRuns?: (scheduleId: string) => Promise<ReportScheduleRun[]>;
   onDisableReportSchedule?: (scheduleId: string) => Promise<void>;
+  onExportReportScheduleRun?: (report: GroupedReportOutputData) => void;
 }
 
 export interface GroupedReportOutputData {
@@ -2175,6 +2177,7 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
             onCreate={ctx.onCreateReportSchedule}
             onListRuns={ctx.onListReportScheduleRuns}
             onDisable={ctx.onDisableReportSchedule}
+            onExportRun={ctx.onExportReportScheduleRun}
           />
         )}
       {message
@@ -2282,6 +2285,7 @@ function ReportSchedulePanel({
   onCreate,
   onListRuns,
   onDisable,
+  onExportRun,
 }: {
   pageId: string;
   reportId: string;
@@ -2290,6 +2294,7 @@ function ReportSchedulePanel({
   onCreate: (input: CreateReportScheduleInput) => Promise<ReportSchedule>;
   onListRuns: (scheduleId: string) => Promise<ReportScheduleRun[]>;
   onDisable: (scheduleId: string) => Promise<void>;
+  onExportRun?: (report: GroupedReportOutputData) => void;
 }): ReactNode {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<ReportSchedule[]>([]);
@@ -2420,15 +2425,68 @@ function ReportSchedulePanel({
                     <ol className="bs-report-run-list">
                       {(runsBySchedule[schedule.id] ?? []).length === 0 && !busy
                         ? <li className="bs-report-schedule-note">Brak wykonań.</li>
-                        : (runsBySchedule[schedule.id] ?? []).map((run) => (
-                            <li key={run.id}>
-                              <div><strong>{scheduleRunStatus(run.status)}</strong><span> · {formatScheduleDate(run.scheduled_for, schedule.timezone)}</span></div>
-                              <small>Próby: {run.attempts}</small>
-                              {run.result && typeof run.result.title === "string" && <small>{run.result.title}</small>}
-                              {run.result && Array.isArray(run.result.groups) && <small>Wynik zawiera {run.result.groups.length} grup.</small>}
-                              {run.last_error && <small className="bs-error">{run.last_error}</small>}
-                            </li>
-                          ))}
+                        : (runsBySchedule[schedule.id] ?? []).map((run) => {
+                            const snapshot = run.status === "completed"
+                              ? normalizeReportScheduleSnapshot(run.result)
+                              : null;
+                            const generatedAt = typeof run.result?.generated_at === "string"
+                              ? run.result.generated_at
+                              : null;
+                            const truncated = run.result?.truncated === true;
+                            return (
+                              <li key={run.id}>
+                                <div><strong>{scheduleRunStatus(run.status)}</strong><span> · {formatScheduleDate(run.scheduled_for, schedule.timezone)}</span></div>
+                                <small>Próby: {run.attempts}</small>
+                                {generatedAt && <small>Zapisano: {formatScheduleDate(generatedAt, schedule.timezone)}</small>}
+                                {snapshot && (
+                                  <>
+                                    <div className="bs-table-wrap">
+                                      <table className="bs-table bs-report-table">
+                                        <caption className="bs-report-caption">Zapisana migawka: {snapshot.title}</caption>
+                                        <thead>
+                                          <tr>
+                                            <th scope="col">{snapshot.groupLabel}</th>
+                                            {snapshot.seriesLabel && <th scope="col">{snapshot.seriesLabel}</th>}
+                                            <th scope="col" className="bs-report-value-heading">{snapshot.aggregateLabel}</th>
+                                          </tr>
+                                        </thead>
+                                        <tbody>
+                                          {snapshot.groups.length === 0
+                                            ? <tr><td colSpan={snapshot.seriesLabel ? 3 : 2}>Migawka nie zawiera grup.</td></tr>
+                                            : snapshot.groups.map((group, index) => (
+                                                <tr key={`${group.key}-${group.series_key ?? ""}-${index}`}>
+                                                  <th scope="row">{group.key}</th>
+                                                  {snapshot.seriesLabel && <td>{group.series_key ?? "—"}</td>}
+                                                  <td className="bs-report-value">{group.value}</td>
+                                                </tr>
+                                              ))}
+                                        </tbody>
+                                        {snapshot.total !== undefined && (
+                                          <tfoot>
+                                            <tr className="bs-report-total">
+                                              <th scope="row">Ogółem</th>
+                                              {snapshot.seriesLabel && <td />}
+                                              <td className="bs-report-value">{snapshot.total ?? "—"}</td>
+                                            </tr>
+                                          </tfoot>
+                                        )}
+                                      </table>
+                                    </div>
+                                    {truncated && <small role="status">Migawka zawiera pierwsze 100 grup.</small>}
+                                    {onExportRun && (
+                                      <div className="bs-report-actions">
+                                        <button type="button" onClick={() => onExportRun(snapshot)}>Pobierz migawkę CSV</button>
+                                      </div>
+                                    )}
+                                  </>
+                                )}
+                                {run.result && !snapshot && run.status === "completed" && (
+                                  <small className="bs-error">Zapisana migawka ma nieprawidłowy format i nie może zostać wyświetlona ani wyeksportowana.</small>
+                                )}
+                                {run.last_error && <small className="bs-error">{run.last_error}</small>}
+                              </li>
+                            );
+                          })}
                     </ol>
                   )}
                 </li>

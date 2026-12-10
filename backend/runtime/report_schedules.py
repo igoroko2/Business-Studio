@@ -182,11 +182,36 @@ def report_snapshot(
         limit=MAX_ANALYTICS_GROUPS,
         filters=filters,
     )
+    group_by = props.get("group_by")
+    series_field = props.get("series_field")
+    group = next(
+        (field for field in entity.fields if isinstance(group_by, str) and field.name == group_by),
+        None,
+    )
+    series = next(
+        (
+            field
+            for field in entity.fields
+            if isinstance(series_field, str) and field.name == series_field
+        ),
+        None,
+    )
+    aggregate_labels = {
+        "count": "Liczba rekordów",
+        "sum": "Suma",
+        "avg": "Średnia",
+        "min": "Minimum",
+        "max": "Maksimum",
+    }
+    aggregate_name = props.get("aggregate", "count")
     return {
         "report_id": report.id,
         "page_id": page.id,
         "title": str(props.get("title") or report.id)[:120],
         "entity": entity.name,
+        "group_label": group.label if group is not None else "Grupa",
+        "series_label": series.label if series is not None else None,
+        "aggregate_label": aggregate_labels.get(aggregate_name, "Wartość"),
         "generated_at": (generated_at or datetime.now(UTC)).isoformat(),
         **result,
     }
