@@ -1,13 +1,14 @@
-import { createServer, type Server } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
-import { dirname, extname, resolve, sep } from "node:path";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { expect, test, type Page, type Route } from "@playwright/test";
+import { preview } from "vite";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const runtimeDist = resolve(here, "../frontend/apps/runtime-ui/dist");
+const runtimeRoot = resolve(here, "../frontend/apps/runtime-ui");
+const runtimeDist = resolve(runtimeRoot, "dist");
 const blueprint = JSON.parse(
   await readFile(resolve(here, "../blueprint/examples/mini-crm.json"), "utf-8"),
 ) as Record<string, unknown>;
@@ -33,70 +34,21 @@ test.afterAll(async () => {
 // authorization and persistence are covered by the companion FastAPI/PostgreSQL tests.
 async function serveRuntimeUi(): Promise<{ origin: string; close: () => Promise<void> }> {
   await stat(resolve(runtimeDist, "index.html"));
-  const root = resolve(runtimeDist);
-  const rootPrefix = `${root}${sep}`;
-  const server: Server = createServer(async (request, response) => {
-    let pathname: string;
-    try {
-      pathname = decodeURIComponent(new URL(request.url ?? "/", "http://127.0.0.1").pathname);
-    } catch {
-      response.writeHead(400).end();
-      return;
-    }
-
-    const candidate = resolve(root, `.${pathname}`);
-    if (candidate !== root && !candidate.startsWith(rootPrefix)) {
-      response.writeHead(404).end();
-      return;
-    }
-
-    let file = candidate;
-    try {
-      if (!(await stat(file)).isFile()) file = resolve(root, "index.html");
-    } catch {
-      if (extname(pathname)) {
-        response.writeHead(404).end();
-        return;
-      }
-      file = resolve(root, "index.html");
-    }
-
-    try {
-      const content = await readFile(file);
-      const contentType = new Map([
-        [".html", "text/html; charset=utf-8"],
-        [".js", "text/javascript; charset=utf-8"],
-        [".css", "text/css; charset=utf-8"],
-        [".svg", "image/svg+xml"],
-        [".woff2", "font/woff2"],
-      ]).get(extname(file)) ?? "application/octet-stream";
-      response.writeHead(200, {
-        "Cache-Control": "no-store",
-        "Content-Type": contentType,
-        "X-Content-Type-Options": "nosniff",
-      }).end(content);
-    } catch {
-      response.writeHead(500).end();
-    }
+  const server = await preview({
+    root: runtimeRoot,
+    configFile: resolve(runtimeRoot, "vite.config.ts"),
+    preview: { host: "127.0.0.1", port: 0, strictPort: false },
   });
-
-  await new Promise<void>((resolvePromise, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", resolvePromise);
-  });
-  const address = server.address();
-  if (!address || typeof address === "string") throw new Error("Runtime UI test server did not bind a TCP port.");
-  const origin = `http://127.0.0.1:${(address as AddressInfo).port}`;
-
+  const address = server.httpServer.address();
+  if (!address || typeof address === "string") {
+    await server.close();
+    throw new Error("Runtime UI test server did not bind a TCP port.");
+  }
   return {
-    origin,
-    close: () => new Promise<void>((resolvePromise, reject) => {
-      server.close((error) => error ? reject(error) : resolvePromise());
-      server.closeAllConnections();
-    }),
+    origin: `http://127.0.0.1:${(address as AddressInfo).port}`,
+    close: () => server.close(),
   };
 }
-
 interface AuthMockState {
   configured: boolean;
   authenticated: boolean;
@@ -174,14 +126,14 @@ async function installRuntimeApi(page: Page, state: AuthMockState): Promise<void
   });
 }
 
-async function authenticate(route: Route, page: Page, state: AuthMockState): Promise<void> {
+async function authenticate(route: Route, page: Page, state: AuthMockState, status = 201): Promise<void> {
   state.configured = true;
   state.authenticated = true;
   await page.context().addCookies([
     { name: "business_studio_session", value: "synthetic-session", url: runtimeUi.origin, httpOnly: true, sameSite: "Lax" },
     { name: "business_studio_csrf", value: "synthetic-csrf", url: runtimeUi.origin, sameSite: "Lax" },
   ]);
-  await reply(route, 201, { user: testUser });
+  await reply(route, status, { user: testUser });
 }
 
 async function reply(route: Route, status: number, body: unknown): Promise<void> {
@@ -190,6 +142,11 @@ async function reply(route: Route, status: number, body: unknown): Promise<void>
 
 test("bootstrap, login and logout run through the built Runtime UI without leaking the one-time token", async ({ page }) => {
   const state: AuthMockState = { configured: false, authenticated: false, requests: [] };
+  state.onLogin = async (route) => {
+    const body = route.request().postDataJSON() as { password?: string };
+    if (body.password === "Strong-password-2026") await authenticate(route, page, state, 200);
+    else await reply(route, 401, { detail: "Nieprawidłowy adres e-mail lub hasło." });
+  };
   await installRuntimeApi(page, state);
   const pageErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
@@ -225,12 +182,21 @@ test("bootstrap, login and logout run through the built Runtime UI without leaki
   expect(logout?.csrf).toBe("synthetic-csrf");
 
   await page.getByLabel("Adres e-mail").fill(testUser.email);
+  await page.getByLabel("Hasło").fill("Strong-password-2026");
+  await page.getByRole("button", { name: "Zaloguj się" }).click();
+  await expect(page.locator(".runtime-session-user")).toHaveText(`${testUser.display_name} · ${testUser.role}`);
+
+  await page.getByRole("button", { name: "Wyloguj" }).click();
+  await expect(page.getByRole("heading", { name: "Zaloguj się" })).toBeVisible();
+  await page.getByLabel("Adres e-mail").fill(testUser.email);
   await page.getByLabel("Hasło").fill("incorrect-password");
   await page.getByRole("button", { name: "Zaloguj się" }).click();
   await expect(page.getByRole("alert")).toHaveText("Nieprawidłowy adres e-mail lub hasło.");
-  const login = state.requests.find((request) => request.path === "/api/runtime/auth/login");
-  expect(login?.authorization).toBeUndefined();
-  expect(login?.body).toEqual({ email: testUser.email, password: "incorrect-password" });
+  const logins = state.requests.filter((request) => request.path === "/api/runtime/auth/login");
+  expect(logins).toHaveLength(2);
+  expect(logins.every((login) => login.authorization === undefined)).toBe(true);
+  expect(logins[0]?.body).toEqual({ email: testUser.email, password: "Strong-password-2026" });
+  expect(logins[1]?.body).toEqual({ email: testUser.email, password: "incorrect-password" });
   expect(pageErrors).toEqual([]);
 });
 
