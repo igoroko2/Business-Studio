@@ -364,6 +364,9 @@ class SmtpEmailSender:
             else:
                 client = self.smtp_factory(timeout=remaining())
             deadline.watch(client)
+            # Python < 3.13 sets the TLS server name only in the constructor; the client is
+            # created without a host so that connect() runs under the deadline.
+            client._host = self.server.host
             _bound_socket_creation(client, remaining)
             code, _reply = client.connect(self.server.host, self.server.port)
             if code != 220:

@@ -210,7 +210,9 @@ class _SinkHandler(socketserver.BaseRequestHandler):
                         chunk = reader.readline(65536)
                     except (ssl.SSLError, OSError):
                         return
-                    if not chunk or chunk == b".\r\n":
+                    if not chunk:
+                        return  # closed before the final "." — no message was accepted
+                    if chunk == b".\r\n":
                         break
                     state.content_bytes += len(chunk)
                     body += chunk
