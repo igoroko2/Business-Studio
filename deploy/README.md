@@ -389,15 +389,24 @@ Ograniczenia kontenerów w generowanym Compose (SEC-06):
 - Runtime: system plików tylko do odczytu (`read_only`), `/tmp` jako `tmpfs` 64 MiB
   (`noexec,nosuid,nodev`), `cap_drop: [ALL]`, `no-new-privileges`, `mem_limit: 768m`,
   `pids_limit: 256`. Zapis stanu idzie wyłącznie na wolumin `/state`.
-- PostgreSQL: `no-new-privileges` i `pids_limit: 512`. Obraz startuje jako root i sam
-  obniża uprawnienia, więc capabilities nie są odbierane; bez limitu pamięci, by nie
-  przerywać zapytań na małym urządzeniu.
+- PostgreSQL: `read_only`, `tmpfs` dla `/tmp` (64 MiB) i `/var/run/postgresql` (8 MiB),
+  `cap_drop: [ALL]` z `cap_add` ograniczonym do `CHOWN`, `DAC_OVERRIDE`, `SETGID`,
+  `SETUID` (entrypoint startuje jako root, poprawia właściciela katalogów, wchodzi do
+  istniejącego katalogu danych `0700` i obniża uprawnienia przez gosu; bez
+  `DAC_OVERRIDE` restart na istniejącym woluminie się nie udaje), `no-new-privileges`
+  i `pids_limit: 512`. Bez limitu pamięci, bo nie został zmierzony.
 - Oba kontenery: rotacja logów `json-file` (5 × 10 MB).
+
+Kontener Studio (`deploy/studio/compose.yaml`) działa jako `10001:10001` z `read_only`,
+`/tmp` jako `tmpfs` 64 MiB, `cap_drop: [ALL]`, `no-new-privileges` i rotacją logów. Pisze
+wyłącznie do `BUSINESS_STUDIO_DATA_ROOT`. Limitów pamięci i PID nie ustawiono, bo nie
+zostały zmierzone (Live Preview uruchamia osobne procesy).
 
 CI (`runtime-image`) wykonuje prawdziwe wdrożenie wygenerowanym Compose na danych
 syntetycznych (`backend/tests/test_compose_hardening.py`, `BUSINESS_STUDIO_DOCKER_SMOKE=1`)
-i sprawdza ograniczenia przez `docker inspect`, odpowiedź API Runtime i zapis stanu
-licencji. Limit 768 MiB nie był mierzony na Raspberry Pi pod obciążeniem.
+i sprawdza ograniczenia przez `docker inspect`, odpowiedź API Runtime, zapis stanu
+licencji oraz `pg_dump`, próbę odtworzenia i restart PostgreSQL z odebranymi capabilities.
+Test Studio (`test_studio_install.py`) uruchamia kontener z opcjami z `compose.yaml`. Limit 768 MiB nie był mierzony na Raspberry Pi pod obciążeniem.
 
 Obrazy bazowe są przypięte digestem indeksu wieloarchitekturowego (amd64 i arm64):
 `node:22-bookworm-slim` i `python:3.12-slim` w obu Dockerfile oraz `postgres:16` w
