@@ -73,4 +73,24 @@ test("Builder button reports a failed workflow in Live Preview", async ({ page, 
   await runtime.reload();
   await expect(main.getByRole("row").filter({ hasText: CUSTOMER_NAME })).toHaveCount(0);
   expect(runtimeErrors).toEqual([]);
+
+  await test.step("the Builder run history shows the failed run with its error", async () => {
+    await page.bringToFront();
+    await page.getByRole("navigation", { name: "Narzędzia projektu" })
+      .getByRole("button", { name: "Workflow", exact: true }).click();
+    await page.getByRole("button", { name: "Odśwież historię wykonań" }).click();
+
+    const workflow = page.locator(".bs-workflow-card").last();
+    const history = workflow.locator("details.bs-workflow-run-history");
+    await expect(history.locator("summary")).toHaveText("Historia (1)");
+    await history.locator("summary").click();
+    const run = history.locator("ol > li").first();
+    await expect(run.locator(".bs-workflow-run-status")).toHaveAttribute("data-status", "failed");
+    await expect(run.locator(".bs-error")).toContainText(EMAIL_ERROR);
+    await expect(run.locator(".bs-workflow-run-metadata")).toContainText("Uruchomienie ręczne");
+    // The run records the steps completed before the failure. Whether the failing step is
+    // also listed depends on the Runtime trace (PR #174), so only the completed step is
+    // asserted here.
+    await expect(run.locator("ul > li").first()).toHaveText("Ustaw zmienną · result: zakończono");
+  });
 });
