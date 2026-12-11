@@ -246,7 +246,7 @@
           "label": "Źródło wartości",
           "group": "Dane",
           "default": "aggregate",
-          "options": ["aggregate", "workflow_output"]
+          "options": ["aggregate", "workflow_output", "formula"]
         },
         "entity": { "type": "entity", "label": "Encja" },
         "workflow_id": { "type": "string", "label": "Workflow ręczny", "group": "Dane" },
@@ -258,6 +258,12 @@
           "options": ["count", "sum", "avg", "min", "max"]
         },
         "value_field": { "type": "field", "label": "Pole wartości" },
+        "formula_operator": { "type": "enum", "label": "Działanie", "group": "Formuła", "default": "divide", "options": ["add", "subtract", "multiply", "divide", "percent"] },
+        "formula_left_aggregate": { "type": "enum", "label": "Lewy agregat", "group": "Formuła", "default": "sum", "options": ["count", "sum", "avg", "min", "max"] },
+        "formula_left_field": { "type": "field", "label": "Lewe pole wartości", "group": "Formuła" },
+        "formula_right_aggregate": { "type": "enum", "label": "Prawy agregat", "group": "Formuła", "default": "count", "options": ["count", "sum", "avg", "min", "max"] },
+        "formula_right_field": { "type": "field", "label": "Prawe pole wartości", "group": "Formuła" },
+        "formula_scale": { "type": "number", "label": "Miejsca po przecinku", "group": "Formuła", "default": 2, "min": 0, "max": 10 },
         "analytics_filters": { "type": "analytics_filters", "label": "Filtry danych", "group": "Dane" },
         "number_format": { "type": "enum", "label": "Format wartości", "group": "Wygląd", "default": "number", "options": ["number", "currency"] },
         "number_locale": { "type": "enum", "label": "Format liczb", "group": "Wygląd", "default": "pl-PL", "options": ["pl-PL", "en-GB", "en-US"] },
