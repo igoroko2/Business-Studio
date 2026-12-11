@@ -404,6 +404,7 @@ def test_legacy_token_rotation_revokes_old_token_and_preserves_role_identity(aut
             headers=_csrf(admin),
         )
         assert rotated.status_code == 201, rotated.text
+        assert "no-store" in rotated.headers.get("cache-control", "").casefold()
         replacement = rotated.json()
         assert replacement["role"] == old_token["role"] == "admin"
         expires_at = datetime.fromisoformat(replacement["expires_at"])
