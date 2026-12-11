@@ -79,6 +79,13 @@ def create_app(
         raise ValueError(
             "Menedżery Studio wymagają include_builder_api=True; aplikacja Runtime ich nie używa."
         )
+    if runtime is not None and runtime.allow_legacy_runtime_patterns and (
+        include_builder_api or runtime.auth_manager is None
+    ):
+        raise ValueError(
+            "Tryb zgodności wzorców Blueprintu jest dostępny wyłącznie w uwierzytelnionym "
+            "wdrożonym Runtime bez API Buildera."
+        )
 
     integration_registry = integration_registry or IntegrationRegistry(
         root=Path(__file__).resolve().parent / "integration_manifests",

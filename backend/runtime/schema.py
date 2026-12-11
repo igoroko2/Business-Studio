@@ -374,13 +374,17 @@ def _apply_add_column(connection: Connection, table: Table, column: Column[Any])
     connection.exec_driver_sql(f"ALTER TABLE {table_name} ADD COLUMN {column_sql}")
 
 
-def apply_schema(engine: Engine, blueprint: Blueprint) -> SchemaPlan:
+def apply_schema(
+    engine: Engine, blueprint: Blueprint, *, allow_legacy_runtime_patterns: bool = False
+) -> SchemaPlan:
     """Validates and applies safe migrations, recording the Blueprint hash.
 
     This function never drops columns or changes a type in place. Such changes
     raise SchemaMigrationError and leave the existing database intact.
     """
-    problems = errors(validate(blueprint))
+    problems = errors(
+        validate(blueprint, allow_legacy_runtime_patterns=allow_legacy_runtime_patterns)
+    )
     if problems:
         details = "; ".join(f"{item.where}: {item.message}" for item in problems)
         raise ValueError(f"Niepoprawny Blueprint: {details}")
