@@ -428,6 +428,55 @@ def test_restore_syncs_every_nested_directory_before_publishing(
     assert depths == sorted(depths, reverse=True)
 
 
+@pytest.mark.skipif(
+    not Path("/proc/self/fd").is_dir(), reason="needs /proc to map descriptors to files"
+)
+def test_restore_sets_file_mode_before_final_fsync_and_publish(
+    tmp_path, age_key, data_root, monkeypatch
+):
+    import stat
+
+    import tools.data_root_backup.archive as archive_module
+
+    identity, recipient = age_key
+    root, writer = data_root
+    writer.close()
+    summary = create_backup(root, tmp_path / "copies", recipient)
+    target = tmp_path / "restored"
+
+    events: list[tuple[str, str]] = []
+    mode_at_fsync: dict[str, int] = {}
+    real_fsync = archive_module.os.fsync
+    real_rename = archive_module.os.rename
+
+    def record_fsync(fd):
+        info = os.fstat(fd)
+        if stat.S_ISREG(info.st_mode):
+            name = Path(os.readlink(f"/proc/self/fd/{fd}")).name
+            mode_at_fsync[name] = stat.S_IMODE(info.st_mode)
+            events.append(("fsync", name))
+        real_fsync(fd)
+
+    def record_rename(source, destination):
+        events.append(("publish", Path(destination).name))
+        real_rename(source, destination)
+
+    monkeypatch.setattr(archive_module.os, "fsync", record_fsync)
+    monkeypatch.setattr(archive_module.os, "rename", record_rename)
+    restore_backup(tmp_path / "copies" / summary["file"], identity, target)
+
+    publish_at = events.index(("publish", target.name))
+    assert events.index(("fsync", "deployment-1.json")) < publish_at
+    assert events.index(("fsync", "webhook-secrets.json")) < publish_at
+    # The mode is final when the file is synced: no chmod after the last fsync.
+    assert mode_at_fsync["deployment-1.json"] == 0o640
+    assert mode_at_fsync["webhook-secrets.json"] == 0o600
+    secret = target / "apps" / "crm" / "runtime-secrets" / "deployment-1.json"
+    assert stat.S_IMODE(secret.stat().st_mode) == 0o640
+    webhook = target / "apps" / "crm" / "webhook-secrets.json"
+    assert stat.S_IMODE(webhook.stat().st_mode) == 0o600
+
+
 def test_backup_fails_closed_without_age_keygen_when_data_root_holds_a_key(
     tmp_path, age_key, data_root, monkeypatch
 ):

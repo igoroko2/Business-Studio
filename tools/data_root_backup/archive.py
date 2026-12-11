@@ -320,9 +320,11 @@ def _write_files(files: dict[str, tuple[bytes, int]], target: Path) -> None:
         with os.fdopen(descriptor, "wb") as stream:
             stream.write(data)
             stream.flush()
+            # Set the final mode on the open descriptor before the last fsync, so that the
+            # mode change is part of what is synced before the directory is published.
+            if os.name != "nt":
+                os.fchmod(stream.fileno(), mode)
             os.fsync(stream.fileno())
-        if os.name != "nt":
-            destination.chmod(mode)
 
 
 # --------------------------------------------------------------------------- age
