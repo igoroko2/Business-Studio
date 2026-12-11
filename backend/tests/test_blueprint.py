@@ -1888,3 +1888,53 @@ def test_query_records_filters_validate_fields_operators_and_references(doc, rul
     }])]
 
     assert any(expected in message for message in messages(doc))
+
+
+def _offer_report(**props) -> dict:
+    return {
+        "id": "offers-report",
+        "type": "report",
+        "props": {"entity": "oferta", "group_by": "stan", "aggregate": "count", **props},
+    }
+
+
+def test_report_declares_reader_text_and_number_filters(doc):
+    """#240: a report may name one text field and one number field for reader filters."""
+    page = doc["pages"][0]
+    page["root"]["children"].append(
+        _offer_report(global_text_field="numer", global_number_field="wartosc")
+    )
+    assert messages(doc) == []
+
+
+@pytest.mark.parametrize(
+    ("props", "expected"),
+    [
+        ({"global_text_field": "stan"}, "global_text_field"),
+        ({"global_text_field": "wazna_do"}, "global_text_field"),
+        ({"global_text_field": "brak"}, "global_text_field"),
+        ({"global_number_field": "numer"}, "global_number_field"),
+        ({"global_number_field": "id"}, "global_number_field"),
+        ({"global_number_field": "created_by"}, "global_number_field"),
+        ({"global_number_field": "klient"}, "global_number_field"),
+    ],
+)
+def test_report_reader_filters_reject_wrong_or_system_fields(doc, props, expected):
+    doc["pages"][0]["root"]["children"].append(_offer_report(**props))
+    result = load_document(doc)
+    assert any(expected in problem.where for problem in errors(result.problems)), [
+        (problem.where, problem.message) for problem in errors(result.problems)
+    ]
+
+
+def test_report_reader_filters_reserve_room_in_the_twelve_condition_limit(doc):
+    static = [
+        {"field": "numer", "operator": "contains", "value": f"x{index}"} for index in range(9)
+    ]
+    report = _offer_report(
+        global_text_field="numer", global_number_field="wartosc", analytics_filters=static
+    )
+    doc["pages"][0]["root"]["children"].append(report)
+    assert messages(doc) == []
+    report["props"]["analytics_filters"] = [*static, static[0]]
+    assert any("limit 12" in item for item in messages(doc))

@@ -187,6 +187,10 @@ Severity = Literal["error", "warning"]
 # Agregaty, które wymagają pola liczbowego ("count" działa bez pola).
 NUMERIC_AGGREGATES = frozenset({"sum", "avg", "min", "max"})
 NUMERIC_FIELD_TYPES = frozenset({FieldType.INTEGER, FieldType.DECIMAL})
+REPORT_TEXT_FILTER_TYPES = frozenset(
+    {FieldType.TEXT, FieldType.LONG_TEXT, FieldType.EMAIL, FieldType.PHONE}
+)
+MAX_REPORT_FILTERS = 12
 INDEXABLE_FIELD_TYPES = frozenset(
     {
         FieldType.TEXT,
@@ -1293,6 +1297,48 @@ class Validator:
                         f"{where}.group_interval",
                         "Przedział dat wymaga grupowania po polu typu Data w encji.",
                     )
+            self._check_report_reader_filters(node, entity, where)
+
+    def _check_report_reader_filters(
+        self, node: ViewNode, entity: Entity | None, where: str
+    ) -> None:
+        """#240: text and number-range filters a reader or schedule fills in at Runtime.
+
+        Each must name a real entity field (no system columns), and every filter the
+        report can send must still fit the 12-condition analytics limit.
+        """
+        reserved = 0
+        for prop_name, allowed, size in (
+            ("global_text_field", REPORT_TEXT_FILTER_TYPES, 1),
+            ("global_number_field", NUMERIC_FIELD_TYPES, 2),
+        ):
+            name = node.props.get(prop_name)
+            if name is None:
+                continue
+            target = (
+                next((item for item in entity.fields if item.name == name), None)
+                if entity is not None and isinstance(name, str)
+                else None
+            )
+            if target is None or target.type not in allowed:
+                self._error(
+                    f"{where}.{prop_name}",
+                    "Wskaż pole tej encji o zgodnym typie (pola systemowe są niedozwolone).",
+                )
+            reserved += size
+        if not reserved:
+            return
+        if isinstance(node.props.get("global_filter_id"), str):
+            reserved += 1
+        if node.props.get("global_date_field"):
+            reserved += 2
+        filters = node.props.get("analytics_filters", [])
+        if isinstance(filters, list) and len(filters) + reserved > MAX_REPORT_FILTERS:
+            self._error(
+                f"{where}.analytics_filters",
+                f"Filtry raportu razem z filtrami globalnymi przekraczają limit "
+                f"{MAX_REPORT_FILTERS} warunków.",
+            )
 
     def _check_stat_formula(self, node: ViewNode, entity: Entity | None, where: str) -> None:
         """A computed stat combines two aggregates of one entity (Runtime formula API)."""

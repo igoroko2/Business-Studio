@@ -38,7 +38,7 @@ from core.loader import load_document
 from runtime.api import RuntimeConfig, prepare_runtime
 from runtime.auth import RuntimeAuthManager
 from runtime.modules import active_runtime_blueprint
-from runtime.permissions import RuntimePrincipal
+from runtime.permissions import PermissionDenied, RuntimePrincipal
 from runtime.records import RecordStore, RecordValidationError
 from runtime.report_schedules import ReportScheduleManager
 from runtime.schema import (
@@ -4357,3 +4357,265 @@ def test_filtered_workflow_query_refuses_partial_results_before_later_actions(bl
     assert result[0]["status"] == "failed"
     assert "przekracza limit" in result[0]["error"]
     assert store.list("customer", admin, Scope.ALL) == []
+
+
+# --- #240: reader text and number-range report filters --------------------------------
+
+
+def _reader_filter_blueprint(blueprint: Blueprint) -> Blueprint:
+    scheduled = blueprint.model_copy(deep=True)
+    task = scheduled.entity("task")
+    assert task is not None
+    task.fields.extend(
+        [
+            EntityField(name="notes", label="Notatki", type=FieldType.LONG_TEXT),
+            EntityField(name="hours", label="Godziny", type=FieldType.DECIMAL),
+            EntityField(name="priority", label="Priorytet", type=FieldType.INTEGER),
+        ]
+    )
+    scheduled.pages = [
+        Page(
+            id="dashboard",
+            title="Raporty",
+            path="/",
+            root=ViewNode(
+                id="root",
+                type="container",
+                children=[
+                    ViewNode(
+                        id="task-report",
+                        type="report",
+                        props={
+                            "title": "Zadania",
+                            "entity": "task",
+                            "group_by": "status",
+                            "aggregate": "count",
+                            "show_total": True,
+                            "global_text_field": "title",
+                            "global_number_field": "hours",
+                        },
+                        children=[],
+                    )
+                ],
+            ),
+        )
+    ]
+    return scheduled
+
+
+def _seed_reader_filter_tasks(store: RecordStore) -> None:
+    admin = RuntimePrincipal(role="admin", user_id="u-admin")
+    owner = RuntimePrincipal(role="owner", user_id="u-owner")
+    for title, hours, status_value, who in (
+        ("Faktura marzec", "1.5", "open", admin),
+        ("faktura kwiecień", "3", "done", admin),
+        ("Oferta", "3.5", "open", admin),
+        ("Faktura 50%_x", "10", "open", owner),
+    ):
+        store.create(
+            "task", {"title": title, "hours": hours, "status": status_value}, who
+        )
+
+
+def test_report_reader_filters_validate_fields_bounds_and_types(blueprint):
+    from runtime.report_schedules import report_reader_filters
+
+    scheduled = _reader_filter_blueprint(blueprint)
+    task = scheduled.entity("task")
+    props = scheduled.pages[0].root.children[0].props
+
+    def dump(text=None, number=None, report_props=props, entity=task):
+        return [
+            (rule.field, rule.operator, rule.value)
+            for rule in report_reader_filters(entity, report_props, text, number)
+        ]
+
+    assert dump("  faktura ") == [("title", "contains", "faktura")]
+    assert dump(number=("1.5", "3")) == [("hours", "gte", "1.5"), ("hours", "lte", "3")]
+    assert dump(number=(None, "-2.25")) == [("hours", "lte", "-2.25")]
+    assert dump(number=("0.0001", "99999999999999.9999")) == [
+        ("hours", "gte", "0.0001"),
+        ("hours", "lte", "99999999999999.9999"),
+    ]
+    assert dump(number=("+7", None)) == [("hours", "gte", "7")]
+    assert dump(number=("3", "3")) == [("hours", "gte", "3"), ("hours", "lte", "3")]
+    assert dump() == []
+
+    integer_props = {**props, "global_number_field": "priority"}
+    assert dump(number=("1", "5"), report_props=integer_props) == [
+        ("priority", "gte", "1"),
+        ("priority", "lte", "5"),
+    ]
+    invalid_cases = [
+        {"text": ""},
+        {"text": "   "},
+        {"text": "x" * 201},
+        {"text": "a\x00b"},
+        {"number": (None, None)},
+        {"number": ("5", "1")},
+        {"number": ("1e3", None)},
+        {"number": ("abc", None)},
+        {"number": ("1.12345", None)},
+        {"number": ("1" * 15, None)},
+        {"number": ("1" * 16, None)},
+        {"number": ("1.5", None), "report_props": integer_props},
+        {"text": "a", "report_props": {**props, "global_text_field": None}},
+        {"number": ("1", None), "report_props": {**props, "global_number_field": None}},
+        {"text": "a", "report_props": {**props, "global_text_field": "status"}},
+        {"number": ("1", None), "report_props": {**props, "global_number_field": "id"}},
+        {"number": ("1", None), "report_props": {**props, "global_number_field": "title"}},
+    ]
+    for case in invalid_cases:
+        with pytest.raises(RecordValidationError):
+            dump(**case)
+
+
+def test_report_reader_filters_keep_own_scope_and_escape_like(blueprint, engine):
+    from runtime.report_schedules import report_snapshot
+
+    scheduled = _reader_filter_blueprint(blueprint)
+    apply_schema(engine, scheduled)
+    store = RecordStore(scheduled, engine)
+    _seed_reader_filter_tasks(store)
+    page = scheduled.pages[0]
+    report = page.root.children[0]
+    admin = RuntimePrincipal(role="admin", user_id="u-admin")
+    owner = RuntimePrincipal(role="owner", user_id="u-owner")
+
+    snapshot = report_snapshot(
+        scheduled, store, page, report, admin, global_text_value="FAKTURA"
+    )
+    assert snapshot["total"] == 3  # case-insensitive contains
+    snapshot = report_snapshot(
+        scheduled, store, page, report, admin, global_text_value="50%_"
+    )
+    assert snapshot["total"] == 1  # % and _ are literal characters, not wildcards
+    snapshot = report_snapshot(
+        scheduled, store, page, report, admin, global_number_range=("1.5", "3")
+    )
+    assert snapshot["groups"] == [{"key": "done", "value": 1}, {"key": "open", "value": 1}]
+    snapshot = report_snapshot(
+        scheduled, store, page, report, admin, global_number_range=("3", None)
+    )
+    assert snapshot["total"] == 3  # inclusive lower bound, no upper bound
+
+    # The own scope still applies on top of the reader filters.
+    snapshot = report_snapshot(
+        scheduled, store, page, report, owner, global_text_value="faktura"
+    )
+    assert snapshot["total"] == 1
+    reader = RuntimePrincipal(role="reader", user_id="u-reader")
+    with pytest.raises(PermissionDenied):
+        report_snapshot(scheduled, store, page, report, reader, global_text_value="faktura")
+
+
+def test_report_reader_filters_respect_the_twelve_condition_limit(blueprint, engine):
+    from runtime.report_schedules import report_snapshot
+
+    scheduled = _reader_filter_blueprint(blueprint)
+    report = scheduled.pages[0].root.children[0]
+    def static_filters(count):
+        return [
+            {"field": "title", "operator": "contains", "value": f"x{index}"}
+            for index in range(count)
+        ]
+
+    # The Blueprint reserves 1 + 2 conditions for the reader filters.
+    report.props["analytics_filters"] = static_filters(10)
+    with pytest.raises(ValueError, match="12"):
+        apply_schema(engine, scheduled)
+    report.props["analytics_filters"] = static_filters(9)
+    apply_schema(engine, scheduled)
+    store = RecordStore(scheduled, engine)
+    admin = RuntimePrincipal(role="admin", user_id="u-admin")
+    page = scheduled.pages[0]
+    report_snapshot(
+        scheduled, store, page, report, admin,
+        global_text_value="a", global_number_range=("1", "2"),
+    )
+    # The Runtime check still holds if a report reaches it unvalidated.
+    report.props["analytics_filters"] = static_filters(10)
+    with pytest.raises(RecordValidationError, match="12"):
+        report_snapshot(
+            scheduled,
+            store,
+            page,
+            report,
+            admin,
+            global_text_value="a",
+            global_number_range=("1", "2"),
+        )
+
+
+def test_daily_report_schedule_pins_reader_text_and_number_filters(
+    blueprint, engine, monkeypatch
+):
+    from datetime import datetime, timedelta
+
+    async def idle_scheduler(*_args, **_kwargs):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr("studio.app._workflow_scheduler_loop", idle_scheduler)
+    scheduled = _reader_filter_blueprint(blueprint)
+    apply_schema(engine, scheduled)
+    store = RecordStore(scheduled, engine)
+    _seed_reader_filter_tasks(store)
+    admin = RuntimePrincipal(role="admin", user_id="u-admin")
+    config = RuntimeConfig(
+        blueprint=scheduled,
+        engine=engine,
+        principal_dependency=lambda: admin,
+        migrate_on_startup=False,
+    )
+    payload = {
+        "report_id": "task-report",
+        "page_id": "dashboard",
+        "daily_time": "09:00",
+        "timezone": "Europe/Warsaw",
+    }
+
+    with TestClient(create_app(config, serve_builder_ui=False)) as client:
+        for invalid in (
+            {"global_text_value": "x" * 201},
+            {"global_text_value": " "},
+            {"global_number_min": "5", "global_number_max": "1"},
+            {"global_number_min": "1;DROP"},
+            {"global_number_min": "1" * 41},
+        ):
+            response = client.post("/api/runtime/reports/schedules", json={**payload, **invalid})
+            assert response.status_code == 422, invalid
+        created = client.post(
+            "/api/runtime/reports/schedules",
+            json={
+                **payload,
+                "global_text_value": " faktura ",
+                "global_number_min": "2",
+            },
+        )
+        assert created.status_code == 201, created.text
+        schedule = created.json()
+        assert schedule["global_text_value"] == "faktura"
+        assert schedule["global_number_min"] == "2"
+        assert schedule["global_number_max"] is None
+        plain = client.post("/api/runtime/reports/schedules", json=payload)
+        assert plain.status_code == 201
+        assert "global_text_value" not in plain.json()
+
+    manager = ReportScheduleManager(scheduled, engine)
+    pinned = json.loads(manager.get(plain.json()["id"])["report_config"])
+    assert "scheduled_global_text_value" not in pinned
+    assert "scheduled_global_number_range" not in pinned
+    due = datetime.fromisoformat(schedule["next_run_at"]) + timedelta(seconds=1)
+    assert len(manager.enqueue_due(now=due)) == 2
+    results = {}
+    for _ in range(2):
+        run = manager.run_next(now=due + timedelta(seconds=1))
+        assert run["status"] == "completed"
+    for schedule_id in (schedule["id"], plain.json()["id"]):
+        results[schedule_id] = manager.history(schedule_id)[0]["result"]
+    # "faktura" and hours >= 2: "faktura kwiecień" (3, done) and "Faktura 50%_x" (10, open).
+    assert results[schedule["id"]]["groups"] == [
+        {"key": "done", "value": 1},
+        {"key": "open", "value": 1},
+    ]
+    assert results[plain.json()["id"]]["total"] == 4
