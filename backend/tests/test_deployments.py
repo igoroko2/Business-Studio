@@ -429,12 +429,46 @@ def test_runtime_rate_limit_secret_persists_in_private_token_registry(
     assert first_auth["rate_limit_key"] == registry["rate_limit_key"]
 
 
+def test_rollback_database_readiness_retries_transient_failures(deployment_manager, monkeypatch):
+    manager, *_ = deployment_manager
+    calls = 0
+
+    def command_runner(*_args, **_kwargs):
+        nonlocal calls
+        calls += 1
+        if calls < 3:
+            raise OSError("database is still starting")
+
+    manager._command_runner = command_runner
+    monkeypatch.setattr("studio.deployments.time.sleep", lambda _delay: None)
+    manager._wait_for_database(
+        {"env_path": "env", "project_name": "rollback", "compose_path": "compose"},
+        timeout=1,
+    )
+
+    assert calls == 3
+
+
+def test_rollback_database_readiness_fails_when_deadline_is_expired(deployment_manager):
+    manager, *_ = deployment_manager
+    manager._command_runner = lambda *_args, **_kwargs: pytest.fail(
+        "readiness check must not run after its deadline"
+    )
+
+    with pytest.raises(DeploymentError, match="nie osiągnęła gotowości"):
+        manager._wait_for_database(
+            {"env_path": "env", "project_name": "rollback", "compose_path": "compose"},
+            timeout=0,
+        )
+
+
 def test_deployment_rollback_restarts_previous_isolated_database(deployment_manager):
     manager, document, private_key, payload, commands = deployment_manager
     app_id, created = make_app(manager, document)
     payload["installation_id"] = created["installation_id"]
     payload["app_id"] = app_id
     first = manager.deploy(app_id, 1, signed_license(private_key, payload))
+    restored_targets = []
 
     updated = dict(document)
     updated["meta"] = {**document["meta"], "description": "New version"}
@@ -442,11 +476,31 @@ def test_deployment_rollback_restarts_previous_isolated_database(deployment_mana
     manager.publish(app_id, 2)
 
     class TestBackups:
-        def create(self, *_args):
+        def __init__(self):
+            self.create_calls = 0
+
+        def create(self, deployment, *_args):
+            self.create_calls += 1
+            assert deployment["status"] == "active"
+            if self.create_calls == 2:
+                assert commands[-1][0][-4:] == ["stop", "--timeout", "120", "runtime"]
+                assert any(
+                    args[-4:] == ["stop", "--timeout", "120", "runtime"]
+                    for args, *_ in commands
+                )
             return {"file": "verified.age", "sha256": "test"}
 
-        def restore(self, *_args):
-            return None
+        def restore(self, manifest, directory, target):
+            if target["project_name"] == first["project_name"]:
+                assert commands[-2][0][-3:] == ["up", "-d", "db"]
+                assert commands[-1][0][-5:] == [
+                    "pg_isready",
+                    "-U",
+                    "studio",
+                    "-d",
+                    "business_studio",
+                ]
+            restored_targets.append((manifest["file"], target["project_name"]))
 
     manager.backups = TestBackups()
     second = manager.deploy(app_id, 2, signed_license(private_key, payload))
@@ -460,6 +514,77 @@ def test_deployment_rollback_restarts_previous_isolated_database(deployment_mana
     assert second["project_name"] in [
         args[args.index("-p") + 1] for args, _cwd, _timeout in commands if "stop" in args
     ]
+    assert restored_targets == [
+        ("verified.age", second["project_name"]),
+        ("verified.age", first["project_name"]),
+    ]
+
+
+@pytest.mark.parametrize("failure_point", ["backup", "database", "restore", "health"])
+def test_deployment_rollback_failure_keeps_current_runtime_active(
+    deployment_manager, failure_point
+):
+    manager, document, private_key, payload, commands = deployment_manager
+    app_id, created = make_app(manager, document)
+    payload["installation_id"] = created["installation_id"]
+    payload["app_id"] = app_id
+    manager.deploy(app_id, 1, signed_license(private_key, payload))
+
+    updated = dict(document)
+    updated["meta"] = {**document["meta"], "description": "Current version"}
+    manager.create_version(app_id, updated, "Current version")
+    manager.publish(app_id, 2)
+
+    class TestBackups:
+        def __init__(self):
+            self.create_calls = 0
+            self.restore_calls = 0
+
+        def create(self, *_args):
+            self.create_calls += 1
+            if self.create_calls == 2 and failure_point == "backup":
+                raise RuntimeError("synthetic backup failure")
+            return {"file": "verified.age", "sha256": "test"}
+
+        def restore(self, *_args):
+            self.restore_calls += 1
+            if self.restore_calls == 2 and failure_point == "restore":
+                raise RuntimeError("synthetic restore failure")
+
+    backups = TestBackups()
+    manager.backups = backups
+    if failure_point == "database":
+        def fail_database_readiness(*_args, **_kwargs):
+            raise DeploymentError("synthetic database readiness failure")
+
+        manager._wait_for_database = fail_database_readiness
+    current = manager.deploy(app_id, 2, signed_license(private_key, payload))
+    if failure_point == "health":
+        health_checks = iter([False, True])
+        manager._health_check = lambda *_args, **_kwargs: next(health_checks, True)
+
+    error_match = {
+        "health": "kontroli zdrowia",
+        "database": "synthetic database readiness failure",
+    }.get(failure_point, "(?i)rollback wdrożenia nie powiódł się")
+    with pytest.raises(DeploymentError, match=error_match):
+        manager.rollback_deployment(app_id, 1)
+
+    active = manager.store.active_deployment(app_id)
+    assert active is not None
+    assert active["deployment_id"] == current["deployment_id"]
+    assert active["status"] == "active"
+    assert any(
+        "-p" in args and args[args.index("-p") + 1] == current["project_name"] and "stop" in args
+        for args, *_ in commands
+    )
+    resumed_runtime = [
+        args
+        for args, *_ in commands
+        if "-p" in args and args[args.index("-p") + 1] == current["project_name"] and "up" in args
+    ]
+    assert len(resumed_runtime) >= 2
+    assert resumed_runtime[-1][-3:] == ["up", "-d", "runtime"]
 
 
 def test_backup_listing_checks_encrypted_file_checksum(tmp_path):
