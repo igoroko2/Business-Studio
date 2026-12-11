@@ -205,6 +205,46 @@ def complete_workflow_effect(
     )
 
 
+def load_recorded_workflow_effect(
+    connection: Connection, *, idempotency_key: str, operation: str
+) -> tuple[bool, Any]:
+    """Return a completed effect recorded by an earlier attempt of the same job step."""
+    existing = connection.execute(
+        select(_effects).where(_effects.c.idempotency_key == idempotency_key)
+    ).mappings().one_or_none()
+    if existing is None:
+        return False, None
+    if existing["operation"] != operation:
+        raise WorkflowQueueError("Klucz idempotentności został użyty dla innej operacji.")
+    if not existing["completed"]:
+        raise WorkflowQueueError("Nie można bezpiecznie odtworzyć efektu workflow.")
+    return True, decode_json(existing["result"])
+
+
+def record_workflow_effect(
+    connection: Connection, *, idempotency_key: str, operation: str, result: Any
+) -> None:
+    """Record the result of an external call that already succeeded.
+
+    The external side effect cannot join the database transaction, so this is
+    written after the provider returned. A worker crash between the two still
+    repeats the call (at-least-once); a retry after any later failure does not.
+    """
+    if len(idempotency_key) > 255:
+        raise WorkflowQueueError("Klucz idempotentności workflow jest zbyt długi.")
+    connection.execute(
+        _dialect_insert(connection, _effects)
+        .values(
+            idempotency_key=idempotency_key,
+            operation=operation,
+            result=encode_json(result),
+            completed=True,
+            created_at=datetime.now(UTC),
+        )
+        .on_conflict_do_nothing(index_elements=[_effects.c.idempotency_key])
+    )
+
+
 class WorkflowJobQueue:
     """Transactional outbox and leased, retryable job queue."""
 
