@@ -1,0 +1,15 @@
+{
+  "manifest_version": 1,
+  "id": "e2e.configurable",
+  "version": "1.0.0",
+  "name": "Moduł testowy E2E z konfiguracją",
+  "description": "Syntetyczny moduł używany wyłącznie w testach E2E konfiguracji. Nie jest częścią katalogu produkcyjnego.",
+  "category": "testing",
+  "compatibility": { "min_version": "0.2.0" },
+  "dependencies": [],
+  "configuration": {
+    "company_label": { "type": "text", "label": "Nazwa działu", "required": true, "max_length": 80 },
+    "send_reminders": { "type": "boolean", "label": "Wysyłaj przypomnienia", "default": false },
+    "reminder_days": { "type": "integer", "label": "Dni przed terminem", "default": 3, "min": 1, "max": 30 }
+  }
+}

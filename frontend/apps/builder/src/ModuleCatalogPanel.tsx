@@ -342,26 +342,23 @@ function ModuleCatalogPanelState({
     if (!activeProject || !onInstall) return;
     const key = `${entry.manifest.id}@${entry.manifest.version}`;
     const configuration: ModuleInstallConfiguration = {};
-    for (const reference of selectedPlan.install_order) {
-      const dependency = modules.find(
-        ({ manifest }) => manifest.id === reference.id && manifest.version === reference.version,
-      )?.manifest;
-      if (!dependency) continue;
-      const values: Record<string, string | number | boolean | null> = {};
-      for (const [name, field] of Object.entries(dependency.configuration)) {
-        const raw = configurationDraft[dependency.id]?.[name];
-        if (raw === undefined) continue;
-        if (raw === "" && !field.required) continue;
-        if (field.type === "boolean") values[name] = raw === "true";
-        else if (field.type === "integer" || field.type === "decimal") {
-          values[name] = raw === "" ? null : Number(raw);
-        } else values[name] = raw;
-      }
-      if (Object.keys(values).length) configuration[dependency.id] = values;
-    }
-    setInstallBusy(key);
     setInstallError(null);
     setInstallMessage(null);
+    try {
+      Object.assign(configuration, installConfiguration(
+        selectedPlan,
+        modules.map(({ manifest }) => manifest),
+        installedModules,
+        configurationDraft,
+      ));
+    } catch (reason) {
+      setInstallError({
+        key,
+        message: reason instanceof Error ? reason.message : "Nie udało się dodać modułu.",
+      });
+      return;
+    }
+    setInstallBusy(key);
     try {
       const installed = await onInstall(entry.manifest.id, entry.manifest.version, configuration);
       setInstallMessage({
@@ -860,6 +857,30 @@ function ConfigurationFields({
       })}
     </fieldset>
   );
+}
+
+/**
+ * Configuration sent with an install. Modules already pinned in the project are skipped:
+ * their settings are saved in the pin, the panel does not show fields for them and the
+ * server only accepts configuration for newly installed modules. For the others the same
+ * checks as "Zapisz konfigurację" run, so a missing required setting or a non-number is
+ * reported with the field label before anything is sent.
+ */
+export function installConfiguration(
+  plan: Pick<ModuleInstallPlan, "install_order">,
+  manifests: ModuleManifest[],
+  installed: Pick<BlueprintModule, "id">[],
+  drafts: Record<string, Record<string, string>>,
+): ModuleInstallConfiguration {
+  const configuration: ModuleInstallConfiguration = {};
+  for (const reference of plan.install_order) {
+    if (installed.some((pin) => pin.id === reference.id)) continue;
+    const manifest = manifests.find((item) => item.id === reference.id && item.version === reference.version);
+    if (!manifest) continue;
+    const values = parseConfigurationDraft(manifest, drafts[manifest.id] ?? {});
+    if (Object.keys(values).length) configuration[manifest.id] = values;
+  }
+  return configuration;
 }
 
 function parseConfigurationDraft(

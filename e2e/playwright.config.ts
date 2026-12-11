@@ -65,7 +65,8 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: `${python} -m uvicorn studio.app:app --host 127.0.0.1 --port ${port}`,
+    // studio_app = studio.app.create_app() plus one synthetic module manifest for E2E only.
+    command: `${python} -m uvicorn studio_app:app --app-dir "${path.join(repositoryRoot, "e2e", "fixtures")}" --host 127.0.0.1 --port ${port}`,
     cwd: path.join(repositoryRoot, "backend"),
     url: `${process.env.BS_E2E_BASE_URL}/healthz`,
     reuseExistingServer: false,
