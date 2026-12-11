@@ -12,9 +12,11 @@ const PROJECT_NAME = "E2E workflow form defaults";
 const WORKFLOW_NAME = "E2E uzupełnij formularz";
 const NAME_OUTPUT = "name_result";
 const EMAIL_OUTPUT = "email_result";
+const COMPANY_ID_OUTPUT = "company_id_result";
 const MANUAL_NAME = "Wpisane ręcznie";
 const WORKFLOW_NAME_VALUE = "Wartość z workflow";
 const WORKFLOW_EMAIL_VALUE = "workflow@example.test";
+const COMPANY_NAME = "Firma dostępna dla roli";
 const BUTTON_LABEL = "Uzupełnij z workflow";
 
 test.afterEach(async ({ request }) => {
@@ -39,6 +41,22 @@ test("workflow outputs update untouched form fields and preserve manual edits", 
     await emailField.getByLabel("Etykieta").fill("Email");
     await emailField.getByLabel("Identyfikator").fill("email");
     await emailField.getByLabel("Typ").selectOption({ label: "E-mail" });
+
+    await model.getByRole("button", { name: "+ Dodaj encję" }).click();
+    await model.getByLabel("Nazwa wyświetlana").fill("Firma");
+    await model.getByLabel("Identyfikator SQL").fill("firma");
+    const companyNameField = model.getByRole("group", { name: "Pole 1" });
+    await companyNameField.getByLabel("Etykieta").fill("Nazwa firmy");
+    await companyNameField.getByLabel("Identyfikator").fill("nazwa_firmy");
+    await model.getByLabel("Pole nazwy rekordu").selectOption("nazwa_firmy");
+
+    await model.locator("#bs-model-entity-0").click();
+    await model.getByRole("button", { name: "+ Dodaj pole" }).click();
+    const companyRelationField = model.getByRole("group", { name: "Pole 3" });
+    await companyRelationField.getByLabel("Etykieta").fill("Firma");
+    await companyRelationField.getByLabel("Identyfikator").fill("firma_id");
+    await companyRelationField.getByLabel("Typ").selectOption({ label: "Relacja" });
+    await companyRelationField.getByLabel("Encja docelowa").selectOption("firma");
     await expectSaved(page);
   });
 
@@ -62,6 +80,13 @@ test("workflow outputs update untouched form fields and preserve manual edits", 
     await emailStep.getByLabel("Wartość — typ wartości").selectOption("text");
     await emailStep.getByLabel("Wartość", { exact: true }).fill(WORKFLOW_EMAIL_VALUE);
 
+    await workflow.getByLabel("Typ nowego kroku").selectOption("set_variable");
+    await workflow.getByRole("button", { name: "+ Dodaj", exact: true }).click();
+    const companyIdStep = steps.nth(2);
+    await companyIdStep.getByLabel("Nazwa zmiennej").fill(COMPANY_ID_OUTPUT);
+    await companyIdStep.getByLabel("Wartość — typ wartości").selectOption("number");
+    await companyIdStep.getByLabel("Wartość", { exact: true }).fill("1");
+
     const outputs = workflow.locator(".bs-workflow-outputs");
     await outputs.getByRole("button", { name: "+ Dodaj wynik", exact: true }).click();
     await outputs.getByLabel("Etykieta").nth(0).fill("Nazwa z workflow");
@@ -69,6 +94,9 @@ test("workflow outputs update untouched form fields and preserve manual edits", 
     await outputs.getByRole("button", { name: "+ Dodaj wynik", exact: true }).click();
     await outputs.getByLabel("Etykieta").nth(1).fill("Email z workflow");
     await expect(outputs.getByLabel("Zmienna wyniku 2")).toHaveValue(EMAIL_OUTPUT);
+    await outputs.getByRole("button", { name: "+ Dodaj wynik", exact: true }).click();
+    await outputs.getByLabel("Etykieta").nth(2).fill("Firma z workflow");
+    await expect(outputs.getByLabel("Zmienna wyniku 3")).toHaveValue(COMPANY_ID_OUTPUT);
     await expectSaved(page);
   });
 
@@ -78,12 +106,17 @@ test("workflow outputs update untouched form fields and preserve manual edits", 
     await page.getByRole("button", { name: "Dodaj Formularz" }).click();
 
     const inspector = page.getByRole("complementary", { name: "Inspektor" });
+    await inspector.getByLabel("Encja źródłowa").selectOption({ label: "Firma · firma" });
+
+    await page.getByRole("button", { name: "Dodaj Formularz" }).click();
     await inspector.getByLabel("Encja źródłowa").selectOption({ label: "Klient · klient" });
     await inspector.getByRole("tab", { name: "Dane", exact: true }).click();
     await inspector.getByLabel("Workflow dla pola Nazwa", { exact: true }).selectOption({ label: WORKFLOW_NAME });
     await inspector.getByLabel("Wynik workflow dla pola Nazwa").selectOption(NAME_OUTPUT);
     await inspector.getByLabel("Workflow dla pola Email", { exact: true }).selectOption({ label: WORKFLOW_NAME });
     await inspector.getByLabel("Wynik workflow dla pola Email").selectOption(EMAIL_OUTPUT);
+    await inspector.getByLabel("Workflow dla pola Firma", { exact: true }).selectOption({ label: WORKFLOW_NAME });
+    await inspector.getByLabel("Wynik workflow dla pola Firma").selectOption(COMPANY_ID_OUTPUT);
 
     await page.getByRole("button", { name: "Dodaj Przycisk" }).click();
     const layers = page.getByRole("list", { name: "Warstwy strony" });
@@ -102,10 +135,18 @@ test("workflow outputs update untouched form fields and preserve manual edits", 
   await runtime.goto(previewUrl);
 
   const main = runtime.getByRole("main");
-  const nameInput = main.getByRole("textbox", { name: "Nazwa" });
-  const emailInput = main.getByRole("textbox", { name: "Email" });
+  const companyForm = main.locator("form").nth(0);
+  await companyForm.getByRole("textbox", { name: "Nazwa firmy" }).fill(COMPANY_NAME);
+  await companyForm.getByRole("button", { name: "Zapisz", exact: true }).click();
+  await expect(companyForm.getByRole("textbox", { name: "Nazwa firmy" })).toHaveValue("");
+
+  const customerForm = main.locator("form").nth(1);
+  const nameInput = customerForm.getByRole("textbox", { name: "Nazwa" });
+  const emailInput = customerForm.getByRole("textbox", { name: "Email" });
+  const companyInput = customerForm.getByRole("combobox", { name: "Firma" });
   await expect(nameInput).toHaveValue("");
   await expect(emailInput).toHaveValue("");
+  await expect(companyInput).toHaveValue("");
   await nameInput.fill(MANUAL_NAME);
 
   await main.getByRole("button", { name: BUTTON_LABEL, exact: true }).click();
@@ -113,5 +154,7 @@ test("workflow outputs update untouched form fields and preserve manual edits", 
 
   await expect(nameInput).toHaveValue(MANUAL_NAME);
   await expect(emailInput).toHaveValue(WORKFLOW_EMAIL_VALUE);
+  await expect(companyInput).toHaveValue("1");
+  await expect(companyInput.locator("option:checked")).toHaveText(COMPANY_NAME);
   expect(runtimeErrors).toEqual([]);
 });

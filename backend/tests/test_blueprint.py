@@ -1184,6 +1184,82 @@ def test_form_can_bind_compatible_manual_workflow_outputs(doc):
     assert messages(doc) == []
 
 
+@pytest.mark.parametrize(
+    ("output_type", "output_value"),
+    [("text", "42"), ("number", 42)],
+)
+def test_form_can_bind_a_text_or_number_workflow_output_to_relation(doc, output_type, output_value):
+    doc["entities"].append({
+        "name": "firma",
+        "label": "Firma",
+        "fields": [{"name": "nazwa", "label": "Nazwa", "type": "text"}],
+    })
+    doc["entities"][0]["fields"].append({
+        "name": "firma_id",
+        "label": "Firma",
+        "type": "relation",
+        "target": "firma",
+    })
+    doc["workflows"] = [{
+        "id": "relation_default",
+        "name": "Ustaw firmę",
+        "trigger": {"event": "manual"},
+        "steps": [{"type": "set_variable", "name": "firma_id", "value": output_value}],
+        "outputs": [{
+            "name": "firma_id",
+            "label": "Firma ID",
+            "value_type": output_type,
+        }],
+    }]
+    doc["pages"][0]["root"]["children"].append({
+        "id": "relation-form",
+        "type": "form",
+        "props": {
+            "entity": "klient",
+            "fields": ["firma_id"],
+            "workflow_defaults": {
+                "firma_id": {"workflow_id": "relation_default", "output": "firma_id"},
+            },
+        },
+    })
+
+    assert messages(doc) == []
+
+
+def test_form_rejects_a_boolean_workflow_output_for_relation(doc):
+    doc["entities"].append({
+        "name": "firma",
+        "label": "Firma",
+        "fields": [{"name": "nazwa", "label": "Nazwa", "type": "text"}],
+    })
+    doc["entities"][0]["fields"].append({
+        "name": "firma_id",
+        "label": "Firma",
+        "type": "relation",
+        "target": "firma",
+    })
+    doc["workflows"] = [{
+        "id": "invalid_relation_default",
+        "name": "Nieprawidłowa firma",
+        "trigger": {"event": "manual"},
+        "steps": [{"type": "set_variable", "name": "firma_id", "value": True}],
+        "outputs": [{"name": "firma_id", "label": "Firma ID", "value_type": "boolean"}],
+    }]
+    doc["pages"][0]["root"]["children"].append({
+        "id": "relation-form",
+        "type": "form",
+        "props": {
+            "entity": "klient",
+            "fields": ["firma_id"],
+            "workflow_defaults": {
+                "firma_id": {"workflow_id": "invalid_relation_default", "output": "firma_id"},
+            },
+        },
+    })
+
+    assert any("nie pasuje do pola typu relation" in message for message in messages(doc))
+
+
 def test_form_can_bind_a_declared_date_workflow_output(doc):
     doc["entities"][0]["fields"].append({"name": "data", "label": "Data", "type": "date"})
     doc["workflows"] = [{

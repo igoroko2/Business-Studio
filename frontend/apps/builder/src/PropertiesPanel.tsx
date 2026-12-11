@@ -891,6 +891,9 @@ function PropEditor({
                 {field.type === "enum" && (
                   <small>Wartość tekstowa zostanie użyta tylko wtedy, gdy dokładnie odpowiada jednej z opcji pola.</small>
                 )}
+                {field.type === "relation" && (
+                  <small>Workflow musi zwrócić dodatnie ID rekordu. Runtime użyje go tylko wtedy, gdy bieżąca rola może odczytać ten rekord.</small>
+                )}
                 {workflows.length === 0 ? (
                   <small role="status">Brak aktywnego workflow ręcznego z wynikiem zgodnym z typem {field.type}.</small>
                 ) : (

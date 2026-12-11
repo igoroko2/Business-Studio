@@ -691,7 +691,7 @@ class Validator:
         entity: Entity | None,
         where: str,
     ) -> None:
-        """Validate form-field defaults against explicit scalar outputs only."""
+        """Validate form defaults against declared scalar workflow outputs."""
         if node.type != "form":
             self._error(where, "Powiązania wyników workflow dotyczą tylko formularza.")
             return
@@ -751,6 +751,9 @@ class Validator:
                 "boolean": {"boolean"},
                 "date": {"date"},
                 "datetime": {"datetime"},
+                # A relation output is an ID candidate; Runtime confirms the
+                # target record is readable by the active role before use.
+                "relation": {"text", "number"},
             }
             expected = allowed_types.get(field.type.value, set())
             if output.value_type not in expected:
