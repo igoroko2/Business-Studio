@@ -1,0 +1,26 @@
+version: 2
+updates:
+  # Base images are pinned by digest (SEC-06). Dependabot proposes new digests for
+  # the same tags; major and minor version changes (e.g. postgres 17, python 3.13,
+  # node 24) stay a deliberate manual change.
+  - package-ecosystem: docker
+    directories:
+      - /deploy
+      - /deploy/studio
+      - /deploy/postgres
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Europe/Warsaw
+    open-pull-requests-limit: 3
+    groups:
+      base-images:
+        patterns:
+          - "*"
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - version-update:semver-major
+          - version-update:semver-minor
+    commit-message:
+      prefix: "deps(docker)"

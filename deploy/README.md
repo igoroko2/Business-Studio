@@ -403,11 +403,17 @@ Obrazy bazowe są przypięte digestem indeksu wieloarchitekturowego (amd64 i arm
 `node:22-bookworm-slim` i `python:3.12-slim` w obu Dockerfile oraz `postgres:16` w
 generowanym Compose (`POSTGRES_IMAGE` w `backend/studio/deployments.py`) i w teście
 ARM64 (`build-multiarch.yml`). Test `backend/tests/test_image_pinning.py` pilnuje, by
-żaden `FROM` ani obraz bazy nie wrócił do pływającego tagu. Poprawki bezpieczeństwa
-obrazów nie przychodzą już automatycznie: aktualizacja to świadoma zmiana tagu i digestu
-w tych miejscach naraz, np. po `docker buildx imagetools inspect postgres:16`, a potem
-zielone CI (`runtime-image`, `backend-postgres`, ARM64 smoke). Istniejące wdrożenia
-dostają nowy obraz bazy dopiero przy kolejnym wdrożeniu.
+żaden `FROM` ani obraz bazy nie wrócił do pływającego tagu.
+
+Nowe digesty dla tych samych tagów proponuje Dependabot (`.github/dependabot.yml`, co
+tydzień, jeden zbiorczy PR). Zmiany wersji głównej i pomocniczej (np. `postgres:17`,
+`python:3.13`) są pomijane i pozostają świadomą, ręczną zmianą. Obraz PostgreSQL jest
+zapisany w pliku referencyjnym `deploy/postgres/Dockerfile`, którego nikt nie buduje:
+Dependabot nie zmienia kodu Pythona. Gdy jego PR podbije ten plik, test
+`test_image_pinning.py` padnie, dopóki w tym samym PR nie zostaną zaktualizowane
+`POSTGRES_IMAGE` i dwa wpisy w `build-multiarch.yml`. Scalenie dopiero po zielonym CI
+(`runtime-image`, `backend-postgres`, ARM64 smoke). Istniejące wdrożenia dostają nowy
+obraz bazy dopiero przy kolejnym wdrożeniu.
 
 ## Budowa na ARM64 (Raspberry Pi 5)
 

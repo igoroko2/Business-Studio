@@ -16,7 +16,11 @@ from studio.deployments import POSTGRES_IMAGE
 
 ROOT = Path(__file__).resolve().parents[2]
 DIGEST = re.compile(r"^[a-z0-9./-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$")
-DOCKERFILES = ["deploy/Dockerfile.runtime", "deploy/studio/Dockerfile"]
+DOCKERFILES = [
+    "deploy/Dockerfile.runtime",
+    "deploy/studio/Dockerfile",
+    "deploy/postgres/Dockerfile",
+]
 
 
 def _from_images(path: Path) -> list[str]:
@@ -51,3 +55,18 @@ def test_generated_compose_database_and_arm64_smoke_use_pinned_postgres():
     workflow = (ROOT / ".github/workflows/build-multiarch.yml").read_text(encoding="utf-8")
     assert workflow.count(POSTGRES_IMAGE) == 2
     assert not re.search(r"postgres:16(?!@)\s*$", workflow, re.MULTILINE)
+
+
+def test_postgres_reference_dockerfile_matches_generated_compose():
+    """Dependabot bumps deploy/postgres/Dockerfile; the Python constant must follow."""
+    assert _from_images(ROOT / "deploy/postgres/Dockerfile") == [POSTGRES_IMAGE]
+
+
+def test_dependabot_watches_every_pinned_dockerfile():
+    config = (ROOT / ".github/dependabot.yml").read_text(encoding="utf-8")
+    assert "package-ecosystem: docker" in config
+    for relative in DOCKERFILES:
+        directory = "/" + str(Path(relative).parent)
+        assert f"- {directory}\n" in config, directory
+    assert "version-update:semver-major" in config
+    assert "version-update:semver-minor" in config
