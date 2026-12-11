@@ -200,6 +200,8 @@ python -m tools.data_root_backup verify /srv/kopie-data-root/data-root-<czas>.ta
   --identity data-root.agekey
 python -m tools.data_root_backup restore /srv/kopie-data-root/data-root-<czas>.tar.gz.age \
   --identity data-root.agekey --target /srv/nowy-data-root
+# ćwiczenie odzyskania klucza: czy klucz odtworzony z miejsca poza serwerem pasuje
+python -m tools.data_root_backup check-key --identity data-root.agekey --recipient age1...
 ```
 
 - Archiwum powstaje w pamięci i trafia od razu do `age`; jawna kopia sekretów nie jest
@@ -213,7 +215,22 @@ python -m tools.data_root_backup restore /srv/kopie-data-root/data-root-<czas>.t
   porównuje SHA-256 każdego pliku z manifestem wewnątrz archiwum i uruchamia
   `PRAGMA integrity_check` dla baz SQLite.
 - `restore` zapisuje tylko do nowego lub pustego katalogu i odrzuca ścieżki absolutne,
-  `..`, dowiązania oraz pliki specjalne. Przywraca tryby plików, ale nie właściciela ani
+  `..`, dowiązania oraz pliki specjalne. Pliki trafiają najpierw do katalogu
+  tymczasowego obok celu i są synchronizowane z dyskiem; dopiero kompletny katalog jest
+  przenoszony pod docelową nazwę. Przerwane odtworzenie (brak miejsca, uprawnienia,
+  przerwanie procesu) nie zostawia połowicznego katalogu danych i można je powtórzyć.
+- Jawny manifest kopii zapisuje klucz publiczny odbiorcy (`recipient`) oraz listę plików
+  kluczy prywatnych `age` skopiowanych z katalogu danych (`age_identities_in_backup`,
+  np. klucz kopii PostgreSQL). `verify` i `restore` od razu wskazują, którego klucza
+  wymaga kopia, jeśli podany klucz nie pasuje.
+- `create` odmawia, gdy klucz prywatny pasujący do `--recipient` leży w kopiowanym
+  katalogu danych: po utracie serwera taka kopia byłaby nie do odszyfrowania. Klucz
+  prywatny kopii przechowuj poza serwerem (np. menedżer haseł i wydruk w sejfie) i
+  okresowo sprawdzaj go poleceniem `check-key`.
+- Plik kopii i manifest są synchronizowane z dyskiem przed opublikowaniem pod końcową
+  nazwą. `age` zapewnia poufność i wykrywa uszkodzenia, ale nie uwierzytelnia autora:
+  każdy, kto zna klucz publiczny, może utworzyć kopię, którą da się odtworzyć. Kopie
+  przechowuj w miejscu z kontrolą zapisu i odtwarzaj tylko z zaufanego źródła. Przywraca tryby plików, ale nie właściciela ani
   grupy: po odtworzeniu ustaw grupę snapshotów `runtime-secrets` tak jak przy wdrożeniu,
   zatrzymaj Studio, podmień katalog danych i uruchom Studio ponownie.
 - Katalog danych musi wrócić pod **pierwotną ścieżkę** `BUSINESS_STUDIO_DATA_ROOT`.
@@ -389,15 +406,24 @@ Ograniczenia kontenerów w generowanym Compose (SEC-06):
 - Runtime: system plików tylko do odczytu (`read_only`), `/tmp` jako `tmpfs` 64 MiB
   (`noexec,nosuid,nodev`), `cap_drop: [ALL]`, `no-new-privileges`, `mem_limit: 768m`,
   `pids_limit: 256`. Zapis stanu idzie wyłącznie na wolumin `/state`.
-- PostgreSQL: `no-new-privileges` i `pids_limit: 512`. Obraz startuje jako root i sam
-  obniża uprawnienia, więc capabilities nie są odbierane; bez limitu pamięci, by nie
-  przerywać zapytań na małym urządzeniu.
+- PostgreSQL: `read_only`, `tmpfs` dla `/tmp` (64 MiB) i `/var/run/postgresql` (8 MiB),
+  `cap_drop: [ALL]` z `cap_add` ograniczonym do `CHOWN`, `DAC_OVERRIDE`, `SETGID`,
+  `SETUID` (entrypoint startuje jako root, poprawia właściciela katalogów, wchodzi do
+  istniejącego katalogu danych `0700` i obniża uprawnienia przez gosu; bez
+  `DAC_OVERRIDE` restart na istniejącym woluminie się nie udaje), `no-new-privileges`
+  i `pids_limit: 512`. Bez limitu pamięci, bo nie został zmierzony.
 - Oba kontenery: rotacja logów `json-file` (5 × 10 MB).
+
+Kontener Studio (`deploy/studio/compose.yaml`) działa jako `10001:10001` z `read_only`,
+`/tmp` jako `tmpfs` 64 MiB, `cap_drop: [ALL]`, `no-new-privileges` i rotacją logów. Pisze
+wyłącznie do `BUSINESS_STUDIO_DATA_ROOT`. Limitów pamięci i PID nie ustawiono, bo nie
+zostały zmierzone (Live Preview uruchamia osobne procesy).
 
 CI (`runtime-image`) wykonuje prawdziwe wdrożenie wygenerowanym Compose na danych
 syntetycznych (`backend/tests/test_compose_hardening.py`, `BUSINESS_STUDIO_DOCKER_SMOKE=1`)
-i sprawdza ograniczenia przez `docker inspect`, odpowiedź API Runtime i zapis stanu
-licencji. Limit 768 MiB nie był mierzony na Raspberry Pi pod obciążeniem.
+i sprawdza ograniczenia przez `docker inspect`, odpowiedź API Runtime, zapis stanu
+licencji oraz `pg_dump`, próbę odtworzenia i restart PostgreSQL z odebranymi capabilities.
+Test Studio (`test_studio_install.py`) uruchamia kontener z opcjami z `compose.yaml`. Limit 768 MiB nie był mierzony na Raspberry Pi pod obciążeniem.
 
 Obrazy bazowe są przypięte digestem indeksu wieloarchitekturowego (amd64 i arm64):
 `node:22-bookworm-slim` i `python:3.12-slim` w obu Dockerfile oraz `postgres:16` w

@@ -29,6 +29,7 @@ from runtime.licensing import (
     signing_input,
 )
 from studio.deployments import (
+    DB_CAPABILITIES,
     DB_PIDS_LIMIT,
     RUNTIME_MEMORY_LIMIT,
     RUNTIME_PIDS_LIMIT,
@@ -107,7 +108,15 @@ def test_generated_compose_hardens_runtime_and_database(tmp_path):
     db = compose["services"]["db"]
     assert db["security_opt"] == ["no-new-privileges:true"]
     assert db["pids_limit"] == DB_PIDS_LIMIT
-    assert "cap_drop" not in db
+    assert db["read_only"] is True
+    assert db["tmpfs"] == [
+        "/tmp:rw,noexec,nosuid,nodev,size=64m",
+        "/var/run/postgresql:rw,noexec,nosuid,nodev,size=8m",
+    ]
+    assert db["cap_drop"] == ["ALL"]
+    assert db["cap_add"] == list(DB_CAPABILITIES)
+    # Bez pomiarów na docelowym sprzęcie PostgreSQL nie dostaje limitu pamięci.
+    assert "mem_limit" not in db
     assert db["logging"]["driver"] == "json-file"
 
 
@@ -151,6 +160,11 @@ def test_hardened_deployment_starts_and_serves_in_docker(tmp_path):
         assert runtime_host["PidsLimit"] == RUNTIME_PIDS_LIMIT
         db_host = json.loads(_docker("inspect", containers["db"]))[0]["HostConfig"]
         assert "no-new-privileges:true" in db_host["SecurityOpt"]
+        assert db_host["ReadonlyRootfs"] is True
+        assert db_host["CapDrop"] == ["ALL"]
+        assert sorted(item.removeprefix("CAP_") for item in db_host["CapAdd"]) == sorted(
+            DB_CAPABILITIES
+        )
 
         # Runtime z systemem plików tylko do odczytu zapisał stan licencji na woluminie
         # i obsługuje uwierzytelnione żądanie API z odczytem z PostgreSQL.
@@ -172,6 +186,46 @@ def test_hardened_deployment_starts_and_serves_in_docker(tmp_path):
             timeout=60,
         )
         assert write_attempt.returncode != 0
+        db_write_attempt = subprocess.run(
+            ["docker", "exec", containers["db"], "touch", "/usr/should-fail"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        assert db_write_attempt.returncode != 0
+
+        # Kopia (pg_dump), próba odtworzenia (createdb + pg_restore) i restart bazy na
+        # istniejącym woluminie działają z odebranymi capabilities.
+        dump = subprocess.run(
+            ["docker", "exec", containers["db"], "pg_dump", "-Fc", "-U", "studio",
+             "business_studio"],
+            capture_output=True,
+            timeout=120,
+            check=True,
+        ).stdout
+        assert dump.startswith(b"PGDMP")
+        _docker("exec", containers["db"], "createdb", "-U", "studio", "restore_check")
+        subprocess.run(
+            ["docker", "exec", "-i", containers["db"], "pg_restore", "--exit-on-error",
+             "--no-owner", "--no-acl", "-U", "studio", "-d", "restore_check"],
+            input=dump,
+            capture_output=True,
+            timeout=120,
+            check=True,
+        )
+        _docker("restart", "--time", "10", containers["db"])
+        deadline = datetime.now(UTC) + timedelta(seconds=60)
+        while True:
+            ready = subprocess.run(
+                ["docker", "exec", containers["db"], "pg_isready", "-U", "studio",
+                 "-d", "business_studio"],
+                capture_output=True,
+                timeout=30,
+            )
+            if ready.returncode == 0:
+                break
+            assert datetime.now(UTC) < deadline, "PostgreSQL nie wstał po restarcie."
+            subprocess.run(["sleep", "1"], check=True)
     finally:
         if deployment is not None:
             subprocess.run(

@@ -1,6 +1,8 @@
 # BUSINESS STUDIO – MASTER DEVELOPMENT PROMPT
 ## Etapy 8–15: od prototypu do produktu komercyjnego
 
+> **Decyzja Igora (2026-12-11):** etapy 8–15 są zatwierdzone do realizacji. Polecenia poniżej, by czekać na zatwierdzenie przed każdym etapem lub podetapem („Poczekaj na zatwierdzenie”, „przejście do następnego etapu”, „Zatrzymaj się i poczekaj na zgodę”, „Pierwsze polecenie”), są zapisem pierwotnego promptu i nie obowiązują. Zgoda Igora jest nadal wymagana dla: produkcji, prawdziwych danych klientów, operacji destrukcyjnych i nieodwracalnych migracji, dodatkowych kosztów oraz dużych decyzji architektonicznych. Ręczne bramki odbioru (np. test na fizycznym Raspberry Pi, SEC-02) pozostają otwarte, dopóki nie zostaną udowodnione. Bieżący stan: [PROJECT_STATUS.md](PROJECT_STATUS.md).
+
 ### Rola i kontekst
 Działaj jako Senior Software Architect, Full-Stack Developer, Product Designer, DevOps, QA i specjalista bezpieczeństwa oraz Low-Code/No-Code. Business Studio jest wewnętrznym narzędziem mojej firmy do projektowania, testowania, wdrażania, licencjonowania i utrzymywania indywidualnych CRM/ERP. Nie jest publicznym SaaS. Podejmuj samodzielnie uzasadnione decyzje techniczne.
 
@@ -44,7 +46,7 @@ Test E2E: nietechniczny użytkownik tworzy projekt, menu, encję klientów, tabe
 
 # ETAP 9 – BUSINESS MODULES & TEMPLATE LIBRARY
 
-> **Postęp:** Etap 9.7–9.8 (aktywacja Runtime, poprawka stanu panelu Moduły i CRM/audyt) został scalony do `main` przez PR #59–#61. Etap 9 oczekuje na ręczny odbiór i potwierdzenie PostgreSQL/CI. Bieżące prace są w Etapie 10.1 — trwała kolejka workflow i niezawodność ENG-04; szczegóły w [STAGE_10.md](stages/STAGE_10.md). Etap 8 nadal oczekuje na pełny odbiór Buildera, Live Preview i wdrożenia testowego.
+> **Postęp (wpis historyczny z 2026-12-09):** Etap 9.7–9.8 został scalony do `main` przez PR #59–#61. Aktualny stan etapów 8–15 jest w [PROJECT_STATUS.md](PROJECT_STATUS.md), nie w tym wpisie.
 
 ## Rejestr i cykl życia
 Module Registry z manifestem: ID, nazwa, opis, kategoria, wersja, kompatybilność Runtime, zależności, modele, migracje, API, UI, uprawnienia, workflow, zdarzenia, konfiguracja i wymagania środowiskowe. Moduły są kompletnymi pakietami logiki, nie tylko UI. Rejestracja, instalacja, konfiguracja, aktywacja, dezaktywacja, aktualizacja, usuwanie i migracje. Sprawdzaj zależności i kompatybilność. Dezaktywacja nie usuwa danych. Bez niezweryfikowanego kodu.

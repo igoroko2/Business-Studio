@@ -277,3 +277,243 @@ def test_cli_create_verify_restore(tmp_path, age_key, data_root, capsys):
         == 1
     )
     assert "pusty" in capsys.readouterr().err
+
+
+# --- DR gaps: partial restore, key recovery, circular keys ------------------------------
+
+
+def test_failed_restore_leaves_no_partial_data_root_and_can_be_retried(
+    tmp_path, age_key, data_root, monkeypatch
+):
+    from tools.data_root_backup import archive as archive_module
+
+    identity, recipient = age_key
+    root, writer = data_root
+    writer.close()
+    summary = create_backup(root, tmp_path / "copies", recipient)
+    backup = tmp_path / "copies" / summary["file"]
+    target = tmp_path / "restore-area" / "data-root"
+    real_open = os.open
+    written: list[str] = []
+
+    def disk_full_on_third_file(path, flags, *args, **kwargs):
+        if flags & os.O_CREAT and flags & os.O_EXCL and "restore-" in str(path):
+            written.append(str(path))
+            if len(written) == 3:
+                raise OSError(28, "No space left on device")
+        return real_open(path, flags, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(archive_module.os, "open", disk_full_on_third_file)
+        with pytest.raises(OSError, match="No space"):
+            restore_backup(backup, identity, target)
+
+    # Neither a half-written target nor the staging directory remains.
+    assert not target.exists()
+    assert list((tmp_path / "restore-area").iterdir()) == []
+
+    restore_backup(backup, identity, target)
+    assert (target / "apps" / "crm" / "webhook-secrets.json").is_file()
+
+
+def test_restore_into_existing_empty_directory_is_atomic(tmp_path, age_key, data_root):
+    identity, recipient = age_key
+    root, writer = data_root
+    writer.close()
+    summary = create_backup(root, tmp_path / "copies", recipient)
+    target = tmp_path / "empty-target"
+    target.mkdir()
+    restore_backup(tmp_path / "copies" / summary["file"], identity, target)
+    assert (target / "deployment-registry.sqlite3").is_file()
+    assert [p.name for p in tmp_path.iterdir() if ".restore-" in p.name] == []
+
+
+def test_manifest_names_required_key_and_wrong_key_is_explained(tmp_path, age_key, data_root):
+    identity, recipient = age_key
+    root, writer = data_root
+    writer.close()
+    summary = create_backup(root, tmp_path / "copies", recipient)
+    assert summary["recipient"] == recipient
+    assert summary["age_identities_in_backup"] == []
+    other = tmp_path / "keys" / "other.agekey"
+    subprocess.run(["age-keygen", "-o", str(other)], check=True, capture_output=True)
+    other.chmod(0o600)
+    with pytest.raises(BackupError, match=f"wymaga klucza prywatnego dla {recipient}"):
+        verify_backup(tmp_path / "copies" / summary["file"], other)
+
+
+def test_check_key_is_a_key_recovery_drill(tmp_path, age_key, capsys):
+    from tools.data_root_backup.archive import check_key
+
+    identity, recipient = age_key
+    assert check_key(identity, recipient) == {"recipients": [recipient], "matches": True}
+    with pytest.raises(BackupError, match="nie odpowiada"):
+        check_key(identity, "age1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq")
+    damaged = tmp_path / "damaged.agekey"
+    damaged.write_text("AGE-SECRET-KEY-1NOTAREALKEYBUTLOOKSSECRET\n")
+    damaged.chmod(0o600)
+    with pytest.raises(BackupError) as caught:
+        check_key(damaged)
+    assert "NOTAREALKEY" not in str(caught.value)
+
+    assert cli.main(["check-key", "--identity", str(identity), "--recipient", recipient]) == 0
+    assert json.loads(capsys.readouterr().out)["matches"] is True
+
+
+def test_backup_refuses_when_its_only_key_is_inside_the_data_root(tmp_path, age_key, data_root):
+    identity, recipient = age_key
+    root, writer = data_root
+    writer.close()
+    shutil.copy2(identity, root / "keys-copy.agekey")
+    with pytest.raises(BackupError, match="leży w kopiowanym katalogu danych"):
+        create_backup(root, tmp_path / "copies", recipient)
+    assert not (tmp_path / "copies").exists() or not list((tmp_path / "copies").iterdir())
+
+
+def test_other_age_keys_in_data_root_are_listed_and_restored(tmp_path, age_key, data_root):
+    identity, recipient = age_key
+    root, writer = data_root
+    writer.close()
+    postgres_key = root / "keys" / "postgres-backups.agekey"
+    postgres_key.parent.mkdir(mode=0o700)
+    subprocess.run(["age-keygen", "-o", str(postgres_key)], check=True, capture_output=True)
+    postgres_key.chmod(0o600)
+
+    summary = create_backup(root, tmp_path / "copies", recipient)
+    assert summary["age_identities_in_backup"] == ["keys/postgres-backups.agekey"]
+    target = tmp_path / "restored"
+    restore_backup(tmp_path / "copies" / summary["file"], identity, target)
+    restored_key = target / "keys" / "postgres-backups.agekey"
+    assert restored_key.read_bytes() == postgres_key.read_bytes()
+    assert oct(restored_key.stat().st_mode & 0o777) == "0o600"
+
+
+def test_restore_syncs_every_nested_directory_before_publishing(
+    tmp_path, age_key, data_root, monkeypatch
+):
+    import tools.data_root_backup.archive as archive_module
+
+    identity, recipient = age_key
+    root, writer = data_root
+    writer.close()
+    summary = create_backup(root, tmp_path / "copies", recipient)
+    target = tmp_path / "restored"
+    synced: list[Path] = []
+    real_fsync_directory = archive_module._fsync_directory
+    real_rename = archive_module.os.rename
+    synced_before_rename: list[Path] = []
+
+    def record_fsync(path):
+        synced.append(Path(path))
+        real_fsync_directory(path)
+
+    def record_rename(source, destination):
+        synced_before_rename.extend(synced)
+        real_rename(source, destination)
+
+    monkeypatch.setattr(archive_module, "_fsync_directory", record_fsync)
+    monkeypatch.setattr(archive_module.os, "rename", record_rename)
+    restore_backup(tmp_path / "copies" / summary["file"], identity, target)
+
+    staging = synced_before_rename[-1]
+    assert ".restore-" in staging.name
+    relative = [path.relative_to(staging) for path in synced_before_rename]
+    expected = {
+        path.relative_to(target) for path in [target, *target.rglob("*")] if path.is_dir()
+    }
+    assert Path("apps/crm") in expected
+    assert set(relative) == expected
+    # Children are synced before their parents.
+    depths = [len(path.parts) for path in relative]
+    assert depths == sorted(depths, reverse=True)
+
+
+def test_backup_fails_closed_without_age_keygen_when_data_root_holds_a_key(
+    tmp_path, age_key, data_root, monkeypatch
+):
+    import tools.data_root_backup.archive as archive_module
+
+    identity, recipient = age_key
+    root, writer = data_root
+    writer.close()
+    shutil.copy2(identity, root / "keys-copy.agekey")
+    real_which = shutil.which
+    monkeypatch.setattr(
+        archive_module.shutil,
+        "which",
+        lambda name, *a, **k: None if name == "age-keygen" else real_which(name, *a, **k),
+    )
+    with pytest.raises(BackupError, match="brakuje polecenia age-keygen"):
+        create_backup(root, tmp_path / "copies", recipient)
+    assert not (tmp_path / "copies").exists() or not list((tmp_path / "copies").iterdir())
+
+    # Without a key-like file in the data root, age alone is enough.
+    (root / "keys-copy.agekey").unlink()
+    summary = create_backup(root, tmp_path / "copies", recipient)
+    assert summary["age_identities_in_backup"] == []
+
+
+def test_restore_syncs_newly_created_parent_chain_bottom_up(
+    tmp_path, age_key, data_root, monkeypatch
+):
+    import tools.data_root_backup.archive as archive_module
+
+    identity, recipient = age_key
+    root, writer = data_root
+    writer.close()
+    summary = create_backup(root, tmp_path / "copies", recipient)
+    existing = tmp_path / "restore-area"
+    existing.mkdir()
+    target = existing / "new-a" / "new-b" / "data"
+    events: list[tuple[str, Path]] = []
+    real_fsync_directory = archive_module._fsync_directory
+    real_rename = archive_module.os.rename
+
+    def record_fsync(path):
+        events.append(("fsync", Path(path)))
+        real_fsync_directory(path)
+
+    def record_rename(source, destination):
+        events.append(("rename", Path(destination)))
+        real_rename(source, destination)
+
+    monkeypatch.setattr(archive_module, "_fsync_directory", record_fsync)
+    monkeypatch.setattr(archive_module.os, "rename", record_rename)
+    restore_backup(tmp_path / "copies" / summary["file"], identity, target)
+
+    after = events[events.index(("rename", target)) + 1 :]
+    assert after == [
+        ("fsync", existing / "new-a" / "new-b"),  # holds target
+        ("fsync", existing / "new-a"),  # holds new-b
+        ("fsync", existing),  # first existing ancestor, holds new-a
+    ]
+
+
+def test_fsync_failure_after_publish_keeps_target_and_says_so(
+    tmp_path, age_key, data_root, monkeypatch
+):
+    import tools.data_root_backup.archive as archive_module
+    from tools.data_root_backup.archive import RestorePublishedNotDurable
+
+    identity, recipient = age_key
+    root, writer = data_root
+    writer.close()
+    summary = create_backup(root, tmp_path / "copies", recipient)
+    target = tmp_path / "restored"
+    real_fsync_directory = archive_module._fsync_directory
+
+    def fail_on_parent(path):
+        if Path(path) == tmp_path:
+            raise OSError(5, "Input/output error")
+        real_fsync_directory(path)
+
+    monkeypatch.setattr(archive_module, "_fsync_directory", fail_on_parent)
+    with pytest.raises(RestorePublishedNotDurable) as raised:
+        restore_backup(tmp_path / "copies" / summary["file"], identity, target)
+
+    message = str(raised.value)
+    assert "zostały odtworzone" in message and "Nie usuwaj" in message
+    # The published tree is complete and was not cleaned up.
+    assert (target / "deployment-registry.sqlite3").is_file()
+    assert (target / "apps" / "crm" / "webhook-secrets.json").is_file()
+    assert [p.name for p in tmp_path.iterdir() if ".restore-" in p.name] == []
