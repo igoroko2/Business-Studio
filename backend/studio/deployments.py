@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import secrets
@@ -34,6 +35,8 @@ from runtime.licensing import (
     TrustStoreError,
     check_trust_store_transition,
 )
+
+logger = logging.getLogger(__name__)
 
 RUNTIME_VERSION = "0.2.0"
 
@@ -1400,6 +1403,7 @@ class DeploymentManager:
                             raise DeploymentError("Poprzedni Runtime nie wrócił do zdrowego stanu.")
                     except Exception as restore_error:
                         recovery_error = restore_error
+                    self._record_recovery_health(previous, recovery_error)
                 deployment.update(
                     status="failed", health="failed", last_update=_now(), health_checked_at=_now()
                 )
@@ -1671,6 +1675,7 @@ class DeploymentManager:
                             )
                     except Exception as restore_error:
                         recovery_error = restore_error
+                    self._record_recovery_health(active, recovery_error)
                 rollback.update(
                     status="failed", health="failed", last_update=_now(), health_checked_at=_now()
                 )
@@ -1735,6 +1740,20 @@ class DeploymentManager:
                 for item in self.store.list_versions(app_id)
             ],
         }
+
+    def _record_recovery_health(
+        self, deployment: dict[str, Any], recovery_error: Exception | None
+    ) -> None:
+        """Zapisuje wynik ponownego uruchomienia Runtime po nieudanej zmianie wersji."""
+        health = "healthy" if recovery_error is None else "unhealthy"
+        checked_at = _now()
+        try:
+            self.store.record_health(deployment["deployment_id"], health, checked_at)
+        except Exception:
+            # The registry write must not hide the original deploy/rollback error.
+            logger.exception("Nie udało się zapisać stanu zdrowia po nieudanej zmianie wersji")
+            return
+        deployment.update(health=health, health_checked_at=checked_at)
 
     def check_health(self, app_id: str, timeout: float = 5) -> dict[str, Any]:
         """Jawna kontrola zdrowia aktywnego wdrożenia; wynik jest zapisywany w rejestrze."""
