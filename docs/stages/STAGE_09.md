@@ -1,6 +1,6 @@
 # Etap 9 — Business Modules & Template Library
 
-**Status (2026-12-11, `main` po PR #236):** kod podetapów 9.1–9.8 jest w `main` (PR #53–#61, #125, #159, #236). Headless E2E pokrywa utworzenie projektu z szablonu CRM, cykl życia modułu z izolacją stanu między projektami (#207) oraz konfigurację modułu na syntetycznym manifeście testowym (#231). Etap 9 **nie jest ukończony**: brak ręcznego odbioru, E2E aktualizacji modułu i E2E wdrożenia projektu utworzonego z szablonu. Moduł CRM nadal nie ma pól konfiguracji (#255). Sekcje poniżej są zapisem historycznym z chwili ich sporządzenia.
+**Status (2026-12-11, `main` po PR #236):** kod podetapów 9.1–9.8 jest w `main` (PR #53–#61, #125, #159, #236). Headless E2E pokrywa utworzenie projektu z szablonu CRM, cykl życia modułu z izolacją stanu między projektami (#207) oraz konfigurację modułu na syntetycznym manifeście testowym (#231). Etap 9 **nie jest ukończony**: brak ręcznego odbioru, E2E aktualizacji modułu i testu wdrożenia projektu z szablonu na prawdziwym kontenerze. Wdrożenie takiego projektu jest pokryte E2E tylko w symulacji Deployment Managera (#244), która nie uruchamia kontenera. Moduł CRM nadal nie ma pól konfiguracji (#255). Sekcje poniżej są zapisem historycznym z chwili ich sporządzenia.
 
 ## Stan kryteriów końcowych (po PR #209; konfiguracja #231 i rola Administrator #236 dopisane później)
 
@@ -12,7 +12,7 @@ Sprawdzono przez GitHub API, że wszystkie wymienione PR-y są scalone do `main`
 | Moduły przypięte do wersji, kompatybilne z Runtime, aktualizacja bez niejawnych zmian | piny wersji w manifestach, cykl życia modułów (9.7) | backend i Vitest; E2E aktualizacji w Builderze na syntetycznych manifestach testowych (#243): addytywna aktualizacja zachowuje zmiany projektu, niezgodna konfiguracja niczego nie zmienia. Brak E2E aktualizacji samego `business.crm` | Niewykonany |
 | CRM jako rzeczywisty, przetestowany moduł referencyjny | `business.crm` 1.0.0–1.3.0 (9.4, 9.8) | backend z prawdziwym workerem Preview; E2E szablonu CRM w Preview (#159) i stron CRM po ponownej aktywacji (#207) | Niewykonany |
 | Szablony i import/eksport bez danych klientów, sekretów i licencji | ścisłe manifesty szablonów i pakietów (9.5–9.6) | backend i Vitest | Niewykonany |
-| Projekt z szablonu działa w Live Preview i da się go wdrożyć | szablony w oknie „Nowy projekt” (#159) | E2E Preview (#159). Brak E2E wdrożenia projektu z szablonu | Niewykonany |
+| Projekt z szablonu działa w Live Preview i da się go wdrożyć | szablony w oknie „Nowy projekt” (#159), rola Administrator w projekcie z szablonu (#236) | E2E Preview (#159); E2E publikacji, wdrożenia testowego, kontroli zdrowia i rollbacku projektu z szablonu w symulacji Deployment Managera (#244). Brak testu z prawdziwym kontenerem Runtime | Niewykonany |
 | Dezaktywacja modułu i izolacja stanu między projektami (zadanie z kolejki) | dezaktywacja w Runtime (#60), odświeżanie panelu Moduły przy zmianie projektu (#59) | E2E: wyłączenie modułu ukrywa jego strony w Preview, nowy projekt bez przeładowania nie dziedziczy stanu modułów ani modelu, powrót do projektu A zachowuje stan, ponowna aktywacja (#207) | Niewykonany |
 
 Otwarte ograniczenia:
