@@ -145,11 +145,21 @@ export function ReleaseDeployments({
             <dt>Status</dt>
             <dd>{deploymentStatusLabel(active.status)}</dd>
             <dt>Kontrola zdrowia</dt>
-            <dd className={`bs-deployment-health is-${active.health || "unknown"}`}>
-              {deploymentHealthLabel(active.health)}
-              {active.health_checked_at && <> · <time dateTime={active.health_checked_at}>{formatTime(active.health_checked_at)}</time></>}
-              {staleHealth && <> · niepotwierdzone po nieudanej operacji</>}
-            </dd>
+            {staleHealth ? (
+              // The stored result predates a failed operation: show it only as history, not as current state.
+              <dd className="bs-deployment-health is-unconfirmed">
+                Niepotwierdzone
+                <span className="bs-deployment-health-previous">
+                  {" "}(ostatnia kontrola przed nieudaną operacją: {deploymentHealthLabel(active.health).toLowerCase()}
+                  {active.health_checked_at && <>, <time dateTime={active.health_checked_at}>{formatTime(active.health_checked_at)}</time></>})
+                </span>
+              </dd>
+            ) : (
+              <dd className={`bs-deployment-health is-${active.health || "unknown"}`}>
+                {deploymentHealthLabel(active.health)}
+                {active.health_checked_at && <> · <time dateTime={active.health_checked_at}>{formatTime(active.health_checked_at)}</time></>}
+              </dd>
+            )}
             {active.url && (
               <>
                 <dt>Adres</dt>

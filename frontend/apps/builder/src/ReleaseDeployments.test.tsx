@@ -115,14 +115,19 @@ describe("health after a failed operation", () => {
     const status = statusWith("2026-12-10T12:00:05Z");
     expect(activeHealthIsStale(status)).toBe(true);
     const markup = render({ status });
-    expect(markup).toContain("niepotwierdzone po nieudanej operacji");
+    // The primary state is no longer "Zdrowe": the old check is shown only as history.
+    expect(markup).toContain('class="bs-deployment-health is-unconfirmed">Niepotwierdzone');
+    expect(markup).not.toContain("is-healthy");
+    expect(markup).toContain("ostatnia kontrola przed nieudaną operacją: zdrowe");
     expect(markup).toContain('role="note">Ostatnia operacja nie powiodła się po tej kontroli zdrowia.');
   });
 
   it("trusts a health check that came after the failure", () => {
     const status = statusWith("2026-12-10T11:59:00Z");
     expect(activeHealthIsStale(status)).toBe(false);
-    expect(render({ status })).not.toContain("niepotwierdzone");
+    const markup = render({ status });
+    expect(markup).not.toContain("Niepotwierdzone");
+    expect(markup).toContain('class="bs-deployment-health is-healthy">Zdrowe');
     expect(activeHealthIsStale(null)).toBe(false);
   });
 });
