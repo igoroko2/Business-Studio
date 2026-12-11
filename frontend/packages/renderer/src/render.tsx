@@ -81,6 +81,27 @@ export interface RenderContext {
   onExportReportScheduleRunPdf?: (scheduleId: string, runId: number) => Promise<void>;
 }
 
+/**
+ * Snapshot downloads (CSV, XLSX, PDF) follow the same rule as the live report export: only a role
+ * that may export the report's entity sees them. The Runtime API still checks every request.
+ */
+export function snapshotExportCallbacks(
+  ctx: Pick<RenderContext, "canExportGroupedReport" | "onExportReportScheduleRun" |
+    "onExportReportScheduleRunXlsx" | "onExportReportScheduleRunPdf">,
+  entity: string,
+): {
+  onExportRun?: RenderContext["onExportReportScheduleRun"];
+  onExportRunXlsx?: RenderContext["onExportReportScheduleRunXlsx"];
+  onExportRunPdf?: RenderContext["onExportReportScheduleRunPdf"];
+} {
+  if (!entity || !ctx.canExportGroupedReport?.(entity)) return {};
+  return {
+    onExportRun: ctx.onExportReportScheduleRun,
+    onExportRunXlsx: ctx.onExportReportScheduleRunXlsx,
+    onExportRunPdf: ctx.onExportReportScheduleRunPdf,
+  };
+}
+
 export interface GroupedReportOutputData {
   title: string;
   groupLabel: string;
@@ -2642,10 +2663,8 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
             onCreate={ctx.onCreateReportSchedule}
             onListRuns={ctx.onListReportScheduleRuns}
             onDisable={ctx.onDisableReportSchedule}
-            onExportRun={ctx.onExportReportScheduleRun}
+            {...snapshotExportCallbacks(ctx, entity)}
             onPrintRun={ctx.onPrintReportScheduleRun}
-            onExportRunXlsx={ctx.onExportReportScheduleRunXlsx}
-            onExportRunPdf={ctx.onExportReportScheduleRunPdf}
             formatValue={formatReportValue}
             formatGroupKey={groupKeyLabel}
           />
