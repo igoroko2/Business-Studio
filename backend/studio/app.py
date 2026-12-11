@@ -30,6 +30,7 @@ from runtime.api import RuntimeConfig, create_runtime_router, prepare_runtime, r
 from runtime.licensing import LicenseManager, load_trust_store_from_env
 from runtime.report_schedules import ReportScheduleManager, blueprint_has_reports
 from runtime.rest_integrations import RestOriginAllowlist
+from runtime.smtp_integrations import SmtpServerAllowlist
 from runtime.workflows import WorkflowExecutor
 from studio.body_limit import RequestBodyLimitMiddleware
 from studio.connections import ConnectionManager, create_connections_router
@@ -230,6 +231,9 @@ def create_app(
         rest_origins = RestOriginAllowlist.from_environment(
             os.environ.get("BUSINESS_STUDIO_REST_ORIGIN_ALLOWLIST")
         )
+        smtp_servers = SmtpServerAllowlist.from_environment(
+            os.environ.get("BUSINESS_STUDIO_SMTP_SERVER_ALLOWLIST")
+        )
         app.include_router(
             create_preview_router(
                 preview_manager,
@@ -255,6 +259,7 @@ def create_app(
                         integration_registry,
                         rest_origins,
                         environment="production",
+                        smtp_servers=smtp_servers,
                     )
                 except RuntimeIntegrationConfigError as error:
                     raise DeploymentError(str(error)) from error

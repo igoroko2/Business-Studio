@@ -11,6 +11,7 @@ from typing import Any, Literal
 from core.integrations import IntegrationManifest
 from runtime.email_integrations import create_email_test_actions
 from runtime.rest_integrations import RestOriginAllowlist, create_rest_integration_actions
+from runtime.smtp_integrations import SmtpServerAllowlist, create_smtp_email_actions
 
 MAX_REST_MANIFESTS = 256
 MAX_REST_CONNECTIONS = 500
@@ -46,7 +47,17 @@ def load_rest_integration_actions(
         raise ValueError("Konfiguracja integracji REST jest niepoprawna.")
     try:
         manifests = [IntegrationManifest.model_validate(item) for item in manifest_documents]
-        origins = RestOriginAllowlist(origin_documents)
+        email_keys = {
+            f"{manifest.id}@{manifest.version}"
+            for manifest in manifests
+            if manifest.type == "email"
+        }
+        origins = RestOriginAllowlist(
+            {key: value for key, value in origin_documents.items() if key not in email_keys}
+        )
+        smtp_servers = SmtpServerAllowlist(
+            {key: value for key, value in origin_documents.items() if key in email_keys}
+        )
         if email_test_connections is None:
             email_test_connections = []
         if (
@@ -65,12 +76,23 @@ def load_rest_integration_actions(
             for action in manifest.actions
             if action.email is not None
         ]
-        if email_actions and environment != "test":
+        if environment != "test" and any(action.preview_only for action in email_actions):
             raise ValueError("Testowa akcja email nie jest dostępna w Runtime produkcyjnym.")
-        if email_actions and any(not action.preview_only for action in email_actions):
-            raise ValueError("Akcja email bez produkcyjnego adaptera nie może zostać uruchomiona.")
-        if email_actions and not email_test_connections:
+        if email_actions and environment == "test" and not email_test_connections:
             raise ValueError("Brakuje przypiętego testowego połączenia email.")
+        smtp_manifests = [
+            manifest
+            for manifest in manifests
+            if manifest.type == "email"
+            and any(
+                action.email is not None and not action.preview_only
+                for action in manifest.actions
+            )
+        ]
+        if environment != "test" and any(
+            smtp_servers.get(manifest.id, manifest.version) is None for manifest in smtp_manifests
+        ):
+            raise ValueError("Brakuje serwera SMTP z allowlisty dla akcji email.")
         if secrets_path is None:
             credentials_by_connection: dict[str, dict[str, str]] = {}
         else:
@@ -118,7 +140,19 @@ def load_rest_integration_actions(
     )
     if has_rest_actions and secrets_path is None:
         raise ValueError("Brakuje prywatnego pliku połączeń integracji REST.")
+    if smtp_manifests and environment != "test" and secrets_path is None:
+        raise ValueError("Brakuje prywatnego pliku połączeń integracji email.")
 
     result = create_rest_integration_actions(manifests, origins, credentials_by_connection)
-    result.update(create_email_test_actions(manifests, email_test_connections))
+    if environment == "test":
+        # Live Preview never delivers mail, even for production e-mail actions.
+        result.update(
+            create_email_test_actions(
+                manifests, email_test_connections, include_deliverable=True
+            )
+        )
+    else:
+        result.update(
+            create_smtp_email_actions(manifests, smtp_servers, credentials_by_connection)
+        )
     return result
