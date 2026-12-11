@@ -24,6 +24,9 @@ zdarzeń. Zwykłe API nie udostępnia aktualizacji ani usuwania wpisów audytu.
   pozostają oznaczone identyfikatorem historycznym.
 - Historia operacji jest oddzielona od zdarzeń bezpieczeństwa, takich jak logowanie,
   zmiana hasła, sesje i unieważnianie tokenów.
+- Test integracyjny `test_postgres_accounts_scope_audit_and_token_expiry` sprawdza
+  utworzenie wpisu przez konto użytkownika oraz odczyt zbiorczego widoku przez admina
+  na PostgreSQL 16, w tym aktora i brak wartości migawki w odpowiedzi.
 - Dziennik nie jest kryptograficznie odporny na administratora bazy danych ani osobę
   z dostępem do hosta. Ochrona dotyczy zwykłych użytkowników Runtime; kopie bazy i
   uprawnienia operatora pozostają częścią modelu zaufania instalacji.

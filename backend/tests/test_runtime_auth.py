@@ -842,6 +842,31 @@ def test_postgres_accounts_scope_audit_and_token_expiry(postgres_auth_app):
 
     assert audit.actor_user_id == owner_id
     assert audit.record_owner_id == owner_id
+
+    with TestClient(app) as audit_admin:
+        admin_login = audit_admin.post(
+            "/api/runtime/auth/login",
+            json={"email": "admin@example.test", "password": ADMIN_PASSWORD},
+        )
+        assert admin_login.status_code == 200, admin_login.text
+        audit_response = audit_admin.get(
+            "/api/runtime/auth/record-audit",
+            params={"actor_user_id": owner_id, "entity_name": "zadanie", "event": "created"},
+        )
+        assert audit_response.status_code == 200, audit_response.text
+        audit_page = audit_response.json()
+        assert audit_page["has_more"] is False
+        assert len(audit_page["events"]) == 1
+        audit_event = audit_page["events"][0]
+        assert audit_event["actor_user_id"] == owner_id
+        assert audit_event["actor_display_name"] == "Postgres owner"
+        assert audit_event["actor_email"] == "postgres-owner@example.test"
+        assert audit_event["actor_role"] == "handlowiec"
+        assert audit_event["record_id"] == created.json()["id"]
+        assert "tytul" in audit_event["changed_fields"]
+        assert "before_values" not in audit_event and "after_values" not in audit_event
+        assert "record_owner_id" not in audit_event
+
     assert owner.get("/api/runtime/auth/me").status_code == 401
     with TestClient(app) as reset_client:
         reset_response = reset_client.post(
