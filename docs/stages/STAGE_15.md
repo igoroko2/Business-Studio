@@ -1,6 +1,6 @@
 # Etap 15 — Product Maturity & Continuous Improvement
 
-**Status (2026-12-11, `main` po PR #209):** nie rozpoczęto. Lista zadań i kryteriów na podstawie `docs/MASTER_ROADMAP.md`. Start wymaga zakończenia Etapów 13–14 i zgody Igora. Część zadań dokumentacyjnych i release management można przygotować wcześniej, jeśli Igor tak zdecyduje.
+**Status (2026-12-11, `main` po PR #209):** nie rozpoczęto. Lista zadań i kryteriów na podstawie `docs/MASTER_ROADMAP.md`. Etapy 8–15 są zatwierdzone do realizacji (decyzja Igora, 2026-12-11), więc etap nie czeka na osobną zgodę na start. Zgoda Igora jest potrzebna tylko dla produkcji, prawdziwych danych, operacji destrukcyjnych, nowych kosztów i dużych decyzji architektonicznych. Kolejność zadań wynika z wyników Etapów 13–14. Zadania dokumentacyjne i release management (15.7) mogą ruszyć wcześniej.
 
 ## Podetapy, zadania i kryteria
 
@@ -24,12 +24,12 @@
 ### 15.4 — opcjonalny Module SDK
 - Kontrakty, manifesty, dokumentacja, przykładowy moduł, kompatybilność, walidacja, wersjonowanie, rejestracja, bezpieczeństwo.
 - Bez wykonywalnych hooków i niezweryfikowanych rozszerzeń (zgodnie z ADR-0006).
-- Wymaga decyzji Igora, czy SDK jest potrzebne.
+- Opcjonalne: realizować, gdy pilotaż lub kolejne wdrożenia pokażą potrzebę własnych modułów.
 
 ### 15.5 — opcjonalny AI Assistant
 - Propozycje Blueprintu, modeli, formularzy, dashboardów, workflow; diagnostyka, dokumentacja, pomoc.
 - Bez samodzielnych wdrożeń, działań destrukcyjnych, omijania uprawnień, dowolnego kodu i przekazywania danych poufnych bez zgody. Każda propozycja przechodzi walidację Blueprintu; platforma działa bez AI.
-- Wymaga decyzji Igora (koszt i model danych).
+- Wymaga zgody Igora: nowe koszty (model AI) i przekazywanie danych do zewnętrznej usługi.
 
 ### 15.6 — skalowalność i internacjonalizacja
 - Pomiary na Raspberry Pi (wykonuje Igor), ścieżka migracji na PC/serwer/VPS/Docker, rozdzielenie bazy, workerów i Runtime tylko z uzasadnieniem pomiarowym.

@@ -1,6 +1,6 @@
 # Etap 14 — Client Management Center
 
-**Status (2026-12-11, `main` po PR #209):** nie rozpoczęto. Lista zadań i kryteriów na podstawie `docs/MASTER_ROADMAP.md`. Start wymaga zakończenia Etapu 13 i zgody Igora.
+**Status (2026-12-11, `main` po PR #209):** nie rozpoczęto. Lista zadań i kryteriów na podstawie `docs/MASTER_ROADMAP.md`. Etapy 8–15 są zatwierdzone do realizacji (decyzja Igora, 2026-12-11), więc etap nie czeka na osobną zgodę na start. Zgoda Igora jest potrzebna tylko dla produkcji, prawdziwych danych, operacji destrukcyjnych, nowych kosztów i dużych decyzji architektonicznych. Start zależy od wyników pilotażu (Etap 13).
 
 Client Management Center to centralny panel firmy Igora, nie panel użytkowników klientów. Zasada nadrzędna: **awaria centrum nie może zatrzymać żadnej instalacji klienta**.
 
@@ -10,10 +10,10 @@ Client Management Center to centralny panel firmy Igora, nie panel użytkownikó
 - Rejestr wydań i Deployment Manager (`backend/studio/deployments.py`), health check i rollback (Etap 8 i 12).
 - Backup i DR katalogu danych (`tools/data_root_backup`, Etap 12).
 
-## Zależności i decyzje do podjęcia przed startem
+## Decyzje architektoniczne do podjęcia (wymagają zgody Igora jako duże decyzje architektoniczne)
 
 - Model zaufania zdalnego zarządzania (uwierzytelnienie instalacji, podpis poleceń, ochrona przed replay) wymaga decyzji architektonicznej i ADR.
-- Zakres telemetrii: tylko dane techniczne, bez danych biznesowych. Wymaga listy pól zatwierdzonej przez Igora.
+- Zakres telemetrii: tylko dane techniczne, bez danych biznesowych. Lista pól jest częścią decyzji o przepływie danych klientów.
 - Gdzie działa centrum (osobna instalacja, nie Studio klienta) i jak jest backupowane.
 
 ## Podetapy, zadania i kryteria

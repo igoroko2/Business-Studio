@@ -1,16 +1,16 @@
 # Etap 13 — Pilot Deployment & Real Business Validation
 
-**Status (2026-12-11, `main` po PR #209):** nie rozpoczęto. Ten dokument to lista zadań i kryteriów przygotowana na podstawie `docs/MASTER_ROADMAP.md`. Nie zawiera decyzji o rozpoczęciu etapu. Zgodnie z roadmapą przejście do Etapu 13 wymaga zgody Igora po audycie bazowym.
+**Status (2026-12-11, `main` po PR #209):** nie rozpoczęto. Ten dokument to lista zadań i kryteriów przygotowana na podstawie `docs/MASTER_ROADMAP.md`. Etapy 8–15 są zatwierdzone do realizacji (decyzja Igora, 2026-12-11), więc etap nie czeka na osobną zgodę na start. Zgoda Igora jest potrzebna tylko dla produkcji, prawdziwych danych, operacji destrukcyjnych, nowych kosztów i dużych decyzji architektonicznych. Etap 13 rusza, gdy spełnione są zależności techniczne z tabeli niżej, bez dodatkowego potwierdzenia.
 
-## Bramki wejściowe (muszą być spełnione przed implementacją)
+## Zależności techniczne (stan na `main`)
 
 | Bramka | Stan na `main` | Źródło |
 | --- | --- | --- |
 | Etap 8: kryteria 1–8 z ręcznym odbiorem | E2E dla wszystkich kryteriów; brak odbioru ręcznego i testu Pi | `STAGE_08.md` |
 | Etap 9: moduły i szablony | CRM i szablon CRM działają w Preview; brak modułów magazynu, ofert i dokumentów | `STAGE_09.md` |
-| Etap 10: integracje i ENG-04 | trwała kolejka, REST, webhooki, provider SMTP (#205), skutki zewnętrzne o nieznanym wyniku (#203) | `STAGE_10.md` |
+| Etap 10: integracje i ENG-04 | trwała kolejka, REST, webhooki, skutki zewnętrzne o nieznanym wyniku (#203); e-mail tylko jako testowy sink Live Preview. Produkcyjny SMTP (#205) scalono do gałęzi stosu, nie do `main`; poprawki i promocja: issue #213 | `STAGE_10.md` |
 | Etap 11: raporty | raporty, eksport CSV/XLSX/PDF, harmonogramy; brak dostarczania raportów odbiorcom | `STAGE_11.md` |
-| Etap 12: SEC-02 | **blokuje** każde wdrożenie z prawdziwymi użytkownikami; zarezerwowany dla Codex | `STAGE_12.md`, `docs/audit/FINDINGS_REGISTER.md` |
+| Etap 12: SEC-02 | **blokuje** pracę z prawdziwymi użytkownikami i danymi; nie blokuje pilotażu na danych syntetycznych; zarezerwowany dla Codex | `STAGE_12.md`, `docs/audit/FINDINGS_REGISTER.md` |
 | Sprzęt | brak testu na fizycznym Raspberry Pi 5 | — |
 
 ## Zakres pilotażu (dane wyłącznie syntetyczne)
@@ -32,7 +32,7 @@ Każdą lukę trzeba zaplanować jako zadanie platformy albo jawnie odnotować w
 ### 13.0 — audyt bazowy i plan pilotażu
 - Spisać procesy, role, modele danych, strony, workflow, integracje i raporty pilotażu. Każdy element ma kryterium odbioru.
 - Przypisać każdą lukę z listy wyżej do: zadania platformy, obejścia konfiguracją albo ograniczenia pilotażu.
-- Kryterium: dokument planu zatwierdzony przez Igora.
+- Kryterium: plan przedstawiony Igorowi do odbioru. Odbiór planu nie blokuje dalszych prac na danych syntetycznych.
 
 ### 13.1 — budowa pilotażu przez Business Studio
 - Budowa wyłącznie przez Builder: moduły, szablony, Canvas, model danych, workflow, motyw, Integration Hub i Report Builder.
