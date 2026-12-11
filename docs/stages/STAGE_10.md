@@ -46,7 +46,12 @@ Czego kolejka nie gwarantuje: exactly-once poza własną bazą Runtime; deduplik
 
 Testy: `backend/tests/test_workflow_unknown_effects.py` (SQLite i PostgreSQL 16). Domyślnie 4xx i 5xx po wysłaniu nie zwalniają znacznika. Zadeklarowane statusy zwalniają go, a niezadeklarowane nie. Walidacja listy statusów, stabilny odcisk manifestu, w workflow niezadeklarowane 409 daje `unknown_effects = 1` bez ponowienia.
 
-Pozostaje otwarte (#212): nieznany skutek przechwycony przez `try_catch` oraz nadpisanie wyniku przez spóźnionego workera. Do tego audyt operatora (SEC-02), odbiór end-to-end i test na Raspberry Pi. ENG-04 nie jest zamknięte.
+Uzupełnienie (#212, PR #224):
+- Nieznany skutek (`UnknownExternalEffectError`) nie jest obsługiwany przez `try_catch`: kroki `catch` (np. kompensacja) się nie wykonują, a job kończy się `failed` z `unknown_effects` do decyzji operatora. Zwykłe błędy, w tym błędy z pewnym brakiem skutku, nadal obsługuje `catch`.
+- `complete_workflow_effect` zapisuje wynik tylko dla efektu jeszcze niezakończonego. Spóźniony worker, którego dzierżawę przejął inny, nie nadpisuje zapisanego wyniku: zwraca wynik zapisany przez następcę, więc kolejne kroki i odtworzenia widzą tę samą odpowiedź.
+- Testy: `backend/tests/test_workflow_unknown_effect_handling.py` (SQLite i PostgreSQL 16).
+
+Pozostaje otwarte: audyt operatora (SEC-02), odbiór end-to-end i test na Raspberry Pi. ENG-04 nie jest zamknięte i nie gwarantuje exactly-once.
 
 ## 10.2 — wersjonowany rejestr integracji
 
