@@ -204,6 +204,42 @@ describe("layout rendered from Blueprint", () => {
     expect(render(chart({ group_interval: "day" }))).toContain("2026-01-05");
   });
 
+  it("groups a Builder report preview by quarter with reader labels", () => {
+    const entities: Entity[] = [{
+      name: "faktura",
+      label: "Faktura",
+      fields: [
+        { name: "wystawiono", label: "Wystawiono", type: "date" },
+        { name: "status", label: "Status", type: "text" },
+        { name: "kwota", label: "Kwota", type: "decimal" },
+      ],
+    }];
+    const rows = [
+      { id: 1, wystawiono: "2026-01-05", status: "a", kwota: 10 },
+      { id: 2, wystawiono: "2026-02-20", status: "a", kwota: 5 },
+      { id: 3, wystawiono: "2026-04-01", status: "b", kwota: 7 },
+    ];
+    const report = (props: Record<string, unknown>): ViewNode => ({
+      id: "sales-report",
+      type: "report",
+      props: { title: "Sprzedaż", entity: "faktura", group_by: "wystawiono", aggregate: "sum", value_field: "kwota", show_total: true, ...props },
+      children: [],
+    });
+    const render = (root: ViewNode) => renderToStaticMarkup(
+      <RenderView root={root} ctx={{ data: { list: () => rows }, entities, mode: "builder" }} />,
+    );
+    const quarterly = render(report({ group_interval: "quarter" }));
+    expect(quarterly).toContain('<th scope="col">Wystawiono (kwartał)</th>');
+    expect(quarterly).toMatch(/title="2026-Q1">I kw\. 2026<\/th><td class="bs-report-value">15<\/td>/);
+    expect(quarterly).toMatch(/title="2026-Q2">II kw\. 2026<\/th><td class="bs-report-value">7<\/td>/);
+    expect(quarterly).toContain("2 grup");
+    const daily = render(report({ group_interval: "day" }));
+    expect(daily).toContain('<th scope="col">Wystawiono</th>');
+    expect(daily).toContain(">2026-01-05</th>");
+    // A stale interval on a non-date group field is ignored instead of breaking the preview.
+    expect(render(report({ group_by: "status", group_interval: "quarter" }))).toContain('<th scope="col">Status</th>');
+  });
+
   it("renders an accessible page-wide date range control", () => {
     const root: ViewNode = {
       id: "orders-date-filter",

@@ -2498,6 +2498,13 @@ const REPORT_AGGREGATE_LABELS: Record<Aggregate, string> = {
   max: "Maksimum",
 };
 
+const DATE_INTERVAL_GROUP_SUFFIX = { month: "miesiąc", quarter: "kwartał", year: "rok" } as const;
+
+/** Matches the Runtime export and snapshot label, e.g. "Data (kwartał)". */
+function intervalGroupLabel(label: string, interval: "month" | "quarter" | "year" | undefined): string {
+  return interval ? `${label} (${DATE_INTERVAL_GROUP_SUFFIX[interval]})` : label;
+}
+
 function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactNode {
   const entity = prop(node, "entity", "");
   const valueFormat = metricFormatOptions(node);
@@ -2508,6 +2515,14 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
     fixedFractionForNonInteger: false,
   });
   const groupBy = prop(node, "group_by", "");
+  // Same rule as charts: month/quarter/year buckets apply only to an entity date group field.
+  const configuredInterval = node.props?.group_interval;
+  const groupInterval = isDateGroupInterval(configuredInterval) && configuredInterval !== "day" &&
+    ctx.entities.find((item) => item.name === entity)?.fields.find((field) => field.name === groupBy)?.type === "date"
+    ? configuredInterval
+    : undefined;
+  const groupKeyLabel = (key: string) => groupInterval ? formatDateIntervalKey(key, groupInterval) : key;
+  const groupLabel = intervalGroupLabel(fieldLabel(ctx, entity, groupBy), groupInterval);
   const seriesField = prop<string | undefined>(node, "series_field", undefined);
   const sortBy = prop<"group" | "value">(node, "sort_by", "group");
   const sortDirection = prop<"asc" | "desc">(node, "sort_direction", "asc");
@@ -2536,15 +2551,18 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
   const remote = useRuntimeAggregate(
     ctx,
     entity,
-    { aggregate: aggregateKind, valueField, groupBy, seriesField, sortBy, sortDirection, includeTotal: showTotal, limit: 100, filters: effectiveFilters },
+    { aggregate: aggregateKind, valueField, groupBy, groupInterval, seriesField, sortBy, sortDirection, includeTotal: showTotal, limit: 100, filters: effectiveFilters },
     Boolean(groupBy),
   );
   const serverBacked = ctx.mode === "runtime" && Boolean(entity && groupBy && ctx.data.queryAggregate);
   const filteredRecords = filterAnalyticsRecords(ctx.data.list(entity), effectiveFilters);
+  const groupedRecords = groupInterval
+    ? bucketRecordsByDateInterval(filteredRecords, groupBy, groupInterval)
+    : filteredRecords;
   const localGroups: AggregateGroup[] = groupBy
     ? seriesField
-      ? groupStackedAggregate(filteredRecords, groupBy, seriesField, aggregateKind, valueField)
-      : groupAggregate(filteredRecords, groupBy, aggregateKind, valueField)
+      ? groupStackedAggregate(groupedRecords, groupBy, seriesField, aggregateKind, valueField)
+      : groupAggregate(groupedRecords, groupBy, aggregateKind, valueField)
     : [];
   localGroups.sort((left, right) => {
     if (sortBy === "value") {
@@ -2575,18 +2593,22 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
       (ctx.onExportGroupedReport || ctx.onPrintGroupedReport || ctx.onExportGroupedReportXlsx) &&
       ctx.canExportGroupedReport?.(entity),
     );
+  // CSV keeps the sortable bucket keys (as the XLSX export does); print shows reader labels.
   const reportOutput: GroupedReportOutputData = {
     title: title || "Raport grupowany",
-    groupLabel: fieldLabel(ctx, entity, groupBy),
+    groupLabel,
     ...(seriesField ? { seriesLabel: fieldLabel(ctx, entity, seriesField) } : {}),
     aggregateLabel: REPORT_AGGREGATE_LABELS[aggregateKind],
     groups,
     ...(showTotal ? { total } : {}),
   };
+  const printOutput: GroupedReportOutputData = groupInterval
+    ? { ...reportOutput, groups: groups.map((group) => ({ ...group, key: groupKeyLabel(group.key) })) }
+    : reportOutput;
   const reportAction: GroupedReportActionData = {
     ...reportOutput,
     entity,
-    query: { aggregate: aggregateKind, valueField, groupBy, seriesField, sortBy, sortDirection, includeTotal: showTotal, limit: 100, filters: effectiveFilters },
+    query: { aggregate: aggregateKind, valueField, groupBy, groupInterval, seriesField, sortBy, sortDirection, includeTotal: showTotal, limit: 100, filters: effectiveFilters },
   };
   let message = "";
   if (!entity) message = "Wskaż encję w ustawieniach raportu.";
@@ -2619,6 +2641,7 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
             onPrintRun={ctx.onPrintReportScheduleRun}
             onExportRunXlsx={ctx.onExportReportScheduleRunXlsx}
             formatValue={formatReportValue}
+            formatGroupKey={groupKeyLabel}
           />
         )}
       {message
@@ -2644,7 +2667,7 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
                   <button
                     type="button"
                     aria-label={`Drukuj raport ${title || "grupowany"} lub zapisz go jako PDF`}
-                    onClick={() => ctx.onPrintGroupedReport?.(reportOutput)}
+                    onClick={() => ctx.onPrintGroupedReport?.(printOutput)}
                   >Drukuj / Zapisz jako PDF</button>
                 )}
               </div>
@@ -2653,7 +2676,7 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
               <caption className="bs-report-caption">{title || "Raport grupowany"}</caption>
               <thead>
                 <tr>
-                  <th scope="col">{fieldLabel(ctx, entity, groupBy)}</th>
+                  <th scope="col">{groupLabel}</th>
                 {seriesField && <th scope="col">{fieldLabel(ctx, entity, seriesField)}</th>}
                   <th scope="col" className="bs-report-value-heading">{REPORT_AGGREGATE_LABELS[aggregateKind]}</th>
                 </tr>
@@ -2661,7 +2684,7 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
               <tbody>
                 {groups.map((group) => (
                   <tr key={`${group.key}:${group.series_key ?? ""}`}>
-                    <th scope="row" className="bs-report-group" title={group.key}>{group.key}</th>
+                    <th scope="row" className="bs-report-group" title={group.key}>{groupKeyLabel(group.key)}</th>
                     {seriesField && <td className="bs-report-group" title={group.series_key ?? "—"}>{group.series_key ?? "—"}</td>}
                     <td className="bs-report-value">{formatReportValue(group.value)}</td>
                   </tr>
@@ -2725,6 +2748,7 @@ function ReportSchedulePanel({
   onPrintRun,
   onExportRunXlsx,
   formatValue,
+  formatGroupKey,
 }: {
   pageId: string;
   reportId: string;
@@ -2740,6 +2764,8 @@ function ReportSchedulePanel({
   onPrintRun?: (report: GroupedReportOutputData) => void;
   onExportRunXlsx?: (scheduleId: string, runId: number) => Promise<void>;
   formatValue: (value: number | string | null) => string;
+  /** Reader label for a saved group key, e.g. "I kw. 2026" for a quarter bucket. */
+  formatGroupKey?: (key: string) => string;
 }): ReactNode {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<ReportSchedule[]>([]);
@@ -2949,7 +2975,7 @@ function ReportSchedulePanel({
                                             ? <tr><td colSpan={snapshot.seriesLabel ? 3 : 2}>Migawka nie zawiera grup.</td></tr>
                                             : snapshot.groups.map((group, index) => (
                                                 <tr key={`${group.key}-${group.series_key ?? ""}-${index}`}>
-                                                  <th scope="row">{group.key}</th>
+                                                  <th scope="row">{formatGroupKey ? formatGroupKey(group.key) : group.key}</th>
                                                   {snapshot.seriesLabel && <td>{group.series_key ?? "—"}</td>}
                                                   <td className="bs-report-value">{formatValue(group.value)}</td>
                                                 </tr>
@@ -2974,7 +3000,9 @@ function ReportSchedulePanel({
                                           <button
                                             type="button"
                                             aria-label={`Drukuj migawkę ${snapshot.title} lub zapisz ją jako PDF`}
-                                            onClick={() => onPrintRun(snapshot)}
+                                            onClick={() => onPrintRun(formatGroupKey
+                                              ? { ...snapshot, groups: snapshot.groups.map((group) => ({ ...group, key: formatGroupKey(group.key) })) }
+                                              : snapshot)}
                                           >
                                             Drukuj / Zapisz jako PDF
                                           </button>

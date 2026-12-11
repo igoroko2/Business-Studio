@@ -3901,6 +3901,80 @@ def test_scheduled_report_fails_closed_when_its_blueprint_query_changes(blueprin
     assert "Konfiguracja raportu zmieniła się" in history[0]["last_error"]
 
 
+def test_scheduled_report_snapshot_keeps_the_report_date_interval(blueprint, engine):
+    from datetime import UTC, datetime, timedelta
+
+    from runtime.report_schedules import report_query_config
+
+    scheduled_blueprint = blueprint.model_copy(deep=True)
+    customer_entity = scheduled_blueprint.entity("customer")
+    assert customer_entity is not None
+    customer_entity.fields.append(
+        EntityField(name="signed", label="Podpisano", type=FieldType.DATE)
+    )
+    report = ViewNode(
+        id="customer-report",
+        type="report",
+        props={
+            "title": "Klienci kwartalnie",
+            "entity": "customer",
+            "group_by": "signed",
+            "group_interval": "quarter",
+            "aggregate": "count",
+            "show_total": True,
+        },
+    )
+    page = Page(
+        id="dashboard",
+        title="Raporty",
+        path="/",
+        root=ViewNode(id="root", type="container", children=[report]),
+    )
+    scheduled_blueprint.pages = [page]
+    apply_schema(engine, scheduled_blueprint)
+    store = RecordStore(scheduled_blueprint, engine)
+    principal = RuntimePrincipal(role="admin", user_id="u-admin")
+    for name, signed in (("A", "2026-01-15"), ("B", "2026-03-31"), ("C", "2026-04-01")):
+        store.create("customer", {"name": name, "signed": signed}, principal)
+
+    config = report_query_config(scheduled_blueprint, page, report)
+    assert config["group_interval"] == "quarter"
+    day_report = report.model_copy(deep=True)
+    day_report.props["group_interval"] = "day"
+    # A day bucket is the default and is not pinned, so older schedules stay valid.
+    assert "group_interval" not in report_query_config(scheduled_blueprint, page, day_report)
+
+    manager = ReportScheduleManager(scheduled_blueprint, engine)
+    schedule = manager.create(
+        report_id="customer-report",
+        page_id="dashboard",
+        report_config=config,
+        principal=principal,
+        daily_time="09:00",
+        timezone="UTC",
+        now=datetime(2026, 5, 1, 8, tzinfo=UTC),
+    )
+    due = schedule["next_run_at"] + timedelta(seconds=1)
+    assert len(manager.enqueue_due(now=due)) == 1
+    assert manager.run_next(now=due + timedelta(seconds=1))["status"] == "completed"
+    result = manager.history(schedule["id"])[0]["result"]
+    assert [(group["key"], group["value"]) for group in result["groups"]] == [
+        ("2026-Q1", 2),
+        ("2026-Q2", 1),
+    ]
+    assert result["total"] == 3
+    assert result["group_label"] == "Podpisano (kwartał)"
+
+    # Switching the report back to exact days changes its query, so the schedule fails closed.
+    updated = scheduled_blueprint.model_copy(deep=True)
+    updated.pages[0].root.children[0].props["group_interval"] = "day"
+    manager.blueprint = updated
+    manager.store = RecordStore(updated, engine)
+    later = due + timedelta(days=1)
+    assert len(manager.enqueue_due(now=later)) == 1
+    assert manager.run_next(now=later + timedelta(seconds=1))["status"] == "failed"
+
+
 def test_scheduled_report_date_periods_use_the_schedule_local_calendar_day():
     from datetime import UTC, datetime
 

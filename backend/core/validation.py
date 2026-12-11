@@ -1280,6 +1280,17 @@ class Validator:
                     )
                 elif entity is not None and aggregate in NUMERIC_AGGREGATES:
                     self._check_numeric_field(node, entity, "value_field", where)
+            if node.props.get("group_interval", "day") != "day":
+                group_field = (
+                    next((item for item in entity.fields if item.name == group_by), None)
+                    if entity is not None
+                    else None
+                )
+                if group_field is None or group_field.type != FieldType.DATE:
+                    self._error(
+                        f"{where}.group_interval",
+                        "Przedział dat wymaga grupowania po polu typu Data w encji.",
+                    )
 
     def _check_stat_formula(self, node: ViewNode, entity: Entity | None, where: str) -> None:
         """A computed stat combines two aggregates of one entity (Runtime formula API)."""

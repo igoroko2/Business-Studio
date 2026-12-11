@@ -330,6 +330,7 @@ def report_snapshot(
         raise RecordValidationError("Raport nie ma globalnego filtra daty.")
     if len(filters) > 12:
         raise RecordValidationError("Filtry raportu przekraczają limit 12 warunków.")
+    group_interval = report_group_interval(report)
     result = store.aggregate(
         entity.name,
         principal,
@@ -343,6 +344,7 @@ def report_snapshot(
         include_total=props.get("show_total", False),
         limit=MAX_ANALYTICS_GROUPS,
         filters=filters,
+        group_interval=group_interval,
     )
     group_by = props.get("group_by")
     series_field = props.get("series_field")
@@ -371,12 +373,26 @@ def report_snapshot(
         "page_id": page.id,
         "title": str(props.get("title") or report.id)[:120],
         "entity": entity.name,
-        "group_label": group.label if group is not None else "Grupa",
+        "group_label": interval_group_label(
+            group.label if group is not None else "Grupa", group_interval
+        ),
         "series_label": series.label if series is not None else None,
         "aggregate_label": aggregate_labels.get(aggregate_name, "Wartość"),
         "generated_at": (generated_at or datetime.now(UTC)).isoformat(),
         **result,
     }
+
+
+def report_group_interval(report: ViewNode) -> str:
+    """Date bucket of a report; validation allows it only for an entity date group field."""
+    interval = report.props.get("group_interval", "day")
+    return interval if interval in {"month", "quarter", "year"} else "day"
+
+
+def interval_group_label(label: str, group_interval: str) -> str:
+    """Match the Runtime export label, e.g. "Data (kwartał)"."""
+    suffix = {"month": "miesiąc", "quarter": "kwartał", "year": "rok"}.get(group_interval)
+    return f"{label} ({suffix})" if suffix else label
 
 
 def report_query_config(blueprint: Blueprint, page: Page, report: ViewNode) -> dict[str, Any]:
@@ -396,6 +412,9 @@ def report_query_config(blueprint: Blueprint, page: Page, report: ViewNode) -> d
         "global_date_field",
     )
     config = {key: report.props[key] for key in keys if key in report.props}
+    # Only a real bucket is pinned, so schedules created before this option stay valid.
+    if report_group_interval(report) != "day":
+        config["group_interval"] = report_group_interval(report)
     if isinstance(report.props.get("global_filter_id"), str):
         config["global_select_filter"] = report_global_select_filter_config(
             blueprint, page, report
