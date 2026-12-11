@@ -39,6 +39,14 @@ class RestIntegrationError(RuntimeError):
     """Safe-to-report REST failure; never contains a URL, response body, or secret."""
 
 
+class RestConnectionError(RestIntegrationError, ConnectionError):
+    """No request bytes reached the provider (DNS or TCP/TLS connect failed).
+
+    Being a ``ConnectionError`` makes the durable workflow queue retry the job
+    with backoff; a failure after the request was sent stays non-retryable.
+    """
+
+
 @dataclass(frozen=True)
 class RestOrigin:
     host: str
@@ -154,7 +162,7 @@ def _resolve_public_addresses(host: str, port: int) -> tuple[str, ...]:
         try:
             records = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
         except OSError as error:
-            raise RestIntegrationError("Nie udało się rozwiązać hosta integracji.") from error
+            raise RestConnectionError("Nie udało się rozwiązać hosta integracji.") from error
         addresses = tuple(dict.fromkeys(record[4][0].split("%", 1)[0] for record in records))
     else:
         addresses = (str(literal),)
@@ -225,7 +233,7 @@ def _send_https(
             return RestResponse(response.status, payload)
         finally:
             connection.close()
-    raise RestIntegrationError("Połączenie z integracją nie powiodło się.") from last_error
+    raise RestConnectionError("Połączenie z integracją nie powiodło się.") from last_error
 
 
 def _json_pointer(document: object, pointer: str) -> object:
