@@ -13,7 +13,9 @@ from core.blueprint import (
     WorkflowStep,
 )
 from core.integrations import IntegrationManifest, IntegrationRegistry
+from runtime.email_integrations import EmailIntegrationError
 from runtime.rest_integrations import RestOriginAllowlist
+from runtime.smtp_integrations import SmtpServerAllowlist, validate_smtp_credentials
 from studio.connections import ConnectionErrorBase, ConnectionManager
 from studio.projects import ProjectNotFound
 
@@ -46,6 +48,7 @@ def prepare_runtime_integrations(
     origins: RestOriginAllowlist,
     *,
     environment: RuntimeEnvironment,
+    smtp_servers: SmtpServerAllowlist | None = None,
 ) -> dict[str, object]:
     """Resolve referenced production/test connections without exposing secrets in Blueprint.
 
@@ -68,6 +71,7 @@ def prepare_runtime_integrations(
         )
 
     rest_steps: list[tuple[IntegrationCallStep, IntegrationManifest]] = []
+    smtp_steps: list[tuple[IntegrationCallStep, IntegrationManifest]] = []
     email_preview_steps: list[tuple[IntegrationCallStep, IntegrationManifest]] = []
     manifests: dict[tuple[str, str], IntegrationManifest] = {}
     for step in steps:
@@ -89,8 +93,11 @@ def prepare_runtime_integrations(
             )
         if action.rest is not None:
             rest_steps.append((step, manifest))
-        elif action.email is not None and environment == "test" and action.preview_only:
+        elif action.email is not None and environment == "test":
+            # Live Preview routes every e-mail action, SMTP included, to the test sink.
             email_preview_steps.append((step, manifest))
+        elif action.email is not None and environment == "production":
+            smtp_steps.append((step, manifest))
         else:
             raise RuntimeIntegrationConfigError(
                 "Ta akcja integracji nie ma bezpiecznego adaptera dla tego środowiska."
@@ -151,6 +158,49 @@ def prepare_runtime_integrations(
                     "Nie można udostępnić połączenia wybranej instancji Runtime."
                 ) from error
         origin_map[f"{manifest.id}@{manifest.version}"] = origin.rendered
+
+    for step, manifest in smtp_steps:
+        if not step.connection_name:
+            raise RuntimeIntegrationConfigError("Wybierz połączenie email.")
+        candidate = next(
+            (
+                item
+                for item in available_connections
+                if item["integration_id"] == manifest.id
+                and item["integration_version"] == manifest.version
+                and item["name"] == step.connection_name
+                and item["enabled"]
+                and item["manifest_status"] == "current"
+            ),
+            None,
+        )
+        if candidate is None:
+            raise RuntimeIntegrationConfigError(
+                "Nie znaleziono aktywnego połączenia produkcyjnego dla akcji email."
+            )
+        server = smtp_servers.get(manifest.id, manifest.version) if smtp_servers else None
+        if server is None:
+            raise RuntimeIntegrationConfigError(
+                "Serwer SMTP tej wersji integracji nie znajduje się na allowliście serwera."
+            )
+        key = f"{manifest.id}@{manifest.version}:{step.connection_name}"
+        if key not in credentials_by_connection:
+            try:
+                credentials = connections.run_with_credentials(
+                    candidate["id"],
+                    project_id=project_id,
+                    integration_id=manifest.id,
+                    integration_version=manifest.version,
+                    environment=environment,
+                    operation=lambda value: dict(value),
+                )
+                validate_smtp_credentials(credentials)
+            except (ConnectionErrorBase, EmailIntegrationError) as error:
+                raise RuntimeIntegrationConfigError(
+                    "Połączenie email nie ma poprawnej konfiguracji nadawcy SMTP."
+                ) from error
+            credentials_by_connection[key] = credentials
+        origin_map[f"{manifest.id}@{manifest.version}"] = server.rendered
 
     for step, manifest in email_preview_steps:
         if not step.connection_name:
