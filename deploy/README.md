@@ -219,7 +219,8 @@ python -m tools.data_root_backup check-key --identity data-root.agekey --recipie
   tymczasowego obok celu i są synchronizowane z dyskiem; dopiero kompletny katalog jest
   przenoszony pod docelową nazwę. Przerwane odtworzenie (brak miejsca, uprawnienia,
   przerwanie procesu) nie zostawia połowicznego katalogu danych i można je powtórzyć.
-  Przed przeniesieniem synchronizowany jest każdy katalog (od najgłębszych), a po nim
+  Tryb pliku jest ustawiany przed jego synchronizacją. Przed przeniesieniem
+  synchronizowany jest każdy katalog (od najgłębszych), a po nim
   katalog nadrzędny celu i każdy katalog nadrzędny utworzony przez `restore`.
 - Jeśli po przeniesieniu nie uda się potwierdzić zapisu wpisów katalogów, `restore`
   kończy się błędem, ale **nie usuwa** odtworzonego katalogu: treść plików jest już
