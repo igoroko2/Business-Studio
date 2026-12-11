@@ -14,7 +14,14 @@ Zasady:
 - wewnątrz archiwum leży ``MANIFEST.json`` z SHA-256 każdego pliku, a obok archiwum
   jawny manifest zawiera tylko SHA-256 i rozmiar całego zaszyfrowanego pliku;
 - odtworzenie zapisuje wyłącznie do nowego lub pustego katalogu, odrzuca ścieżki
-  absolutne, ``..``, dowiązania i pliki specjalne oraz sprawdza każdą sumę.
+  absolutne, ``..``, dowiązania i pliki specjalne oraz sprawdza każdą sumę;
+- odtworzenie najpierw zapisuje pliki do katalogu tymczasowego obok celu i dopiero
+  kompletny, zsynchronizowany z dyskiem katalog przenosi pod docelową nazwę; przerwane
+  odtworzenie nie zostawia połowicznego katalogu danych;
+- jawny manifest zapisuje publiczny klucz odbiorcy ``age``, a ``verify``/``restore``
+  od razu wskazują, jeśli podany klucz prywatny do niego nie pasuje;
+- kopia jest odrzucana, jeśli jedyny klucz prywatny do jej odszyfrowania leży w
+  kopiowanym katalogu danych (kopia nie dałaby się odzyskać po utracie serwera).
 """
 
 from __future__ import annotations
@@ -223,11 +230,43 @@ def _check_sqlite(name: str, data: bytes) -> None:
         raise BackupError(f"Baza SQLite {name!r} nie przeszła integrity_check.")
 
 
+def _fsync_directory(path: Path) -> None:
+    if os.name == "nt":
+        return
+    descriptor = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
 def extract(files: dict[str, tuple[bytes, int]], target: Path) -> None:
-    """Zapisuje sprawdzone pliki do nowego lub pustego katalogu ``target``."""
+    """Zapisuje sprawdzone pliki do nowego lub pustego katalogu ``target``.
+
+    Pliki trafiają najpierw do katalogu tymczasowego obok ``target``. Dopiero gdy
+    wszystkie są zapisane i zsynchronizowane, katalog jest przenoszony pod nazwę
+    ``target`` jedną operacją ``rename``. Błąd w trakcie (brak miejsca, uprawnienia,
+    przerwanie) usuwa katalog tymczasowy i zostawia ``target`` bez zmian.
+    """
     if target.exists() and (not target.is_dir() or any(target.iterdir())):
         raise BackupError("Katalog docelowy musi nie istnieć albo być pusty.")
-    target.mkdir(parents=True, exist_ok=True)
+    target = target.absolute()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    staging = target.parent / f".{target.name}.restore-{os.getpid()}-{os.urandom(4).hex()}"
+    staging.mkdir(mode=0o700)
+    try:
+        _write_files(files, staging)
+        _fsync_directory(staging)
+        if target.exists():
+            target.rmdir()  # pusty katalog; rename nie zastępuje katalogu na Windows
+        os.rename(staging, target)
+        _fsync_directory(target.parent)
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+
+
+def _write_files(files: dict[str, tuple[bytes, int]], target: Path) -> None:
     if os.name != "nt":
         target.chmod(0o700)
     root = target.resolve()
@@ -241,6 +280,8 @@ def extract(files: dict[str, tuple[bytes, int]], target: Path) -> None:
         descriptor = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(descriptor, "wb") as stream:
             stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
         if os.name != "nt":
             destination.chmod(mode)
 
@@ -251,6 +292,54 @@ def extract(files: dict[str, tuple[bytes, int]], target: Path) -> None:
 def require_age() -> None:
     if shutil.which("age") is None:
         raise BackupError("Brakuje polecenia age (https://age-encryption.org).")
+
+
+AGE_SECRET_MARKER = b"AGE-SECRET-KEY-1"
+MAX_KEY_SCAN_BYTES = 64 * 1024
+
+
+def recipients_of_identity(identity: Path) -> list[str]:
+    """Publiczne klucze ``age1...`` odpowiadające plikowi klucza prywatnego."""
+    if shutil.which("age-keygen") is None:
+        raise BackupError("Brakuje polecenia age-keygen (https://age-encryption.org).")
+    result = subprocess.run(
+        ["age-keygen", "-y", str(identity)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    if result.returncode != 0:
+        # Treść błędu age-keygen może cytować plik klucza: nie pokazujemy jej.
+        raise BackupError("Plik nie jest poprawnym kluczem prywatnym age.")
+    return [line.strip() for line in result.stdout.splitlines() if line.strip()]
+
+
+def check_key(identity: Path, recipient: str | None = None) -> dict[str, Any]:
+    """Ćwiczenie odzyskania klucza: czy odzyskany plik klucza pasuje do kopii."""
+    if not identity.is_file():
+        raise BackupError("Nie znaleziono prywatnego klucza age.")
+    recipients = recipients_of_identity(identity)
+    summary: dict[str, Any] = {"recipients": recipients}
+    if recipient is not None:
+        summary["matches"] = recipient in recipients
+        if not summary["matches"]:
+            raise BackupError(f"Klucz prywatny nie odpowiada odbiorcy {recipient}.")
+    return summary
+
+
+def _identities_inside(root: Path, include_db_backups: bool) -> list[tuple[str, list[str]]]:
+    """Pliki kluczy prywatnych age w katalogu danych i ich klucze publiczne."""
+    found: list[tuple[str, list[str]]] = []
+    for relative, path in iter_files(root, include_db_backups=include_db_backups):
+        with path.open("rb") as stream:
+            head = stream.read(MAX_KEY_SCAN_BYTES)
+        if AGE_SECRET_MARKER not in head:
+            continue
+        try:
+            found.append((relative, recipients_of_identity(path)))
+        except BackupError:
+            found.append((relative, []))
+    return found
 
 
 def create_backup(
@@ -267,6 +356,16 @@ def create_backup(
     output_resolved = output_dir.resolve()
     if output_resolved == root_resolved or root_resolved in output_resolved.parents:
         raise BackupError("Katalog kopii nie może leżeć w katalogu danych.")
+    if not root_resolved.is_dir():
+        raise BackupError(f"Nie znaleziono katalogu danych: {root_resolved}")
+    identities = _identities_inside(root_resolved, include_db_backups)
+    circular = [relative for relative, keys in identities if recipient in keys]
+    if circular:
+        raise BackupError(
+            "Klucz prywatny do odszyfrowania tej kopii leży w kopiowanym katalogu danych "
+            f"({circular[0]}). Po utracie serwera kopii nie dałoby się odszyfrować; użyj "
+            "klucza przechowywanego poza serwerem."
+        )
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     name = f"data-root-{stamp}.tar.gz.age"
     final = output_dir / name
@@ -302,6 +401,8 @@ def create_backup(
                 raise BackupError(
                     "Szyfrowanie age nie powiodło się: " + error.decode(errors="replace")[:300]
                 )
+            encrypted.flush()
+            os.fsync(encrypted.fileno())
         digest = hashlib.sha256(partial.read_bytes()).hexdigest()
         summary = {
             "format": FORMAT,
@@ -312,11 +413,20 @@ def create_backup(
             "files": len(members),
             "created_at": datetime.now(UTC).isoformat(),
             "include_db_backups": include_db_backups,
+            # Klucz publiczny nie jest sekretem; wskazuje, którego klucza prywatnego
+            # potrzeba do odtworzenia.
+            "recipient": recipient,
+            # Klucze prywatne age skopiowane w katalogu danych (np. klucz kopii
+            # PostgreSQL); do ich odzyskania potrzebny jest klucz tej kopii.
+            "age_identities_in_backup": [relative for relative, _keys in identities],
         }
         descriptor = os.open(manifest_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
             json.dump(summary, stream, indent=2)
+            stream.flush()
+            os.fsync(stream.fileno())
         os.link(partial, final)
+        _fsync_directory(output_dir)
     except BaseException:
         if not final.exists():
             manifest_path.unlink(missing_ok=True)
@@ -364,6 +474,13 @@ def _open_backup(
     archive_path: Path, identity: Path
 ) -> tuple[dict[str, Any], dict[str, tuple[bytes, int]]]:
     outer = _check_outer(archive_path)
+    expected_recipient = outer.get("recipient") if outer is not None else None
+    if expected_recipient is not None and identity.is_file():
+        if expected_recipient not in recipients_of_identity(identity):
+            raise BackupError(
+                f"Ta kopia wymaga klucza prywatnego dla {expected_recipient}; "
+                "podany klucz do niego nie pasuje."
+            )
     manifest, files = read_archive(io.BytesIO(_decrypt(archive_path, identity)))
     summary = {
         "file": archive_path.name,
