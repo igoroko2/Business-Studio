@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | Etap 8: kryteria 1–8 z ręcznym odbiorem | E2E dla wszystkich kryteriów; brak odbioru ręcznego i testu Pi | `STAGE_08.md` |
 | Etap 9: moduły i szablony | CRM i szablon CRM działają w Preview; brak modułów magazynu, ofert i dokumentów | `STAGE_09.md` |
-| Etap 10: integracje i ENG-04 | trwała kolejka, REST, webhooki, skutki zewnętrzne o nieznanym wyniku (#203); e-mail tylko jako testowy sink Live Preview. Produkcyjny SMTP (#205) scalono do gałęzi stosu, nie do `main`; poprawki i promocja: issue #213 | `STAGE_10.md` |
+| Etap 10: integracje i ENG-04 | trwała kolejka, REST, webhooki, skutki zewnętrzne o nieznanym wyniku (#203); e-mail: testowy sink Live Preview i provider SMTP w `main` (#223, kod z #205), wywoływany co najwyżej raz; uwagi z przeglądu otwarte w issue #213, brak testu z prawdziwym serwerem | `STAGE_10.md` |
 | Etap 11: raporty | raporty, eksport CSV/XLSX/PDF, harmonogramy; brak dostarczania raportów odbiorcom | `STAGE_11.md` |
 | Etap 12: SEC-02 | **blokuje** pracę z prawdziwymi użytkownikami i danymi; nie blokuje pilotażu na danych syntetycznych; zarezerwowany dla Codex | `STAGE_12.md`, `docs/audit/FINDINGS_REGISTER.md` |
 | Sprzęt | brak testu na fizycznym Raspberry Pi 5 | — |
