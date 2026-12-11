@@ -848,9 +848,17 @@ class DeploymentManager:
         ``BUSINESS_STUDIO_DATA_ROOT`` restored under a different path would
         otherwise stop, rewrite and start the old installation's files.
         """
-        foreign = [
-            path for path in self.store.stored_paths() if not Path(path).is_relative_to(self.root)
-        ]
+        root = self.root.resolve(strict=False)
+        foreign: list[str] = []
+        for path in self.store.stored_paths():
+            try:
+                candidate = Path(path).resolve(strict=False)
+            except (OSError, RuntimeError):
+                # Broken symlink chains or symlink loops are invalid registry entries.
+                foreign.append(path)
+                continue
+            if not candidate.is_relative_to(root):
+                foreign.append(path)
         if foreign:
             raise ValueError(
                 "Rejestr wdrożeń wskazuje pliki poza BUSINESS_STUDIO_DATA_ROOT "

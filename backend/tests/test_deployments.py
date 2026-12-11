@@ -413,6 +413,73 @@ def test_deployment_stages_candidate_and_leaves_old_runtime_active_on_failed_hea
     assert restored_commands[-1][-2] == "touch"
 
 
+def _rewrite_deployment_compose_path(manager, deployment, path: Path) -> None:
+    with manager.store._session() as connection:
+        connection.execute(
+            "UPDATE release_deployments SET compose_path=? WHERE deployment_id=?",
+            (str(path), deployment["deployment_id"]),
+        )
+
+
+def _restart_deployment_manager(manager, commands: list) -> DeploymentManager:
+    def command_runner(args, *, cwd, timeout):
+        commands.append((args, cwd, timeout))
+
+    return DeploymentManager(
+        manager.root,
+        manager.access_key,
+        manager.license_trust_store,
+        command_runner=command_runner,
+        health_check=lambda _url, timeout=90: True,
+        integration_registry=manager.integration_registry,
+    )
+
+
+def _deployed_release(deployment_manager):
+    manager, document, private_key, payload, _commands = deployment_manager
+    app_id, created = make_app(manager, document)
+    payload["installation_id"] = created["installation_id"]
+    payload["app_id"] = app_id
+    deployment = manager.deploy(app_id, 1, signed_license(private_key, payload))
+    return manager, deployment
+
+
+def test_deployment_manager_rejects_registry_path_with_parent_traversal(deployment_manager):
+    manager, deployment = _deployed_release(deployment_manager)
+    foreign_path = manager.root / ".." / "foreign-compose.yml"
+    assert foreign_path.is_relative_to(manager.root)
+    assert not foreign_path.resolve().is_relative_to(manager.root)
+    _rewrite_deployment_compose_path(manager, deployment, foreign_path)
+
+    commands: list = []
+    with pytest.raises(ValueError, match="poza BUSINESS_STUDIO_DATA_ROOT"):
+        _restart_deployment_manager(manager, commands)
+    assert commands == []
+
+
+def test_deployment_manager_rejects_registry_path_through_external_symlink(
+    deployment_manager, tmp_path_factory
+):
+    manager, deployment = _deployed_release(deployment_manager)
+    external_directory = tmp_path_factory.mktemp("external-deployment-files")
+    escape_link = manager.root / "external-link"
+    try:
+        escape_link.symlink_to(external_directory, target_is_directory=True)
+    except OSError as error:
+        if os.environ.get("CI"):
+            pytest.fail(f"CI must support directory symlinks for this security test: {error}")
+        pytest.skip(f"Directory symlinks are unavailable in this local environment: {error}")
+
+    escaped_path = escape_link / "compose.yml"
+    assert escaped_path.is_relative_to(manager.root)
+    assert not escaped_path.resolve().is_relative_to(manager.root)
+    _rewrite_deployment_compose_path(manager, deployment, escaped_path)
+
+    commands: list = []
+    with pytest.raises(ValueError, match="poza BUSINESS_STUDIO_DATA_ROOT"):
+        _restart_deployment_manager(manager, commands)
+    assert commands == []
+
 def test_runtime_rate_limit_secret_persists_in_private_token_registry(
     deployment_manager, tmp_path
 ):
