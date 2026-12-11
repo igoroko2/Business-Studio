@@ -1599,10 +1599,10 @@ class Validator:
             trigger_parameters = {parameter.name for parameter in workflow.trigger.parameters}
             if workflow.trigger.event == "report.completed":
                 trigger_parameters = set(REPORT_COMPLETED_PARAMETERS)
-            elif workflow.trigger.report_id is not None:
+            elif workflow.trigger.report_id is not None or workflow.trigger.page_id is not None:
                 self._error(
                     f"{where}.trigger.report_id",
-                    "report_id jest dozwolone tylko dla wyzwalacza report.completed.",
+                    "page_id i report_id są dozwolone tylko dla wyzwalacza report.completed.",
                 )
             declared_names = {parameter.name for parameter in workflow.trigger.parameters}
             if len(declared_names) != len(workflow.trigger.parameters):
@@ -1824,15 +1824,18 @@ class Validator:
                 "Workflow report.completed działa jako właściciel harmonogramu raportu; "
                 "usuń run_as_role.",
             )
+        # Node ids are unique only within a page; the page pins one report.
         report_found = trigger.report_id is not None and any(
             node.id == trigger.report_id and node.type == "report"
             for page in self.bp.pages
+            if page.id == trigger.page_id
             for node in _iter_view_nodes(page.root)
         )
         if not report_found:
             self._error(
                 f"{where}.trigger.report_id",
-                "Wyzwalacz report.completed musi wskazywać istniejący raport.",
+                "Wyzwalacz report.completed musi wskazywać istniejący raport na stronie "
+                "page_id.",
             )
 
     def _check_workflow_steps(
