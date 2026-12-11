@@ -280,6 +280,28 @@ describe("layout rendered from Blueprint", () => {
     expect(html).toContain(">closed</option>");
   });
 
+  it("offers Tak and Nie for a yes/no page-wide selector", () => {
+    const entity: Entity = {
+      name: "orders",
+      label: "Zamówienia",
+      fields: [{ name: "paid", label: "Opłacone", type: "boolean" }],
+    };
+    const root: ViewNode = {
+      id: "paid-filter",
+      type: "global_select_filter",
+      props: { entity: "orders", field: "paid", label: "Opłacone" },
+      children: [],
+    };
+    const html = renderToStaticMarkup(
+      <RenderView root={root} ctx={{ data: new SampleDataSource([entity]), entities: [entity], mode: "runtime" }} />,
+    );
+
+    expect(html).toContain('aria-label="Opłacone"');
+    expect(html).not.toContain('disabled=""');
+    expect(html).toContain('<option value="option:0">Tak</option>');
+    expect(html).toContain('<option value="option:1">Nie</option>');
+  });
+
   it("disables a global selector when enum options exceed the typed API contract", () => {
     const entity: Entity = {
       name: "orders",

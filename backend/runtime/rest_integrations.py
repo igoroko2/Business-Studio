@@ -46,6 +46,15 @@ class RestConnectionError(RestIntegrationError, ConnectionError):
     with backoff; a failure after the request was sent stays non-retryable.
     """
 
+    # Nothing reached the provider, so the workflow may drop its in-flight marker.
+    workflow_effect_not_performed = True
+
+
+def _not_performed(error: RestIntegrationError) -> RestIntegrationError:
+    """Mark a failure that certainly did not execute the remote operation."""
+    error.workflow_effect_not_performed = True  # type: ignore[attr-defined]
+    return error
+
 
 @dataclass(frozen=True)
 class RestOrigin:
@@ -359,6 +368,13 @@ class RestActionExecutor:
         self.address_resolver = address_resolver
         self.rate_limiter = rate_limiter or _RequestRateLimiter(manifest.limits.requests_per_minute)
 
+    @property
+    def workflow_retry_safe(self) -> bool:
+        """GET has no side effect; other methods only when the API deduplicates keys."""
+        definition = self.action.rest
+        assert definition is not None
+        return definition.method == "GET" or definition.deduplicates_idempotency_key
+
     def __call__(
         self,
         payload: dict[str, object],
@@ -366,6 +382,28 @@ class RestActionExecutor:
         *,
         idempotency_key: str | None = None,
         timeout_seconds: float | None = None,
+    ) -> dict[str, object]:
+        progress = {"sent": False}
+        try:
+            return self._call(
+                payload,
+                idempotency_key=idempotency_key,
+                timeout_seconds=timeout_seconds,
+                progress=progress,
+            )
+        except RestIntegrationError as error:
+            if not progress["sent"]:
+                # Validation, credentials, DNS or connect failed: no request left.
+                _not_performed(error)
+            raise
+
+    def _call(
+        self,
+        payload: dict[str, object],
+        *,
+        idempotency_key: str | None,
+        timeout_seconds: float | None,
+        progress: dict[str, bool],
     ) -> dict[str, object]:
         definition = self.action.rest
         assert definition is not None
@@ -439,6 +477,7 @@ class RestActionExecutor:
                 raise RestIntegrationError("Adres żądania integracji przekracza limit rozmiaru.")
             addresses = self.address_resolver(self.origin.host, self.origin.port)
             try:
+                progress["sent"] = True
                 response = self.transport(
                     definition.method,
                     self.origin,
@@ -455,7 +494,11 @@ class RestActionExecutor:
             if len(response.body) > MAX_REST_RESPONSE_BYTES:
                 raise RestIntegrationError("Odpowiedź integracji przekracza limit rozmiaru.")
             if not 200 <= response.status < 300:
-                raise RestIntegrationError(f"Integracja zwróciła status HTTP {response.status}.")
+                error = RestIntegrationError(f"Integracja zwróciła status HTTP {response.status}.")
+                if 400 <= response.status < 500:
+                    # An explicit client-error answer: the operation was rejected.
+                    raise _not_performed(error)
+                raise error
             if not self.action.outputs:
                 return response, {}
             try:

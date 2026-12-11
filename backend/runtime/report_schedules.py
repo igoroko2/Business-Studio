@@ -188,6 +188,13 @@ def report_global_select_filter_config(
                     "field": field.name,
                     "options": list(options),
                 }
+            if field.type is FieldType.BOOLEAN:
+                return {
+                    "id": node.id,
+                    "entity": entity.name,
+                    "field": field.name,
+                    "kind": "boolean",
+                }
             if field.type is FieldType.RELATION and field.target:
                 target = blueprint.entity(field.target)
                 if target is None:
@@ -259,6 +266,9 @@ def report_snapshot(
         if filter_kind == "enum":
             options = global_filter.get("options")
             if not isinstance(options, list) or global_select_value not in options:
+                raise RecordValidationError("Wybrana wartość globalnego filtra nie jest dostępna.")
+        elif filter_kind == "boolean":
+            if global_select_value not in {"true", "false"}:
                 raise RecordValidationError("Wybrana wartość globalnego filtra nie jest dostępna.")
         elif filter_kind == "relation":
             if re.fullmatch(r"[1-9][0-9]{0,15}", global_select_value) is None:
