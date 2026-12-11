@@ -194,6 +194,23 @@ wersji major/minor, jeden PR na obraz) i plik referencyjny `deploy/postgres/Dock
 Pierwszy przebieg Dependabota dla digestów nie został jeszcze zweryfikowany. SEC-06 pozostaje
 częściowo mitigowane: hardening i limity PostgreSQL oraz pomiar na Raspberry Pi są otwarte.
 
+### Najmniejsze uprawnienia PostgreSQL i kontenera Studio (PR #210, częściowe)
+
+PostgreSQL w generowanym Compose (`_db_hardening` w `backend/studio/deployments.py`):
+- `read_only: true` z zapisem wyłącznie do woluminu danych oraz `tmpfs` dla `/tmp` (64 MiB) i `/var/run/postgresql` (8 MiB);
+- `cap_drop: [ALL]` i `cap_add` tylko dla zmierzonego zestawu `CHOWN`, `DAC_OVERRIDE`, `SETGID`, `SETUID`. Entrypoint obrazu `postgres` zmienia właściciela katalogów i przechodzi na użytkownika `postgres`. Bez `DAC_OVERRIDE` restart istniejącego woluminu kończy się błędem. `FOWNER` nie jest potrzebne;
+- `no-new-privileges`, limit PID, rotacja logów `json-file`.
+
+Kontener Studio (`deploy/studio/compose.yaml`): `read_only: true`, `tmpfs` `/tmp` (64 MiB), `cap_drop: [ALL]`, `no-new-privileges`, rotacja logów. Studio działa jako `10001:10001` i pisze tylko do `BUSINESS_STUDIO_DATA_ROOT`.
+
+Testy: `backend/tests/test_compose_hardening.py` (oczekiwane flagi PostgreSQL; test dymny z prawdziwym Dockerem: `docker inspect`, odrzucony zapis poza woluminem, `pg_dump`, `createdb` + `pg_restore`, restart bazy) oraz `backend/tests/test_studio_install.py` (flagi czytane z `compose.yaml` i sprawdzane na uruchomionym kontenerze). Lokalnie (AMD64, Docker): wdrożeniowy test dymny i instalacja Studio przechodzą; Live Preview uruchamia się i zatrzymuje w utwardzonym Studio. CI: `runtime-image` uruchamia oba testy dymne.
+
+Ograniczenia, przez które SEC-06 pozostaje częściowe/otwarte:
+- brak testu na fizycznym Raspberry Pi (ARM64 sprawdzany tylko w emulacji QEMU w CI);
+- brak limitów pamięci dla PostgreSQL i Studio, bo nie zostały zmierzone. Limit Runtime także nie jest zmierzony na Pi;
+- brak polityki ruchu wychodzącego (egress): Studio działa z `network_mode: host`, a Runtime i PostgreSQL nie mają ograniczeń sieci wychodzącej;
+- zestaw capabilities PostgreSQL zależy od obrazu `postgres:16` przypiętego digestem; zmiana obrazu wymaga powtórzenia testu dymnego.
+
 Pozostałe prace Etapu 12:
 
 - Ta zmiana odcina API Buildera od aplikacji klienta, ale nie zastępuje pełnego audytu bezpieczeństwa, weryfikacji RBAC i izolacji klientów, cyklu życia tożsamości/sesji/tokenów ani przeglądu pozostałych ścieżek licencyjnych (np. wydawania i rotacji kluczy), wdrożeń oraz backupu poza bazą PostgreSQL (`BUSINESS_STUDIO_DATA_ROOT`, kopie poza serwerem, odzyskanie klucza age). Indywidualne konta i cykl życia tokenów (SEC-02) nie są częścią tej zmiany.

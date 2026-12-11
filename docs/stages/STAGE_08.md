@@ -1,6 +1,27 @@
 # Etap 8 — Professional Builder & UI/UX
 
-**Status po PR #126 (2026-12-10):** headless E2E pokrywa mini-CRM, przełączanie ról w Preview oraz zapis i wykonanie ręcznego workflow z historią. PR #124 rozszerzył test ról, a #126 dodał test wykonania workflow; kontrole CI przeszły. Bieżący przyrost dodaje E2E wiązania przycisku z workflow i obserwuje zapisany rekord w Runtime. Etap 8 pozostaje otwarty: automatyczne E2E nie zastępuje ręcznego odbioru UI, testu pełnego cyklu wydania/wdrożenia/rollbacku ani weryfikacji na fizycznym Raspberry Pi.
+**Status po PR #209 (2026-12-11, `main` `ccc7939`):** automatyczne testy (headless E2E) obejmują obszary wszystkich ośmiu kryteriów akceptacji (tabela niżej), ale **pełny odbiór Etapu 8 pozostaje otwarty**, a kryteria końcowe nie są spełnione: nie wykonano ręcznego odbioru UI, wdrożenie testowe sprawdzono tylko w symulowanym Deployment Managerze, a fizycznego Raspberry Pi 5 nie testowano. Sekcje poniżej tabeli są zapisem historycznym z chwili ich sporządzenia.
+
+## Stan kryteriów akceptacji po PR #209
+
+Sprawdzono przez GitHub API, że wszystkie wymienione PR-y są scalone do `main`. „E2E” oznacza headless Playwright w CI na danych syntetycznych, nie odbiór przez człowieka.
+
+| Kryterium | Kod w `main` | Testy automatyczne (E2E) | Odbiór ręczny | Sprzęt |
+| --- | --- | --- | --- | --- |
+| 1. Utworzenie i ponowne otwarcie projektu bez utraty zmian | rejestr szkiców, autosave, przełączanie projektów; zapis bieżących zmian przed nowym projektem (#164); ponowienie przy błędzie listy projektów (#140) | #120, #164, #140; pełny scenariusz z ponownym otwarciem i sprawdzeniem encji, relacji, akcji i roli (#204) | Niewykonany | Smoke ARM64 przez QEMU (#168); brak Pi |
+| 2. Menu, strony i komponenty na Canvas | projektant stron i menu, Canvas, warstwy | menu, motyw i telefon (#158); strona zagnieżdżona w menu (#204) | Niewykonany | — |
+| 3. Encja klientów, formularz i tabela | model danych, bindingi formularzy i tabel, relacje | CRUD mini-CRM (#120); dwie encje z relacją, formularz, tabela z etykietą relacji (#204) | Niewykonany | — |
+| 4. Akcja, workflow, wynik lub historia błędu | Workflow Designer, przycisk → workflow, wyniki jako wartości formularza (#154, #171, #184), krok, który zawiódł (#174, #175) | #126, #128, #133, #153, #173, #178; workflow `create_record` z przycisku (#204) | Niewykonany | — |
+| 5. Role, wygląd i układ urządzeń | role i uprawnienia, motyw, układ responsywny | role w Preview (#124, #132); motyw i telefon (#158); rola „Handlowiec” i kontrolki mieszczące się w 390 px (#204) | Niewykonany | — |
+| 6. Live Preview z izolowanymi danymi i przełączaniem roli | prawdziwy Runtime w osobnym workerze z izolowaną bazą | #124, #132, #204 | Niewykonany | — |
+| 7. Walidacja Blueprintu przed publikacją | „Sprawdź Blueprint” z unieważnianiem wyniku po zmianie | #135 | Niewykonany | — |
+| 8. Niezmienne wydanie, testowe wdrożenie, health check i rollback | wydania (#136), UI wdrożeń (#142), API Deployment Managera i tryb symulacji (#143), znacznik niepotwierdzonej kontroli zdrowia po nieudanej operacji (#206) | publikacja (#136); odmowa bez licencji (#142); wdrożenie, health i rollback w symulacji (#145); błędna licencja, nieudane wdrożenie i rollback z zachowaniem aktywnej wersji (#206) | Niewykonany | Symulacja nie uruchamia Runtime ani PostgreSQL. Prawdziwy deploy Dockera jest tylko w smoke CI (#146). Brak testu na Pi |
+
+Otwarte ograniczenia:
+- Role w Live Preview mają wspólny `user_id` (`preview-user`), więc zakresu `own` nie da się odróżnić między rolami w E2E podglądu. Pokrywają go testy backendu; pełny test wymaga SEC-02 (zarezerwowany dla Codex).
+- Jednorazowe linki logowania z odpowiedzi wdrożenia nie są pokazywane w UI (zakres SEC-02).
+- Backend: po nieudanym wdrożeniu lub rollbacku aktywne wdrożenie dostaje świeżą kontrolę zdrowia w otwartym PR #215 (Agent A). Do tego czasu UI pokazuje znacznik niepotwierdzonego stanu (#206).
+- Wymagany odbiór ręczny: kryteria 1–8 klikane przez człowieka oraz kryterium 8 na fizycznym Raspberry Pi 5 z prawdziwym Dockerem.
 
 ## 1. Cel i granice
 
@@ -185,7 +206,7 @@ Business Studio jest wewnętrznym narzędziem firmy wdrożeniowej, nie publiczny
 
 ### 8.7 — Testy użytkowe i odbiór Etapu 8
 
-- Dodać testy E2E głównego procesu tworzenia CRM na danych syntetycznych.
+- ~~Dodać testy E2E głównego procesu tworzenia CRM na danych syntetycznych.~~ Zrobione w PR #204 (sekcja „8.7 — pełny scenariusz mini-CRM w jednym projekcie” na końcu pliku). Ręczny odbiór pozostaje otwarty.
 - Przetestować tworzenie encji klientów, formularz, tabelę, powiązanie danych, workflow, role, motyw, ponowne otwarcie projektu i Live Preview wraz z logami, błędami, zmianą roli, odświeżeniem, zatrzymaniem i sprzątaniem instancji.
 - Zmierzyć czas oraz zbędne kroki w podstawowym scenariuszu CRM. Przetestować walidację, utworzenie niezmiennego wydania i testowe wdrożenie z użyciem Deployment Managera; bez wdrożenia produkcyjnego.
 - Zrzuty przed/po wykonywać bez otwierania przeglądarki przez agenta, chyba że użytkownik później zmieni tę instrukcję; można użyć lokalnych artefaktów testów, o ile nie przejmują jego sesji przeglądarki.
@@ -473,3 +494,11 @@ Wymaga ręcznego odbioru (nie wykonano): przejście całego App Shell klawiatur�
 - Blueprint akceptuje dla relacji tylko wyniki tekstowe/liczbowe; testy backendu pokrywają oba typy i odrzucenie boolean. Test E2E tworzy syntetyczną firmę i sprawdza, że wynik workflow ustawia relację oraz jej etykietę w formularzu.
 - Lokalnie: `backend/tests/test_blueprint.py` — **154 passed**; Ruff dla zmienionych plików backendu — zaliczony. TypeScript, Vitest, build i E2E oczekują na środowisko frontendowe oraz CI PR.
 - To przyrost 8.8, nie odbiór całego podetapu. Pozostają pozostałe wiązania danych, testy frontendu/E2E w CI oraz pełny odbiór ergonomii i przepływu aplikacji.
+
+### 8.7 — pełny scenariusz mini-CRM w jednym projekcie (PR #204)
+
+- Test `e2e/mini-crm-full-flow.spec.ts` przechodzi cały proces w jednym projekcie, bez edycji JSON: encje Klient i Zadanie z relacją, workflow `create_record`, strona Pulpit (formularz, tabela, przycisk uruchamiający workflow), zagnieżdżona strona Zadania w menu oraz rola „Handlowiec” (odczyt klientów, odczyt i tworzenie zadań).
+- Po ponownym otwarciu projektu test sprawdza zapisane elementy: pole relacji (typ i encja docelowa), powiązanie przycisku z workflow i rolę.
+- W Live Preview: CRUD, uruchomienie workflow przyciskiem, etykieta relacji w tabeli, ograniczenia roli „Handlowiec” oraz widok telefonu 390 px (kontrolki mieszczą się w szerokości ekranu), a na końcu usunięcie rekordu.
+- Kontrola mutacyjna: wymuszenie minimalnej szerokości pól 600 px powoduje błąd testu.
+- Ograniczenia: dane syntetyczne; przeglądarka headless z emulowanym rozmiarem ekranu (to nie jest prawdziwy telefon); brak ręcznego odbioru UI; brak testu na fizycznym Raspberry Pi. Role w Live Preview mają wspólny `user_id`, więc test nie rozróżnia zakresu `own` między rolami.

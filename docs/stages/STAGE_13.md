@@ -1,0 +1,74 @@
+# Etap 13 — Pilot Deployment & Real Business Validation
+
+**Status (2026-12-11, `main` po PR #209):** nie rozpoczęto. Ten dokument to lista zadań i kryteriów przygotowana na podstawie `docs/MASTER_ROADMAP.md`. Etapy 8–15 są zatwierdzone do realizacji (decyzja Igora, 2026-12-11), więc etap nie czeka na osobną zgodę na start. Zgoda Igora jest potrzebna tylko dla produkcji, prawdziwych danych, operacji destrukcyjnych, nowych kosztów i dużych decyzji architektonicznych. Etap 13 rusza, gdy spełnione są zależności techniczne z tabeli niżej, bez dodatkowego potwierdzenia.
+
+## Zależności techniczne (stan na `main`)
+
+| Bramka | Stan na `main` | Źródło |
+| --- | --- | --- |
+| Etap 8: kryteria 1–8 z ręcznym odbiorem | E2E dla wszystkich kryteriów; brak odbioru ręcznego i testu Pi | `STAGE_08.md` |
+| Etap 9: moduły i szablony | CRM i szablon CRM działają w Preview; brak modułów magazynu, ofert i dokumentów | `STAGE_09.md` |
+| Etap 10: integracje i ENG-04 | trwała kolejka, REST, webhooki, skutki zewnętrzne o nieznanym wyniku (#203); e-mail tylko jako testowy sink Live Preview. Produkcyjny SMTP (#205) scalono do gałęzi stosu, nie do `main`; poprawki i promocja: issue #213 | `STAGE_10.md` |
+| Etap 11: raporty | raporty, eksport CSV/XLSX/PDF, harmonogramy; brak dostarczania raportów odbiorcom | `STAGE_11.md` |
+| Etap 12: SEC-02 | **blokuje** pracę z prawdziwymi użytkownikami i danymi; nie blokuje pilotażu na danych syntetycznych; zarezerwowany dla Codex | `STAGE_12.md`, `docs/audit/FINDINGS_REGISTER.md` |
+| Sprzęt | brak testu na fizycznym Raspberry Pi 5 | — |
+
+## Zakres pilotażu (dane wyłącznie syntetyczne)
+
+CRM/ERP firmy usługowo-handlowej: klienci, kontakty, zlecenia, zadania, produkty, magazyn, oferty, dokumenty, dashboard, raporty, role (administrator, właściciel, biuro, handlowiec, magazynier, serwisant) i powiadomienia.
+
+## Luki platformy znane przed startem (zweryfikowane w kodzie `main`)
+
+Każdą lukę trzeba zaplanować jako zadanie platformy albo jawnie odnotować w raporcie pilotażu. Nie wolno jej obchodzić osobną aplikacją.
+
+- **Moduły:** katalog ma tylko `business.crm` (1.0.0–1.3.0). Brak modułów produktów i magazynu, ofert oraz zleceń serwisowych.
+- **Dokumenty:** Blueprint nie ma typu pola dla plików lub załączników (`FieldType`: text, long_text, integer, decimal, boolean, date, datetime, email, phone, enum, relation, tags).
+- **Powiadomienia:** brak powiadomień w aplikacji. Jest e-mail przez integracje (Etap 10), ale nie ma dostarczania raportów odbiorcom.
+- **Konfiguracja modułów:** manifesty CRM mają puste `configuration`.
+- **Konta użytkowników:** pełny UAT na sześciu rolach z rozróżnieniem `own` wymaga SEC-02.
+
+## Podetapy, zadania i kryteria
+
+### 13.0 — audyt bazowy i plan pilotażu
+- Spisać procesy, role, modele danych, strony, workflow, integracje i raporty pilotażu. Każdy element ma kryterium odbioru.
+- Przypisać każdą lukę z listy wyżej do: zadania platformy, obejścia konfiguracją albo ograniczenia pilotażu.
+- Kryterium: plan przedstawiony Igorowi do odbioru. Odbiór planu nie blokuje dalszych prac na danych syntetycznych.
+
+### 13.1 — budowa pilotażu przez Business Studio
+- Budowa wyłącznie przez Builder: moduły, szablony, Canvas, model danych, workflow, motyw, Integration Hub i Report Builder.
+- Dziennik każdej konieczności ręcznego kodowania lub edycji JSON (co, dlaczego, ile czasu).
+- E2E (headless, Agent B): scenariusz budowy pilotażu jako rozszerzenie `e2e/mini-crm-full-flow.spec.ts` na nowe encje i role.
+- Kryterium: pilotaż zbudowany bez edycji Blueprintu ręcznie albo każda edycja udokumentowana jako luka.
+
+### 13.2 — UAT ról i scenariuszy błędów
+- Scenariusze dla każdej z sześciu ról, uprawnienia (odczyt, zapis, `own`), widok mobilny i scenariusze błędów (walidacja, brak dostępu, błąd integracji, ponowienie workflow).
+- E2E tylko w zakresie możliwym w Preview. Zakres `own` między rolami wymaga SEC-02.
+- **Ręczny UAT wykonuje Igor**; agent przygotowuje listę kroków i oczekiwanych wyników.
+- Kryterium: protokół UAT z wynikiem każdego scenariusza.
+
+### 13.3 — test wdrożenia, aktualizacji i rollbacku
+- Wdrożenie: wydanie, środowisko, baza, migracje, Runtime, licencja, health check, backup, odtworzenie.
+- Aktualizacja: nowe pole, widok, workflow, wersja modułu, migracja; zachowanie danych i konfiguracji; rollback aplikacji oddzielony od odtworzenia danych.
+- Środowisko: prawdziwy Docker (nie tylko symulacja Deployment Managera). **Test na fizycznym Pi wykonuje Igor.**
+- Kryterium: zapis każdego kroku z wynikiem; brak utraty danych po aktualizacji i rollbacku.
+
+### 13.4 — test licencji w izolacji
+- Stany z `backend/runtime/licensing.py`: aktywna, przypomnienie (14 dni), tylko do odczytu, odnowienie.
+- Czas sterowany wyłącznie w izolowanym środowisku testowym, nigdy przez zmianę zegara produkcji.
+- Kryterium: blokada zapisu przez API, formularze, workflow, integracje, import, scheduler i moduły; odczyt danych zachowany.
+
+### 13.5 — dokumentacja klienta i pomiary
+- Dokumentacja klienta: logowanie, obsługa, funkcje, role, administracja, backup, zgłoszenia.
+- Pomiary: czas budowy, operacje ręczne, braki, zmiany kodu, ergonomia, wydajność, stabilność, koszt utrzymania.
+- Plan realnego wdrożenia: odbiór, ochrona danych, licencje, wsparcie, awarie.
+- Kryterium: raport pilotażu z uczciwym opisem środowiska testów.
+
+## Kryterium akceptacji Etapu 13 (z roadmapy)
+
+Pilotaż zbudowany przez platformę, niezależnie wdrażalny, aktualizowalny, licencjonowany, monitorowany i odtwarzalny; braki udokumentowane; brak krytycznych blokad.
+
+## Czego nie robić
+
+- Bez wdrożenia produkcyjnego i bez importu realnych danych klientów bez zgody.
+- Bez zmiany zegara produkcji przy testach licencji.
+- Bez obchodzenia luk platformy osobną aplikacją.
