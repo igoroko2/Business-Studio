@@ -134,10 +134,13 @@ test("pilot: a service company app is built from the CRM template in the Builder
   });
 
   await test.step("the template's manager role gets the pilot pages and data", async () => {
-    // The CRM template has no administrator role and lists its own pages for every role,
-    // so pages and entities added later stay hidden from the template roles until granted.
+    // The template starts with an Administrator (all pages), then the CRM roles. The CRM
+    // roles list their own pages, so pages and entities added later stay hidden from them
+    // until granted.
     await openTool(page, "Uprawnienia");
-    const manager = page.getByRole("region", { name: "Role i uprawnienia" }).locator("article.bs-role-card").first();
+    const roleCards = page.getByRole("region", { name: "Role i uprawnienia" }).locator("article.bs-role-card");
+    await expect(roleCards.first().getByLabel("Nazwa wyświetlana")).toHaveValue("Administrator");
+    const manager = roleCards.nth(1);
     await expect(manager.getByLabel("Nazwa wyświetlana")).toHaveValue(MANAGER);
     const pages = manager.getByRole("region", { name: `Dostęp do stron: ${MANAGER}` });
     await pages.getByRole("checkbox", { name: "Magazyn", exact: true }).check();
@@ -207,6 +210,9 @@ test("pilot: a service company app is built from the CRM template in the Builder
   });
 
   await test.step("as the template's manager: a company, a product and a service order", async () => {
+    // Live Preview starts as the template's Administrator; switch to the manager.
+    await expect(roleSwitch.locator("option:checked")).toHaveText("Administrator");
+    await roleSwitch.selectOption({ label: MANAGER });
     await expect(roleSwitch.locator("option:checked")).toHaveText(MANAGER);
     await openPage("Firmy");
     await main.getByRole("textbox", { name: "Nazwa firmy" }).fill(COMPANY);

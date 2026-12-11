@@ -31,7 +31,7 @@ def test_crm_template_is_cataloged_with_its_exact_module_scope(tmp_path):
         assert template["module_count"] == 1
         assert template["entity_count"] == 4
         assert template["page_count"] == 5
-        assert template["role_count"] == 3
+        assert template["role_count"] == 4
 
         plan = client.get("/api/templates/crm-services/1.0.0/plan")
         assert plan.status_code == 200
@@ -95,6 +95,13 @@ def test_template_creation_pins_manifest_and_starts_empty_revision_one(tmp_path)
                 },
             }
         ]
+        roles = result["blueprint"]["roles"]
+        # Like a blank project: Administrator first (default Preview role), sees all pages.
+        assert roles[0]["name"] == "admin"
+        assert roles[0]["label"] == "Administrator"
+        assert roles[0]["admin"] is True
+        assert roles[0].get("pages") is None
+        assert [role["name"] for role in roles[1:]] == ["crm_manager", "crm_sales", "crm_viewer"]
         assert result["blueprint"]["entities"]
         assert all("records" not in entity for entity in result["blueprint"]["entities"])
 
@@ -151,3 +158,16 @@ def test_template_manifest_forbids_records_and_duplicate_module_versions():
     }
     with pytest.raises(ValidationError, match="dwóch wersji"):
         TemplateManifest.model_validate(duplicate_modules)
+
+
+def test_template_administrator_is_added_once_and_does_not_clash_with_module_roles():
+    from core.blueprint import Role
+    from core.template_registry import _with_administrator
+
+    module_roles = [Role(name="admin", label="Moduł", pages=["crm_dashboard"])]
+    roles = _with_administrator(module_roles)
+    assert [(role.name, role.admin) for role in roles] == [("admin_2", True), ("admin", False)]
+    assert roles[0].pages is None
+
+    existing = [Role(name="owner", label="Właściciel", admin=True)]
+    assert _with_administrator(existing) == existing
