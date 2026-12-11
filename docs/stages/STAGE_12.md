@@ -218,6 +218,7 @@ Stan przed zmianą: gdy nowe wdrożenie albo rollback nie przechodził health ch
 Zmiana (`backend/studio/deployments.py`, `_record_recovery_health`):
 - `healthy` jest zapisywane tylko wtedy, gdy przywrócony Runtime przeszedł health check;
 - `unhealthy` jest zapisywane, gdy przywrócenie lub health check zawiódł;
+- wynik jest zapisywany po zapisaniu nieudanej operacji, więc nie jest starszy od niej i Builder pokazuje go wprost, a nie jako „Niepotwierdzone”;
 - jeśli zapis wyniku do rejestru się nie powiedzie, odpowiedź nadal niesie pierwotny błąd wdrożenia lub rollbacku. Stary wynik nie jest pokazywany jako aktualny: w katalogu danych powstaje znacznik `health-unconfirmed/<deployment_id>`, a `status()` zwraca `health: "unconfirmed"`, poprzedni wynik w `health_previous` i komunikat z prośbą o kontrolę zdrowia. Gdy nie da się zapisać nawet znacznika, stan jest trzymany w pamięci procesu. Jawna kontrola (`check_health`) albo udany zapis usuwa znacznik.
 
 Testy: `backend/tests/test_deployment_failure_health.py` (7 testów, atrapa Dockera i health checku): odzyskany i nieodzyskany Runtime po nieudanym wdrożeniu i rollbacku, błąd zapisu do rejestru pokazany jako `unconfirmed` z zachowaniem pierwotnego błędu, czyszczenie znacznika, wariant tylko w pamięci. Testy korzystają z fiksury `test_deployments`, więc w kontenerze uruchamianym jako root trzeba je wykonać jako zwykły użytkownik.

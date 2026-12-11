@@ -113,13 +113,11 @@ test("deployments: invalid license, a failed health check and a failed rollback 
     await expect(alert).toContainText("Rollback nie powiódł się (Przywrócona wersja nie przeszła kontroli zdrowia.)");
     await expect(alert).toContainText("nie udało się też przywrócić aktywnego Runtime");
     await expect(active).toContainText("v0.1.1");
-    // The stored "Zdrowe" predates the failed rollback: the primary state is "Niepotwierdzone"
-    // and the old result is only history until a fresh check succeeds.
-    await expect(health).toHaveText(/^Niepotwierdzone/);
-    await expect(health).toHaveClass(/is-unconfirmed/);
+    // The Deployment Manager checks the kept Runtime after the failed rollback (#215) and
+    // records the result, so the panel shows that fresh "Niezdrowe", not the old "Zdrowe".
+    await expect(health).toHaveText(/^Niezdrowe/);
+    await expect(health).toHaveClass(/is-unhealthy/);
     await expect(health).not.toHaveClass(/is-healthy/);
-    await expect(health).toContainText("ostatnia kontrola przed nieudaną operacją: zdrowe");
-    await expect(active.getByRole("note")).toContainText("Kliknij „Sprawdź zdrowie”");
     await expect(history.getByRole("listitem").filter({ hasText: "Nieudane" })).toHaveCount(2);
 
     await deployments.getByRole("button", { name: "Sprawdź zdrowie" }).click();

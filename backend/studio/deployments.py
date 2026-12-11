@@ -1398,6 +1398,7 @@ class DeploymentManager:
                     except OSError as cleanup_error:
                         secret_cleanup_error = cleanup_error
                 recovery_error = None
+                recovered: dict[str, Any] | None = None
                 if previous is not None and previous_paused:
                     try:
                         self._command_runner(
@@ -1422,11 +1423,14 @@ class DeploymentManager:
                             raise DeploymentError("Poprzedni Runtime nie wrócił do zdrowego stanu.")
                     except Exception as restore_error:
                         recovery_error = restore_error
-                    self._record_recovery_health(previous, recovery_error)
+                    recovered = previous
                 deployment.update(
                     status="failed", health="failed", last_update=_now(), health_checked_at=_now()
                 )
                 self.store.save_deployment(deployment)
+                if recovered is not None:
+                    # Recorded after the failure so the result is not older than it.
+                    self._record_recovery_health(recovered, recovery_error)
                 if recovery_error is not None:
                     raise DeploymentError(
                         f"Wdrożenie nie powiodło się ({error}); nie udało się też "
@@ -1668,6 +1672,7 @@ class DeploymentManager:
                     stop_error = cleanup_failure
                 cleanup_note = _failed_runtime_cleanup_note(deactivate_error, stop_error)
                 recovery_error = None
+                recovered: dict[str, Any] | None = None
                 if active_paused:
                     try:
                         self._command_runner(
@@ -1694,11 +1699,14 @@ class DeploymentManager:
                             )
                     except Exception as restore_error:
                         recovery_error = restore_error
-                    self._record_recovery_health(active, recovery_error)
+                    recovered = active
                 rollback.update(
                     status="failed", health="failed", last_update=_now(), health_checked_at=_now()
                 )
                 self.store.save_deployment(rollback)
+                if recovered is not None:
+                    # Recorded after the failure so the result is not older than it.
+                    self._record_recovery_health(recovered, recovery_error)
                 if recovery_error is not None:
                     raise DeploymentError(
                         f"Rollback nie powiódł się ({error}); nie udało się też "

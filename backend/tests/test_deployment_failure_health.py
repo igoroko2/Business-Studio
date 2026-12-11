@@ -111,6 +111,36 @@ def test_failed_rollback_marks_unrecovered_runtime_unhealthy(deployment_manager)
     assert manager.store.active_deployment(app_id)["health"] == "unhealthy"
 
 
+@pytest.mark.parametrize("operation", ["deploy", "rollback"])
+@pytest.mark.parametrize("recovered", [True, False])
+def test_recovery_health_is_not_older_than_the_failure(
+    deployment_manager, operation, recovered
+):
+    """The Builder treats a check older than a failed operation as stale; the recovery
+    check happens after the failure, so its timestamp must not predate the failed record."""
+    from datetime import datetime
+
+    manager, document, private_key, payload, _commands = deployment_manager
+    app_id, kept = _deploy_first(manager, document, private_key, payload)
+    if operation == "rollback":
+        kept = manager.deploy(app_id, 2, signed_license(private_key, payload))
+    _health_sequence(manager, [False, True] if recovered else [False])
+
+    with pytest.raises(DeploymentError):
+        if operation == "deploy":
+            manager.deploy(app_id, 2, signed_license(private_key, payload))
+        else:
+            manager.rollback_deployment(app_id, 1)
+
+    failed = [item for item in manager.store.list_deployments(app_id) if item["status"] == "failed"]
+    assert len(failed) == 1
+    active = manager.status(app_id)["active_deployment"]
+    assert active["deployment_id"] == kept["deployment_id"]
+    assert active["health"] == ("healthy" if recovered else "unhealthy")
+    checked = datetime.fromisoformat(active["health_checked_at"])
+    assert checked >= datetime.fromisoformat(failed[0]["last_update"])
+
+
 def _failing_record_health(manager):
     def fail(*_args, **_kwargs):
         raise RuntimeError("synthetic registry write failure")
