@@ -24,7 +24,13 @@ from runtime.licensing import (
     signing_input,
 )
 from studio.app import create_app
-from studio.deployments import BackupManager, DeploymentError, DeploymentManager, ReleaseStore
+from studio.deployments import (
+    POSTGRES_IMAGE,
+    BackupManager,
+    DeploymentError,
+    DeploymentManager,
+    ReleaseStore,
+)
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "blueprint" / "examples" / "mini-crm.json"
 LICENSE_KEY_ID = "bs-test-a"
@@ -337,7 +343,7 @@ def test_deployment_stages_candidate_and_leaves_old_runtime_active_on_failed_hea
     assert runtime_token not in auth_file.read_text(encoding="utf-8")
     assert Path(first["compose_path"]).is_file()
     compose = Path(first["compose_path"]).read_text(encoding="utf-8")
-    assert "image: postgres:16" in compose
+    assert f"image: {POSTGRES_IMAGE}" in compose
     assert "deploy/Dockerfile.runtime" in compose
     assert (
         "BUSINESS_STUDIO_AUTH_COOKIE_SECURE: ${BUSINESS_STUDIO_AUTH_COOKIE_SECURE:-true}"

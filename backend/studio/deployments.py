@@ -752,6 +752,15 @@ LOG_MAX_SIZE = "10m"
 LOG_MAX_FILES = 5
 
 
+# Multi-arch index digest (amd64 + arm64) of the official image. Pinning keeps every
+# deployment on the exact PostgreSQL build that CI tested; bump the tag and digest
+# together (see deploy/README.md).
+POSTGRES_IMAGE = (
+    "postgres:16@"
+    "sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a"
+)
+
+
 def _failed_runtime_cleanup_note(
     deactivate_error: Exception | None, stop_error: Exception | None
 ) -> str:
@@ -1772,7 +1781,7 @@ class DeploymentManager:
                 [
                     "services:",
                     "  db:",
-                    "    image: postgres:16",
+                    f"    image: {POSTGRES_IMAGE}",
                     "    environment:",
                     "      POSTGRES_DB: business_studio",
                     "      POSTGRES_USER: studio",
