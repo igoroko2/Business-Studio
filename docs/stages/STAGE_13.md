@@ -1,6 +1,6 @@
 # Etap 13 — Pilot Deployment & Real Business Validation
 
-**Status (2026-12-11, `main` po PR #209):** nie rozpoczęto. Ten dokument to lista zadań i kryteriów przygotowana na podstawie `docs/MASTER_ROADMAP.md`. Etapy 8–15 są zatwierdzone do realizacji (decyzja Igora, 2026-12-11), więc etap nie czeka na osobną zgodę na start. Zgoda Igora jest potrzebna tylko dla produkcji, prawdziwych danych, operacji destrukcyjnych, nowych kosztów i dużych decyzji architektonicznych. Etap 13 rusza, gdy spełnione są zależności techniczne z tabeli niżej, bez dodatkowego potwierdzenia.
+**Status (2026-12-11):** rozpoczęto 13.1: pierwszy wycinek pilotażu w E2E (sekcja „Postęp 13.1”); reszta etapu nie rozpoczęta. Ten dokument to lista zadań i kryteriów przygotowana na podstawie `docs/MASTER_ROADMAP.md`. Etapy 8–15 są zatwierdzone do realizacji (decyzja Igora, 2026-12-11), więc etap nie czeka na osobną zgodę na start. Zgoda Igora jest potrzebna tylko dla produkcji, prawdziwych danych, operacji destrukcyjnych, nowych kosztów i dużych decyzji architektonicznych. Etap 13 rusza, gdy spełnione są zależności techniczne z tabeli niżej, bez dodatkowego potwierdzenia.
 
 ## Zależności techniczne (stan na `main`)
 
@@ -39,6 +39,26 @@ Każdą lukę trzeba zaplanować jako zadanie platformy albo jawnie odnotować w
 - Dziennik każdej konieczności ręcznego kodowania lub edycji JSON (co, dlaczego, ile czasu).
 - E2E (headless, Agent B): scenariusz budowy pilotażu jako rozszerzenie `e2e/mini-crm-full-flow.spec.ts` na nowe encje i role.
 - Kryterium: pilotaż zbudowany bez edycji Blueprintu ręcznie albo każda edycja udokumentowana jako luka.
+
+#### Postęp 13.1 (2026-12-11): pierwszy wycinek pilotażu w E2E
+
+`e2e/pilot-service-build.spec.ts`, headless, dane syntetyczne. Uzupełnia `mini-crm-full-flow.spec.ts` (osobny plik zamiast rozbudowy, bo startuje z szablonu CRM, a nie z pustego projektu). Całość przez Builder:
+- projekt z szablonu „CRM dla firmy usługowej”;
+- encje „Produkt” (cena dziesiętna i stan magazynowy, minimum 0) i „Zlecenie serwisowe” (relacje do firmy i produktu, status z listy wyboru);
+- workflow „Po utworzeniu rekordu” dla zlecenia tworzy aktywność CRM dla firmy ze zlecenia (wartość z danych wyzwalacza);
+- strony „Magazyn” i „Zlecenia serwisowe” z formularzem i tabelą;
+- role „Magazynier” i „Serwisant”, rozszerzenie roli szablonu „CRM — kierownik”;
+- zapis i ponowne otwarcie projektu, potem Live Preview: dodawanie rekordów, utworzona aktywność i uprawnienia obu ról.
+
+Dziennik luk z tego wycinka:
+- **Ręczna edycja JSON ani kod nie były potrzebne.**
+- Szablon CRM nie ma roli administratora; Live Preview startuje jako „CRM — kierownik”.
+- Role szablonu mają jawną listę stron i uprawnień, więc strony i encje dodane później są dla nich niewidoczne. Trzeba je nadać w „Uprawnieniach” (Builder, bez JSON). Do decyzji: czy to zamierzone, czy szablon powinien mieć rolę administratora.
+
+Poza zakresem tego wycinka (otwarte):
+- oferty, dokumenty (brak typu pola dla plików), ruchy magazynowe, pulpit i raporty pilotażu, motyw i widok mobilny;
+- pozostałe role pilotażu (właściciel, biuro, handlowiec) oraz zakres `own` (SEC-02);
+- ręczny odbiór przez Igora.
 
 ### 13.2 — UAT ról i scenariuszy błędów
 - Scenariusze dla każdej z sześciu ról, uprawnienia (odczyt, zapis, `own`), widok mobilny i scenariusze błędów (walidacja, brak dostępu, błąd integracji, ponowienie workflow).
