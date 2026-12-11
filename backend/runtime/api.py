@@ -54,6 +54,7 @@ from runtime.records import (
     RecordValidationError,
     parse_analytics_filters,
 )
+from runtime.report_pdf import ReportPdfError, render_grouped_pdf
 from runtime.report_schedules import (
     DailyReportScheduleCreate,
     ReportScheduleLimitError,
@@ -146,6 +147,56 @@ def _scope(blueprint: Blueprint, principal: RuntimePrincipal, entity: str, actio
         return authorize(blueprint, principal, entity, action)
     except PermissionDenied as error:
         raise HTTPException(status_code=403, detail=str(error)) from error
+
+
+def _grouped_report_download(
+    file_format: str,
+    groups: list[Any],
+    *,
+    filename: str,
+    group_label: str,
+    aggregate_label: str,
+    series_label: str | None,
+    total_value: Any,
+    include_total: bool,
+    title: str | None = None,
+    generated_at: str | None = None,
+) -> Response:
+    """Return the same bounded grouped table as XLSX (streamed) or PDF (in memory)."""
+    headers = {
+        "Content-Disposition": f'attachment; filename="{filename}.{file_format}"',
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "no-store",
+    }
+    if file_format == "pdf":
+        try:
+            content = render_grouped_pdf(
+                groups,
+                group_label=group_label,
+                aggregate_label=aggregate_label,
+                series_label=series_label,
+                total_value=total_value,
+                include_total=include_total,
+                title=title,
+                generated_at=generated_at,
+            )
+        except ReportPdfError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        return Response(content=content, media_type="application/pdf", headers=headers)
+    return StreamingResponse(
+        export_grouped_xlsx(
+            groups,
+            group_label=group_label,
+            aggregate_label=aggregate_label,
+            series_label=series_label,
+            total_value=total_value,
+            include_total=include_total,
+            title=title,
+            generated_at=generated_at,
+        ),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers=headers,
+    )
 
 
 def _is_snapshot_metric(value: Any) -> bool:
@@ -632,7 +683,8 @@ def create_runtime_router(
         run_id: int,
         response: Response,
         active: RuntimePrincipal = principal,
-    ) -> StreamingResponse:
+        file_format: Literal["xlsx", "pdf"] = Query(default="xlsx", alias="format"),
+    ) -> Response:
         schedule = report_schedule_access(schedule_id, active)
         run = report_schedules.get_run(schedule_id, run_id)
         if run is None or run["report_id"] != schedule["report_id"]:
@@ -687,23 +739,17 @@ def create_runtime_router(
             raise HTTPException(status_code=409, detail="Migawka raportu ma nieprawidłowy format.")
 
         response.headers["Cache-Control"] = "no-store"
-        return StreamingResponse(
-            export_grouped_xlsx(
-                groups,
-                group_label=group_label,
-                aggregate_label=aggregate_label,
-                series_label=series_label,
-                total_value=total_value,
-                include_total=include_total,
-                title=title,
-                generated_at=generated_at,
-            ),
-            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            headers={
-                "Content-Disposition": 'attachment; filename="migawka-raportu.xlsx"',
-                "X-Content-Type-Options": "nosniff",
-                "Cache-Control": "no-store",
-            },
+        return _grouped_report_download(
+            file_format,
+            groups,
+            filename="migawka-raportu",
+            group_label=group_label,
+            aggregate_label=aggregate_label,
+            series_label=series_label,
+            total_value=total_value,
+            include_total=include_total,
+            title=title,
+            generated_at=generated_at,
         )
 
     @router.delete("/reports/schedules/{schedule_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -789,7 +835,8 @@ def create_runtime_router(
         limit: int = Query(default=MAX_ANALYTICS_GROUPS, ge=1, le=MAX_ANALYTICS_GROUPS),
         filter_values: Annotated[list[str] | None, Query(alias="filter")] = None,
         group_interval: Literal["day", "month", "quarter", "year"] = Query(default="day"),
-    ) -> StreamingResponse:
+        file_format: Literal["xlsx", "pdf"] = Query(default="xlsx", alias="format"),
+    ) -> Response:
         _entity_or_404(blueprint, entity)
         scope = _scope(blueprint, active, entity, Action.READ)
         try:
@@ -840,21 +887,23 @@ def create_runtime_router(
             "min": "Minimum",
             "max": "Maksimum",
         }[aggregate_name]
-        return StreamingResponse(
-            export_grouped_xlsx(
-                result["groups"],
-                group_label=group_label,
-                aggregate_label=aggregate_label,
-                series_label=series_label,
-                total_value=result.get("total"),
-                include_total=include_total,
-            ),
-            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            headers={
-                "Content-Disposition": 'attachment; filename="raport.xlsx"',
-                "X-Content-Type-Options": "nosniff",
-                "Cache-Control": "no-store",
-            },
+        pdf_context: dict[str, Any] = {}
+        if file_format == "pdf":
+            # XLSX keeps its historical layout; the PDF adds a heading and timestamp.
+            pdf_context = {
+                "title": f"{definition.label or definition.name}: {aggregate_label}",
+                "generated_at": datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC"),
+            }
+        return _grouped_report_download(
+            file_format,
+            result["groups"],
+            filename="raport",
+            group_label=group_label,
+            aggregate_label=aggregate_label,
+            series_label=series_label,
+            total_value=result.get("total"),
+            include_total=include_total,
+            **pdf_context,
         )
 
     @router.get("/analytics/{entity}/comparison")
