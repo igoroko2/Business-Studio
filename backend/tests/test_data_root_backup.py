@@ -451,3 +451,69 @@ def test_backup_fails_closed_without_age_keygen_when_data_root_holds_a_key(
     (root / "keys-copy.agekey").unlink()
     summary = create_backup(root, tmp_path / "copies", recipient)
     assert summary["age_identities_in_backup"] == []
+
+
+def test_restore_syncs_newly_created_parent_chain_bottom_up(
+    tmp_path, age_key, data_root, monkeypatch
+):
+    import tools.data_root_backup.archive as archive_module
+
+    identity, recipient = age_key
+    root, writer = data_root
+    writer.close()
+    summary = create_backup(root, tmp_path / "copies", recipient)
+    existing = tmp_path / "restore-area"
+    existing.mkdir()
+    target = existing / "new-a" / "new-b" / "data"
+    events: list[tuple[str, Path]] = []
+    real_fsync_directory = archive_module._fsync_directory
+    real_rename = archive_module.os.rename
+
+    def record_fsync(path):
+        events.append(("fsync", Path(path)))
+        real_fsync_directory(path)
+
+    def record_rename(source, destination):
+        events.append(("rename", Path(destination)))
+        real_rename(source, destination)
+
+    monkeypatch.setattr(archive_module, "_fsync_directory", record_fsync)
+    monkeypatch.setattr(archive_module.os, "rename", record_rename)
+    restore_backup(tmp_path / "copies" / summary["file"], identity, target)
+
+    after = events[events.index(("rename", target)) + 1 :]
+    assert after == [
+        ("fsync", existing / "new-a" / "new-b"),  # holds target
+        ("fsync", existing / "new-a"),  # holds new-b
+        ("fsync", existing),  # first existing ancestor, holds new-a
+    ]
+
+
+def test_fsync_failure_after_publish_keeps_target_and_says_so(
+    tmp_path, age_key, data_root, monkeypatch
+):
+    import tools.data_root_backup.archive as archive_module
+    from tools.data_root_backup.archive import RestorePublishedNotDurable
+
+    identity, recipient = age_key
+    root, writer = data_root
+    writer.close()
+    summary = create_backup(root, tmp_path / "copies", recipient)
+    target = tmp_path / "restored"
+    real_fsync_directory = archive_module._fsync_directory
+
+    def fail_on_parent(path):
+        if Path(path) == tmp_path:
+            raise OSError(5, "Input/output error")
+        real_fsync_directory(path)
+
+    monkeypatch.setattr(archive_module, "_fsync_directory", fail_on_parent)
+    with pytest.raises(RestorePublishedNotDurable) as raised:
+        restore_backup(tmp_path / "copies" / summary["file"], identity, target)
+
+    message = str(raised.value)
+    assert "zostały odtworzone" in message and "Nie usuwaj" in message
+    # The published tree is complete and was not cleaned up.
+    assert (target / "deployment-registry.sqlite3").is_file()
+    assert (target / "apps" / "crm" / "webhook-secrets.json").is_file()
+    assert [p.name for p in tmp_path.iterdir() if ".restore-" in p.name] == []

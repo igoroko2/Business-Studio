@@ -248,17 +248,36 @@ def _fsync_tree(root: Path) -> None:
         _fsync_directory(directory)
 
 
+class RestorePublishedNotDurable(BackupError):
+    """Drzewo jest już pod ``target``, ale nie potwierdzono zapisu wpisów katalogów."""
+
+
+def _missing_ancestors(path: Path) -> list[Path]:
+    """Katalogi od ``path`` w górę, które jeszcze nie istnieją (najgłębszy pierwszy)."""
+    missing: list[Path] = []
+    current = path
+    while not current.exists() and current != current.parent:
+        missing.append(current)
+        current = current.parent
+    return missing
+
+
 def extract(files: dict[str, tuple[bytes, int]], target: Path) -> None:
     """Zapisuje sprawdzone pliki do nowego lub pustego katalogu ``target``.
 
     Pliki trafiają najpierw do katalogu tymczasowego obok ``target``. Dopiero gdy
-    wszystkie są zapisane i zsynchronizowane, katalog jest przenoszony pod nazwę
-    ``target`` jedną operacją ``rename``. Błąd w trakcie (brak miejsca, uprawnienia,
-    przerwanie) usuwa katalog tymczasowy i zostawia ``target`` bez zmian.
+    wszystkie pliki i katalogi są zapisane i zsynchronizowane, katalog jest
+    przenoszony pod nazwę ``target`` jedną operacją ``rename``. Błąd przed
+    ``rename`` (brak miejsca, uprawnienia, przerwanie) usuwa katalog tymczasowy i
+    zostawia ``target`` bez zmian. Po ``rename`` synchronizowane są wpisy katalogu
+    nadrzędnego oraz każdego katalogu nadrzędnego utworzonego w tej operacji, od
+    najgłębszego do pierwszego istniejącego przodka. Błąd na tym etapie nie cofa
+    publikacji: zgłasza :class:`RestorePublishedNotDurable`.
     """
     if target.exists() and (not target.is_dir() or any(target.iterdir())):
         raise BackupError("Katalog docelowy musi nie istnieć albo być pusty.")
     target = target.absolute()
+    created_parents = _missing_ancestors(target.parent)
     target.parent.mkdir(parents=True, exist_ok=True)
     staging = target.parent / f".{target.name}.restore-{os.getpid()}-{os.urandom(4).hex()}"
     staging.mkdir(mode=0o700)
@@ -268,10 +287,22 @@ def extract(files: dict[str, tuple[bytes, int]], target: Path) -> None:
         if target.exists():
             target.rmdir()  # pusty katalog; rename nie zastępuje katalogu na Windows
         os.rename(staging, target)
-        _fsync_directory(target.parent)
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise
+    # Published: from here on the tree must stay where it is.
+    try:
+        _fsync_directory(target.parent)
+        for created in created_parents:
+            _fsync_directory(created.parent)
+    except OSError as error:
+        raise RestorePublishedNotDurable(
+            f"Dane zostały odtworzone w {target}, ale nie udało się potwierdzić zapisu "
+            f"wpisów katalogów na dysku ({error.strerror or error}). Treść plików jest już "
+            "zsynchronizowana; niepotwierdzone są tylko wpisy katalogów. Nie usuwaj tego "
+            "katalogu: uruchom `sync` i sprawdź stan dysku. Ponowne `restore` wymaga "
+            "innego, pustego katalogu docelowego."
+        ) from error
 
 
 def _write_files(files: dict[str, tuple[bytes, int]], target: Path) -> None:
