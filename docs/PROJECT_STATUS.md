@@ -1,15 +1,16 @@
 # Status Business Studio
 
-## Stan bieżący — po PR #151 (2026-12-10)
+## Stan bieżący — po PR #163 (2026-12-11)
 
-- Bieżący `main`: `805cede` (PR #151). PR #117–#151 są scalone. Dla #117–#151 standardowe CI i integracja PostgreSQL zakończyły się sukcesem; #150 dodał Runtime UI kont, a #151 naprawił prawa katalogu danych Studio i sprawdził świeżą instalację obrazu.
-- Jakość serii Claude: małe przyrosty z testami i zielonym CI to dobry sygnał; nie jest to równoważne niezależnemu przeglądowi każdego wiersza kodu ani pełnemu odbiorowi produktu. W PR #139 wystąpił problem instalacji `age` na obrazie Ubuntu; został poprawiony przez przypięcie wydania w #144. Szczegóły i wnioski dla kolejnych zadań są w `docs/audit/CLAUDE_PR_SERIES_REVIEW.md`.
-- Etap 8 pozostaje otwarty do pełnego odbioru użytkowego i sprawdzenia wdrożenia na urządzeniu docelowym. PR #142–#145 połączyły UI wdrożeń, API, health check, rollback i E2E symulacji; PR #151 dodał poprawne przygotowanie katalogu danych oraz linuksowy Docker smoke test. Automatyczne E2E nie zastępuje odbioru UI ani testu instalacji na fizycznym Raspberry Pi.
-- Etapy 9–11 mają istotne funkcje w `main`, ale wymagają własnych kryteriów odbioru; nie oznaczać ich jako ukończonych bez weryfikacji.
-- Etap 12 trwa: #138 zabezpiecza walidację regex, #139 audytuje Deployment API, #141 dodaje szyfrowaną kopię data root, #144 przypina instalację `age`, #146 utwardza Compose, #148 dodaje backendowy fundament kont, a #150 dodaje Runtime UI logowania i administracji użytkownikami. Audyt bezpieczeństwa i DR nadal jest otwarty.
-- SEC-02: backendowy fundament PR #148 i Runtime UI z PR #150 są w `main`; CI Linux PR #150 (backend, frontend, E2E, security scan, runtime image i PostgreSQL integration) przeszło. Lokalnie przeszły Vitest **399/399**, testy auth **8/8**, Ruff, TypeScript i build Runtime UI. Pełny backend na Windows: **611 passed, 23 skipped, 8 failed, 10 errors** w testach zależnych od `icacls`/subprocess; te błędy sandboxa nie powtórzyły się w Linux CI. SEC-02 nadal blokuje produkcję: potrzebna jawna reguła migracji historycznych właścicieli `own`, inwentaryzacja starych integracji i test rollout/odzyskiwania na izolowanej instalacji.
-- ENG-04 ma trwałą kolejkę w `main`, ale niezawodność skutków zewnętrznych i pełny odbiór nadal wymagają sprawdzenia.
-- Szczegółowy kontekst dla kontynuacji i promptów Claude: `docs/CLAUDE_HANDOFF.md`. Pomysł ankiety klienta: `docs/PRODUCT_INTAKE_PROPOSAL.md`.
+- Bieżący `main`: `0bdcabc` (PR #163). PR-y #117–#163 są scalone; kontrolki CI dla scalonych przyrostów przeszły. Przegląd każdego zakresu i odbiór całego produktu pozostają odrębnymi czynnościami.
+- **PR-y otwarte:** #164 (Builder: zachowanie niezapisanych zmian przy tworzeniu projektu; draft), #165 (test odtworzenia `BUSINESS_STUDIO_DATA_ROOT`) i #166 (admin-only historia audytu CRUD; gotowy do przeglądu, wszystkie sześć CI zielonych). Żaden z nich nie jest scalony.
+- **Etap 8:** 8.0–8.2 wykonane, kolejne podetapy są częściowo ukończone. PR #151 przygotowuje katalog danych Studio dla UID/GID `10001:10001`, sprawdza `/healthz` i `/api/projects`, zapisuje pierwszy projekt i weryfikuje jego odczyt po restarcie kontenera; PR #152 uzupełnia instrukcję instalacji. Linux CI dla #151 przeszło. Ręczne sprawdzenie interfejsu i instalacja na fizycznym Raspberry Pi nadal oczekują.
+- **Etapy 9–11:** zawierają działające moduły, integracje i analitykę. Nie uznawać etapów za zakończone bez pełnego odbioru ich kryteriów.
+- **Etap 12:** trwa. Po PR #148, #150, #157, #160, #161 i #162 w `main` są konta, Runtime UI, rotacja/wygaśnięcie tokenów legacy, zachowanie historycznych właścicieli, ochrona rollbacku i ograniczenie kosztownej weryfikacji haseł. PR #165 dodaje ćwiczenie odzyskiwania `BUSINESS_STUDIO_DATA_ROOT`; PR #166 dodaje administratorom zbiorczy podgląd audytu CRUD i testuje endpoint na PostgreSQL 16.
+- **SEC-02 nie jest zamknięte i nadal blokuje produkcję.** Kodowe testy obejmują indywidualne `user_id`, `own`, sesje, wygaśnięcie/rotację tokenów i audyt na PostgreSQL. Do odbioru pozostają ręczny przegląd UI, inwentaryzacja zewnętrznych integracji legacy, ustalenie polityki dla danych historycznych u konkretnego klienta oraz izolowany rollout/rollback/odzyskiwanie konta. Nie wykonano wdrożenia produkcyjnego ani testu na Raspberry Pi.
+- **Etap 8.7 — uprawnienia katalogu danych Studio:** implementacja, instrukcja i Docker smoke test są w `main` (#151–#152). Zmiana nie wykonuje rekurencyjnego `chown` istniejących danych. Pozostał fizyczny test instalacyjny na urządzeniu użytkownika; nie należy deklarować go jako wykonanego.
+- **ENG-04:** trwała kolejka workflow jest w `main`; odporność skutków zewnętrznych i pełny odbiór niezawodności nadal wymagają sprawdzenia.
+- Szczegółowy kontekst i przekazania Claude: `docs/CLAUDE_HANDOFF.md`. Pomysł ankiety startowej klienta: `docs/PRODUCT_INTAKE_PROPOSAL.md`.
 
 ## Historyczny dziennik postępu (wpisy poniżej mogą poprzedzać scalone PR)
 
