@@ -403,11 +403,27 @@ Obrazy bazowe są przypięte digestem indeksu wieloarchitekturowego (amd64 i arm
 `node:22-bookworm-slim` i `python:3.12-slim` w obu Dockerfile oraz `postgres:16` w
 generowanym Compose (`POSTGRES_IMAGE` w `backend/studio/deployments.py`) i w teście
 ARM64 (`build-multiarch.yml`). Test `backend/tests/test_image_pinning.py` pilnuje, by
-żaden `FROM` ani obraz bazy nie wrócił do pływającego tagu. Poprawki bezpieczeństwa
-obrazów nie przychodzą już automatycznie: aktualizacja to świadoma zmiana tagu i digestu
-w tych miejscach naraz, np. po `docker buildx imagetools inspect postgres:16`, a potem
-zielone CI (`runtime-image`, `backend-postgres`, ARM64 smoke). Istniejące wdrożenia
-dostają nowy obraz bazy dopiero przy kolejnym wdrożeniu.
+żaden `FROM` ani obraz bazy nie wrócił do pływającego tagu.
+
+Nowe digesty dla tych samych tagów proponuje Dependabot (`.github/dependabot.yml`, co
+tydzień). Grupa `base-images` ma `group-by: dependency-name`, więc aktualizacja jednego
+obrazu ze wszystkich katalogów (`/deploy`, `/deploy/studio`, `/deploy/postgres`) trafia
+do jednego PR-a, a różne obrazy do osobnych PR-ów: zwykle do trzech (`node`, `python`,
+`postgres`). Dzięki temu `python:3.12-slim` i `node:22-bookworm-slim` zmieniają się w
+obu Dockerfile naraz.
+
+Jeśli mimo to ten sam obraz przyjdzie w dwóch PR-ach (GitHub tworzy osobne PR-y m.in.
+przy niezgodnych ograniczeniach wersji), test `test_same_base_image_digest_in_every_dockerfile`
+będzie czerwony w obu. Procedura: wybierz jeden z PR-ów, ręcznie wpisz ten sam digest
+w drugim Dockerfile na jego gałęzi, poczekaj na zielone CI, scal go i zamknij drugi PR
+(Dependabot sam zamyka PR, którego zmiana jest już w `main`). Zmiany wersji głównej i pomocniczej (np. `postgres:17`,
+`python:3.13`) są pomijane i pozostają świadomą, ręczną zmianą. Obraz PostgreSQL jest
+zapisany w pliku referencyjnym `deploy/postgres/Dockerfile`, którego nikt nie buduje:
+Dependabot nie zmienia kodu Pythona. Gdy jego PR podbije ten plik, test
+`test_image_pinning.py` padnie, dopóki w tym samym PR nie zostaną zaktualizowane
+`POSTGRES_IMAGE` i dwa wpisy w `build-multiarch.yml`. Scalenie dopiero po zielonym CI
+(`runtime-image`, `backend-postgres`, ARM64 smoke). Istniejące wdrożenia dostają nowy
+obraz bazy dopiero przy kolejnym wdrożeniu.
 
 ## Budowa na ARM64 (Raspberry Pi 5)
 
