@@ -1,14 +1,14 @@
 # Etap 9 — Business Modules & Template Library
 
-**Status po PR #209 (2026-12-11, `main` `ccc7939`):** kod podetapów 9.1–9.8 jest w `main` (PR #53–#61, #125, #159). Headless E2E pokrywa utworzenie projektu z szablonu CRM oraz cykl życia modułu z izolacją stanu między projektami. Etap 9 **nie jest ukończony**: brak ręcznego odbioru, E2E konfiguracji modułu (żaden moduł w katalogu nie ma pól konfiguracji) i E2E wdrożenia projektu utworzonego z szablonu. Sekcje poniżej są zapisem historycznym z chwili ich sporządzenia.
+**Status (2026-12-11, `main` po PR #236):** kod podetapów 9.1–9.8 jest w `main` (PR #53–#61, #125, #159, #236). Headless E2E pokrywa utworzenie projektu z szablonu CRM, cykl życia modułu z izolacją stanu między projektami (#207) oraz konfigurację modułu na syntetycznym manifeście testowym (#231). Etap 9 **nie jest ukończony**: brak ręcznego odbioru, E2E aktualizacji modułu i E2E wdrożenia projektu utworzonego z szablonu. Moduł CRM nadal nie ma pól konfiguracji (#255). Sekcje poniżej są zapisem historycznym z chwili ich sporządzenia.
 
-## Stan kryteriów końcowych po PR #209
+## Stan kryteriów końcowych (po PR #209; konfiguracja #231 i rola Administrator #236 dopisane później)
 
 Sprawdzono przez GitHub API, że wszystkie wymienione PR-y są scalone do `main`.
 
 | Kryterium | Kod w `main` | Testy automatyczne | Odbiór ręczny |
 | --- | --- | --- | --- |
-| Wyszukanie modułów, wersje, zakres zmian, bezpieczna instalacja | katalog, plan instalacji, transakcyjna instalacja do szkicu (9.1–9.3) | backend i Vitest; E2E: dodanie CRM v1.3.0 do projektu, plan instalacji i aktywacji (#207) | Niewykonany |
+| Wyszukanie modułów, wersje, zakres zmian, bezpieczna instalacja | katalog, plan instalacji, transakcyjna instalacja do szkicu (9.1–9.3) | backend i Vitest; E2E: dodanie CRM v1.3.0 do projektu, plan instalacji i aktywacji (#207); konfiguracja modułu przy instalacji i po niej (#231, sekcja 9.9) | Niewykonany |
 | Moduły przypięte do wersji, kompatybilne z Runtime, aktualizacja bez niejawnych zmian | piny wersji w manifestach, cykl życia modułów (9.7) | backend i Vitest. Brak E2E aktualizacji modułu do nowszej wersji | Niewykonany |
 | CRM jako rzeczywisty, przetestowany moduł referencyjny | `business.crm` 1.0.0–1.3.0 (9.4, 9.8) | backend z prawdziwym workerem Preview; E2E szablonu CRM w Preview (#159) i stron CRM po ponownej aktywacji (#207) | Niewykonany |
 | Szablony i import/eksport bez danych klientów, sekretów i licencji | ścisłe manifesty szablonów i pakietów (9.5–9.6) | backend i Vitest | Niewykonany |
@@ -16,7 +16,7 @@ Sprawdzono przez GitHub API, że wszystkie wymienione PR-y są scalone do `main`
 | Dezaktywacja modułu i izolacja stanu między projektami (zadanie z kolejki) | dezaktywacja w Runtime (#60), odświeżanie panelu Moduły przy zmianie projektu (#59) | E2E: wyłączenie modułu ukrywa jego strony w Preview, nowy projekt bez przeładowania nie dziedziczy stanu modułów ani modelu, powrót do projektu A zachowuje stan, ponowna aktywacja (#207) | Niewykonany |
 
 Otwarte ograniczenia:
-- Konfiguracja modułu: wszystkie manifesty `business.crm` mają puste `configuration`, więc nie ma czego konfigurować ani testować w UI. Wymaga to modułu z rzeczywistymi polami konfiguracji.
+- Konfiguracja modułu: mechanizm jest sprawdzony w E2E na syntetycznym manifeście testowym (sekcja 9.9). Manifesty `business.crm` nadal mają puste `configuration`; rzeczywiste pola konfiguracji CRM to #255.
 - Brak testu na fizycznym Raspberry Pi i ręcznego odbioru Buildera i Runtime Preview.
 
 ## Kolejność prac
@@ -225,3 +225,21 @@ Ryzyka i ograniczenia:
 - Projekty ze starszymi pinami bez spisu wkładów nie mogą eksportować pakietu ani zmieniać stanu aktywacji modułu (także jako no-op). Builder nie ma jeszcze operacji odtworzenia zaufanego spisu dla takich pinów.
 - `prepare_module_detach` nadal raportuje `retained_contributions` ze spisu w pinie bez porównania z manifestem; nie zmienia to danych, ale raport może być niedokładny dla starszych pinów.
 - To częściowa poprawka bezpieczeństwa, nie odbiór Etapu 9. Ręczny odbiór Buildera/Runtime Preview pozostaje otwarty.
+
+## 9.9 — konfiguracja modułu w Builderze: E2E (#231)
+
+Test `e2e/module-configuration.spec.ts` (headless, dane syntetyczne) przechodzi przez prawdziwy Builder i zapis projektu. Sprawdza zapisany Blueprint przez API projektu, tylko do odczytu.
+- Moduł testowy `e2e.configurable` (`e2e/fixtures/modules/e2e-configurable.json`) ma trzy ustawienia: wymagany tekst, Tak/Nie i liczbę całkowitą 1–30. Serwuje go wyłącznie aplikacja E2E (`e2e/fixtures/studio_app.py`, czyli `create_app()` z dodatkowym manifestem). Katalog produkcyjny i manifest CRM są bez zmian.
+- Instalacja bez wymaganego ustawienia jest odrzucona, a rewizja się nie zmienia. Po poprawnej instalacji rewizja zawiera wartości z właściwymi typami (tekst, `true`, `7`).
+- Po przeładowaniu Buildera „Konfiguruj moduł” pokazuje zapisane wartości.
+- Te wartości nie zmieniają rewizji i pokazują błąd:
+  - liczba niecałkowita (Builder);
+  - wartość ponad maksimum (odrzuca serwer);
+  - puste wymagane ustawienie.
+- Poprawna zmiana zapisuje nową rewizję.
+- Drugi projekt, utworzony bez przeładowania, nie widzi ustawień pierwszego i ma pustą listę modułów. Powrót do pierwszego projektu zachowuje jego konfigurację.
+- Poprawka w Builderze: przy instalacji brak wymaganego ustawienia albo niepoprawna liczba jest zgłaszana z etykietą pola („Uzupełnij wymagane ustawienie: Nazwa działu.”), tak jak przy „Zapisz konfigurację”, zanim cokolwiek trafi do serwera. Wcześniej serwer zwracał komunikat z nazwą techniczną (`company_label`).
+
+## Rola Administrator w projekcie z szablonu (#236)
+
+Od PR #236 nowy projekt utworzony z szablonu dostaje rolę `admin` („Administrator”, `admin: true`) jako pierwszą, tak jak pusty projekt. Live Preview startuje w tej roli, a Administrator widzi wszystkie strony, także dodane po utworzeniu projektu. Rola należy do projektu, nie do modułu, więc wyłączenie modułu jej nie usuwa. Jeśli moduł eksportuje już rolę administracyjną, nic nie jest dodawane. Istniejących projektów zmiana nie migruje: role projektu utworzonego wcześniej zostają bez zmian. Źródło: `_with_administrator` w `backend/core/template_registry.py`, testy w `backend/tests/test_templates.py`.
