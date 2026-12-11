@@ -179,6 +179,12 @@ def create_app(
                 )
             )
             app.state.workflow_scheduler = scheduler
+        if deployment_manager is not None:
+            # Runs in the background: health checks of restarted Runtimes can take
+            # minutes, and deploy requests wait for the manager lock meanwhile.
+            app.state.deployment_recovery = asyncio.create_task(
+                asyncio.to_thread(_recover_interrupted_deployments, deployment_manager)
+            )
         try:
             yield
         finally:
@@ -370,6 +376,14 @@ def create_app(
             app.mount("/", StaticFiles(directory=builder_ui_dir, html=True), name="builder-ui")
 
     return app
+
+
+def _recover_interrupted_deployments(manager: DeploymentManager) -> None:
+    """Startup recovery of deploys/rollbacks interrupted by a Studio restart."""
+    try:
+        manager.recover_interrupted_operations()
+    except Exception:
+        logger.exception("Odzyskiwanie przerwanych wdrożeń nie powiodło się")
 
 
 async def _workflow_scheduler_loop(
