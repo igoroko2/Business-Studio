@@ -665,6 +665,27 @@ def test_grouped_report_requires_supported_group_field(doc):
     assert any("wskazania pola grupującego" in message for message in messages(doc))
 
 
+def test_grouped_report_date_interval_requires_an_entity_date_group_field(doc):
+    report = {
+        "id": "offers-by-month",
+        "type": "report",
+        "props": {"entity": "oferta", "group_by": "wazna_do", "aggregate": "count"},
+        "children": [],
+    }
+    doc["pages"][0]["root"]["children"].append(report)
+    for interval in ("day", "month", "quarter", "year"):
+        report["props"]["group_interval"] = interval
+        assert messages(doc) == [], interval
+
+    report["props"]["group_by"] = "stan"
+    report["props"]["group_interval"] = "quarter"
+    assert any("Przedział dat wymaga grupowania" in message for message in messages(doc))
+
+    report["props"]["group_by"] = "wazna_do"
+    report["props"]["group_interval"] = "week"
+    assert messages(doc) != []
+
+
 def test_grouped_report_supports_page_scoped_date_and_enum_filters(doc):
     report = {
         "id": "offers-by-status",

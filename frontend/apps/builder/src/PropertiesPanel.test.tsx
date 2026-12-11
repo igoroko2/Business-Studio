@@ -794,6 +794,20 @@ describe("PropertiesPanel field picker", () => {
     expect(byDate).toContain("Kwartał");
     expect(renderChart({ group_by: "utworzono" })).not.toContain('id="prop-group_interval"');
     expect(renderChart({ group_by: "status" })).not.toContain('id="prop-group_interval"');
+
+    const renderReport = (props: Record<string, unknown>) => renderToStaticMarkup(
+      <PropertiesPanel
+        registry={createBuiltinRegistry()}
+        blueprint={blueprint}
+        node={{ id: "report", type: "report", props: { entity: "faktura", aggregate: "count", ...props } }}
+        responsiveViewport="desktop"
+        onResponsiveChange={() => undefined}
+        onChange={() => undefined}
+        onChangeMany={() => undefined}
+      />,
+    );
+    expect(renderReport({ group_by: "wystawiono" })).toContain('id="prop-group_interval"');
+    expect(renderReport({ group_by: "status" })).not.toContain('id="prop-group_interval"');
   });
 
   it("offers a date-only global filter binding and reserves its filter capacity", () => {

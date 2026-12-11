@@ -722,8 +722,10 @@ function PropEditor({
                   ...(field?.type !== "date" ? { group_interval: undefined } : {}),
                 });
               } else if (node.type === "report" && name === "group_by") {
+                const field = componentFieldOptions(blueprint, node).find((candidate) => candidate.name === next);
                 onChangeMany({
                   group_by: next || undefined,
+                  ...(field?.type !== "date" ? { group_interval: undefined } : {}),
                   ...(!next || next === node.props?.series_field ? { series_field: undefined } : {}),
                 });
               } else {
@@ -1415,7 +1417,7 @@ export function PropertiesPanel({
         node.type === "report"
       )) &&
       (name !== "group_interval" || (
-        node.type === "chart" && !workflowOutputBinding &&
+        ((node.type === "chart" && !workflowOutputBinding) || node.type === "report") &&
         componentFieldOptions(blueprint, node).some((field) => field.name === node.props?.group_by && field.type === "date")
       )) &&
       (!name.startsWith("formula_") || (

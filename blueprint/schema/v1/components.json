@@ -204,6 +204,13 @@
           "group": "Dane",
           "field_types": ["text", "integer", "boolean", "date", "email", "phone", "enum"]
         },
+        "group_interval": {
+          "type": "enum",
+          "label": "Przedział dat",
+          "group": "Dane",
+          "default": "day",
+          "options": ["day", "month", "quarter", "year"]
+        },
         "series_field": {
           "type": "field",
           "label": "Dodatkowo grupuj po",

@@ -60,6 +60,7 @@ export function getEntityBindingDefaults(nodeType: string, entity: Entity): Reco
         group_by: fields.find((field) => field.type !== "long_text")?.name,
         value_field: numericField?.name,
         aggregate: numericField ? "sum" : "count",
+        group_interval: undefined,
         global_date_field: undefined,
         global_filter_id: undefined,
       };
@@ -67,6 +68,7 @@ export function getEntityBindingDefaults(nodeType: string, entity: Entity): Reco
       return {
         entity: entity.name,
         group_by: fields.find((field) => ["text", "integer", "boolean", "date", "email", "phone", "enum"].includes(field.type))?.name,
+        group_interval: undefined,
         aggregate: numericField ? "sum" : "count",
         value_field: numericField?.name,
         analytics_filters: [],
@@ -109,6 +111,7 @@ export function clearedEntityBindings(nodeType: ViewNode["type"]): Record<string
     case "chart":
       Object.assign(cleared, {
         group_by: undefined,
+        group_interval: undefined,
         value_field: undefined,
         aggregate: undefined,
         analytics_filters: [],
@@ -119,6 +122,7 @@ export function clearedEntityBindings(nodeType: ViewNode["type"]): Record<string
     case "report":
       Object.assign(cleared, {
         group_by: undefined,
+        group_interval: undefined,
         value_field: undefined,
         aggregate: undefined,
         analytics_filters: [],
