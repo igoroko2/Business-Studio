@@ -874,6 +874,7 @@ describe("PropertiesPanel field picker", () => {
       fields: [
         { name: "stan", label: "Status", type: "enum", options: ["szkic", "wyslana"] },
         { name: "utworzono", label: "Utworzono", type: "date" },
+        { name: "pilne", label: "Pilne", type: "boolean" },
       ],
     }];
     const pageRoot: ViewNode = {
@@ -882,6 +883,7 @@ describe("PropertiesPanel field picker", () => {
       children: [
         { id: "date-filter", type: "date_filter", props: {} },
         { id: "offer-status", type: "global_select_filter", props: { entity: "oferta", field: "stan", label: "Status ofert" } },
+        { id: "offer-urgent", type: "global_select_filter", props: { entity: "oferta", field: "pilne", label: "Pilne oferty" } },
         { id: "wrong-entity-filter", type: "global_select_filter", props: { entity: "klient", field: "status", label: "Status klienta" } },
       ],
     };
@@ -900,6 +902,7 @@ describe("PropertiesPanel field picker", () => {
 
     expect(markup).toContain('id="prop-global_filter_id"');
     expect(markup).toContain('<option value="offer-status" selected="">Status ofert · Status</option>');
+    expect(markup).toContain('<option value="offer-urgent">Pilne oferty · Pilne (Tak/Nie)</option>');
     expect(markup).not.toContain('value="wrong-entity-filter"');
     expect(markup).toContain("Wiąże komponent z selektorem tej samej encji na bieżącej stronie.");
     expect(markup).toContain("dostępny limit filtrów ręcznych wynosi 9");

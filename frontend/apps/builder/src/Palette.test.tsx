@@ -25,7 +25,7 @@ describe("biblioteka komponentów", () => {
 
     expect(markup).toContain("Filtr wyboru");
     expect(markup).toContain('aria-label="Dodaj Filtr wyboru"');
-    expect(markup).toContain("Wspólny filtr wartości enum");
+    expect(markup).toContain("Wspólny filtr wartości wyboru, Tak/Nie lub relacji");
   });
 
   it("opisuje obsługiwaną akcję przycisku zamiast zapowiadać nieistniejący podetap", () => {

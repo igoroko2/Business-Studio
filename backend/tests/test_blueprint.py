@@ -861,9 +861,34 @@ def test_global_enum_filter_binds_same_page_selector_to_an_entity_component(doc)
 
     chart["props"]["global_filter_id"] = "offer-status-filter"
     page["root"]["children"][-1]["props"]["field"] = "numer"
-    assert any("pole typu enum albo relację" in item for item in messages(doc))
+    assert any("pole typu enum, Tak/Nie albo relację" in item for item in messages(doc))
     page["root"]["children"][-1]["props"]["field"] = "klient"
     assert messages(doc) == []
+
+
+def test_global_select_filter_accepts_a_yes_no_field(doc):
+    page = doc["pages"][0]
+    page["root"]["children"].extend([
+        {
+            "id": "task-done-filter",
+            "type": "global_select_filter",
+            "props": {"entity": "zadanie", "field": "zrobione", "label": "Zrobione"},
+        },
+        {
+            "id": "tasks-by-client",
+            "type": "report",
+            "props": {
+                "entity": "zadanie",
+                "group_by": "tytul",
+                "aggregate": "count",
+                "global_filter_id": "task-done-filter",
+            },
+        },
+    ])
+    assert messages(doc) == []
+
+    page["root"]["children"][-2]["props"]["field"] = "termin"
+    assert messages(doc) != []
 
 
 @pytest.mark.parametrize(

@@ -262,7 +262,7 @@ export interface GlobalSelectFilterDefinition {
   id: string;
   entity: string;
   field: string;
-  kind: "enum" | "relation";
+  kind: "enum" | "relation" | "boolean";
   options?: readonly string[];
   targetEntity?: string;
   targetDisplayField?: string;
@@ -298,10 +298,19 @@ export function isGlobalSelectFilterValue(
 ): value is string {
   if (typeof value !== "string") return false;
   if (definition.kind === "enum") return definition.options?.includes(value) ?? false;
+  if (definition.kind === "boolean") return value === "true" || value === "false";
   return isGlobalRelationFilterValue(value);
 }
 
-/** Adds one selected, page-scoped enum or related-record ID to typed filters. */
+export const GLOBAL_BOOLEAN_FILTER_OPTIONS = ["true", "false"] as const;
+
+/** Reader label for a selected page filter value; a yes/no field shows "Tak" or "Nie". */
+export function globalSelectFilterValueLabel(definition: GlobalSelectFilterDefinition | undefined, value: string): string {
+  if (definition?.kind === "boolean") return value === "true" ? "Tak" : value === "false" ? "Nie" : value;
+  return value;
+}
+
+/** Adds one selected, page-scoped enum, yes/no or related-record ID to typed filters. */
 export function withGlobalSelectFilter(
   filters: readonly AnalyticsFilter[],
   entity: string,

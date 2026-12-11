@@ -172,6 +172,8 @@ function compatibleGlobalSelectFilters(
         : field?.label;
       if (field?.type === "enum" && hasSupportedGlobalSelectFilterOptions(field.options)) {
         options.push({ id: node.id, label: `${label ?? field.label} · ${field.label}` });
+      } else if (field?.type === "boolean") {
+        options.push({ id: node.id, label: `${label ?? field.label} · ${field.label} (Tak/Nie)` });
       } else if (field?.type === "relation" && field.target) {
         const target = blueprint.entities.find((item) => item.name === field.target);
         if (target) options.push({ id: node.id, label: `${label ?? field.label} · ${field.label} → ${target.label}` });
@@ -690,7 +692,7 @@ function PropEditor({
           return (
             <div className="bs-prop" role="status">
               <span>{def.label}</span>
-              <small>Dodaj do encji pole typu Wybór z opcjami albo relację do encji docelowej.</small>
+              <small>Dodaj do encji pole typu Wybór z opcjami, pole Tak/Nie albo relację do encji docelowej.</small>
             </div>
           );
         }
@@ -1483,7 +1485,7 @@ export function PropertiesPanel({
       )}
       {node.type === "global_select_filter" && (
         <p className="bs-feature-note" role="note">
-          Wybierz pole wyboru albo relację. Opcje relacji są ładowane z rekordów widocznych dla bieżącej roli. Powiązane tabele, wskaźniki, wykresy i raporty użyją tego samego filtra strony.
+          Wybierz pole wyboru, pole Tak/Nie albo relację. Opcje relacji są ładowane z rekordów widocznych dla bieżącej roli. Powiązane tabele, wskaźniki, wykresy i raporty użyją tego samego filtra strony.
         </p>
       )}
       {(node.type === "stat" || node.type === "chart" || node.type === "table") &&
