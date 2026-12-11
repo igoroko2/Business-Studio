@@ -406,11 +406,17 @@ ARM64 (`build-multiarch.yml`). Test `backend/tests/test_image_pinning.py` pilnuj
 żaden `FROM` ani obraz bazy nie wrócił do pływającego tagu.
 
 Nowe digesty dla tych samych tagów proponuje Dependabot (`.github/dependabot.yml`, co
-tydzień). Grupa `base-images` łączy aktualizacje w obrębie jednego katalogu, więc przy
-obecnej konfiguracji może powstać do trzech PR-ów naraz, po jednym dla `/deploy`,
-`/deploy/studio` i `/deploy/postgres`. Ten sam obraz (np. `python:3.12-slim` w obu
-Dockerfile) może więc przyjść w dwóch PR-ach. Test zgodności digestów padnie, dopóki
-oba nie zostaną scalone razem albo jeden nie zostanie uzupełniony o drugi plik. Zmiany wersji głównej i pomocniczej (np. `postgres:17`,
+tydzień). Grupa `base-images` ma `group-by: dependency-name`, więc aktualizacja jednego
+obrazu ze wszystkich katalogów (`/deploy`, `/deploy/studio`, `/deploy/postgres`) trafia
+do jednego PR-a, a różne obrazy do osobnych PR-ów: zwykle do trzech (`node`, `python`,
+`postgres`). Dzięki temu `python:3.12-slim` i `node:22-bookworm-slim` zmieniają się w
+obu Dockerfile naraz.
+
+Jeśli mimo to ten sam obraz przyjdzie w dwóch PR-ach (GitHub tworzy osobne PR-y m.in.
+przy niezgodnych ograniczeniach wersji), test `test_same_base_image_digest_in_every_dockerfile`
+będzie czerwony w obu. Procedura: wybierz jeden z PR-ów, ręcznie wpisz ten sam digest
+w drugim Dockerfile na jego gałęzi, poczekaj na zielone CI, scal go i zamknij drugi PR
+(Dependabot sam zamyka PR, którego zmiana jest już w `main`). Zmiany wersji głównej i pomocniczej (np. `postgres:17`,
 `python:3.13`) są pomijane i pozostają świadomą, ręczną zmianą. Obraz PostgreSQL jest
 zapisany w pliku referencyjnym `deploy/postgres/Dockerfile`, którego nikt nie buduje:
 Dependabot nie zmienia kodu Pythona. Gdy jego PR podbije ten plik, test

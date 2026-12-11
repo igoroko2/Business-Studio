@@ -68,5 +68,7 @@ def test_dependabot_watches_every_pinned_dockerfile():
     for relative in DOCKERFILES:
         directory = "/" + str(Path(relative).parent)
         assert f"- {directory}\n" in config, directory
+    # One PR per image across all directories keeps shared images in sync.
+    assert "group-by: dependency-name" in config
     assert "version-update:semver-major" in config
     assert "version-update:semver-minor" in config

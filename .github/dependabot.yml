@@ -13,9 +13,11 @@ updates:
       day: monday
       timezone: Europe/Warsaw
     open-pull-requests-limit: 3
-    # Groups apply per directory: up to one grouped PR for each directory above.
+    # group-by: dependency-name puts one image's update from every directory above in
+    # one PR (e.g. python:3.12-slim in both Dockerfiles), with one PR per image.
     groups:
       base-images:
+        group-by: dependency-name
         patterns:
           - "*"
     ignore:
