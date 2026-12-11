@@ -867,3 +867,16 @@ def test_slow_name_resolution_counts_against_the_deadline(
     assert isinstance(error, SmtpTransientError)
     assert error.workflow_effect_not_performed is True
     assert elapsed < 1.3
+
+
+def test_link_local_ipv6_resolution_keeps_the_interface_scope():
+    # Codex review of #274: the scope ID lives only in sockaddr[3]; dropping it makes
+    # connect() use scope 0. "lo" exists on every Linux CI runner.
+    from runtime.smtp_integrations import _resolve
+
+    [address] = _resolve("fe80::1%lo", 587, 2.0)
+    scope = socket.if_nametoindex("lo")
+    assert address == f"fe80::1%{scope}"
+    # The scoped string resolves back to the same interface for the connect attempt.
+    assert socket.getaddrinfo(address, 587, type=socket.SOCK_STREAM)[0][4][3] == scope
+    assert _resolve("127.0.0.1", 587, 2.0) == ["127.0.0.1"]
