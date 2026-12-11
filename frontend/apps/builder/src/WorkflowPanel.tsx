@@ -772,7 +772,7 @@ async function previewJson<T>(response: Response): Promise<T> {
   return payload as T;
 }
 
-function WorkflowRunHistory({ runs }: { runs: WorkflowRun[] }) {
+export function WorkflowRunHistory({ runs }: { runs: WorkflowRun[] }) {
   return (
     <details className="bs-workflow-run-history">
       <summary>Historia ({runs.length})</summary>
@@ -797,7 +797,8 @@ function WorkflowRunHistory({ runs }: { runs: WorkflowRun[] }) {
               {error && <span className="bs-error">{error.slice(0, 500)}</span>}
               {steps.length > 0 && (
                 <ul>{steps.map((step, index) => (
-                  <li key={`${run.id}-${index}`}>
+                  <li key={`${run.id}-${index}`} data-status={step.status ?? "success"}>
+                    {step.status === "failed" && <span className="bs-workflow-step-failed-marker">Krok, który zawiódł: </span>}
                     {workflowStepLabel(step.type)}
                     {step.entity && ` · ${step.entity}`}
                     {step.name && ` · ${step.name}`}
