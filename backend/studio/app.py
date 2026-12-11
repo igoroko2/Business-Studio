@@ -15,6 +15,8 @@ from typing import Annotated, Any
 
 from fastapi import Body, FastAPI, Request
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.staticfiles import StaticFiles
 
 from core.blueprint import FORMAT_VERSION, blueprint_json_schema
@@ -290,8 +292,17 @@ def create_app(
             create_runtime_router(runtime, integration_registry=integration_registry)
         )
 
-    @app.get("/healthz")
-    def healthz() -> dict[str, str]:
+    @app.get("/healthz", response_model=None)
+    def healthz() -> dict[str, str] | JSONResponse:
+        # Deploy/rollback, the health-check API and the Compose healthcheck rely on
+        # this endpoint, so a Runtime whose database does not answer is not healthy.
+        if runtime is not None:
+            try:
+                with runtime.engine.connect() as connection:
+                    connection.execute(text("SELECT 1"))
+            except SQLAlchemyError:
+                logger.warning("Health check: baza danych Runtime nie odpowiada.")
+                return JSONResponse({"status": "unavailable"}, status_code=503)
         return {"status": "ok"}
 
     @app.get("/api/info")
