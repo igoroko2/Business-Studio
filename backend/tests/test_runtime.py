@@ -589,6 +589,30 @@ def test_runtime_crud_enforces_own_scope(blueprint, engine):
     assert client.delete(f"/api/runtime/task/{record['id']}").status_code == 204
 
 
+def test_legacy_own_records_are_preserved_but_not_assigned_to_new_users(blueprint, engine):
+    apply_schema(engine, blueprint)
+    store = RecordStore(blueprint, engine)
+    legacy = RuntimePrincipal(role="owner", user_id="legacy-role-owner")
+    new_user = RuntimePrincipal(role="owner", user_id="new-account-uuid")
+    admin = RuntimePrincipal(role="admin", user_id="admin-account-uuid")
+
+    legacy_record = store.create("task", {"title": "History requiring review"}, legacy)
+
+    # Preserve the recorded legacy identity. Do not guess which individual now
+    # owns role-shared historical data during account creation or migration.
+    with engine.connect() as connection:
+        persisted_owner = connection.execute(
+            select(store.metadata.tables["task"].c.created_by).where(
+                store.metadata.tables["task"].c.id == legacy_record["id"]
+            )
+        ).scalar_one()
+
+    assert persisted_owner == legacy.user_id
+    assert store.list("task", legacy, Scope.OWN) == [legacy_record]
+    assert store.list("task", new_user, Scope.OWN) == []
+    assert [row["id"] for row in store.list("task", admin, Scope.ALL)] == [legacy_record["id"]]
+
+
 def test_runtime_query_paginates_beyond_default_limit_and_returns_total(blueprint, engine):
     apply_schema(engine, blueprint)
     admin = RuntimePrincipal(role="admin", user_id="u-admin")
