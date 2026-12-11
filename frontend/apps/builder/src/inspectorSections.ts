@@ -57,6 +57,7 @@ export function inspectorSectionForProperty(name: string, definition: PropDefini
   if (group?.includes("układ")) return "layout";
   if (group?.includes("dane")) return "data";
   if (group?.includes("porówn")) return "data";
+  if (group?.includes("formuł")) return "data";
   if (group?.includes("walid")) return "validation";
   if (group?.includes("zdarzen")) return "events";
   if (group?.includes("akcj")) return "actions";

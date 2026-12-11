@@ -136,6 +136,46 @@ describe("layout rendered from Blueprint", () => {
     expect(html).toContain('<div class="bs-stat-value">12,345.60\u00a0USD</div>');
   });
 
+  it("previews a computed stat in the Builder and reports a zero divisor instead of a number", () => {
+    const stat = (props: Record<string, unknown>): ViewNode => ({
+      id: "average-order",
+      type: "stat",
+      props: {
+        entity: "orders",
+        label: "Średnie zamówienie",
+        value_source: "formula",
+        formula_operator: "divide",
+        formula_left_aggregate: "sum",
+        formula_left_field: "amount",
+        formula_right_aggregate: "count",
+        formula_scale: 2,
+        ...props,
+      },
+      children: [],
+    });
+    const records = [{ id: 1, amount: 100 }, { id: 2, amount: 25 }];
+    const render = (root: ViewNode, rows = records) => renderToStaticMarkup(
+      <RenderView root={root} ctx={{ data: { list: () => rows }, entities: [], mode: "builder" }} />,
+    );
+
+    expect(render(stat({}))).toContain('<div class="bs-stat-value">62,50</div>');
+    expect(render(stat({ formula_operator: "percent", formula_right_aggregate: "sum", formula_right_field: "amount", formula_left_aggregate: "max", formula_scale: 1 })))
+      .toContain('<div class="bs-stat-value">80,0%</div>');
+    const empty = render(stat({}), []);
+    expect(empty).toContain('<div class="bs-stat-value">—</div>');
+    expect(empty).toContain("Nie można obliczyć: dzielnik wynosi zero.");
+  });
+
+  it("shows that a Runtime without the formula API cannot compute the stat", () => {
+    const html = renderToStaticMarkup(
+      <RenderView
+        root={{ id: "ratio", type: "stat", props: { entity: "orders", value_source: "formula" }, children: [] }}
+        ctx={{ data: { list: () => [] }, entities: [], mode: "runtime" }}
+      />,
+    );
+    expect(html).toContain("Runtime nie obsługuje metryk wyliczanych.");
+  });
+
   it("renders an accessible page-wide date range control", () => {
     const root: ViewNode = {
       id: "orders-date-filter",

@@ -129,6 +129,8 @@ export function clearedEntityBindings(nodeType: ViewNode["type"]): Record<string
     case "stat":
       Object.assign(cleared, {
         value_field: undefined,
+        formula_left_field: undefined,
+        formula_right_field: undefined,
         analytics_filters: [],
         comparison_enabled: false,
         comparison_date_field: undefined,

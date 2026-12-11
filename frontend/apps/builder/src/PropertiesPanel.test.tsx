@@ -724,6 +724,48 @@ describe("PropertiesPanel field picker", () => {
     expect(enabled).toContain("Europe/Warsaw");
   });
 
+  it("shows formula operands only for a computed stat and hides the plain aggregate and comparison", () => {
+    const blueprint = emptyBlueprint();
+    blueprint.entities = [{
+      name: "zamowienie",
+      label: "Zamówienie",
+      fields: [
+        { name: "wartosc", label: "Wartość", type: "decimal" },
+        { name: "utworzono", label: "Utworzono", type: "datetime" },
+        { name: "status", label: "Status", type: "text" },
+      ],
+    }];
+    const renderStat = (props: Record<string, unknown>) => renderToStaticMarkup(
+      <PropertiesPanel
+        registry={createBuiltinRegistry()}
+        blueprint={blueprint}
+        node={{ id: "ratio", type: "stat", props: { entity: "zamowienie", ...props } }}
+        responsiveViewport="desktop"
+        onResponsiveChange={() => undefined}
+        onChange={() => undefined}
+        onChangeMany={() => undefined}
+      />,
+    );
+
+    const plain = renderStat({ aggregate: "sum", value_field: "wartosc" });
+    expect(plain).toContain("Formuła z dwóch agregatów");
+    expect(plain).not.toContain('id="prop-formula_operator"');
+
+    const formula = renderStat({ value_source: "formula", formula_left_field: "wartosc" });
+    expect(formula).toContain('id="prop-formula_operator"');
+    expect(formula).toContain("Dzielenie (A ÷ B)");
+    expect(formula).toContain("Procent (A ÷ B × 100)");
+    expect(formula).toContain('id="prop-formula_left_field"');
+    expect(formula).not.toContain('id="prop-formula_right_field"');
+    expect(formula).toContain('id="prop-formula_scale"');
+    expect(formula).not.toContain('id="prop-aggregate"');
+    expect(formula).not.toContain('id="prop-value_field"');
+    expect(formula).not.toContain("Porównaj z poprzednim okresem");
+
+    const rightSum = renderStat({ value_source: "formula", formula_right_aggregate: "sum" });
+    expect(rightSum).toContain('id="prop-formula_right_field"');
+  });
+
   it("offers a date-only global filter binding and reserves its filter capacity", () => {
     const blueprint = emptyBlueprint();
     blueprint.entities = [{
