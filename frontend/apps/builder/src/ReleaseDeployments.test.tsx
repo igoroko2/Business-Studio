@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { ReleaseDeployments, rollbackCandidates, type ReleaseDeploymentsProps } from "./ReleaseDeployments";
+import { activeHealthIsStale, ReleaseDeployments, rollbackCandidates, type ReleaseDeploymentsProps } from "./ReleaseDeployments";
 import type { ReleaseDeployment, ReleaseVersion } from "./releases";
 
 function version(number: number, status: ReleaseVersion["status"]): ReleaseVersion {
@@ -98,5 +98,31 @@ describe("simulated deployments and licenses", () => {
 
   it("shows no simulation banner for a real Deployment Manager", () => {
     expect(render({ status: { app_id: "crm", installation_id: "i", simulated: false, active_deployment: null, deployments: [] } })).not.toContain("Tryb symulacji");
+  });
+});
+
+describe("health after a failed operation", () => {
+  const active = { ...deployment("d2", 2, "active"), health_checked_at: "2026-12-10T12:00:00Z" };
+  const statusWith = (failedAt: string) => ({
+    app_id: "crm",
+    installation_id: "inst-1",
+    simulated: true,
+    active_deployment: active,
+    deployments: [active, { ...deployment("d3", 1, "failed", "failed"), last_update: failedAt }],
+  });
+
+  it("marks the active health as unconfirmed when a deployment failed after the last check", () => {
+    const status = statusWith("2026-12-10T12:00:05Z");
+    expect(activeHealthIsStale(status)).toBe(true);
+    const markup = render({ status });
+    expect(markup).toContain("niepotwierdzone po nieudanej operacji");
+    expect(markup).toContain('role="note">Ostatnia operacja nie powiodła się po tej kontroli zdrowia.');
+  });
+
+  it("trusts a health check that came after the failure", () => {
+    const status = statusWith("2026-12-10T11:59:00Z");
+    expect(activeHealthIsStale(status)).toBe(false);
+    expect(render({ status })).not.toContain("niepotwierdzone");
+    expect(activeHealthIsStale(null)).toBe(false);
   });
 });

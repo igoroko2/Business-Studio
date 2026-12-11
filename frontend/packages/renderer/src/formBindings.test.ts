@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Entity, EntityField, ViewNode, Workflow, WorkflowParameter } from "./blueprint";
-import { formFieldWorkflowOutputs, formRelationWorkflowDefaultCandidates, formWorkflowValueIsCompatible, mergeUntouchedFormValues, retainFormWorkflowDefaults, resolveFormWorkflowDefaults, resolveFormWorkflowRelationDefaults, resolveWorkflowFormInputs, workflowFormInputOptions } from "./formBindings";
+import { formFieldWorkflowOutputs, initialFormFieldValue, formRelationWorkflowDefaultCandidates, formWorkflowValueIsCompatible, mergeUntouchedFormValues, retainFormWorkflowDefaults, resolveFormWorkflowDefaults, resolveFormWorkflowRelationDefaults, resolveWorkflowFormInputs, workflowFormInputOptions } from "./formBindings";
 
 const workflows: Workflow[] = [
   {
@@ -263,5 +263,13 @@ describe("workflow input bindings", () => {
     expect(resolveWorkflowFormInputs(parameters, bindings, {
       "customer-form": { name: "", active: "false" },
     })).toEqual({ values: {}, missingRequired: ["Klient", "Firma", "Aktywny"] });
+  });
+});
+
+describe("initialFormFieldValue", () => {
+  it("starts an unchecked yes/no field as false, so it is saved and filtered as Nie", () => {
+    expect(initialFormFieldValue({ name: "paid", label: "Opłacone", type: "boolean" })).toBe(false);
+    expect(initialFormFieldValue({ name: "paid", label: "Opłacone", type: "boolean", default: true })).toBe(true);
+    expect(initialFormFieldValue({ name: "name", label: "Nazwa", type: "text" })).toBe("");
   });
 });

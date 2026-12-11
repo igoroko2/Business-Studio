@@ -245,6 +245,60 @@ def record_workflow_effect(
     )
 
 
+def begin_external_workflow_effect(
+    connection: Connection, *, idempotency_key: str, operation: str
+) -> tuple[str, Any]:
+    """Durably mark an external call as started before the provider is called.
+
+    Returns ``("new", None)`` when this attempt owns the call, ``("completed",
+    result)`` when an earlier attempt recorded its result, or ``("in_flight",
+    None)`` when an earlier attempt started the call and never recorded an
+    outcome (for example the worker died after the provider accepted it). The
+    caller decides whether an in-flight call may be repeated; only providers
+    that deduplicate by ``idempotency_key`` (or have no side effect) may.
+    """
+    if len(idempotency_key) > 255:
+        raise WorkflowQueueError("Klucz idempotentności workflow jest zbyt długi.")
+    inserted_key = connection.execute(
+        _dialect_insert(connection, _effects)
+        .values(
+            idempotency_key=idempotency_key,
+            operation=operation,
+            result=None,
+            completed=False,
+            created_at=datetime.now(UTC),
+        )
+        .on_conflict_do_nothing(index_elements=[_effects.c.idempotency_key])
+        .returning(_effects.c.idempotency_key)
+    ).scalar_one_or_none()
+    if inserted_key is not None:
+        return "new", None
+    existing = connection.execute(
+        select(_effects).where(_effects.c.idempotency_key == idempotency_key)
+    ).mappings().one_or_none()
+    if existing is None:
+        raise WorkflowQueueError("Nie można bezpiecznie odtworzyć efektu workflow.")
+    if existing["operation"] != operation:
+        raise WorkflowQueueError("Klucz idempotentności został użyty dla innej operacji.")
+    if existing["completed"]:
+        return "completed", decode_json(existing["result"])
+    return "in_flight", None
+
+
+def abandon_external_workflow_effect(connection: Connection, *, idempotency_key: str) -> None:
+    """Drop an in-flight marker after the provider reported a definite failure."""
+    connection.execute(
+        delete(_effects).where(
+            _effects.c.idempotency_key == idempotency_key,
+            _effects.c.completed.is_(False),
+        )
+    )
+
+
+def _job_effect_pattern(job_id: int) -> str:
+    return f"workflow-job:{job_id}:%"
+
+
 class WorkflowJobQueue:
     """Transactional outbox and leased, retryable job queue."""
 
@@ -543,8 +597,15 @@ class WorkflowJobQueue:
         *,
         blueprint_fingerprint: str,
         now: datetime | None = None,
+        release_unknown_effects: bool = False,
     ) -> str:
-        """Requeue one terminal job only when it belongs to this Blueprint snapshot."""
+        """Requeue one terminal job only when it belongs to this Blueprint snapshot.
+
+        A job with an external call whose outcome is unknown (started, never
+        recorded) is requeued only when the operator explicitly accepts that the
+        call may be repeated (``release_unknown_effects``). Calls with a recorded
+        result are replayed, never repeated.
+        """
         current = now or datetime.now(UTC)
         if current.tzinfo is None:
             current = current.replace(tzinfo=UTC)
@@ -560,6 +621,17 @@ class WorkflowJobQueue:
                 return "stale_blueprint"
             if row.status != "failed":
                 return "not_failed"
+            unknown = _effects.c.idempotency_key.like(_job_effect_pattern(job_id)) & (
+                _effects.c.completed.is_(False)
+            )
+            if not release_unknown_effects:
+                pending_unknown = connection.execute(
+                    select(_effects.c.idempotency_key).where(unknown).limit(1)
+                ).first()
+                if pending_unknown is not None:
+                    return "unknown_effects"
+            else:
+                connection.execute(delete(_effects).where(unknown))
             result = connection.execute(
                 update(_jobs)
                 .where(_jobs.c.id == job_id, _jobs.c.status == "failed")
@@ -643,7 +715,7 @@ class WorkflowJobQueue:
         for job_id in job_ids:
             connection.execute(
                 delete(_effects).where(
-                    _effects.c.idempotency_key.like(f"workflow-job:{job_id}:%")
+                    _effects.c.idempotency_key.like(_job_effect_pattern(job_id))
                 )
             )
             connection.execute(delete(_jobs).where(_jobs.c.id == job_id))
@@ -671,14 +743,29 @@ class WorkflowJobQueue:
                 )
                 .order_by(_jobs.c.id.desc())
                 .limit(limit)
-            ).mappings()
-            return [
+            ).mappings().all()
+            jobs = [
                 {
                     **dict(row),
                     "workflow_ids": decode_json(row["workflow_ids"], default=[]),
+                    "unknown_effects": 0,
                 }
                 for row in rows
             ]
+            for job in jobs:
+                # Only terminal jobs are shown as needing an operator decision;
+                # a running job legitimately holds its own in-flight marker.
+                if job["status"] != "failed":
+                    continue
+                job["unknown_effects"] = connection.execute(
+                    select(func.count())
+                    .select_from(_effects)
+                    .where(
+                        _effects.c.idempotency_key.like(_job_effect_pattern(job["id"])),
+                        _effects.c.completed.is_(False),
+                    )
+                ).scalar_one()
+            return jobs
 
     def job_statuses(self, job_ids: list[int]) -> dict[int, str]:
         """Return only queue state for a bounded set of known job IDs."""

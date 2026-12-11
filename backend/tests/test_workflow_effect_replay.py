@@ -7,9 +7,8 @@ An integration call that already returned successfully must be replayed from the
 table, so a provider that ignores ``Idempotency-Key`` does not receive a duplicate
 (e.g. a second e-mail or a second payment).
 
-Still at-least-once (documented, not covered here): a worker that dies after the
-provider accepted the call but before its result was recorded, and two workers that
-run the same job after a lost lease.
+A worker that dies after the provider accepted the call but before its result was
+recorded is covered in test_workflow_unknown_effects.py.
 
 Only synthetic data is used. PostgreSQL runs only against ``TEST_DATABASE_URL``.
 """
@@ -120,7 +119,14 @@ class _Mailer:
 
 
 class _FlakySync:
-    """Synthetic provider whose first call times out (a transient, retryable failure)."""
+    """Synthetic provider whose first call times out (a transient, retryable failure).
+
+    It deduplicates by ``idempotency_key``, so a call with an unknown outcome may be
+    repeated with the same key (see test_workflow_unknown_effects.py for the
+    non-deduplicating case).
+    """
+
+    workflow_retry_safe = True
 
     def __init__(self) -> None:
         self.payloads: list[dict] = []

@@ -9,8 +9,11 @@ Semantics checked here:
 - a due schedule is either still due or durably queued; a crash never loses it, and
   re-running the scheduler for the same slot does not queue it twice;
 - internal Runtime writes are applied once (idempotency key + effect table);
-- external provider calls are at-least-once: after a crash they are repeated with the
-  same idempotency key, so a provider that ignores the key can see a duplicate.
+- external provider calls: a provider that deduplicates by idempotency key is called
+  again with the same key after a crash (at-least-once, deduplicated by the provider);
+  any other provider is not called again and the job fails as "outcome unknown"
+  (at-most-once until an administrator releases it, see
+  test_workflow_unknown_effects.py).
 
 Only synthetic data is used. PostgreSQL runs only against ``TEST_DATABASE_URL``.
 """
@@ -107,11 +110,12 @@ def blueprint() -> Blueprint:
 
 
 class _Provider:
-    """Synthetic external provider that does not deduplicate idempotency keys."""
+    """Synthetic external provider; deduplicates idempotency keys only when told so."""
 
-    def __init__(self, *, crash_first_call: bool) -> None:
+    def __init__(self, *, crash_first_call: bool, deduplicates: bool = False) -> None:
         self.calls: list[str] = []
         self.crash_first_call = crash_first_call
+        self.workflow_retry_safe = deduplicates
 
     def __call__(self, payload, principal, *, idempotency_key, timeout_seconds):
         self.calls.append(idempotency_key)
@@ -180,7 +184,7 @@ def test_crash_inside_scheduler_transaction_keeps_the_slot_due(blueprint, engine
 
 def test_crash_mid_job_is_recovered_once_for_internal_writes(blueprint, engine):
     apply_schema(engine, blueprint)
-    provider = _Provider(crash_first_call=True)
+    provider = _Provider(crash_first_call=True, deduplicates=True)
     first_worker = _executor(blueprint, engine, provider)
     due = datetime.now(UTC).replace(microsecond=0)
     _due_schedule(engine, first_worker, due)
@@ -205,6 +209,29 @@ def test_crash_mid_job_is_recovered_once_for_internal_writes(blueprint, engine):
     assert job["status"] == "completed" and job["attempts"] == 2
     # Internal write: exactly once, replayed from the effect table.
     assert _customers(second_worker) == ["Z harmonogramu"]
-    # External call: at-least-once, repeated with the same idempotency key.
+    # Deduplicating provider: at-least-once, repeated with the same idempotency key.
     assert len(provider.calls) == 2 and provider.calls[0] == provider.calls[1]
     assert provider.calls[0].startswith(f"workflow-job:{job['id']}:nightly:")
+
+
+def test_crash_mid_job_does_not_repeat_non_deduplicating_call(blueprint, engine):
+    apply_schema(engine, blueprint)
+    provider = _Provider(crash_first_call=True)
+    first_worker = _executor(blueprint, engine, provider)
+    due = datetime.now(UTC).replace(microsecond=0)
+    _due_schedule(engine, first_worker, due)
+    first_worker.run_due_schedules(now=due)
+    with pytest.raises(_WorkerCrash):
+        first_worker.run_next_job(now=due)
+
+    second_worker = _executor(blueprint, engine, provider)
+    after_lease = due + timedelta(seconds=second_worker.queue.lease_seconds + 1)
+    recovered = second_worker.run_next_job(now=after_lease)
+
+    # The provider may already have acted: it is not called again, the job stops.
+    assert recovered is not None and recovered["status"] == "failed"
+    assert len(provider.calls) == 1
+    [job] = second_worker.queue.list_jobs()
+    assert job["status"] == "failed" and job["unknown_effects"] == 1
+    assert "nieznany" in job["last_error"]
+    assert _customers(second_worker) == ["Z harmonogramu"]

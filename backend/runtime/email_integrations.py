@@ -99,5 +99,7 @@ def create_email_test_actions(
                     selected.delivery_mode_output: "test_sink",
                 }
 
+            # No message leaves the process, so repeating an unrecorded call is safe.
+            preview_sink.workflow_retry_safe = True  # type: ignore[attr-defined]
             result[executor_key] = preview_sink
     return result

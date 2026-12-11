@@ -1,16 +1,51 @@
 # Status Business Studio
 
-## Stan bieżący — po PR #175 (2026-12-11)
+## Stan bieżący — po PR #200 (2026-12-11)
 
-- Bieżący `main`: `4e3c49c` (PR #175). PR-y #164–#175 są scalone; przegląd każdego zakresu i odbiór całego produktu pozostają odrębnymi czynnościami.
-- **PR-y otwarte podczas aktualizacji:** #176 (ten dokument), #177–#184. Sprawdzaj aktualny stan i checki bezpośrednio na GitHubie przed scaleniem; wpis nie jest źródłem bieżącego statusu CI.
-- **Etap 8:** Builder jest nadal w rozwoju. PR #171 dodał wiązanie pola relacji formularza z parametrem workflow; dalsze wiązania danych 8.8, ręczny odbiór CRM/UI, publikacja oraz testowe wdrożenie i rollback pozostają otwarte.
-- **Etap 8.7 — uprawnienia katalogu danych Studio:** helper przygotowujący `/var/lib/business-studio` i `previews`, sprawdzenia `/healthz` oraz `/api/projects` i instrukcja pierwszego projektu są w `main` (#151–#152). Testy lokalne dla projektów i instalacji: 12 passed, 1 pominięty (Docker-only na Windows). CI obejmuje świeży bind mount; PR #168 dodał smoke ARM64 przez QEMU. Fizycznego testu na Raspberry Pi 5 ani uruchomienia helpera na urządzeniu nie wykonano.
-- **Etapy 9–11:** zawierają działające moduły, integracje i analitykę. Nie uznawać ich za zakończone bez pełnego odbioru kryteriów.
-- **Etap 12:** PR #164–#175 są scalone. Obejmują m.in. ćwiczenie odzyskiwania katalogu danych (#165), widok historii audytu CRUD dla administratora (#166), test przejścia ścieżek wdrożenia (#167), smoke ARM64 (#168), test zachowania sesji i rotacji tokenu po restarcie Runtime (#169) oraz testy przeglądarkowe auth (#170).
-- **SEC-02 nie jest zamknięte i nadal blokuje produkcję.** Testy kodu obejmują indywidualne `user_id`, zakres `own`, sesje, cykl życia tokenów i audyt. Do odbioru pozostają inwentaryzacja zewnętrznych konsumentów tokenów legacy, decyzja właściciela danych o rekordach historycznych, ręczny odbiór UI oraz izolowane ćwiczenie pełnego rollout/rollback/odzyskiwania konta. Test restartu Runtime (#169) i ćwiczenie odtworzenia katalogu danych (#165) nie zastępują pełnego ćwiczenia wdrożeniowego. Nie wykonano wdrożenia produkcyjnego ani testu na fizycznym Raspberry Pi.
-- **ENG-04:** trwała kolejka workflow jest w `main`. PR #174 zapisał krok, który zawiódł, a #175 wyróżnił go w Builderze. PR #177 zabezpiecza przed fałszywym `failed` dla kroku, który timeout lub limit odrzucił przed wykonaniem. Odporność skutków zewnętrznych, obsługa providerów bez deduplikacji i pełny odbiór niezawodności nadal wymagają sprawdzenia.
-- Szczegółowy kontekst SEC-02 i przekazania Claude: `docs/audit/CODEX_HANDOFF.md` oraz `docs/audit/SEC-02_RUNTIME_AUTH.md`. Pomysł ankiety startowej klienta: `docs/PRODUCT_INTAKE_PROPOSAL.md`.
+- **Bieżący `main`:** `17d5aa1` (scalenie PR #200). Wszystkie PR-y do #200 włącznie są zamknięte jako scalone, co sprawdzono przez GitHub API. Ten dokument nie prowadzi listy otwartych PR-ów: stan PR-ów i checków sprawdzaj bezpośrednio na GitHubie.
+- **Żaden etap 8–15 nie jest formalnie ukończony.** Testy automatyczne (pytest, Vitest, headless Playwright) nie zastępują ręcznego odbioru UI ani testu na fizycznym Raspberry Pi 5. Nie wykonano wdrożenia produkcyjnego ani testu na fizycznym Pi.
+- **SEC-02 nadal blokuje produkcję** (szczegóły w tabeli Etapu 12 i w `docs/audit/FINDINGS_REGISTER.md`).
+
+### Status etapów
+
+Legenda kolumn:
+- **Kod w `main`** — funkcje scalone do `main`.
+- **Testy automatyczne** — testy uruchamiane w CI (backend, PostgreSQL 16, Vitest, E2E headless).
+- **Odbiór ręczny** — klikanie przez człowieka w przeglądarce.
+- **Sprzęt** — fizyczny Raspberry Pi 5.
+
+| Etap | Kod w `main` | Testy automatyczne | Odbiór ręczny | Sprzęt | Status |
+| --- | --- | --- | --- | --- | --- |
+| 8 — Builder i UI/UX | Strony i menu, Canvas, Inspector, bindingi formularzy i relacji z workflow (#154, #171, #184), Workflow Designer z historią i krokiem, który zawiódł (#174–#175), role, motyw i układ responsywny, walidacja przed publikacją, wydania oraz UI wdrożenia testowego, health checku i rollbacku (#142–#143) | E2E headless: mini-CRM CRUD (#120), role w Preview (#124, #132), workflow z przycisku, wyniki i domyślne wartości (#126, #128, #133, #153), historia błędu (#173, #178), walidacja przed publikacją (#135), publikacja wydania (#136), wdrożenie, health i rollback w symulowanym Deployment Managerze (#145), menu, motyw i telefon (#158), ładowanie projektów (#140, #164) | Niewykonany | Helper 8.7 (#151) i smoke ARM64 przez QEMU (#168) są w CI; brak testu na fizycznym Pi | W toku |
+| 9 — Moduły i szablony | Rejestr manifestów, instalacja, CRM referencyjny, szablony, import/eksport, cykl życia modułów (#53–#61, #125), szablony w oknie „Nowy projekt” (#159) | Backend i Vitest; E2E szablonu CRM (#159) | Niewykonany | — | W toku. Brak E2E konfiguracji i dezaktywacji modułu oraz izolacji stanu przy przełączaniu projektów |
+| 10 — Integracje i automatyzacja | Trwała kolejka workflow, REST, webhooki, e-mail, harmonogramy; poprawki niezawodności ENG-04 i REST: #155, #163, #174, #177, #179, #181 | Backend, SQLite i PostgreSQL 16 | Niewykonany | — | W toku. ENG-04 częściowe: pełna odporność skutków zewnętrznych i dostawca SMTP (10.6) są w kolejce Agenta A |
+| 11 — BI i raporty | Agregacje po stronie serwera, porównanie okresów, wykresy (w tym lejkowy i kombinowany #147), metryki wyliczane (#187, #190), przedziały miesiąc/kwartał/rok w wykresach, raportach i eksporcie (#189, #191, #195, #197, #200), filtry globalne: zakres dat, enum i relacja, raport grupowany, CSV, XLSX, druk z nagłówkiem, stopką i numeracją stron (#137), dzienne harmonogramy z migawkami (#185) | E2E headless: pulpit, filtr i eksport (#156), zakres dat i porównanie (#180), harmonogram z migawką na prawdziwym schedulerze (#182), filtr relacji (#186), metryki wyliczane (#190), układ wykresu słupkowego (#194), przedziały dat w wykresach i raportach (#195, #197, #200) | Niewykonany | Brak pomiaru wydajności na Pi | W toku. Brakuje PDF po stronie serwera (kolejka Agenta A), dostarczania raportów do odbiorców, szablonów raportów dziedzinowych i cache wyników |
+| 12 — Hardening, bezpieczeństwo, operacje | Separacja API Runtime (#117), bramki ścieżek (#119), limity żądań (#134), SEC-03 (#138, #183, #196), SEC-05 (#139), backup i DR katalogu danych (#141, #165, #193), Compose i digesty obrazów (#146, #192, #198), `/healthz` z bazą (#172), zgłaszanie błędów sprzątania wdrożenia (#188) | Backend, PostgreSQL 16, smoke Docker i ARM64 przez QEMU, testy auth w przeglądarce (#170) | Niewykonany | Brak | W toku. **SEC-02 częściowe i blokuje produkcję:** konta, sesje, rotacja tokenów i audyt są w kodzie (#148, #150, #157, #160, #162, #166, #169). Do zrobienia: inwentaryzacja konsumentów legacy tokenów, decyzja o rekordach historycznych, ręczny odbiór i pełne ćwiczenie rollout/rollback |
+| 13–15 — Pilot, Client Management Center, dojrzałość | Nie rozpoczęto | — | — | — | Zależą od bramek Etapów 8–12 (`MASTER_ROADMAP.md`) |
+
+### PR-y #176–#200 (wszystkie scalone 2026-12-11)
+
+- **Etap 8:**
+  - #178 E2E kroku, który zawiódł;
+  - #184 wartości domyślne relacji z wyników workflow;
+  - #194 naprawa wykresu słupkowego, który zasłaniał stronę, i nowego wykresu, który blokował start Live Preview.
+- **Etap 10 / ENG-04:**
+  - #177 kroki odrzucone przed wykonaniem nie są oznaczane jako `failed`;
+  - #179 worker bez dzierżawy nie wywołuje kolejnych integracji;
+  - #181 ponawianie jobów REST przy nieosiągalnym providerze.
+- **Etap 11:**
+  - #180, #182, #186 — E2E zakresu dat, harmonogramu i filtra relacji;
+  - #185 `lost_lease` raportów zaplanowanych;
+  - #187 i #190 — metryki wyliczane (API i UI);
+  - #189, #191, #195, #197, #200 — przedziały miesiąc/kwartał/rok z polskimi etykietami.
+- **Etap 12:**
+  - #183 i #196 — SEC-03: limit regex i domyślny limit `long_text`;
+  - #188 — QUAL-02: zgłaszanie niezatrzymanego Runtime;
+  - #192 i #198 — SEC-06: digesty obrazów i Dependabot;
+  - #193 — retencja kopii nie usuwa plików spoza katalogu kopii.
+- **Dokumentacja:** #176 (poprzednia wersja tego dokumentu) i #199 (SEC-03 i SEC-06 w rejestrze ustaleń oraz `STAGE_12.md`).
+
+Szczegóły etapów: `docs/stages/STAGE_08.md`–`STAGE_12.md`. Kontekst SEC-02 i przekazania prac: `docs/audit/CODEX_HANDOFF.md`, `docs/audit/SEC-02_RUNTIME_AUTH.md`, `docs/CLAUDE_HANDOFF.md`. Ankieta startowa klienta: `docs/PRODUCT_INTAKE_PROPOSAL.md`.
 
 ## Historyczny dziennik postępu (wpisy poniżej mogą poprzedzać scalone PR)
 
@@ -191,7 +226,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 - Rejestr projektów używa `BUSINESS_STUDIO_DATA_ROOT` albo domyślnego `~/.business-studio`; instalacja Studio zapisuje go w `/var/lib/business-studio/projects.sqlite3`.
 - Studio używa trwałego montowania `/var/lib/business-studio`. Backup tej bazy pozostaje zadaniem Etapu 12.
 
-## Pozostałe braki do Etapu 8
+## Pozostałe braki do Etapu 8 (wpis historyczny z podetapów 8.1–8.6)
 
 1. Canvas nie ma współrzędnego freeform. Ustawienia lock/hide są lokalne dla przeglądarki, nie synchronizują się między urządzeniami.
 2. Przycisk uruchamia ręczne workflow tylko jako administrator. Workflow przyjmują teraz jawnie zadeklarowane parametry wejściowe; powiązanie z innymi zdarzeniami formularzy i pozostałe akcje pozostają do zaprojektowania.
@@ -199,7 +234,7 @@ Etapy 1–7 są wskazane jako ukończone w nadrzędnym planie użytkownika. Audy
 4. Motyw klienta i responsywne nadpisania są już dostępne; wymagają jeszcze ręcznego sprawdzenia wizualnego po stronie użytkownika.
 5. ERD jest podglądem relacji, a nie edytorem ich kierunku/kardynalności. Ostrzeżenia schematu są Blueprint diffem, nie planem względem konkretnej bazy wdrożenia.
 6. Brakuje rejestru modułów i biblioteki szablonów. To zakres Etapu 9, nie bieżącej implementacji Etapu 8.
-7. Nie ma testów E2E przeglądarki ani konfiguracji Playwright/Cypress. Istnieją testy jednostkowe i integracyjne.
+7. (Historyczne, nieaktualne) W chwili tego wpisu nie było testów E2E przeglądarki. Od PR #120 repozytorium ma headless Playwright w `e2e/`. Aktualne pokrycie opisuje tabela w sekcji „Stan bieżący”.
 
 ## Historia PR #32–#34 — nawigacja i routing stron
 

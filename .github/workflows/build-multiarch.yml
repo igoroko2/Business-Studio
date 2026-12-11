@@ -120,6 +120,14 @@ jobs:
         run: |
           docker run --rm --platform linux/arm64 --entrypoint python "$IMAGE" -c "import platform, sys; assert platform.machine() == 'aarch64', platform.machine(); import psycopg, cryptography, sqlalchemy, fastapi, uvicorn, pydantic, jsonschema, core.blueprint; print('arm64 smoke OK', platform.machine(), sys.version.split()[0], 'psycopg', psycopg.__version__, 'libpq', psycopg.pq.version())"
 
+      # Etap 11: serwerowy PDF (ReportLab, natywny Pillow, dołączona czcionka) pod QEMU arm64.
+      - name: PDF smoke test ARM64 (${{ matrix.name }})
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          docker run --rm --platform linux/arm64 --network none --entrypoint python "$IMAGE" -c "import platform; assert platform.machine() == 'aarch64', platform.machine()"
+          docker run --rm --platform linux/arm64 --network none --entrypoint python "$IMAGE" backend/scripts/pdf_smoke.py
+
       - name: Set up Python for the Studio install smoke test
         if: matrix.name == 'studio'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
