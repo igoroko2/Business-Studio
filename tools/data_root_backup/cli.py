@@ -7,6 +7,8 @@ Uruchamiaj z katalogu repozytorium na serwerze Studio::
         --identity /bezpieczne/miejsce/data-root.agekey
     python -m tools.data_root_backup restore /srv/kopie/data-root-....tar.gz.age \\
         --identity /bezpieczne/miejsce/data-root.agekey --target /srv/nowy-data-root
+    python -m tools.data_root_backup check-key \\
+        --identity /bezpieczne/miejsce/data-root.agekey --recipient age1...
 
 Do szyfrowania wystarcza klucz publiczny age; klucz prywatny jest potrzebny tylko do
 weryfikacji i odtworzenia i powinien być przechowywany poza serwerem.
@@ -22,6 +24,7 @@ from pathlib import Path
 
 from tools.data_root_backup.archive import (
     BackupError,
+    check_key,
     create_backup,
     default_data_root,
     restore_backup,
@@ -49,6 +52,13 @@ def _parser() -> argparse.ArgumentParser:
         help="dołącz apps/*/backups (zaszyfrowane kopie PostgreSQL); domyślnie pomijane",
     )
 
+    key = commands.add_parser(
+        "check-key",
+        help="sprawdź, czy odzyskany klucz prywatny pasuje do odbiorcy kopii",
+    )
+    key.add_argument("--identity", required=True, help="plik prywatnego klucza age")
+    key.add_argument("--recipient", help="oczekiwany klucz publiczny age (age1...)")
+
     for name, text in (("verify", "sprawdź kopię"), ("restore", "odtwórz kopię")):
         command = commands.add_parser(name, help=text)
         command.add_argument("archive", help="plik data-root-*.tar.gz.age")
@@ -69,6 +79,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 args.recipient,
                 include_db_backups=args.include_db_backups,
             )
+        elif args.command == "check-key":
+            result = check_key(Path(args.identity), args.recipient)
         elif args.command == "verify":
             result = verify_backup(Path(args.archive), Path(args.identity))
         else:

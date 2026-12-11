@@ -200,6 +200,8 @@ python -m tools.data_root_backup verify /srv/kopie-data-root/data-root-<czas>.ta
   --identity data-root.agekey
 python -m tools.data_root_backup restore /srv/kopie-data-root/data-root-<czas>.tar.gz.age \
   --identity data-root.agekey --target /srv/nowy-data-root
+# ćwiczenie odzyskania klucza: czy klucz odtworzony z miejsca poza serwerem pasuje
+python -m tools.data_root_backup check-key --identity data-root.agekey --recipient age1...
 ```
 
 - Archiwum powstaje w pamięci i trafia od razu do `age`; jawna kopia sekretów nie jest
@@ -213,7 +215,22 @@ python -m tools.data_root_backup restore /srv/kopie-data-root/data-root-<czas>.t
   porównuje SHA-256 każdego pliku z manifestem wewnątrz archiwum i uruchamia
   `PRAGMA integrity_check` dla baz SQLite.
 - `restore` zapisuje tylko do nowego lub pustego katalogu i odrzuca ścieżki absolutne,
-  `..`, dowiązania oraz pliki specjalne. Przywraca tryby plików, ale nie właściciela ani
+  `..`, dowiązania oraz pliki specjalne. Pliki trafiają najpierw do katalogu
+  tymczasowego obok celu i są synchronizowane z dyskiem; dopiero kompletny katalog jest
+  przenoszony pod docelową nazwę. Przerwane odtworzenie (brak miejsca, uprawnienia,
+  przerwanie procesu) nie zostawia połowicznego katalogu danych i można je powtórzyć.
+- Jawny manifest kopii zapisuje klucz publiczny odbiorcy (`recipient`) oraz listę plików
+  kluczy prywatnych `age` skopiowanych z katalogu danych (`age_identities_in_backup`,
+  np. klucz kopii PostgreSQL). `verify` i `restore` od razu wskazują, którego klucza
+  wymaga kopia, jeśli podany klucz nie pasuje.
+- `create` odmawia, gdy klucz prywatny pasujący do `--recipient` leży w kopiowanym
+  katalogu danych: po utracie serwera taka kopia byłaby nie do odszyfrowania. Klucz
+  prywatny kopii przechowuj poza serwerem (np. menedżer haseł i wydruk w sejfie) i
+  okresowo sprawdzaj go poleceniem `check-key`.
+- Plik kopii i manifest są synchronizowane z dyskiem przed opublikowaniem pod końcową
+  nazwą. `age` zapewnia poufność i wykrywa uszkodzenia, ale nie uwierzytelnia autora:
+  każdy, kto zna klucz publiczny, może utworzyć kopię, którą da się odtworzyć. Kopie
+  przechowuj w miejscu z kontrolą zapisu i odtwarzaj tylko z zaufanego źródła. Przywraca tryby plików, ale nie właściciela ani
   grupy: po odtworzeniu ustaw grupę snapshotów `runtime-secrets` tak jak przy wdrożeniu,
   zatrzymaj Studio, podmień katalog danych i uruchom Studio ponownie.
 - Katalog danych musi wrócić pod **pierwotną ścieżkę** `BUSINESS_STUDIO_DATA_ROOT`.
