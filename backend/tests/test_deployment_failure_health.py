@@ -109,3 +109,76 @@ def test_failed_rollback_marks_unrecovered_runtime_unhealthy(deployment_manager)
     assert kept["health"] == "unhealthy"
     assert kept["health_checked_at"] != STALE
     assert manager.store.active_deployment(app_id)["health"] == "unhealthy"
+
+
+def _failing_record_health(manager):
+    def fail(*_args, **_kwargs):
+        raise RuntimeError("synthetic registry write failure")
+
+    manager.store.record_health = fail
+
+
+def test_failed_health_write_is_shown_as_unconfirmed_not_stale_healthy(deployment_manager):
+    manager, document, private_key, payload, _commands = deployment_manager
+    app_id, _first = _deploy_first(manager, document, private_key, payload)
+    current = manager.deploy(app_id, 2, signed_license(private_key, payload))
+    _health_sequence(manager, [False])
+    real_record_health = manager.store.record_health
+    _failing_record_health(manager)
+
+    with pytest.raises(DeploymentError) as raised:
+        manager.rollback_deployment(app_id, 1)
+
+    # The original rollback error is kept.
+    assert "nie udało się też przywrócić aktywnego Runtime" in str(raised.value)
+    # The registry still holds the old value...
+    assert _record(manager, current)["health"] == "healthy"
+    # ...but the status never presents it as current.
+    status = manager.status(app_id)
+    active = status["active_deployment"]
+    assert active["health"] == "unconfirmed"
+    assert active["health_previous"] == "healthy"
+    listed = {item["deployment_id"]: item for item in status["deployments"]}
+    assert listed[current["deployment_id"]]["health"] == "unconfirmed"
+
+    # The marker survives a Studio restart (new manager on the same data root).
+    restarted = base.DeploymentManager(
+        manager.root,
+        manager.access_key,
+        manager.license_trust_store,
+        command_runner=lambda *_a, **_k: None,
+        health_check=lambda *_a, **_k: True,
+        integration_registry=manager.integration_registry,
+    )
+    assert restarted.status(app_id)["active_deployment"]["health"] == "unconfirmed"
+
+    # An explicit health check records a fresh result and clears the marker.
+    restarted.store.record_health = real_record_health
+    checked = restarted.check_health(app_id)
+    assert checked["health"] == "healthy"
+    assert restarted.status(app_id)["active_deployment"]["health"] == "healthy"
+    assert manager.status(app_id)["active_deployment"]["health"] == "healthy"
+
+
+def test_successful_recovery_write_clears_unconfirmed_marker(deployment_manager):
+    manager, document, private_key, payload, _commands = deployment_manager
+    app_id, first = _deploy_first(manager, document, private_key, payload)
+    manager._mark_health_unconfirmed(first["deployment_id"])
+    _health_sequence(manager, [False, True])
+
+    with pytest.raises(DeploymentError):
+        manager.deploy(app_id, 2, signed_license(private_key, payload))
+
+    assert manager.status(app_id)["active_deployment"]["health"] == "healthy"
+
+
+def test_unconfirmed_health_is_kept_in_memory_when_marker_cannot_be_written(
+    deployment_manager,
+):
+    manager, document, private_key, payload, _commands = deployment_manager
+    app_id, first = _deploy_first(manager, document, private_key, payload)
+    (manager.root / "health-unconfirmed").write_text("not a directory", encoding="utf-8")
+
+    manager._mark_health_unconfirmed(first["deployment_id"])
+
+    assert manager.status(app_id)["active_deployment"]["health"] == "unconfirmed"

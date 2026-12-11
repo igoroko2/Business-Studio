@@ -721,6 +721,7 @@ class DeploymentNotFound(DeploymentError):
 
 
 SIMULATION_UNHEALTHY_MARKER = Path("simulation") / "unhealthy"
+HEALTH_UNCONFIRMED_DIR = "health-unconfirmed"
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
 PUBLIC_DEPLOYMENT_FIELDS = (
@@ -873,6 +874,7 @@ class DeploymentManager:
             self._health_check = self._simulated_health
             self.backups = SimulatedBackupManager()
         self._lock = threading.RLock()
+        self._unconfirmed_health: set[str] = set()
 
     def _require_registry_inside_root(self) -> None:
         """Refuse a registry whose deployments point into another data directory.
@@ -1727,14 +1729,16 @@ class DeploymentManager:
             raise DeploymentError("Nie znaleziono aplikacji.")
         # Stan zdrowia pochodzi z ostatniej zapisanej kontroli (wdrożenie, rollback albo
         # check_health); odczyt statusu nie blokuje się na zapytaniu do Runtime.
-        active = self.store.active_deployment(app_id)
+        active = self._present_health(self.store.active_deployment(app_id))
         return {
             "app_id": app_id,
             "name": app["name"],
             "installation_id": app["installation_id"],
             "simulated": self.simulation,
             "active_deployment": active,
-            "deployments": self.store.list_deployments(app_id),
+            "deployments": [
+                self._present_health(item) for item in self.store.list_deployments(app_id)
+            ],
             "versions": [
                 {key: value for key, value in item.items() if key != "blueprint"}
                 for item in self.store.list_versions(app_id)
@@ -1750,10 +1754,57 @@ class DeploymentManager:
         try:
             self.store.record_health(deployment["deployment_id"], health, checked_at)
         except Exception:
-            # The registry write must not hide the original deploy/rollback error.
+            # The registry write must not hide the original deploy/rollback error, but the
+            # stored health is now stale: mark it unconfirmed outside the registry.
             logger.exception("Nie udało się zapisać stanu zdrowia po nieudanej zmianie wersji")
+            self._mark_health_unconfirmed(deployment["deployment_id"])
             return
+        self._clear_health_unconfirmed(deployment["deployment_id"])
         deployment.update(health=health, health_checked_at=checked_at)
+
+    def _health_marker(self, deployment_id: str) -> Path:
+        return self.root / HEALTH_UNCONFIRMED_DIR / deployment_id
+
+    def _mark_health_unconfirmed(self, deployment_id: str) -> None:
+        """Remember that the registry's health for this deployment is no longer current.
+
+        Stored as a marker file in the data root so that it survives a Studio restart;
+        only if that file cannot be written is it kept in this process's memory.
+        ``check_health`` clears it.
+        """
+        try:
+            marker = self._health_marker(deployment_id)
+            marker.parent.mkdir(mode=0o700, exist_ok=True)
+            marker.write_text(_now(), encoding="utf-8")
+        except OSError:
+            logger.exception("Nie udało się zapisać znacznika niepotwierdzonego stanu zdrowia")
+            self._unconfirmed_health.add(deployment_id)
+
+    def _clear_health_unconfirmed(self, deployment_id: str) -> None:
+        self._unconfirmed_health.discard(deployment_id)
+        try:
+            self._health_marker(deployment_id).unlink(missing_ok=True)
+        except OSError:
+            logger.exception("Nie udało się usunąć znacznika niepotwierdzonego stanu zdrowia")
+
+    def _health_unconfirmed(self, deployment_id: str) -> bool:
+        return deployment_id in self._unconfirmed_health or self._health_marker(
+            deployment_id
+        ).exists()
+
+    def _present_health(self, deployment: dict[str, Any] | None) -> dict[str, Any] | None:
+        """Never present a stale stored health as current."""
+        if deployment is None or not self._health_unconfirmed(deployment["deployment_id"]):
+            return deployment
+        return {
+            **deployment,
+            "health": "unconfirmed",
+            "health_previous": deployment.get("health"),
+            "health_note": (
+                "Nie udało się zapisać wyniku kontroli po nieudanej operacji. "
+                "Uruchom kontrolę zdrowia."
+            ),
+        }
 
     def check_health(self, app_id: str, timeout: float = 5) -> dict[str, Any]:
         """Jawna kontrola zdrowia aktywnego wdrożenia; wynik jest zapisywany w rejestrze."""
@@ -1764,6 +1815,7 @@ class DeploymentManager:
             raise DeploymentNotFound("Aplikacja nie ma aktywnego wdrożenia.")
         health = "healthy" if self._health_check(active["url"], timeout=timeout) else "unhealthy"
         self.store.record_health(active["deployment_id"], health, _now())
+        self._clear_health_unconfirmed(active["deployment_id"])
         return self.store.get_deployment(active["deployment_id"]) or active
 
     def _write_compose(
