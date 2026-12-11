@@ -776,7 +776,7 @@ class ReportScheduleManager:
             else str(error)
         )
         with self.engine.begin() as connection:
-            connection.execute(
+            result = connection.execute(
                 update(_runs)
                 .where(
                     _runs.c.id == run["id"],
@@ -792,6 +792,9 @@ class ReportScheduleManager:
                     finished_at=None if retry else now,
                 )
             )
+        if result.rowcount != 1:
+            # Another worker owns the run now; its outcome is not ours to report.
+            return "lost_lease"
         return "pending" if retry else "failed"
 
     def _prune_if_due(self, now: datetime) -> None:
