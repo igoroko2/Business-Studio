@@ -1,0 +1,52 @@
+{
+  "manifest_version": 1,
+  "id": "business-studio.email-smtp",
+  "version": "1.0.0",
+  "name": "Poczta e-mail (SMTP)",
+  "description": "Wysyła wiadomość tekstową przez serwer SMTP wskazany przez administratora instalacji.",
+  "category": "communication",
+  "type": "email",
+  "status": "active",
+  "documentation": "Serwer SMTP (TLS lub STARTTLS) ustawia administrator instalacji w allowliście BUSINESS_STUDIO_SMTP_SERVER_ALLOWLIST. Połączenie przechowuje adres nadawcy oraz opcjonalny login i hasło. W Live Preview akcja trafia wyłącznie do testowego sinka i nie wysyła wiadomości. Wysyłka jest co najwyżej jednokrotna: przy nieznanym wyniku workflow nie ponawia jej automatycznie.",
+  "compatibility": {
+    "min_version": "0.2.0"
+  },
+  "limits": {
+    "timeout_seconds": 20,
+    "requests_per_minute": 30
+  },
+  "auth_methods": ["none", "basic"],
+  "credential_fields": [
+    {"id": "from_address", "label": "Adres nadawcy", "required": true},
+    {"id": "username", "label": "Login SMTP"},
+    {"id": "password", "label": "Hasło SMTP"}
+  ],
+  "actions": [
+    {
+      "id": "send_message",
+      "name": "Wyślij email",
+      "description": "Wysyła jedną wiadomość tekstową do jednego odbiorcy.",
+      "inputs": [
+        {"id": "recipient", "label": "Odbiorca", "type": "text", "required": true},
+        {"id": "subject", "label": "Temat", "type": "text", "required": true},
+        {"id": "text_body", "label": "Treść tekstowa", "type": "text", "required": true}
+      ],
+      "outputs": [
+        {"id": "accepted", "label": "Przyjęto do wysyłki", "type": "boolean", "required": true},
+        {"id": "message_id", "label": "Message-ID", "type": "text", "required": true},
+        {"id": "delivery_mode", "label": "Tryb", "type": "text", "required": true}
+      ],
+      "required_permissions": [],
+      "email": {
+        "recipient_field": "recipient",
+        "subject_field": "subject",
+        "text_body_field": "text_body",
+        "accepted_output": "accepted",
+        "message_id_output": "message_id",
+        "delivery_mode_output": "delivery_mode"
+      }
+    }
+  ],
+  "triggers": [],
+  "required_permissions": []
+}

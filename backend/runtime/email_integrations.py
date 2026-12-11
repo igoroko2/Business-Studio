@@ -46,12 +46,15 @@ def _validate_text_payload(payload: Mapping[str, object], definition) -> None:
 def create_email_test_actions(
     manifests: Iterable[IntegrationManifest],
     enabled_test_connections: Iterable[str],
+    *,
+    include_deliverable: bool = False,
 ) -> dict[str, Callable[[dict[str, object], RuntimePrincipal], object]]:
     """Return preview-only action callbacks that never persist or transmit message content.
 
     The Studio host supplies the exact project/environment connection names that were
     verified by Connection Manager. No credential values are loaded into the preview
-    process for this sink.
+    process for this sink. With ``include_deliverable`` a test Runtime also routes
+    production (SMTP) e-mail actions to this sink, so Live Preview never sends mail.
     """
     enabled = frozenset(enabled_test_connections)
     result: dict[str, Callable[[dict[str, object], RuntimePrincipal], object]] = {}
@@ -60,7 +63,7 @@ def create_email_test_actions(
             continue
         for action in manifest.actions:
             definition = action.email
-            if definition is None or not action.preview_only:
+            if definition is None or not (action.preview_only or include_deliverable):
                 continue
             executor_key = f"{manifest.id}@{manifest.version}:{action.id}"
 
