@@ -46,6 +46,23 @@ export function rollbackCandidates(status: ReleaseDeploymentStatus): ReleaseDepl
   });
 }
 
+/**
+ * True when a deployment or rollback failed after the active deployment's last health
+ * check: the stored "Zdrowe" predates the failure, which may have left that Runtime
+ * stopped or unhealthy, so the reader should run a new check before trusting it.
+ */
+export function activeHealthIsStale(status: ReleaseDeploymentStatus | null): boolean {
+  const active = status?.active_deployment;
+  if (!active) return false;
+  // Without a stored check time, the health was recorded when the deployment became active.
+  const checkedAt = Date.parse(active.health_checked_at ?? active.last_update);
+  return status.deployments.some((deployment) => {
+    if (deployment.status !== "failed") return false;
+    const failedAt = Date.parse(deployment.last_update);
+    return Number.isFinite(failedAt) && (!Number.isFinite(checkedAt) || failedAt > checkedAt);
+  });
+}
+
 function formatTime(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString("pl-PL");
@@ -86,6 +103,7 @@ export function ReleaseDeployments({
   const selectedVersion = selected !== null && published.some((item) => item.version === selected) ? selected : newest;
   const active = status?.active_deployment ?? null;
   const candidates = status ? rollbackCandidates(status) : [];
+  const staleHealth = activeHealthIsStale(status);
 
   function confirm() {
     if (!pending) return;
@@ -130,6 +148,7 @@ export function ReleaseDeployments({
             <dd className={`bs-deployment-health is-${active.health || "unknown"}`}>
               {deploymentHealthLabel(active.health)}
               {active.health_checked_at && <> · <time dateTime={active.health_checked_at}>{formatTime(active.health_checked_at)}</time></>}
+              {staleHealth && <> · niepotwierdzone po nieudanej operacji</>}
             </dd>
             {active.url && (
               <>
@@ -141,6 +160,11 @@ export function ReleaseDeployments({
             <dd><time dateTime={active.last_update}>{formatTime(active.last_update)}</time></dd>
           </dl>
         ) : null}
+        {active && staleHealth && (
+          <p className="bs-release-warning" role="note">
+            Ostatnia operacja nie powiodła się po tej kontroli zdrowia. Kliknij „Sprawdź zdrowie”, aby potwierdzić bieżący stan aktywnego wdrożenia.
+          </p>
+        )}
         {active ? (
           <button type="button" onClick={onCheckHealth} disabled={busy}>Sprawdź zdrowie</button>
         ) : (

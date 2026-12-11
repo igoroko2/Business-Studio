@@ -3642,6 +3642,103 @@ def test_daily_report_schedule_pins_global_enum_filter(blueprint, engine, monkey
     assert result["total"] == 1
 
 
+def test_daily_report_schedule_pins_global_yes_no_filter(blueprint, engine, monkeypatch):
+    from datetime import datetime, timedelta
+
+    async def idle_scheduler(*_args, **_kwargs):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr("studio.app._workflow_scheduler_loop", idle_scheduler)
+
+    scheduled_blueprint = blueprint.model_copy(deep=True)
+    customer_entity = scheduled_blueprint.entity("customer")
+    assert customer_entity is not None
+    customer_entity.fields.append(
+        EntityField(name="vip", label="VIP", type=FieldType.BOOLEAN)
+    )
+    scheduled_blueprint.pages = [
+        Page(
+            id="dashboard",
+            title="Raporty",
+            path="/",
+            root=ViewNode(
+                id="root",
+                type="container",
+                children=[
+                    ViewNode(
+                        id="customer-report",
+                        type="report",
+                        props={
+                            "title": "Klienci VIP",
+                            "entity": "customer",
+                            "group_by": "name",
+                            "aggregate": "count",
+                            "show_total": True,
+                            "global_filter_id": "customer-vip-filter",
+                        },
+                        children=[],
+                    ),
+                    ViewNode(
+                        id="customer-vip-filter",
+                        type="global_select_filter",
+                        props={"entity": "customer", "field": "vip", "label": "VIP"},
+                        children=[],
+                    ),
+                ],
+            ),
+        )
+    ]
+    apply_schema(engine, scheduled_blueprint)
+    store = RecordStore(scheduled_blueprint, engine)
+    admin = RuntimePrincipal(role="admin", user_id="u-admin")
+    store.create("customer", {"name": "Alfa", "vip": True}, admin)
+    store.create("customer", {"name": "Beta", "vip": False}, admin)
+    store.create("customer", {"name": "Gamma", "vip": True}, admin)
+    config = RuntimeConfig(
+        blueprint=scheduled_blueprint,
+        engine=engine,
+        principal_dependency=lambda: admin,
+        migrate_on_startup=False,
+    )
+    schedule_payload = {
+        "report_id": "customer-report",
+        "page_id": "dashboard",
+        "daily_time": "09:00",
+        "timezone": "Europe/Warsaw",
+    }
+
+    with TestClient(create_app(config, serve_builder_ui=False)) as client:
+        for invalid_value in ("yes", "True", "1"):
+            invalid = client.post(
+                "/api/runtime/reports/schedules",
+                json={**schedule_payload, "global_select_value": invalid_value},
+            )
+            assert invalid.status_code == 422, invalid_value
+        created = client.post(
+            "/api/runtime/reports/schedules",
+            json={**schedule_payload, "global_select_value": "true"},
+        )
+        assert created.status_code == 201
+        schedule = created.json()
+        assert schedule["global_select_filter_value"] == "true"
+
+    manager = ReportScheduleManager(scheduled_blueprint, engine)
+    pinned_config = json.loads(manager.get(schedule["id"])["report_config"])
+    assert pinned_config["global_select_filter"] == {
+        "id": "customer-vip-filter",
+        "entity": "customer",
+        "field": "vip",
+        "kind": "boolean",
+    }
+    due = datetime.fromisoformat(schedule["next_run_at"]) + timedelta(seconds=1)
+    enqueued = manager.enqueue_due(now=due)
+    assert len(enqueued) == 1
+    assert manager.run_next(now=due + timedelta(seconds=1))["status"] == "completed"
+    result = manager.history(schedule["id"])[0]["result"]
+    assert result["groups"] == [{"key": "Alfa", "value": 1}, {"key": "Gamma", "value": 1}]
+    assert result["total"] == 2
+
+
 def test_daily_report_schedule_pins_permission_scoped_global_relation_filter(
     blueprint, engine, monkeypatch
 ):

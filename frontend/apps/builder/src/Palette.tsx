@@ -21,7 +21,7 @@ const componentInfo: Record<string, { category: string; icon: string; descriptio
   report: { category: "Dane", icon: "▤", description: "Tabela z grupami i agregatami z wybranej encji." },
   stat: { category: "Dane", icon: "↗", description: "Pojedynczy wskaźnik lub agregat." },
   date_filter: { category: "Dane", icon: "▦", description: "Jedno pole wyboru zakresu dat dla wskaźników i wykresów na stronie." },
-  global_select_filter: { category: "Dane", icon: "☷", description: "Wspólny filtr wartości enum dla powiązanych tabel, wskaźników i wykresów na stronie." },
+  global_select_filter: { category: "Dane", icon: "☷", description: "Wspólny filtr wartości wyboru, Tak/Nie lub relacji dla powiązanych tabel, wskaźników i wykresów na stronie." },
 };
 
 const categories = ["Wszystkie", "Układ", "Treść", "Dane", "Akcje"];

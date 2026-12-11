@@ -11,7 +11,8 @@ export type WorkflowFieldBindings = Record<string, WorkflowFieldBinding>;
 const EMPTY_TAGS: string[] = [];
 
 export function initialFormFieldValue(field: EntityField | undefined): unknown {
-  return field?.default ?? (field?.type === "tags" ? EMPTY_TAGS : "");
+  // An unchecked yes/no box means "Nie" (false), as in the record editor, not an unset value.
+  return field?.default ?? (field?.type === "tags" ? EMPTY_TAGS : field?.type === "boolean" ? false : "");
 }
 
 export interface WorkflowFormInputBinding {
