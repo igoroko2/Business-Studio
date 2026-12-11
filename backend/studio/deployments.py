@@ -685,6 +685,10 @@ class BackupManager:
                 created = datetime.fromisoformat(manifest["created_at"])
                 if created < cutoff:
                     backup_path = directory / manifest["file"]
+                    # Same containment rule as restore/list_verified: a manifest must
+                    # never make retention delete a file outside the backup directory.
+                    if backup_path.resolve().parent != directory.resolve():
+                        continue
                     backup_path.unlink(missing_ok=True)
                     manifest_path.unlink(missing_ok=True)
             except (OSError, ValueError, KeyError, TypeError):
