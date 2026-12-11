@@ -10,9 +10,7 @@ import { preview } from "vite";
 const repositoryRoot = process.cwd();
 const runtimeRoot = resolve(repositoryRoot, "frontend/apps/runtime-ui");
 const runtimeDist = resolve(runtimeRoot, "dist");
-const blueprint = JSON.parse(
-  await readFile(resolve(repositoryRoot, "blueprint/examples/mini-crm.json"), "utf-8"),
-) as Record<string, unknown>;
+let blueprint: Record<string, unknown> = {};
 const testUser = {
   id: "2a2ebd90-333e-47a5-b319-6373355e8e1c",
   email: "admin@example.test",
@@ -23,6 +21,9 @@ const testUser = {
 let runtimeUi: { origin: string; close: () => Promise<void> } = { origin: "", close: async () => undefined };
 
 test.beforeAll(async () => {
+  blueprint = JSON.parse(
+    await readFile(resolve(repositoryRoot, "blueprint/examples/mini-crm.json"), "utf-8"),
+  ) as Record<string, unknown>;
   runtimeUi = await serveRuntimeUi();
 });
 
