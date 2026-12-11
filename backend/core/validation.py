@@ -215,9 +215,16 @@ class Problem:
 
 
 class Validator:
-    def __init__(self, blueprint: Blueprint, catalog: ComponentCatalog | None = None) -> None:
+    def __init__(
+        self,
+        blueprint: Blueprint,
+        catalog: ComponentCatalog | None = None,
+        *,
+        allow_legacy_runtime_patterns: bool = False,
+    ) -> None:
         self.bp = blueprint
         self.catalog = catalog if catalog is not None else load_catalog()
+        self.allow_legacy_runtime_patterns = allow_legacy_runtime_patterns
         self.problems: list[Problem] = []
 
     # ------------------------------------------------------------- pomocnicze
@@ -340,17 +347,45 @@ class Validator:
                         )
                     else:
                         if has_nested_quantifier(f.pattern):
-                            self._error(
-                                field_where,
+                            message = (
                                 "pattern zawiera zagnieżdżone kwantyfikatory (np. (a+)+), "
-                                "które mogą zawiesić serwer (ReDoS). Uprość wyrażenie.",
+                                "które mogą zawiesić serwer (ReDoS). Uprość wyrażenie."
+                            )
+                            report = (
+                                self._warn
+                                if self.allow_legacy_runtime_patterns
+                                else self._error
+                            )
+                            report(
+                                field_where,
+                                message
+                                + (
+                                    " Wdrożony Runtime dopuszcza je wyłącznie w trybie zgodności; "
+                                    "każde dopasowanie ma limit 50 ms."
+                                    if self.allow_legacy_runtime_patterns
+                                    else ""
+                                ),
                             )
                         elif has_exponential_backtracking(f.pattern):
-                            self._error(
-                                field_where,
+                            message = (
                                 "pattern jest niejednoznaczny (np. (a|aa)+, (a?a?)+ albo "
                                 "\\d*\\d*\\d*) i może zawiesić serwer (ReDoS). Uprość "
-                                "wyrażenie, tak aby każdy znak pasował tylko w jeden sposób.",
+                                "wyrażenie, tak aby każdy znak pasował tylko w jeden sposób."
+                            )
+                            report = (
+                                self._warn
+                                if self.allow_legacy_runtime_patterns
+                                else self._error
+                            )
+                            report(
+                                field_where,
+                                message
+                                + (
+                                    " Wdrożony Runtime dopuszcza je wyłącznie w trybie zgodności; "
+                                    "każde dopasowanie ma limit 50 ms."
+                                    if self.allow_legacy_runtime_patterns
+                                    else ""
+                                ),
                             )
 
             for bound_name, bound in (("min", f.min), ("max", f.max)):
@@ -1842,9 +1877,18 @@ class Validator:
             self._error(where, f"Odwołanie {ref!r} nie istnieje w encji wyzwalacza.")
 
 
-def validate(blueprint: Blueprint, catalog: ComponentCatalog | None = None) -> list[Problem]:
+def validate(
+    blueprint: Blueprint,
+    catalog: ComponentCatalog | None = None,
+    *,
+    allow_legacy_runtime_patterns: bool = False,
+) -> list[Problem]:
     """Zwraca listę problemów. Pusta lista oznacza Blueprint gotowy do publikacji."""
-    return Validator(blueprint, catalog).validate()
+    return Validator(
+        blueprint,
+        catalog,
+        allow_legacy_runtime_patterns=allow_legacy_runtime_patterns,
+    ).validate()
 
 
 def errors(problems: list[Problem]) -> list[Problem]:

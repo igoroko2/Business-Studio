@@ -46,7 +46,7 @@ def create_deployed_runtime():
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise RuntimeError("Brakuje lub jest niepoprawna konfiguracja Runtime.") from error
 
-    loaded = load_document(document)
+    loaded = load_document(document, allow_legacy_runtime_patterns=True)
     if not loaded.ok or loaded.blueprint is None:
         raise RuntimeError("Blueprint wdrożenia nie przeszedł walidacji.")
     blueprint = loaded.blueprint
@@ -106,6 +106,7 @@ def create_deployed_runtime():
             engine=engine,
             principal_dependency=auth_manager.principal_from_request,
             auth_manager=auth_manager,
+            allow_legacy_runtime_patterns=True,
             migrate_on_startup=True,
             license_manager=license_manager,
             workflow_activation_file=workflow_activation_file,

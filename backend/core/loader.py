@@ -35,8 +35,15 @@ def _pydantic_problems(exc: ValidationError) -> list[Problem]:
     ]
 
 
-def load_document(document: dict[str, Any]) -> LoadResult:
-    """Pełna ścieżka wczytania. Nigdy nie rzuca wyjątku z powodu złych danych."""
+def load_document(
+    document: dict[str, Any], *, allow_legacy_runtime_patterns: bool = False
+) -> LoadResult:
+    """Pełna ścieżka wczytania.
+
+    ``allow_legacy_runtime_patterns`` jest wyłącznie dla niezmiennych wydań Runtime:
+    starsze niejednoznaczne wzorce są wtedy ostrzeżeniem, bo ich wykonanie ma timeout.
+    Builder, import i publikacja używają wartości domyślnej i nadal je odrzucają.
+    """
     try:
         upgraded = upgrade(document)
     except FormatMigrationError as exc:
@@ -47,7 +54,10 @@ def load_document(document: dict[str, Any]) -> LoadResult:
     except ValidationError as exc:
         return LoadResult(None, _pydantic_problems(exc))
 
-    return LoadResult(blueprint, validate(blueprint))
+    return LoadResult(
+        blueprint,
+        validate(blueprint, allow_legacy_runtime_patterns=allow_legacy_runtime_patterns),
+    )
 
 
 def load_file(path: Path) -> LoadResult:

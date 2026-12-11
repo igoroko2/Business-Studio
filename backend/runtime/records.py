@@ -13,6 +13,7 @@ from decimal import Decimal, InvalidOperation
 from time import monotonic
 from typing import Any, Literal, Protocol
 
+import regex as timeout_regex
 from pydantic import Field, ValidationError
 from sqlalchemy import String, case, cast, delete, func, insert, or_, select, update
 from sqlalchemy.dialects.postgresql import JSONB
@@ -111,6 +112,7 @@ INTEGER_MAX = 2**31 - 1
 DECIMAL_MAX_ABS = Decimal(10) ** 14  # Numeric(18, 4): 14 cyfr przed przecinkiem
 
 PATTERN_MATCH_MAX_LENGTH = 1000
+PATTERN_MATCH_TIMEOUT_SECONDS = 0.05
 MAX_AUDIT_SNAPSHOT_BYTES = 64 * 1024
 MAX_ANALYTICS_GROUPS = 100
 MAX_ANALYTICS_FILTERS = 12
@@ -357,7 +359,17 @@ def _validate_value(field: EntityField, value: Any) -> Any:
                         f"Pole {field.name!r} jest zbyt długie, by sprawdzić jego format "
                         f"(maks. {PATTERN_MATCH_MAX_LENGTH} znaków)."
                     )
-                if re.fullmatch(field.pattern, value) is None:
+                try:
+                    pattern_matches = timeout_regex.fullmatch(
+                        field.pattern,
+                        value,
+                        timeout=PATTERN_MATCH_TIMEOUT_SECONDS,
+                    )
+                except TimeoutError as error:
+                    raise RecordValidationError(
+                        f"Pole {field.name!r} przekracza limit czasu sprawdzania formatu."
+                    ) from error
+                if pattern_matches is None:
                     raise RecordValidationError(f"Pole {field.name!r} ma niepoprawny format.")
             return value
         case FieldType.INTEGER | FieldType.RELATION:

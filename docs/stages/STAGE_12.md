@@ -93,7 +93,7 @@ Weryfikacja lokalna (Linux, Python 3.13): nowy plik **6 passed**; pełny backend
 
 Ograniczenia: limit nie zastępuje limitów reverse proxy (np. `client_max_body_size`) ani rate limitingu; nie mierzono zużycia pamięci na Raspberry Pi.
 
-## 12.x — ReDoS we wzorcach `pattern` z Blueprintu (SEC-03, częściowe)
+## 12.x — ReDoS we wzorcach `pattern` z Blueprintu (SEC-03, uzupełnienie)
 
 Stan przed zmianą: walidacja odrzucała tylko powtórzenie wewnątrz powtórzenia (`has_nested_quantifier`, np. `(a+)+`), a Runtime wykonuje `re.fullmatch(field.pattern, value)` bez limitu czasu, z limitem 1000 znaków wartości. Pomiar lokalny (CPython 3.13) pokazał wzorce przechodzące walidację i blokujące worker: `(a|a)+` ok. 4 s dla 26 znaków, `(a?a?)+` ok. 8 s dla 21 znaków, `(a|aa)+` i `(\d|\d\d)+` rosnące wykładniczo, `\d*\d*\d*\d*` ok. 1,8 s dla 300 znaków (przy 1000 znaków minuty), `\w+\s*\w+\s*\w+` ok. 0,9 s dla 1000 znaków.
 
@@ -106,9 +106,37 @@ Zmiana: nowy moduł `backend/core/regex_safety.py` (bez nowych zależności) bud
 
 Testy: `backend/tests/test_regex_safety.py` — 15 groźnych wzorców wykrytych, 18 typowych wzorców pól (kod pocztowy, telefon, e-mail, IBAN, IP itd.) przepuszczonych, każdy przepuszczony wzorzec sprawdzony złośliwą wartością 1000 znaków (< 0,5 s), budżet analizy, komunikaty walidacji Blueprintu. Wzorce w repozytorium (przykłady, szablony) przechodzą bez zmian.
 
+### Limit czasu w Runtime dla starych Blueprintów
+
+Wdrożony Runtime może wczytać niezmienny Blueprint starszego wydania w trybie zgodności,
+który zmienia wyłącznie wykryte błędy ReDoS na ostrzeżenia. Builder, import i publikacja
+domyślnie nadal odrzucają takie wzorce. Runtime ogranicza dopasowanie pola `pattern` do 50 ms
+przy użyciu biblioteki `regex` z przypiętą wersją; nadal obowiązuje limit wejścia 1000 znaków.
+Przekroczenie czasu zwraca zwykły błąd walidacji pola i nie zapisuje rekordu. Test
+`test_legacy_redos_pattern_times_out_without_creating_record` sprawdza załadowanie takiego
+Blueprintu przez tryb zgodności i odmowę zapisu z poziomu API Runtime.
+
+Tryb zgodności musi być używany wyłącznie przez wdrożony Runtime. Ogranicza CPU dla pól danych,
+ale nie zamyka SEC-03 bez zielonego CI i przeglądu pozostałych punktów dopasowania regex.
+
 Weryfikacja lokalna (Linux, Python 3.13, SQLite, dane syntetyczne): nowy plik i `test_blueprint.py` — **205 passed**; pełny `pytest backend/tests` — **584 passed, 12 skipped, 4 failed**; te same 4 testy (`test_deployments.py` ×3, `test_webhooks.py` ×1) padają na `main` z powodu uruchamiania jako root. Ruff check zaliczony.
 
-Ograniczenia: Runtime nadal nie ma limitu czasu `re.fullmatch`; Blueprinty opublikowane przed tą zmianą ze złym wzorcem działają dalej do ponownej publikacji (walidacja nie jest powtarzana przy starcie Runtime). Analiza dotyczy semantyki silnika `re` w CPython i nie jest dowodem formalnym dla wszystkich konstrukcji (np. odwołań wstecznych i asercji).
+Ograniczenia: analiza statyczna nie jest dowodem formalnym dla wszystkich konstrukcji (np.
+odwołań wstecznych i asercji), a tryb zgodności obejmuje wyłącznie pola danych `pattern`.
+Przegląd źródeł z 2026-12-11 objął jawne wywołania regex w `backend`: konfigurowalny wzorzec
+Blueprintu jest jedynym wzorcem użytkownika dopasowywanym do wartości rekordu; nowe wzorce
+pozostają walidowane, a Runtime stosuje limit 50 ms także dla wzorców ze starszych Blueprintów.
+Pozostałe znalezione wywołania korzystają ze stałych wzorców walidacji/parsowania, nie
+z konfiguracji użytkownika. Część ścieżek ogranicza długość wejścia, ale nie stwierdzono
+jednego globalnego limitu dla wszystkich tekstów obsługiwanych przez te wywołania. To przegląd
+statyczny kodu, nie formalny dowód bezpieczeństwa wszystkich wzorców i danych; wymaga zielonego
+CI oraz dalszego audytu przy nowych ścieżkach regex.
+
+Weryfikacja rozszerzenia zgodności (Windows, Python 3.15.2, dane syntetyczne): zestaw Runtime,
+ReDoS i separacji API — **166 passed**. Pełny backend — **659 passed, 32 skipped, 1 failed**;
+jedyny błąd to `test_simulation_key_tool_cli`, który oczekuje POSIX mode `0600`, podczas gdy
+Windows raportuje dla tego pliku `0666`. Ruff dla zmienionych plików, `pip check` i
+`git diff --check` przeszły. Linux/Python 3.12 CI dla PR pozostaje wymagane.
 
 ## 12.x — audyt i limit prób Deployment API (SEC-05, częściowe)
 

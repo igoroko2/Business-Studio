@@ -119,10 +119,16 @@ class RuntimeConfig:
     inbound_webhooks: Mapping[str, InboundWebhookConfig] | None = None
     # Configured only by deployed Runtime; Builder previews retain their isolated role switch.
     auth_manager: RuntimeAuthManager | None = None
+    # Accepts only statically unsafe patterns from previously published snapshots.
+    # Every Runtime match is still bounded by PATTERN_MATCH_TIMEOUT_SECONDS.
+    allow_legacy_runtime_patterns: bool = False
 
     @property
     def effective_blueprint(self) -> Blueprint:
-        return active_runtime_blueprint(self.blueprint)
+        return active_runtime_blueprint(
+            self.blueprint,
+            allow_legacy_runtime_patterns=self.allow_legacy_runtime_patterns,
+        )
 
 
 def _entity_or_404(blueprint: Blueprint, entity_name: str) -> None:
@@ -1330,7 +1336,11 @@ def create_runtime_router(
 
 def prepare_runtime(config: RuntimeConfig) -> None:
     """Applies Blueprint schema migrations before Runtime starts serving."""
-    apply_schema(config.engine, config.effective_blueprint)
+    apply_schema(
+        config.engine,
+        config.effective_blueprint,
+        allow_legacy_runtime_patterns=config.allow_legacy_runtime_patterns,
+    )
     ensure_workflow_log_table(config.engine)
     if config.auth_manager is not None:
         config.auth_manager.ensure_schema()

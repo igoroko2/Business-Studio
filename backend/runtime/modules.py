@@ -6,7 +6,9 @@ from core.blueprint import Blueprint
 from core.validation import errors, validate
 
 
-def active_runtime_blueprint(blueprint: Blueprint) -> Blueprint:
+def active_runtime_blueprint(
+    blueprint: Blueprint, *, allow_legacy_runtime_patterns: bool = False
+) -> Blueprint:
     """Hide disabled module contributions without dropping their stored schema/data."""
     disabled = [module for module in blueprint.modules if not module.enabled]
     for module in disabled:
@@ -37,7 +39,9 @@ def active_runtime_blueprint(blueprint: Blueprint) -> Blueprint:
     ]
     document["modules"] = [item for item in document["modules"] if item["enabled"]]
     effective = Blueprint.model_validate(document)
-    problems = errors(validate(effective))
+    problems = errors(
+        validate(effective, allow_legacy_runtime_patterns=allow_legacy_runtime_patterns)
+    )
     if problems:
         issue = problems[0]
         raise ValueError(

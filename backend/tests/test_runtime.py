@@ -34,7 +34,9 @@ from core.blueprint import (
     WorkflowCondition,
     WorkflowTrigger,
 )
+from core.loader import load_document
 from runtime.api import RuntimeConfig, prepare_runtime
+from runtime.auth import RuntimeAuthManager
 from runtime.modules import active_runtime_blueprint
 from runtime.permissions import RuntimePrincipal
 from runtime.records import RecordStore, RecordValidationError
@@ -433,6 +435,43 @@ def test_pattern_is_not_run_on_very_long_text():
     assert validate_record(entity, {"notes": "a" * 1000})["notes"] == "a" * 1000
     with pytest.raises(RecordValidationError, match="zbyt długie"):
         validate_record(entity, {"notes": "a" * 1001})
+
+
+def test_legacy_redos_pattern_times_out_without_creating_record(blueprint, engine):
+    unsafe_blueprint = blueprint.model_copy(deep=True)
+    customer = unsafe_blueprint.entity("customer")
+    assert customer is not None
+    name_field = customer.fields[0].model_copy(
+        update={"max_length": 1000, "pattern": r"(a|aa)+$"}
+    )
+    unsafe_blueprint.entities[0] = customer.model_copy(
+        update={"fields": [name_field, *customer.fields[1:]]}
+    )
+
+    admin = RuntimePrincipal(role="admin", user_id="u-admin")
+    document = unsafe_blueprint.model_dump(mode="json")
+    assert not load_document(document).ok
+    loaded = load_document(document, allow_legacy_runtime_patterns=True)
+    assert loaded.ok and loaded.blueprint is not None
+    assert any(problem.severity == "warning" for problem in loaded.problems)
+
+    config = RuntimeConfig(
+        blueprint=loaded.blueprint,
+        engine=engine,
+        principal_dependency=lambda: admin,
+        auth_manager=RuntimeAuthManager(engine, loaded.blueprint, [], secure_cookies=False),
+        allow_legacy_runtime_patterns=True,
+    )
+    with pytest.raises(ValueError, match="wyłącznie w uwierzytelnionym"):
+        create_app(config, serve_builder_ui=False)
+
+    client = TestClient(create_app(config, serve_builder_ui=False, include_builder_api=False))
+
+    with client:
+        response = client.post("/api/runtime/customer", json={"name": "a" * 999 + "!"})
+        assert response.status_code == 422
+        assert "limit czasu" in response.json()["detail"]
+        assert client.get("/api/runtime/customer").json() == []
 
 
 def _indexed_columns(engine, table_name):
