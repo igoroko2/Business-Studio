@@ -78,6 +78,7 @@ from runtime.workflow_queue import (
     complete_workflow_effect,
     encode_json,
     ensure_workflow_queue_tables,
+    load_recorded_workflow_effect,
 )
 
 LOG_TABLE_NAME = "business_studio_workflow_runs"
@@ -128,6 +129,15 @@ UNKNOWN_EFFECT_MESSAGE = (
 
 class WorkflowExecutionError(RuntimeError):
     """The workflow configuration or one of its bounded actions failed."""
+
+
+class UnknownExternalEffectError(WorkflowExecutionError):
+    """An external call may have been performed; only an operator may resolve it.
+
+    Never handled by ``try_catch``: catch steps (e.g. compensation) assume the
+    operation did not happen, and a successful catch would hide the unresolved
+    effect by completing the job.
+    """
 
 
 def ensure_workflow_log_table(engine: Engine) -> None:
@@ -815,6 +825,9 @@ class WorkflowExecutor:
                         durable=durable,
                         event_depth=event_depth,
                     )
+                except UnknownExternalEffectError:
+                    # Not a handled failure: the job must stay visibly unresolved.
+                    raise
                 except Exception as error:
                     variables[step.error_variable] = str(error)[:1000]
                     self._run_steps(
@@ -978,7 +991,7 @@ class WorkflowExecutor:
         if state == "completed":
             return recorded
         if state == "in_flight" and not retry_safe:
-            raise WorkflowExecutionError(UNKNOWN_EFFECT_MESSAGE)
+            raise UnknownExternalEffectError(UNKNOWN_EFFECT_MESSAGE)
         try:
             response = provider(
                 payload,
@@ -991,7 +1004,7 @@ class WorkflowExecutor:
             if not retry_safe and not not_performed:
                 # The provider may have executed the call before it failed (timeout,
                 # broken connection, 5xx). The marker stays; a retry needs an operator.
-                raise WorkflowExecutionError(
+                raise UnknownExternalEffectError(
                     f"{UNKNOWN_EFFECT_MESSAGE} ({type(error).__name__})"
                 ) from error
             try:
@@ -1015,7 +1028,15 @@ class WorkflowExecutor:
             )
             return response
         with self.engine.begin() as connection:
-            complete_workflow_effect(connection, idempotency_key=effect_key, result=response)
+            if not complete_workflow_effect(
+                connection, idempotency_key=effect_key, result=response
+            ):
+                # A worker that took over our expired lease already recorded a result.
+                # Keep it: later steps and replays must all see the same response.
+                _found, recorded = load_recorded_workflow_effect(
+                    connection, idempotency_key=effect_key, operation=operation
+                )
+                return recorded
         return response
 
     def _validate_integration_pin(self, step: IntegrationCallStep) -> None:
