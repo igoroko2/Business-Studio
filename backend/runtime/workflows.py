@@ -259,6 +259,7 @@ class WorkflowExecutor:
         job_id: int | None = None,
         durable: bool = False,
         event_depth: int = 0,
+        lease_worker_id: str | None = None,
     ) -> list[dict[str, Any]]:
         """Execute matching flows and any record events they generate."""
         if event not in {
@@ -317,6 +318,7 @@ class WorkflowExecutor:
                         job_id=job_id,
                         durable=durable,
                         event_depth=event_depth,
+                        lease_worker_id=lease_worker_id,
                         trigger_params=(trigger_params or {})
                         if current_event in {"manual", "webhook"}
                         else None,
@@ -347,6 +349,7 @@ class WorkflowExecutor:
         durable: bool = False,
         event_depth: int = 0,
         trigger_params: Mapping[str, Any] | None = None,
+        lease_worker_id: str | None = None,
     ) -> dict[str, Any]:
         started = datetime.now(UTC)
         context = {
@@ -361,9 +364,15 @@ class WorkflowExecutor:
         error_message: str | None = None
         retryable = False
         deadline = time.monotonic() + MAX_WORKFLOW_RUNTIME_SECONDS
-        # [executed step count, step currently running]; the second item lets the
-        # run history name the step that failed.
-        progress: list[Any] = [0, None]
+        # [executed step count, step currently running, lease check]; the second
+        # item lets the run history name the step that failed, the third stops a
+        # worker that lost its job lease before it calls an external provider.
+        lease_check = (
+            (lambda: self.queue.holds_lease(job_id, lease_worker_id))
+            if job_id is not None and lease_worker_id is not None
+            else None
+        )
+        progress: list[Any] = [0, None, lease_check]
         try:
             if workflow.condition and not self._condition(workflow.condition, context, variables):
                 status = "skipped"
@@ -853,6 +862,10 @@ class WorkflowExecutor:
                         raise WorkflowExecutionError(
                             "Provider kolejki musi obsługiwać idempotency_key i timeout_seconds."
                         )
+                    if count[2] is not None and not count[2]():
+                        raise WorkflowExecutionError(
+                            "Zadanie przejął inny worker; integracja nie została wywołana."
+                        )
                     operation = self._integration_effect_operation(step, payload, principal)
                     response = self._call_recorded_integration(
                         provider, payload, principal, effect_key, deadline, operation
@@ -1279,6 +1292,7 @@ class WorkflowExecutor:
                 trigger_params=job["trigger_params"],
                 durable=True,
                 event_depth=job["event_depth"],
+                lease_worker_id=self._worker_id,
             )
         except Exception as error:
             logger.exception("Nieobsłużony błąd workflow job %s.", job["id"])
