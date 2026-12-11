@@ -114,3 +114,40 @@ def comparison_change(
             Decimal("0.01"), rounding=ROUND_HALF_UP
         )
     return _decimal_text(delta), _decimal_text(percent)
+
+
+FORMULA_OPERATORS = ("add", "subtract", "multiply", "divide", "percent")
+MAX_FORMULA_SCALE = 10
+
+
+def formula_value(
+    operator: str, left: int | str, right: int | str, *, scale: int = 2
+) -> tuple[str | None, str | None]:
+    """Combine two server-side aggregates into one computed metric.
+
+    Returns ``(value, reason)``. ``add``/``subtract``/``multiply`` are exact.
+    ``divide`` and ``percent`` (left / right * 100) are rounded half-up to
+    ``scale`` decimal places; a zero denominator yields ``(None,
+    "division_by_zero")`` instead of an error, so a KPI can show "—".
+    """
+    if operator not in FORMULA_OPERATORS:
+        raise AnalyticsWindowError("Wybrano niedozwolony operator metryki.")
+    if type(scale) is not int or not 0 <= scale <= MAX_FORMULA_SCALE:
+        raise AnalyticsWindowError("Liczba miejsc po przecinku metryki jest nieprawidłowa.")
+    left_value = _decimal(left)
+    right_value = _decimal(right)
+    with localcontext() as context:
+        context.prec = 60
+        if operator == "add":
+            return _decimal_text(left_value + right_value), None
+        if operator == "subtract":
+            return _decimal_text(left_value - right_value), None
+        if operator == "multiply":
+            return _decimal_text(left_value * right_value), None
+        if right_value == 0:
+            return None, "division_by_zero"
+        result = left_value / right_value
+        if operator == "percent":
+            result *= Decimal(100)
+        quantum = Decimal(1).scaleb(-scale)
+        return _decimal_text(result.quantize(quantum, rounding=ROUND_HALF_UP)), None

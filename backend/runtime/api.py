@@ -21,7 +21,12 @@ from starlette.concurrency import run_in_threadpool
 
 from core.blueprint import Action, Blueprint, FieldType, Scope, Workflow
 from core.integrations import IntegrationRegistry
-from runtime.analytics import AnalyticsWindowError, comparison_change, comparison_windows
+from runtime.analytics import (
+    AnalyticsWindowError,
+    comparison_change,
+    comparison_windows,
+    formula_value,
+)
 from runtime.auth import RuntimeAuthManager
 from runtime.data_transfer import (
     MAX_EXPORT_ROWS,
@@ -904,6 +909,68 @@ def create_runtime_router(
                 **values,
                 "change": change,
                 "change_percent": change_percent,
+            }
+        except AnalyticsQueryTimeout as error:
+            raise HTTPException(status_code=504, detail=str(error)) from error
+        except (AnalyticsWindowError, RecordValidationError) as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        except PermissionDenied as error:
+            raise HTTPException(status_code=403, detail=str(error)) from error
+
+    @router.get("/analytics/{entity}/formula")
+    def computed_metric(
+        entity: str,
+        response: Response,
+        active: RuntimePrincipal = principal,
+        operator: Literal["add", "subtract", "multiply", "divide", "percent"] = Query(),
+        left_aggregate: Literal["count", "sum", "avg", "min", "max"] = Query(default="count"),
+        left_field: str | None = Query(default=None, max_length=63),
+        right_aggregate: Literal["count", "sum", "avg", "min", "max"] = Query(default="count"),
+        right_field: str | None = Query(default=None, max_length=63),
+        scale: int = Query(default=2, ge=0, le=10),
+        filter_values: Annotated[list[str] | None, Query(alias="filter")] = None,
+    ) -> dict[str, Any]:
+        """Compute ``left <operator> right`` from two aggregates of one entity.
+
+        Both operands use the same caller scope and analytics filters; only
+        enum operators and Blueprint field names are accepted, never an
+        expression. Values are exact decimal strings (64-bit-safe ints stay ints).
+        """
+        _entity_or_404(blueprint, entity)
+        scope = _scope(blueprint, active, entity, Action.READ)
+        try:
+            filters = parse_analytics_filters(filter_values)
+            operands = {}
+            for side, aggregate_name, value_field in (
+                ("left", left_aggregate, left_field),
+                ("right", right_aggregate, right_field),
+            ):
+                result = store.aggregate(
+                    entity,
+                    active,
+                    scope,
+                    aggregate=aggregate_name,
+                    value_field=value_field,
+                    filters=filters,
+                )
+                operands[side] = {
+                    "aggregate": aggregate_name,
+                    "value_field": value_field,
+                    "value": result["value"],
+                }
+            value, reason = formula_value(
+                operator, operands["left"]["value"], operands["right"]["value"], scale=scale
+            )
+            response.headers["Cache-Control"] = "no-store"
+            return {
+                "entity": entity,
+                "operator": operator,
+                "scale": scale,
+                "filter_count": len(filters),
+                "left": operands["left"],
+                "right": operands["right"],
+                "value": value,
+                "undefined_reason": reason,
             }
         except AnalyticsQueryTimeout as error:
             raise HTTPException(status_code=504, detail=str(error)) from error
