@@ -103,8 +103,10 @@ test("CRM template project: Administrator role, published release, simulated dep
     await page.getByRole("button", { name: "+ Nowa strona" }).click();
     await page.getByLabel("Nazwa strony").fill("Raport serwisowy");
     await page.getByRole("button", { name: "Dodaj stronę" }).click();
+    // The banner may still read "Zapisano" from before the edit, so wait for the saved revision.
+    await expect.poll(async () => (await savedBlueprint(request, PROJECT_NAME)).pages.map((item) => item.title))
+      .toContain("Raport serwisowy");
     await expectSaved(page);
-    expect((await savedBlueprint(request, PROJECT_NAME)).pages.map((item) => item.title)).toContain("Raport serwisowy");
 
     const releases = await openReleases(page);
     await releases.getByRole("region", { name: "Połączenie z Deployment Managerem" }).getByRole("button", { name: "Połącz", exact: true }).click();
