@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, event, select
+from sqlalchemy import create_engine, event, select, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.pool import StaticPool
 from starlette.requests import Request
@@ -18,15 +18,19 @@ from core.loader import load_document
 from runtime.api import RuntimeConfig
 from runtime.auth import (
     CSRF_COOKIE,
+    INVITES,
     LEGACY_TOKEN_MIGRATION_LIFETIME,
     LEGACY_TOKENS,
     LOGIN_LIMITS,
+    PASSWORD_RESETS,
     SECURITY_EVENTS,
     SESSION_COOKIE,
+    SESSION_IDLE_LIMIT,
     SESSIONS,
     LegacyCredential,
     RuntimeAuthManager,
 )
+from runtime.schema import RECORD_AUDIT_TABLE
 from studio.app import create_app
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "blueprint" / "examples" / "mini-crm.json"
@@ -73,6 +77,29 @@ def auth_app() -> tuple[Engine, RuntimeAuthManager, object]:
         database.dispose()
 
 
+@pytest.fixture
+def postgres_auth_app(postgres_engine: Engine) -> tuple[Engine, RuntimeAuthManager, object]:
+    loaded = load_document(json.loads(EXAMPLE.read_text(encoding="utf-8")))
+    assert loaded.ok and loaded.blueprint is not None
+    legacy = LegacyCredential(
+        token_sha256=hashlib.sha256(LEGACY_ADMIN_TOKEN.encode()).hexdigest(),
+        role="admin",
+        user_id="legacy-admin-user",
+    )
+    auth = RuntimeAuthManager(postgres_engine, loaded.blueprint, [legacy], secure_cookies=False)
+    app = create_app(
+        RuntimeConfig(
+            blueprint=loaded.blueprint,
+            engine=postgres_engine,
+            principal_dependency=auth.principal_from_request,
+            auth_manager=auth,
+        ),
+        serve_builder_ui=False,
+        include_builder_api=False,
+    )
+    return postgres_engine, auth, app
+
+
 def _bootstrap(client: TestClient) -> dict:
     response = client.post(
         "/api/runtime/auth/bootstrap",
@@ -108,9 +135,122 @@ def test_legacy_token_transition_expiry_is_set_once(auth_app):
     if second.tzinfo is None:
         second = second.replace(tzinfo=UTC)
     assert first == second
-    assert timedelta(days=89) < first - before <= (
-        LEGACY_TOKEN_MIGRATION_LIFETIME + timedelta(seconds=1)
+    assert (
+        timedelta(days=89)
+        < first - before
+        <= (LEGACY_TOKEN_MIGRATION_LIFETIME + timedelta(seconds=1))
     )
+
+
+def test_legacy_token_is_rejected_after_expiry(auth_app):
+    engine, _, app = auth_app
+    token_hash = hashlib.sha256(LEGACY_ADMIN_TOKEN.encode()).hexdigest()
+    with TestClient(app) as client:
+        with engine.begin() as connection:
+            connection.execute(
+                update(LEGACY_TOKENS)
+                .where(LEGACY_TOKENS.c.token_sha256 == token_hash)
+                .values(expires_at=datetime.now(UTC) - timedelta(seconds=1))
+            )
+
+        response = client.get(
+            "/api/runtime/blueprint",
+            headers={"Authorization": f"Bearer {LEGACY_ADMIN_TOKEN}"},
+        )
+
+    assert response.status_code == 401
+
+
+@pytest.mark.parametrize("expired_field", ["expires_at", "last_seen_at"])
+def test_expired_sessions_are_revoked_and_audited(auth_app, expired_field):
+    engine, _, app = auth_app
+    with TestClient(app) as client:
+        user = _bootstrap(client)
+        token = client.cookies.get(SESSION_COOKIE)
+        assert token
+        expired_at = datetime.now(UTC) - (
+            SESSION_IDLE_LIMIT + timedelta(minutes=1)
+            if expired_field == "last_seen_at"
+            else timedelta(seconds=1)
+        )
+        with engine.begin() as connection:
+            connection.execute(
+                update(SESSIONS)
+                .where(SESSIONS.c.token_sha256 == hashlib.sha256(token.encode()).hexdigest())
+                .values(**{expired_field: expired_at})
+            )
+
+        response = client.get("/api/runtime/auth/me")
+        assert response.status_code == 401
+
+        with engine.connect() as connection:
+            session = connection.execute(
+                select(SESSIONS.c.revoked_at).where(
+                    SESSIONS.c.token_sha256 == hashlib.sha256(token.encode()).hexdigest()
+                )
+            ).scalar_one()
+            expired_event = connection.execute(
+                select(SECURITY_EVENTS.c.actor_user_id, SECURITY_EVENTS.c.event).where(
+                    SECURITY_EVENTS.c.event == "session_expired"
+                )
+            ).one()
+
+    assert session is not None
+    assert expired_event.actor_user_id == user["id"]
+    assert expired_event.event == "session_expired"
+
+
+def test_expired_invite_and_password_reset_tokens_are_rejected(auth_app):
+    engine, _, app = auth_app
+    with TestClient(app) as admin:
+        user = _bootstrap(admin)
+        invitation = admin.post(
+            "/api/runtime/auth/invites",
+            headers=_csrf(admin),
+            json={
+                "email": "expired@example.test",
+                "display_name": "Expired",
+                "role": "handlowiec",
+            },
+        )
+        assert invitation.status_code == 201, invitation.text
+        reset = admin.post(
+            f"/api/runtime/auth/users/{user['id']}/password-reset",
+            headers=_csrf(admin),
+        )
+        assert reset.status_code == 201, reset.text
+
+        expired_at = datetime.now(UTC) - timedelta(seconds=1)
+        with engine.begin() as connection:
+            connection.execute(
+                update(INVITES)
+                .where(INVITES.c.id == invitation.json()["id"])
+                .values(expires_at=expired_at)
+            )
+            connection.execute(
+                update(PASSWORD_RESETS)
+                .where(PASSWORD_RESETS.c.user_id == user["id"])
+                .values(expires_at=expired_at)
+            )
+
+        invite_client = TestClient(app)
+        accepted = invite_client.post(
+            "/api/runtime/auth/accept-invite",
+            json={
+                "token": invitation.json()["token"],
+                "password": "User-password-strong-2026",
+            },
+        )
+        assert accepted.status_code == 400
+        invite_client.close()
+
+        reset_client = TestClient(app)
+        completed = reset_client.post(
+            "/api/runtime/auth/password-reset",
+            json={"token": reset.json()["token"], "password": "Recovered-password-2026"},
+        )
+        assert completed.status_code == 400
+        reset_client.close()
 
 
 def test_bootstrap_creates_unique_account_and_enforces_csrf(auth_app):
@@ -150,7 +290,7 @@ def test_bootstrap_creates_unique_account_and_enforces_csrf(auth_app):
 
 
 def test_invited_same_role_users_have_distinct_own_data(auth_app):
-    _, _, app = auth_app
+    engine, _, app = auth_app
     with TestClient(app) as admin:
         _bootstrap(admin)
         invitations = []
@@ -181,6 +321,16 @@ def test_invited_same_role_users_have_distinct_own_data(auth_app):
     )
     assert created.status_code == 201, created.text
     assert created.json()["created_by"] == users[0][1]["id"]
+    with engine.connect() as connection:
+        audit = connection.execute(
+            select(RECORD_AUDIT_TABLE.c.actor_user_id, RECORD_AUDIT_TABLE.c.record_owner_id).where(
+                RECORD_AUDIT_TABLE.c.entity_name == "zadanie",
+                RECORD_AUDIT_TABLE.c.record_id == created.json()["id"],
+                RECORD_AUDIT_TABLE.c.event == "created",
+            )
+        ).one()
+    assert audit.actor_user_id == users[0][1]["id"]
+    assert audit.record_owner_id == users[0][1]["id"]
     assert [row["tytul"] for row in users[0][0].get("/api/runtime/zadanie").json()] == [
         "Moje zadanie"
     ]
@@ -239,6 +389,92 @@ def test_login_rotates_session_and_legacy_token_can_be_revoked(auth_app):
         assert "login_succeeded" in events
         assert "session_rotated" in events
         assert "legacy_token_revoked" in events
+
+
+def test_legacy_token_rotation_revokes_old_token_and_preserves_role_identity(auth_app):
+    engine, auth, app = auth_app
+    with TestClient(app) as admin:
+        admin_user = _bootstrap(admin)
+        legacy_tokens = admin.get("/api/runtime/auth/legacy-tokens")
+        assert legacy_tokens.status_code == 200
+        old_token = legacy_tokens.json()[0]
+
+        rotated = admin.post(
+            f"/api/runtime/auth/legacy-tokens/{old_token['id']}/rotate",
+            headers=_csrf(admin),
+        )
+        assert rotated.status_code == 201, rotated.text
+        assert "no-store" in rotated.headers.get("cache-control", "").casefold()
+        replacement = rotated.json()
+        assert replacement["role"] == old_token["role"] == "admin"
+        expires_at = datetime.fromisoformat(replacement["expires_at"])
+        assert (
+            timedelta(days=89) < expires_at - datetime.now(UTC) <= LEGACY_TOKEN_MIGRATION_LIFETIME
+        )
+        assert replacement["token"]
+        assert len(replacement["token"]) >= 40
+
+        listed = admin.get("/api/runtime/auth/legacy-tokens").json()
+        old_after_rotation = next(row for row in listed if row["id"] == old_token["id"])
+        replacement_after_rotation = next(row for row in listed if row["id"] == replacement["id"])
+        assert old_after_rotation["revoked"] is True
+        assert replacement_after_rotation["revoked"] is False
+        assert "token" not in replacement_after_rotation
+        event_payload = json.dumps(admin.get("/api/runtime/auth/security-events").json())
+        assert replacement["token"] not in event_payload
+
+        old_client = TestClient(app)
+        old_result = old_client.get(
+            "/api/runtime/blueprint",
+            headers={"Authorization": f"Bearer {LEGACY_ADMIN_TOKEN}"},
+        )
+        new_result = old_client.get(
+            "/api/runtime/blueprint",
+            headers={"Authorization": f"Bearer {replacement['token']}"},
+        )
+        assert old_result.status_code == 401
+        assert new_result.status_code == 200
+        old_client.close()
+
+        replacement_principal = auth.authenticate_legacy_token(replacement["token"])
+        assert replacement_principal is not None
+        assert replacement_principal.user_id == "legacy-admin-user"
+        assert replacement_principal.user_id != admin_user["id"]
+
+    # Startup re-imports the original deployment token hash; it must not undo revocation.
+    auth.ensure_schema()
+    assert auth.authenticate_legacy_token(LEGACY_ADMIN_TOKEN) is None
+    assert auth.authenticate_legacy_token(replacement["token"]) is not None
+
+    with engine.connect() as connection:
+        rotated_event = (
+            connection.execute(
+                select(SECURITY_EVENTS)
+                .where(SECURITY_EVENTS.c.event == "legacy_token_rotated")
+                .order_by(SECURITY_EVENTS.c.id.desc())
+            )
+            .mappings()
+            .one()
+        )
+    assert rotated_event["actor_user_id"] == admin_user["id"]
+    assert rotated_event["target_id"] == old_token["id"]
+    assert rotated_event["details"]["replacement_token_id"] == replacement["id"]
+    assert replacement["token"] not in json.dumps(rotated_event["details"])
+
+
+def test_legacy_token_rotation_requires_authenticated_admin_and_csrf(auth_app):
+    _, _, app = auth_app
+    with TestClient(app) as admin:
+        _bootstrap(admin)
+        token_id = admin.get("/api/runtime/auth/legacy-tokens").json()[0]["id"]
+        no_csrf = admin.post(f"/api/runtime/auth/legacy-tokens/{token_id}/rotate")
+        assert no_csrf.status_code == 403
+
+    with TestClient(app) as anonymous:
+        unauthorized = anonymous.post(
+            f"/api/runtime/auth/legacy-tokens/{token_id}/rotate",
+        )
+        assert unauthorized.status_code == 401
 
 
 def test_legacy_admin_can_issue_one_time_password_recovery(auth_app):
@@ -365,3 +601,128 @@ def test_login_rate_limit_identifiers_are_keyed_per_installation(auth_app):
     assert same_key._login_rate_keys(request, "private@example.test") == original
     assert different_key._login_rate_keys(request, "private@example.test") != original
     assert all("private@example.test" not in item and "192.0.2.10" not in item for item in original)
+
+
+def test_postgres_accounts_scope_audit_and_token_expiry(postgres_auth_app):
+    engine, _, app = postgres_auth_app
+    with TestClient(app) as admin:
+        admin_user = _bootstrap(admin)
+        invitations = []
+        for email, name in (
+            ("postgres-owner@example.test", "Postgres owner"),
+            ("postgres-other@example.test", "Postgres other"),
+            ("postgres-expired@example.test", "Postgres expired"),
+        ):
+            invitation = admin.post(
+                "/api/runtime/auth/invites",
+                headers=_csrf(admin),
+                json={"email": email, "display_name": name, "role": "handlowiec"},
+            )
+            assert invitation.status_code == 201, invitation.text
+            invitations.append(invitation.json()["token"])
+        reset = admin.post(
+            f"/api/runtime/auth/users/{admin_user['id']}/password-reset",
+            headers=_csrf(admin),
+        )
+        assert reset.status_code == 201, reset.text
+        legacy_token = admin.get("/api/runtime/auth/legacy-tokens").json()[0]
+        rotated = admin.post(
+            f"/api/runtime/auth/legacy-tokens/{legacy_token['id']}/rotate",
+            headers=_csrf(admin),
+        )
+        assert rotated.status_code == 201, rotated.text
+        replacement_token = rotated.json()["token"]
+
+    expired_at = datetime.now(UTC) - timedelta(seconds=1)
+    with engine.begin() as connection:
+        connection.execute(
+            update(INVITES)
+            .where(INVITES.c.email == "postgres-expired@example.test")
+            .values(expires_at=expired_at)
+        )
+        connection.execute(
+            update(PASSWORD_RESETS)
+            .where(PASSWORD_RESETS.c.user_id == admin_user["id"])
+            .values(expires_at=expired_at)
+        )
+
+    owner, other = TestClient(app), TestClient(app)
+    accepted = owner.post(
+        "/api/runtime/auth/accept-invite",
+        json={"token": invitations[0], "password": "User-password-strong-2026"},
+    )
+    assert accepted.status_code == 201, accepted.text
+    owner_id = accepted.json()["user"]["id"]
+    other_accepted = other.post(
+        "/api/runtime/auth/accept-invite",
+        json={"token": invitations[1], "password": "Other-password-strong-2026"},
+    )
+    assert other_accepted.status_code == 201, other_accepted.text
+    with TestClient(app) as expired_client:
+        expired_invite = expired_client.post(
+            "/api/runtime/auth/accept-invite",
+            json={"token": invitations[2], "password": "Expired-password-strong-2026"},
+        )
+    assert expired_invite.status_code == 400
+    created = owner.post(
+        "/api/runtime/zadanie",
+        json={"tytul": "Postgres own record"},
+        headers=_csrf(owner),
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["created_by"] == owner_id
+    assert owner.get("/api/runtime/zadanie").json()[0]["tytul"] == "Postgres own record"
+    assert other.get("/api/runtime/zadanie").json() == []
+
+    with engine.begin() as connection:
+        audit = connection.execute(
+            select(RECORD_AUDIT_TABLE.c.actor_user_id, RECORD_AUDIT_TABLE.c.record_owner_id).where(
+                RECORD_AUDIT_TABLE.c.entity_name == "zadanie",
+                RECORD_AUDIT_TABLE.c.record_id == created.json()["id"],
+                RECORD_AUDIT_TABLE.c.event == "created",
+            )
+        ).one()
+        owner_session = connection.execute(
+            select(SESSIONS.c.id, SESSIONS.c.token_sha256).where(SESSIONS.c.user_id == owner_id)
+        ).one()
+        connection.execute(
+            update(SESSIONS)
+            .where(SESSIONS.c.id == owner_session.id)
+            .values(last_seen_at=datetime.now(UTC) - SESSION_IDLE_LIMIT - timedelta(minutes=1))
+        )
+        connection.execute(
+            update(LEGACY_TOKENS)
+            .where(
+                LEGACY_TOKENS.c.token_sha256
+                == hashlib.sha256(LEGACY_ADMIN_TOKEN.encode()).hexdigest()
+            )
+            .values(expires_at=datetime.now(UTC) - timedelta(seconds=1))
+        )
+
+    assert audit.actor_user_id == owner_id
+    assert audit.record_owner_id == owner_id
+    assert owner.get("/api/runtime/auth/me").status_code == 401
+    with TestClient(app) as reset_client:
+        reset_response = reset_client.post(
+            "/api/runtime/auth/password-reset",
+            json={"token": reset.json()["token"], "password": "New-password-strong-2026"},
+        )
+    assert reset_response.status_code == 400
+    legacy = TestClient(app)
+    assert (
+        legacy.get(
+            "/api/runtime/blueprint",
+            headers={"Authorization": f"Bearer {LEGACY_ADMIN_TOKEN}"},
+        ).status_code
+        == 401
+    )
+    legacy.close()
+    rotated_legacy = TestClient(app)
+    replacement_response = rotated_legacy.get(
+        "/api/runtime/blueprint",
+        headers={"Authorization": f"Bearer {replacement_token}"},
+    )
+    assert replacement_response.status_code == 200
+    rotated_legacy.close()
+    owner.close()
+    other.close()

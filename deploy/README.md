@@ -263,29 +263,25 @@ odzyskać (przechowuje tylko skrót).
 
 ### Rotacja tokenu roli
 
-Deployment Manager nie ma dedykowanego przycisku „rotuj”. Rotację tokenu Bearer wykonuje
-administrator ręcznie przez `_prepare_auth`; Runtime z `RuntimeAuthManager` ma dodatkowo
-endpoint unieważniający już zaimportowany token:
+Runtime z `RuntimeAuthManager` umożliwia administratorowi obrócenie legacy tokenu bez
+edycji pliku rejestru ani ponownego wdrożenia:
 
-1. Zrób kopię `runtime-token-registry.json` aplikacji (katalog aplikacji pod
-   `BUSINESS_STUDIO_DATA_ROOT`).
-2. W pliku usuń wpis roli, której token ma być zmieniony, i zapisz plik.
-3. Uruchom nowe wdrożenie. Rola bez wpisu dostanie nowy token i **nowy** `user_id`, a
-   odpowiedź zwróci nowy link logowania. Zapisz go w menedżerze haseł.
-4. Po udanym wdrożeniu zaloguj się nowym kontem administratora; jeśli konto nie istnieje,
-   użyj nowego linku administratora do jednorazowego bootstrapu. Następnie odczytaj
-   `GET /api/runtime/auth/legacy-tokens` i unieważnij poprzedni wpis przez
-   `DELETE /api/runtime/auth/legacy-tokens/{token_id}`.
-   Samo zatrzymanie poprzedniego Runtime nie wystarcza: nowa baza może zachować stare
-   skróty tokenów przy odtworzeniu backupu.
-5. Sprawdź, że stary token daje `401`, a nowy sposób logowania działa. Unieważnienie starego
-   tokenu działa w aktualnym Runtime bez ponownego wdrożenia.
+1. Zaloguj się do Runtime na indywidualne konto administratora i otwórz „Konto i dostęp” →
+   „Tokeny zgodności”.
+2. Sprawdź, które integracje używają tokenu, i wybierz „Obróć token”. Potwierdź dopiero po
+   przygotowaniu aktualizacji tych integracji.
+3. Runtime natychmiast unieważnia stary token i pokazuje jego zamiennik tylko raz. Zapisz
+   nowy sekret w menedżerze haseł i przekaż go wyłącznie do uprawnionych integracji.
+4. Nowy token zachowuje dotychczasową rolę i przejściowy `user_id`, aby sama rotacja nie
+   zmieniała zakresu `own` istniejących rekordów. Nadal jest to wspólna tożsamość roli, a
+   nie indywidualne konto użytkownika.
+5. Zamiennik wygasa po 90 dniach. Zaktualizuj integracje do logowania kontami/sesjami przed
+   tym terminem. Sprawdź działanie integracji i odczyt starym tokenem (`401`).
 
-Konsekwencje:
-
-- Nowy `user_id` oznacza, że rekordy utworzone wcześniej przez tę rolę nie będą widoczne
-  w zakresie `own` dla nowego tokenu (filtr `own` opiera się o `user_id` twórcy rekordu).
-  Zaplanuj to przed rotacją, zwłaszcza dla ról z dostępem `own`.
+Poświadczenie można też jawnie unieważnić bez wydawania zamiennika. Odzyskanie starszej
+bazy lub wydania sprzed rotacji może przywrócić aktywny wpis starego tokenu; po odtworzeniu
+sprawdź listę tokenów i ponownie go unieważnij. Sama rotacja nie jest migracją danych ani
+zakończeniem SEC-02.
 - Poprzednie wydania zachowują własny `auth.json` ze skrótem starego tokenu, a ich osobne
   bazy mogą też zachować aktywny wpis. `deployment-rollback` do wdrożenia sprzed rotacji
   może przywrócić działanie starego tokenu; po wycieku nie wykonuj takiego rollbacku bez
@@ -351,8 +347,9 @@ przy HTTPS ani na serwerze. Wartość `false` jest przeznaczona wyłącznie do l
 testów po HTTP.
 Administrator korzysta z `GET /api/runtime/auth/users`, `POST .../invites`,
 `PATCH .../users/{user_id}`, `POST .../users/{user_id}/password-reset`,
-`GET .../legacy-tokens`, `DELETE .../legacy-tokens/{token_id}` i
-`GET .../security-events`. Te trasy są obecnie API, bez ekranów zarządzania w Runtime UI.
+`GET .../legacy-tokens`, `POST .../legacy-tokens/{token_id}/rotate`,
+`DELETE .../legacy-tokens/{token_id}` i `GET .../security-events`. Runtime UI udostępnia
+ekrany kont, użytkowników, sesji, tokenów zgodności i zdarzeń bezpieczeństwa.
 
 Tokeny zaproszenia i resetu są zwracane jednorazowo w treści odpowiedzi administracyjnej;
 nie wysyłamy ich e-mailem. Przekazuj token odbiorcy poza repozytorium, logami i

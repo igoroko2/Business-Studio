@@ -4,16 +4,19 @@
 dla Codex. Ten dokument opisuje wymagania docelowe, a nie stan obecny. Stan ustaleń:
 `docs/audit/FINDINGS_REGISTER.md`.
 
-Poniższe wymagania SEC-02 nie są zaimplementowane ani zweryfikowane jako kompletna funkcja. Runtime ma bazową historię CRUD z Etapu 9.8, lecz nie zapewnia indywidualnej identyfikacji osób, odporności dziennika na modyfikację ani pełnego modelu sesji/tokenów opisanego poniżej.
+SEC-02 jest częściowo zaimplementowane, ale nie jest odebrane jako kompletna funkcja. Runtime ma indywidualne konta, sesje, interfejs zarządzania i historię CRUD; nadal pozostają decyzje dotyczące historycznych danych i testy operacyjne przed produkcją.
 
 ## SEC-02 — uwierzytelnianie i autoryzacja użytkowników Runtime
 
 **Termin:** najpóźniej w etapie 12, **przed wdrożeniem produkcyjnym u pierwszego klienta**.
 
-**Stan obecny (z odczytu kodu):** jeden token i jeden `user_id` na rolę, zakres `own` dotyczy
-całej roli, brak identyfikacji osób, brak wygasania i unieważniania tokenów
-(`backend/studio/deployments.py` `_prepare_auth`, `backend/studio/deployed_runtime.py`).
-Tymczasowe ograniczenie ryzyka opisano w `deploy/README.md`.
+**Stan obecny na `main` po PR #150:** indywidualne konta, UUID użytkownika, role Blueprintu,
+sesje cookie/CSRF z wygasaniem i rotacją, administracyjne unieważnianie sesji oraz legacy
+tokenów, zaproszenia, reset hasła i zdarzenia bezpieczeństwa są zaimplementowane. Nowe
+rekordy `own` należą do UUID konta. Legacy Bearer pozostaje wspólną tożsamością roli; aktywne
+tokeny dostają jednorazowe 90-dniowe okno migracji. PR #157 dodaje testy wygasania na
+PostgreSQL i bezpieczną rotację legacy tokenu w Runtime: stary sekret jest natychmiast
+unieważniany, zamiennik zachowuje przejściowy `user_id` i wygasa po 90 dniach.
 
 **Wymagania docelowe:**
 
@@ -58,30 +61,28 @@ w tle (etap 10). ENG-04 i PERF-03 należy zrealizować wspólnym projektem kolej
 w tle z trwałymi stanami rozwiązuje oba ustalenia. Dotyczy to też semantyki ENG-01
 (workflow uruchamiany po commicie, bez outboxa i ponawiania).
 
-## Status realizacji — aktualizacja po PR #63 i #122 (2026-12-10)
+## Status realizacji — aktualizacja (2026-12-11)
 
-- SEC-02 pozostaje otwarty i blokuje produkcję. Indywidualne konta, unikalny user_id, własność own per user, sesje, wygasanie/rotacja/unieważnianie tokenów i audyt osoby są zarezerwowane dla Codex, najpóźniej przed wdrożeniem produkcyjnym.
+- SEC-02 pozostaje otwarty i blokuje produkcję do czasu odbioru danych historycznych oraz rollout/odzyskiwania. Konta, unikalny user_id, own dla nowych rekordów, sesje i podstawowy audyt są w `main` (#148, #150). PR #157 dodaje weryfikację cyklu życia tokenów/sesji i bezpieczną rotację legacy tokenu.
 - PR #63 z trwałą kolejką workflow jest scalony do main; to nie zamyka ENG-04. Implementacja ma trwałe stany, dzierżawy, retry z backoff/jitter, przejęcie i klucze idempotencji dla zapisów Runtime.
 - Pozostaje weryfikacja awarii i odzyskiwania running job, skutków zewnętrznych gdy provider nie deduplikuje klucza, retry operatora/audytu oraz odbiór end-to-end na aktualnym main. Nie deklarować exactly-once.
 - Dokumentacja nie zastępuje implementacji ani testów. PR-y scala ręcznie właściciel repozytorium.
 
-## SEC-02 — kolejna aktualizacja (2026-12-10)
+## SEC-02 — aktualny stan i pozostałe kryteria (2026-12-11)
 
-Gałąź `codex/stage-12-sec02-auth` zawiera pierwszy backendowy przyrost migracji:
-indywidualne konta Runtime, sesje cookie z CSRF, hasła scrypt, zaproszenia i jednorazowe
-resetowanie haseł, limitowanie prób logowania, unieważnianie sesji i zgodnościowych
-tokenów roli oraz zdarzenia bezpieczeństwa. Zmiany oczekują na testy CI i nie są jeszcze
-częścią `main` ani wdrożonych Runtime.
+PR #148 i #150 są scalone. Runtime UI zawiera logowanie, konfigurację pierwszego
+administratora, akceptację zaproszenia, zmianę/reset hasła, sesje, administrację kontami,
+unieważnianie legacy tokenów i podgląd zdarzeń bezpieczeństwa. Testy API obejmują indywidualne
+`own`, aktora CRUD/workflow, CSRF, sesje, rotację sesji oraz jednorazowe tokeny resetu i
+zaproszeń. PR #157 dodaje testy wygasania na PostgreSQL i możliwość rotacji legacy tokenu bez
+edycji rejestru wdrożenia.
 
-**SEC-02 pozostaje otwarte i blokuje produkcję.** Ten przyrost nie dodaje ekranu logowania
-i zarządzania kontami do Runtime UI; nie zapewnia jeszcze pełnego odbioru przepływu dla
-użytkownika nietechnicznego. Stare tokeny roli nadal działają do unieważnienia, nie mają
-automatycznego terminu wygaśnięcia i nie identyfikują osoby. Nie ma jeszcze procedury
-przypisania istniejących rekordów ze starych `user_id` do konkretnych kont. Zakres `own`
-dla nowo zalogowanych kont wykorzystuje UUID użytkownika i `created_by`, lecz rekordy
-zapisane wcześniej wymagają jawnej decyzji migracyjnej. Patrz
-`docs/audit/SEC-02_RUNTIME_AUTH.md` oraz tymczasowe ograniczenia w `deploy/README.md`.
+Nie przypisuj automatycznie historycznych rekordów ze wspólnego `user_id` do konkretnej
+osoby. Tożsamość faktycznego twórcy nie jest odtwarzalna z dawnego tokenu; migracja wymaga
+reguły właściciela danych i testu zachowania dostępu. Inwentaryzacja starych integracji,
+test rollout/rollback/odzyskiwania konta na izolowanym wdrożeniu oraz fizyczny test
+docelowego urządzenia pozostają osobnymi czynnościami odbiorowymi. Nie wykonuj wdrożenia
+produkcyjnego ani nie oznaczaj SEC-02 jako zamkniętego, dopóki te warunki nie są spełnione.
 
-Nie zamykać SEC-02 przed implementacją i weryfikacją UI logowania/zarządzania kontami,
-polityki migracji starych rekordów i tokenów, pełnego audytu aktorów, testów PostgreSQL,
-wygaśnięcia/rotacji/unieważniania oraz testu wdrożenia i odzyskiwania konta.
+Pełny zakres i API: `docs/audit/SEC-02_RUNTIME_AUTH.md`; ograniczenia operacyjne i
+procedury tokenów: `deploy/README.md`.

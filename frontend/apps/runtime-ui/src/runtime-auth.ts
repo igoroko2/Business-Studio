@@ -191,6 +191,10 @@ export function createRuntimeAuthApi(
       { method: "POST", headers: csrfHeaders(readCookieHeader()) },
     ),
     listLegacyTokens: () => request<RuntimeLegacyToken[]>("/api/runtime/auth/legacy-tokens"),
+    rotateLegacyToken: (tokenId: string) => request<RuntimeLegacyTokenRotation>(
+      `/api/runtime/auth/legacy-tokens/${encodeURIComponent(tokenId)}/rotate`,
+      { method: "POST", headers: csrfHeaders(readCookieHeader()) },
+    ),
     revokeLegacyToken: (tokenId: string) => request<void>(
       `/api/runtime/auth/legacy-tokens/${encodeURIComponent(tokenId)}`,
       { method: "DELETE", headers: csrfHeaders(readCookieHeader()) },
@@ -246,6 +250,14 @@ export interface RuntimeLegacyToken {
   created_at: string;
   expires_at: string | null;
   revoked: boolean;
+}
+
+export interface RuntimeLegacyTokenRotation {
+  id: string;
+  role: string;
+  created_at: string;
+  expires_at: string;
+  token: string;
 }
 
 export interface RuntimeSecurityEvent {

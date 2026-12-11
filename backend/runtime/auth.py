@@ -1272,6 +1272,60 @@ class RuntimeAuthManager:
                 self._event(connection, "legacy_token_revoked", actor.user_id, token_id)
             return Response(status_code=204)
 
+        @router.post("/legacy-tokens/{token_id}/rotate", status_code=201)
+        def rotate_legacy_token(token_id: str, request: Request) -> dict[str, Any]:
+            actor, _ = self._require_admin(request)
+            now = _now()
+            raw_token = secrets.token_urlsafe(32)
+            new_token_id = str(uuid.uuid4())
+            expires_at = now + LEGACY_TOKEN_MIGRATION_LIFETIME
+            with self.engine.begin() as connection:
+                previous = (
+                    connection.execute(
+                        select(LEGACY_TOKENS)
+                        .where(LEGACY_TOKENS.c.id == token_id)
+                        .with_for_update()
+                    )
+                    .mappings()
+                    .first()
+                )
+                if previous is None or previous["revoked_at"] is not None:
+                    raise HTTPException(status_code=404, detail="Nie znaleziono aktywnego tokenu.")
+                revoked = connection.execute(
+                    update(LEGACY_TOKENS)
+                    .where(
+                        LEGACY_TOKENS.c.id == token_id,
+                        LEGACY_TOKENS.c.revoked_at.is_(None),
+                    )
+                    .values(revoked_at=now)
+                ).rowcount
+                if revoked != 1:
+                    raise HTTPException(status_code=409, detail="Token został już zmieniony.")
+                connection.execute(
+                    insert(LEGACY_TOKENS).values(
+                        id=new_token_id,
+                        token_sha256=_digest(raw_token),
+                        role=previous["role"],
+                        user_id=previous["user_id"],
+                        created_at=now,
+                        expires_at=expires_at,
+                    )
+                )
+                self._event(
+                    connection,
+                    "legacy_token_rotated",
+                    actor.user_id,
+                    token_id,
+                    {"replacement_token_id": new_token_id, "role": previous["role"]},
+                )
+            return {
+                "id": new_token_id,
+                "role": previous["role"],
+                "created_at": now.isoformat(),
+                "expires_at": expires_at.isoformat(),
+                "token": raw_token,
+            }
+
         @router.get("/security-events")
         def list_security_events(request: Request, limit: int = 100) -> list[dict[str, Any]]:
             self._require_admin(request)
