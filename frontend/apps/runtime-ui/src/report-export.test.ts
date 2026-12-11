@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { normalizeReportScheduleSnapshot } from "@business-studio/renderer";
 
-import { buildGroupedReportCsv, buildGroupedReportPrintHtml, groupedReportFilename } from "./report-export";
+import { buildGroupedReportCsv, buildGroupedReportPrintHtml, groupedReportFilename, groupedReportXlsxFilename } from "./report-export";
 
 describe("grouped report CSV export", () => {
   it("preserves exact decimal text, quotes CSV values, and includes a UTF-8 BOM", () => {
@@ -69,6 +69,8 @@ describe("grouped report CSV export", () => {
   it("uses a bounded, filesystem-safe filename", () => {
     expect(groupedReportFilename("Sprzedaż miesięczna / 2026")).toBe("Sprzedaz-miesieczna-2026.csv");
     expect(groupedReportFilename("!!!")).toBe("raport.csv");
+    expect(groupedReportXlsxFilename("Sprzedaż miesięczna / 2026")).toBe("Sprzedaz-miesieczna-2026.xlsx");
+    expect(groupedReportXlsxFilename("!!!")).toBe("raport.xlsx");
     expect(groupedReportFilename("a".repeat(100))).toBe(`${"a".repeat(80)}.csv`);
   });
 
