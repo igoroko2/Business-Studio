@@ -48,6 +48,18 @@ function xlsxRows(file: string): unknown[][] {
   return JSON.parse(execFileSync(python, ["-I", "-c", script, file], { encoding: "utf8" })) as unknown[][];
 }
 
+function pdfText(file: string): string {
+  // The PDF is rendered by Runtime (reportlab); pypdf from requirements-dev reads its text layer.
+  const script = [
+    "import sys",
+    "from pypdf import PdfReader",
+    "reader = PdfReader(open(sys.argv[1], \"rb\"))",
+    "print(\"\\n\".join(page.extract_text() or \"\" for page in reader.pages))",
+  ].join("\n");
+  const python = process.env.BS_E2E_PYTHON ?? (process.platform === "win32" ? "python" : "python3");
+  return execFileSync(python, ["-I", "-c", script, file], { encoding: "utf8" });
+}
+
 test("report: a date group field can be summarised by month in the table, CSV, XLSX and print view", async ({ page, context }) => {
   await createBlankProject(page, PROJECT_NAME);
 
@@ -160,6 +172,20 @@ test("report: a date group field can be summarised by month in the table, CSV, X
     expect(values.get("2026-01")).toBe(100);
     expect(values.get("2026-05")).toBe(30);
     expect(values.get("Ogółem")).toBe(200);
+  });
+
+  await test.step("the server-rendered PDF holds the same months and total", async () => {
+    const [pdf] = await Promise.all([
+      runtime.waitForEvent("download"),
+      report.getByRole("button", { name: `Pobierz raport ${REPORT_TITLE} jako PDF` }).click(),
+    ]);
+    expect(pdf.suggestedFilename()).toBe("Sprzedaz-miesieczna.pdf");
+    const file = await pdf.path();
+    expect(readFileSync(file).subarray(0, 5).toString("latin1")).toBe("%PDF-");
+    const text = pdfText(file);
+    for (const expected of ["Data (miesiąc)", "2025-11", "2026-01", "2026-02", "2026-05", "Ogółem", "200"]) {
+      expect(text).toContain(expected);
+    }
   });
 
   await test.step("the print view shows the same month labels", async () => {

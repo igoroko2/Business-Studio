@@ -2,6 +2,7 @@ import type { CreateReportScheduleInput, ReportDatePeriod, ReportSchedule, Repor
 
 type Fetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 const XLSX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const PDF_MEDIA_TYPE = "application/pdf";
 const REPORT_DATE_PERIODS = new Set<ReportDatePeriod>([
   "today", "yesterday", "last_7_days", "last_30_days", "this_month", "previous_month",
 ]);
@@ -51,6 +52,24 @@ async function responseError(response: Response): Promise<Error> {
 }
 
 export function createReportScheduleApi(fetcher: Fetcher, getHeaders: () => Record<string, string>) {
+  const exportRun = async (scheduleId: string, runId: number, format: "xlsx" | "pdf"): Promise<Blob> => {
+    if (!Number.isSafeInteger(runId) || runId <= 0) {
+      throw new Error("Nieprawidłowy identyfikator wykonania raportu.");
+    }
+    // XLSX is the endpoint default; keep its URL unchanged and name only the PDF format.
+    const query = format === "pdf" ? "?format=pdf" : "";
+    const response = await fetcher(
+      `/api/runtime/reports/schedules/${encodeURIComponent(scheduleId)}/runs/${runId}/export${query}`,
+      { credentials: "same-origin", headers: getHeaders() },
+    );
+    if (!response.ok) throw await responseError(response);
+    const mediaType = format === "pdf" ? PDF_MEDIA_TYPE : XLSX_MEDIA_TYPE;
+    if (response.headers.get("Content-Type")?.toLowerCase().split(";")[0]?.trim() !== mediaType) {
+      throw new Error(`Runtime zwrócił nieprawidłowy plik ${format.toUpperCase()}.`);
+    }
+    return response.blob();
+  };
+
   return {
     async list(): Promise<ReportSchedule[]> {
       const response = await fetcher("/api/runtime/reports/schedules", {
@@ -84,18 +103,12 @@ export function createReportScheduleApi(fetcher: Fetcher, getHeaders: () => Reco
     },
 
     async exportRunXlsx(scheduleId: string, runId: number): Promise<Blob> {
-      if (!Number.isSafeInteger(runId) || runId <= 0) {
-        throw new Error("Nieprawidłowy identyfikator wykonania raportu.");
-      }
-      const response = await fetcher(
-        `/api/runtime/reports/schedules/${encodeURIComponent(scheduleId)}/runs/${runId}/export`,
-        { credentials: "same-origin", headers: getHeaders() },
-      );
-      if (!response.ok) throw await responseError(response);
-      if (response.headers.get("Content-Type")?.toLowerCase().split(";")[0]?.trim() !== XLSX_MEDIA_TYPE) {
-        throw new Error("Runtime zwrócił nieprawidłowy plik XLSX.");
-      }
-      return response.blob();
+      return exportRun(scheduleId, runId, "xlsx");
+    },
+
+    /** Server-rendered PDF of a saved snapshot; it never re-queries current data. */
+    async exportRunPdf(scheduleId: string, runId: number): Promise<Blob> {
+      return exportRun(scheduleId, runId, "pdf");
     },
 
     async disable(scheduleId: string): Promise<void> {
