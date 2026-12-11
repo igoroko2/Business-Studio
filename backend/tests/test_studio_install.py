@@ -18,7 +18,8 @@ import pytest
 import yaml
 
 REPOSITORY = Path(__file__).resolve().parents[2]
-STUDIO_IMAGE = "business-studio-studio:ci"
+STUDIO_IMAGE = os.environ.get("BUSINESS_STUDIO_STUDIO_IMAGE", "business-studio-studio:ci")
+STUDIO_PLATFORM = os.environ.get("BUSINESS_STUDIO_STUDIO_PLATFORM")
 STUDIO_UID_GID = "10001:10001"
 PROJECT_BLUEPRINT = REPOSITORY / "blueprint" / "examples" / "mini-crm.json"
 BASE_URL = "http://127.0.0.1:8770"
@@ -101,13 +102,13 @@ def test_fresh_studio_data_root_can_create_and_reopen_project() -> None:
             )
             assert metadata.stdout.strip() == "10001:10001:750"
 
-        subprocess.run(
+        run_command = ["docker", "run", "--detach", "--name", container_name]
+        if STUDIO_PLATFORM:
+            if STUDIO_PLATFORM not in {"linux/amd64", "linux/arm64"}:
+                pytest.fail(f"Nieobsługiwana platforma Studio Docker: {STUDIO_PLATFORM}")
+            run_command.extend(["--platform", STUDIO_PLATFORM])
+        run_command.extend(
             [
-                "docker",
-                "run",
-                "--detach",
-                "--name",
-                container_name,
                 "--network",
                 "host",
                 "--user",
@@ -127,7 +128,10 @@ def test_fresh_studio_data_root_can_create_and_reopen_project() -> None:
                 "--env",
                 "BUSINESS_STUDIO_DATA_ROOT=/var/lib/business-studio",
                 STUDIO_IMAGE,
-            ],
+            ]
+        )
+        subprocess.run(
+            run_command,
             check=True,
             capture_output=True,
             text=True,
