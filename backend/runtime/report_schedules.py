@@ -409,6 +409,48 @@ def report_snapshot(
     }
 
 
+REPORT_TEXT_MAX_CHARS = 32_000
+
+
+def report_snapshot_text(snapshot: dict[str, Any]) -> str:
+    """Plain-text rendering of a stored snapshot, bounded for an e-mail body."""
+    lines = [
+        str(snapshot.get("title") or "Raport"),
+        f"Wygenerowano: {snapshot.get('generated_at', '')}",
+        "",
+        f"{snapshot.get('group_label', 'Grupa')} — {snapshot.get('aggregate_label', 'Wartość')}",
+    ]
+    for group in snapshot.get("groups") or []:
+        if not isinstance(group, dict):
+            continue
+        label = str(group.get("key"))
+        if group.get("series") is not None:
+            label = f"{label} / {group['series']}"
+        lines.append(f"- {label}: {group.get('value')}")
+    if snapshot.get("total") is not None:
+        lines.append(f"Razem: {snapshot['total']}")
+    text = "\n".join(lines)
+    if len(text) > REPORT_TEXT_MAX_CHARS:
+        text = text[: REPORT_TEXT_MAX_CHARS - 40].rstrip() + "\n… (raport skrócony)"
+    return text
+
+
+def report_completed_params(run: dict[str, Any], snapshot: dict[str, Any]) -> dict[str, str]:
+    """trigger.params for report.completed, built only from the stored snapshot."""
+    scheduled_for = run.get("scheduled_for")
+    return {
+        "report_title": str(snapshot.get("title") or "Raport")[:120],
+        "report_text": report_snapshot_text(snapshot),
+        "run_id": str(run["id"]),
+        "scheduled_for": (
+            _utc(scheduled_for).isoformat()
+            if isinstance(scheduled_for, datetime)
+            else str(scheduled_for or "")
+        ),
+        "generated_at": str(snapshot.get("generated_at") or ""),
+    }
+
+
 REPORT_TEXT_FILTER_MAX_LENGTH = 200
 _REPORT_TEXT_FILTER_TYPES = frozenset(
     {FieldType.TEXT, FieldType.LONG_TEXT, FieldType.EMAIL, FieldType.PHONE}
@@ -593,10 +635,14 @@ class ReportScheduleManager:
         blueprint: Blueprint,
         engine: Engine,
         principal_loader: Callable[[str, str | None], RuntimePrincipal | None] | None = None,
+        workflow_enqueuer: Any | None = None,
     ) -> None:
         self.blueprint = blueprint
         self.engine = engine
         self.principal_loader = principal_loader
+        # #242: a WorkflowExecutor; report.completed workflows (e.g. SMTP delivery) are
+        # queued in the same transaction that stores the finished run.
+        self.workflow_enqueuer = workflow_enqueuer
         self.store = RecordStore(blueprint, engine)
         self.worker_id = str(uuid4())
         self._last_prune: datetime | None = None
@@ -815,6 +861,14 @@ class ReportScheduleManager:
                     finished_at=current,
                 )
             )
+            if completed.rowcount == 1 and self.workflow_enqueuer is not None:
+                self.workflow_enqueuer.enqueue_report_completed(
+                    connection,
+                    report_id=report.id,
+                    run_id=int(run["id"]),
+                    principal=principal,
+                    params=report_completed_params(run, snapshot),
+                )
         status = "completed" if completed.rowcount == 1 else "lost_lease"
         return {"run_id": run["id"], "status": status}
 
