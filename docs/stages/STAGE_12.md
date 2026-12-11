@@ -132,6 +132,16 @@ jednego globalnego limitu dla wszystkich tekstów obsługiwanych przez te wywoł
 statyczny kodu, nie formalny dowód bezpieczeństwa wszystkich wzorców i danych; wymaga zielonego
 CI oraz dalszego audytu przy nowych ścieżkach regex.
 
+### Domyślny limit długości `long_text` (PR #196)
+
+Pole `long_text` bez `max_length` przyjmowało wcześniej tekst aż do limitu treści żądania
+4 MiB, podczas gdy zadeklarowany `max_length` w Blueprincie nie może przekroczyć 10 000. Od
+PR #196 `RecordStore` stosuje domyślny limit 10 000 znaków we wszystkich ścieżkach zapisu
+(API, import, kroki workflow); jawny `max_length` nadal ma pierwszeństwo. Istniejące dłuższe
+wartości nie są zmieniane, a częściowa edycja innych pól rekordu działa, bo walidowane są
+tylko przesłane pola. Testy: `backend/tests/test_long_text_limit.py`. To ogranicza tylko
+pola tekstowe rekordów; globalny audyt limitów wejścia i SEC-03 pozostają otwarte.
+
 Weryfikacja rozszerzenia zgodności (Windows, Python 3.15.2, dane syntetyczne): zestaw Runtime,
 ReDoS i separacji API — **166 passed**. Pełny backend — **659 passed, 32 skipped, 1 failed**;
 jedyny błąd to `test_simulation_key_tool_cli`, który oczekuje POSIX mode `0600`, podczas gdy
@@ -174,7 +184,15 @@ Zmiana (`backend/studio/deployments.py`): ograniczenia z `deploy/README.md` („
 
 Testy: `backend/tests/test_compose_hardening.py` — treść Compose parsowana jako YAML; test dymny z prawdziwym `docker compose build/up` w zadaniu CI `runtime-image` (dane syntetyczne, tylko 127.0.0.1): wdrożenie aktywne i zdrowe, `docker inspect` potwierdza ograniczenia, uwierzytelnione `GET /api/runtime/<encja>` zwraca 200, stan licencji zapisany na `/state`, zapis do `/app` odrzucony.
 
-Ograniczenia: limit pamięci nie był mierzony na Raspberry Pi; obrazy bazowe bez digestów; PostgreSQL bez `cap_drop`.
+Ograniczenia: limit pamięci nie był mierzony na Raspberry Pi; PostgreSQL bez `cap_drop`.
+
+Uzupełnienie (PR #192, #198): obrazy bazowe `node:22-bookworm-slim`, `python:3.12-slim` i
+`postgres:16` są przypięte digestem indeksu wieloarchitekturowego w obu Dockerfile, w
+generowanym Compose i w teście ARM64; `backend/tests/test_image_pinning.py` odrzuca pływające
+tagi. PR #198 dodaje Dependabota (`.github/dependabot.yml`, ekosystem `docker`, bez zmian
+wersji major/minor, jeden PR na obraz) i plik referencyjny `deploy/postgres/Dockerfile`.
+Pierwszy przebieg Dependabota dla digestów nie został jeszcze zweryfikowany. SEC-06 pozostaje
+częściowo mitigowane: hardening i limity PostgreSQL oraz pomiar na Raspberry Pi są otwarte.
 
 Pozostałe prace Etapu 12:
 
