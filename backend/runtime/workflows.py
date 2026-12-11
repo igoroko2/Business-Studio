@@ -73,10 +73,11 @@ from runtime.schema import blueprint_fingerprint
 from runtime.workflow_queue import (
     MAX_JOB_EVENT_DEPTH,
     WorkflowJobQueue,
+    abandon_external_workflow_effect,
+    begin_external_workflow_effect,
+    complete_workflow_effect,
     encode_json,
     ensure_workflow_queue_tables,
-    load_recorded_workflow_effect,
-    record_workflow_effect,
 )
 
 LOG_TABLE_NAME = "business_studio_workflow_runs"
@@ -116,6 +117,12 @@ _workflow_schedules = Table(
     Column("daily_time", String(5), nullable=True),
     Column("timezone", String(64), nullable=True),
     Column("next_run_at", DateTime(timezone=True), nullable=False, index=True),
+)
+
+
+UNKNOWN_EFFECT_MESSAGE = (
+    "Wynik wcześniejszego wywołania integracji jest nieznany (mogło zostać wykonane). "
+    "Sprawdź skutek u dostawcy; ponowienie wymaga potwierdzenia administratora."
 )
 
 
@@ -945,39 +952,70 @@ class WorkflowExecutor:
         deadline: float,
         operation: str,
     ) -> Any:
-        """Call a durable provider once per job step, replaying a recorded success.
+        """Call a durable provider at most once per job step unless it deduplicates.
 
-        A retried job runs all steps again. Without this record a provider that
-        ignores ``Idempotency-Key`` would repeat an already accepted operation
-        whenever a later step failed with a retryable error.
+        Semantics (ENG-04, never exactly-once):
+
+        * The step is marked in-flight in a committed row before the provider is
+          called and the result is recorded after it returned. A retried job
+          replays a recorded result instead of calling again.
+        * A provider that is ``workflow_retry_safe`` (it honours
+          ``idempotency_key`` or has no side effect) is called again with the same
+          key when an earlier attempt left no result: at-least-once, deduplicated
+          by the provider.
+        * Any other provider is at-most-once. If an earlier attempt started the
+          call and never recorded an outcome (worker crash, lost result write) or
+          the call failed without the provider flagging the error with
+          ``workflow_effect_not_performed`` (timeout, broken connection, HTTP 5xx),
+          the job fails terminally as "outcome unknown". Only an administrator
+          retry that explicitly releases the marker repeats it.
         """
-        with self.engine.connect() as connection:
-            found, recorded = load_recorded_workflow_effect(
+        retry_safe = getattr(provider, "workflow_retry_safe", False) is True
+        with self.engine.begin() as connection:
+            state, recorded = begin_external_workflow_effect(
                 connection, idempotency_key=effect_key, operation=operation
             )
-        if found:
+        if state == "completed":
             return recorded
-        response = provider(
-            payload,
-            principal,
-            idempotency_key=effect_key,
-            timeout_seconds=max(0.001, deadline - time.monotonic()),
-        )
+        if state == "in_flight" and not retry_safe:
+            raise WorkflowExecutionError(UNKNOWN_EFFECT_MESSAGE)
         try:
+            response = provider(
+                payload,
+                principal,
+                idempotency_key=effect_key,
+                timeout_seconds=max(0.001, deadline - time.monotonic()),
+            )
+        except Exception as error:
+            not_performed = getattr(error, "workflow_effect_not_performed", False) is True
+            if not retry_safe and not not_performed:
+                # The provider may have executed the call before it failed (timeout,
+                # broken connection, 5xx). The marker stays; a retry needs an operator.
+                raise WorkflowExecutionError(
+                    f"{UNKNOWN_EFFECT_MESSAGE} ({type(error).__name__})"
+                ) from error
+            try:
+                with self.engine.begin() as connection:
+                    abandon_external_workflow_effect(connection, idempotency_key=effect_key)
+            except SQLAlchemyError:
+                # Fail closed: the marker stays and the next attempt treats it as unknown.
+                logger.warning("Nie udało się usunąć znacznika wywołania integracji.")
+            raise
+        try:
+            encoded_ok = True
             encode_json(response)
         except (TypeError, ValueError):
+            encoded_ok = False
+        if not encoded_ok:
+            # The marker stays in-flight: a retry may not replay a result it cannot
+            # read, so a non-deduplicating provider is not called a second time.
             logger.warning(
                 "Wynik integracji workflow nie jest serializowalny; ponowienie joba "
-                "wywoła providera ponownie z tym samym kluczem."
+                "nie odtworzy go z rejestru efektów."
             )
             return response
         with self.engine.begin() as connection:
-            record_workflow_effect(
-                connection,
-                idempotency_key=effect_key,
-                operation=operation,
-                result=response,
-            )
+            complete_workflow_effect(connection, idempotency_key=effect_key, result=response)
         return response
 
     def _validate_integration_pin(self, step: IntegrationCallStep) -> None:

@@ -130,6 +130,10 @@ class RestActionDefinition(StrictModel):
     body_fields: dict[str, str] = Field(default_factory=dict, max_length=50)
     response_fields: dict[str, str] = Field(default_factory=dict, max_length=50)
     pagination: RestPagination | None = None
+    # The remote API deduplicates repeated requests carrying the same
+    # ``Idempotency-Key`` header. Only then may a workflow repeat a call whose
+    # outcome is unknown. Leave false when unsure: the call is then at-most-once.
+    deduplicates_idempotency_key: bool = False
 
     @model_validator(mode="after")
     def check_mapping(self) -> RestActionDefinition:
@@ -163,6 +167,8 @@ class RestActionDefinition(StrictModel):
             raise ValueError("Mapowanie odpowiedzi REST musi używać pól i JSON Pointer.")
         if self.method in {"GET", "DELETE"} and self.body_fields:
             raise ValueError("Akcja GET ani DELETE nie może definiować mapowania body.")
+        if self.deduplicates_idempotency_key and self.method == "GET":
+            raise ValueError("Deduplikacja Idempotency-Key dotyczy tylko akcji zmieniających dane.")
         if self.pagination is not None:
             if self.method != "GET" or self.pagination.cursor_parameter in self.query_fields:
                 raise ValueError("Paginacja cursor REST wymaga GET i osobnego parametru cursor.")
@@ -441,6 +447,9 @@ class IntegrationRegistry:
                 action.pop("email", None)
             if action.get("preview_only") is False:
                 action.pop("preview_only", None)
+            rest = action.get("rest")
+            if isinstance(rest, dict) and rest.get("deduplicates_idempotency_key") is False:
+                rest.pop("deduplicates_idempotency_key", None)
         serialized = json.dumps(
             document,
             ensure_ascii=False,

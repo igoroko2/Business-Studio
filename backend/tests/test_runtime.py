@@ -2761,6 +2761,9 @@ def test_workflow_job_retries_transient_provider_with_stable_idempotency_key(blu
             raise TimeoutError("provider timeout")
         return {"accepted": True}
 
+    # The synthetic provider deduplicates by key, so an unknown outcome may be retried.
+    provider.workflow_retry_safe = True
+
     blueprint.workflows = [
         Workflow(
             id="customer_created",
