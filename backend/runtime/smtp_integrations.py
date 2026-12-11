@@ -28,6 +28,7 @@ import json
 import math
 import re
 import smtplib
+import socket
 import ssl
 import threading
 import time
@@ -336,12 +337,14 @@ class SmtpEmailSender:
     ) -> None:
         data_started = False
         client: smtplib.SMTP | None = None
-        # One absolute deadline for the whole exchange: each command gets only the
-        # remaining budget, and DATA is never started once the budget is spent.
-        deadline = time.monotonic() + timeout
+        # One absolute deadline for the whole exchange (DNS, connect, greeting, TLS,
+        # AUTH, MAIL, RCPT, DATA). Each socket operation gets only the remaining budget,
+        # and a watchdog shuts the socket down at the deadline, so a server that answers
+        # slowly but within each per-operation timeout cannot stretch the exchange.
+        deadline = _Deadline(timeout)
 
         def remaining() -> float:
-            left = deadline - time.monotonic()
+            left = deadline.remaining()
             if left <= 0:
                 raise TimeoutError("SMTP deadline exceeded")
             return left
@@ -357,13 +360,18 @@ class SmtpEmailSender:
             context.check_hostname = True
             context.verify_mode = ssl.CERT_REQUIRED
             if self.server.security == "tls":
-                client = self.smtp_ssl_factory(
-                    self.server.host, self.server.port, timeout=remaining(), context=context
-                )
+                client = self.smtp_ssl_factory(timeout=remaining(), context=context)
             else:
-                client = self.smtp_factory(
-                    self.server.host, self.server.port, timeout=remaining()
-                )
+                client = self.smtp_factory(timeout=remaining())
+            deadline.watch(client)
+            # Python < 3.13 sets the TLS server name only in the constructor; the client is
+            # created without a host so that connect() runs under the deadline.
+            client._host = self.server.host
+            _bound_socket_creation(client, remaining)
+            code, _reply = client.connect(self.server.host, self.server.port)
+            if code != 220:
+                raise _refusal(f"Serwer SMTP odrzucił połączenie (kod {code}).", code)
+            if self.server.security != "tls":
                 budget()
                 client.ehlo()
                 if not client.has_extn("starttls"):
@@ -385,10 +393,19 @@ class SmtpEmailSender:
             if code not in {250, 251}:
                 raise _refusal(f"Serwer SMTP odrzucił odbiorcę (kod {code}).", code)
             budget()
+            client.putcmd("data")
+            code, _reply = client.getreply()
+            if code != 354:
+                # Refused before any content was sent: 4xx may be retried, 5xx may not.
+                raise _refusal(f"Serwer SMTP odrzucił wiadomość (kod {code}).", code)
+            # Never start sending the content once the budget is spent.
+            budget()
+            payload = _dot_stuffed(message.as_bytes(policy=SMTP_POLICY))
             # From here on the server may accept the message even if we never see the
             # final reply, so a failure is an unknown outcome, not a definite one.
             data_started = True
-            code, _reply = client.data(message.as_bytes(policy=SMTP_POLICY))
+            client.send(payload)
+            code, _reply = client.getreply()
             if code != 250:
                 data_started = False  # explicit refusal of the message
                 raise _refusal(f"Serwer SMTP odrzucił wiadomość (kod {code}).", code)
@@ -396,11 +413,6 @@ class SmtpEmailSender:
             if not data_started:
                 _not_performed(error)
             raise
-        except smtplib.SMTPDataError as error:
-            failure = SmtpIntegrationError(
-                f"Serwer SMTP odrzucił wiadomość (kod {error.smtp_code})."
-            )
-            raise _not_performed(failure) from None
         except smtplib.SMTPAuthenticationError:
             raise _not_performed(
                 SmtpIntegrationError("Serwer SMTP odrzucił logowanie.")
@@ -412,7 +424,7 @@ class SmtpEmailSender:
                 SmtpIntegrationError("Login lub hasło SMTP zawiera nieobsługiwane znaki.")
             ) from None
         except (TimeoutError, smtplib.SMTPException, ssl.SSLError, OSError) as error:
-            name = type(error).__name__
+            name = "TimeoutError" if deadline.expired else type(error).__name__
             if not data_started:
                 # Nothing was handed over yet: a definite, transient failure that the
                 # queue may retry with backoff.
@@ -421,11 +433,109 @@ class SmtpEmailSender:
                 ) from None
             raise SmtpIntegrationError(f"Wysyłka SMTP nie powiodła się ({name}).") from None
         finally:
-            if client is not None:
-                try:
-                    client.quit()
-                except (smtplib.SMTPException, OSError):
-                    client.close()
+            try:
+                if client is not None:
+                    if deadline.remaining() > 0 and getattr(client, "sock", None) is not None:
+                        try:
+                            budget()
+                            client.quit()
+                        except (TimeoutError, smtplib.SMTPException, OSError):
+                            client.close()
+                    else:
+                        client.close()
+            finally:
+                deadline.cancel()
+
+
+class _Deadline:
+    """Absolute deadline for one SMTP exchange, enforced on the client's socket."""
+
+    def __init__(self, seconds: float) -> None:
+        self._at = time.monotonic() + seconds
+        self._client: smtplib.SMTP | None = None
+        self.expired = False
+        self._timer = threading.Timer(max(seconds, 0.0), self._expire)
+        self._timer.daemon = True
+        self._timer.start()
+
+    def remaining(self) -> float:
+        return self._at - time.monotonic()
+
+    def watch(self, client: smtplib.SMTP) -> None:
+        self._client = client
+
+    def _expire(self) -> None:
+        self.expired = True
+        sock = getattr(self._client, "sock", None)
+        if sock is None:
+            return
+        try:
+            # Unblocks any read or write in progress; the exchange then fails.
+            sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+    def cancel(self) -> None:
+        self._timer.cancel()
+
+
+def _bound_socket_creation(client: smtplib.SMTP, remaining: Callable[[], float]) -> None:
+    """Make DNS resolution and TCP connect use the remaining budget too.
+
+    ``getaddrinfo`` has no timeout of its own, so it runs in a helper thread; each
+    resolved address is then tried with the remaining budget as connect timeout.
+    TLS still verifies the configured host name (``client._host``), not the address.
+    """
+    original = client._get_socket  # type: ignore[attr-defined]
+
+    def get_socket(host: str, port: int, _timeout: float):
+        addresses = _resolve(host, port, remaining())
+        last_error: OSError | None = None
+        for address in addresses:
+            try:
+                return original(address, port, remaining())
+            except TimeoutError:
+                raise
+            except OSError as error:
+                last_error = error
+        raise last_error or OSError("Nie znaleziono adresu serwera SMTP.")
+
+    client._get_socket = get_socket  # type: ignore[attr-defined]
+
+
+def _resolve(host: str, port: int, timeout: float) -> list[str]:
+    result: list[list[str]] = []
+    failure: list[BaseException] = []
+
+    def lookup() -> None:
+        try:
+            infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+            seen: list[str] = []
+            for info in infos:
+                address = str(info[4][0])
+                if address not in seen:
+                    seen.append(address)
+            result.append(seen)
+        except BaseException as error:  # reported to the caller below
+            failure.append(error)
+
+    worker = threading.Thread(target=lookup, name="smtp-dns", daemon=True)
+    worker.start()
+    worker.join(timeout)
+    if worker.is_alive():
+        raise TimeoutError("SMTP DNS lookup exceeded the deadline")
+    if failure:
+        error = failure[0]
+        raise error if isinstance(error, OSError) else OSError(str(error))
+    return result[0]
+
+
+def _dot_stuffed(payload: bytes) -> bytes:
+    """DATA content as ``smtplib.SMTP.data`` sends it: dot-stuffed and terminated."""
+    stuffed = re.sub(rb"(?m)^\.", b"..", payload)
+    if not stuffed.endswith(b"\r\n"):
+        stuffed += b"\r\n"
+    return stuffed + b".\r\n"
 
 
 def create_smtp_email_actions(
