@@ -388,15 +388,76 @@ def test_rest_declaration_keeps_existing_manifest_fingerprints():
     assert IntegrationRegistry.fingerprint(declared) != IntegrationRegistry.fingerprint(plain)
 
 
-@pytest.mark.parametrize(
-    ("status", "not_performed"),
-    [(400, True), (409, True), (429, True), (500, False), (503, False)],
-)
-def test_rest_http_errors_flag_only_client_rejections(status, not_performed):
+@pytest.mark.parametrize("status", [400, 404, 409, 422, 429, 500, 503])
+def test_rest_http_error_after_sending_is_unknown_by_default(status):
+    # A response proves the request reached the provider. Without a documented
+    # guarantee the provider may have acted before answering, even with 4xx.
     executor = _rest_executor(_post_manifest(), status)
     with pytest.raises(RestIntegrationError) as caught:
         executor({"item_id": "42", "_connection_name": "sandbox"}, ADMIN, idempotency_key="k")
+    assert getattr(caught.value, "workflow_effect_not_performed", False) is False
+
+
+@pytest.mark.parametrize(
+    ("status", "not_performed"),
+    [(400, True), (422, True), (409, False), (429, False), (500, False)],
+)
+def test_rest_only_declared_statuses_mean_not_performed(status, not_performed):
+    manifest = _post_manifest(not_performed_statuses=[400, 422])
+    executor = _rest_executor(manifest, status)
+    with pytest.raises(RestIntegrationError) as caught:
+        executor({"item_id": "42", "_connection_name": "sandbox"}, ADMIN, idempotency_key="k")
     assert getattr(caught.value, "workflow_effect_not_performed", False) is not_performed
+
+
+@pytest.mark.parametrize("statuses", [[399], [500], [200], [400, 400], [True]])
+def test_rest_not_performed_statuses_accept_only_distinct_4xx(statuses):
+    with pytest.raises(ValidationError):
+        _post_manifest(not_performed_statuses=statuses)
+
+
+def test_rest_not_performed_declaration_keeps_existing_fingerprints():
+    plain = _post_manifest()
+    assert IntegrationRegistry.fingerprint(plain) == IntegrationRegistry.fingerprint(
+        _post_manifest(not_performed_statuses=[])
+    )
+    assert IntegrationRegistry.fingerprint(plain) != IntegrationRegistry.fingerprint(
+        _post_manifest(not_performed_statuses=[400])
+    )
+
+
+def _rest_error_for(manifest, status: int) -> RestIntegrationError:
+    with pytest.raises(RestIntegrationError) as caught:
+        _rest_executor(manifest, status)(
+            {"item_id": "42", "_connection_name": "sandbox"}, ADMIN, idempotency_key="k"
+        )
+    return caught.value
+
+
+def test_undeclared_rest_4xx_in_workflow_is_unknown_and_not_retried(blueprint, engine):
+    mailer = _Mailer(failures=[_rest_error_for(_post_manifest(), 409)])
+    executor, _job_id, now = _setup(blueprint, engine, mailer)
+
+    result = executor.run_next_job(now=now)
+
+    assert result["status"] == "failed"
+    [job] = executor.queue.list_jobs()
+    assert job["unknown_effects"] == 1
+    assert executor.run_next_job(now=now + timedelta(hours=2)) is None
+    assert len(mailer.calls) == 1
+
+
+def test_declared_rest_4xx_in_workflow_keeps_normal_failure_handling(blueprint, engine):
+    declared = _post_manifest(not_performed_statuses=[409])
+    mailer = _Mailer(failures=[_rest_error_for(declared, 409)])
+    executor, _job_id, now = _setup(blueprint, engine, mailer)
+
+    executor.run_next_job(now=now)
+
+    # Documented as "nothing was done": no unresolved marker for the operator.
+    assert _effect_rows(engine) == []
+    [job] = executor.queue.list_jobs()
+    assert job.get("unknown_effects", 0) == 0
 
 
 def test_rest_failure_before_sending_is_flagged_not_performed():

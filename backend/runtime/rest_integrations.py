@@ -495,9 +495,11 @@ class RestActionExecutor:
                 raise RestIntegrationError("Odpowiedź integracji przekracza limit rozmiaru.")
             if not 200 <= response.status < 300:
                 error = RestIntegrationError(f"Integracja zwróciła status HTTP {response.status}.")
-                if 400 <= response.status < 500:
-                    # An explicit client-error answer: the operation was rejected.
+                if response.status in definition.not_performed_statuses:
+                    # The manifest documents this answer as a rejection with no effect.
                     raise _not_performed(error)
+                # The request reached the provider: without a documented guarantee the
+                # outcome is unknown, even for 4xx (the provider may have acted first).
                 raise error
             if not self.action.outputs:
                 return response, {}

@@ -796,10 +796,27 @@ def _logging_lines() -> list[str]:
     ]
 
 
+# Entrypoint obrazu postgres startuje jako root, poprawia właściciela katalogów
+# (CHOWN), wchodzi do istniejącego katalogu danych 0700 należącego do `postgres`
+# (DAC_OVERRIDE) i obniża uprawnienia przez gosu (SETUID, SETGID). Zmierzone w
+# Dockerze: bez DAC_OVERRIDE restart na istniejącym woluminie kończy się
+# „Permission denied”, a FOWNER nie jest potrzebny.
+DB_CAPABILITIES = ("CHOWN", "DAC_OVERRIDE", "SETGID", "SETUID")
+DB_TMPFS = (
+    "/tmp:rw,noexec,nosuid,nodev,size=64m",
+    "/var/run/postgresql:rw,noexec,nosuid,nodev,size=8m",
+)
+
+
 def _db_hardening() -> list[str]:
-    # Obraz postgres startuje jako root i sam obniża uprawnienia (gosu), więc nie
-    # odbieramy mu capabilities; blokujemy tylko podnoszenie uprawnień przez setuid.
     return [
+        "    read_only: true",
+        "    tmpfs:",
+        *[f"      - {item}" for item in DB_TMPFS],
+        "    cap_drop:",
+        "      - ALL",
+        "    cap_add:",
+        *[f"      - {item}" for item in DB_CAPABILITIES],
         "    security_opt:",
         "      - no-new-privileges:true",
         f"    pids_limit: {DB_PIDS_LIMIT}",

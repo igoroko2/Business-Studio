@@ -134,6 +134,10 @@ class RestActionDefinition(StrictModel):
     # ``Idempotency-Key`` header. Only then may a workflow repeat a call whose
     # outcome is unknown. Leave false when unsure: the call is then at-most-once.
     deduplicates_idempotency_key: bool = False
+    # HTTP 4xx statuses which this API documents as "rejected, nothing was done".
+    # Any other answer received after the request was sent, 4xx included, leaves the
+    # outcome unknown: a non-deduplicating call is then not repeated automatically.
+    not_performed_statuses: list[int] = Field(default_factory=list, max_length=20)
 
     @model_validator(mode="after")
     def check_mapping(self) -> RestActionDefinition:
@@ -169,6 +173,12 @@ class RestActionDefinition(StrictModel):
             raise ValueError("Akcja GET ani DELETE nie może definiować mapowania body.")
         if self.deduplicates_idempotency_key and self.method == "GET":
             raise ValueError("Deduplikacja Idempotency-Key dotyczy tylko akcji zmieniających dane.")
+        if any(
+            isinstance(code, bool) or not 400 <= code <= 499 for code in self.not_performed_statuses
+        ) or len(set(self.not_performed_statuses)) != len(self.not_performed_statuses):
+            raise ValueError(
+                "not_performed_statuses może zawierać tylko różne statusy HTTP 400–499."
+            )
         if self.pagination is not None:
             if self.method != "GET" or self.pagination.cursor_parameter in self.query_fields:
                 raise ValueError("Paginacja cursor REST wymaga GET i osobnego parametru cursor.")
@@ -450,6 +460,8 @@ class IntegrationRegistry:
             rest = action.get("rest")
             if isinstance(rest, dict) and rest.get("deduplicates_idempotency_key") is False:
                 rest.pop("deduplicates_idempotency_key", None)
+            if isinstance(rest, dict) and rest.get("not_performed_statuses") == []:
+                rest.pop("not_performed_statuses", None)
         serialized = json.dumps(
             document,
             ensure_ascii=False,
