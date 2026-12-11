@@ -343,7 +343,7 @@ def create_runtime_router(
     )
     store = RecordStore(blueprint, config.engine, workflow_enqueuer=workflows)
     report_schedules = ReportScheduleManager(
-        blueprint, config.engine, principal_loader=principal_loader
+        blueprint, config.engine, principal_loader=principal_loader, workflow_enqueuer=workflows
     )
     webhook_receiver = (
         InboundWebhookReceiver(blueprint, config.engine, workflows.queue, config.inbound_webhooks)

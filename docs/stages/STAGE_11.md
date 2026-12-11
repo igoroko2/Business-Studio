@@ -11,7 +11,7 @@ Sprawdzono przez GitHub API, że wszystkie wymienione PR-y są scalone do `main`
 | Filtry globalne | okres, enum, relacja, pole Tak/Nie (#201) | zakres dat (#180), relacja (#186), Tak/Nie z harmonogramem (#201) | filtry pól tekstowych i zakresów liczbowych |
 | Raporty | raport grupowany: dwa poziomy, sortowanie, suma, przedział miesiąc/kwartał/rok (#200) | miesiąc, CSV, XLSX i druk (#200); kwartał z drugim grupowaniem, sortowanie po wartości malejąco, kolejność w CSV (#209) | szablony raportów dziedzinowych (finanse, magazyn, projekty, serwis) |
 | Eksport | CSV, XLSX, druk z nagłówkiem, stopką i numeracją stron (#137); PDF po stronie serwera dla raportu i migawki (#208, reportlab, ADR-0008, smoke AMD64/ARM64 w obrazie) | CSV/XLSX (#156, #200, #209); PDF raportu i migawki z poziomu Runtime UI (#216, sekcja 11.6n) | logo w eksporcie |
-| Harmonogramy | dzienne harmonogramy z migawką zależną od uprawnień, historia, eksport i druk migawki, filtry enum/relacji/Tak/Nie i względne okresy; `lost_lease` (#185) | migawka z prawdziwego schedulera (#182), migawka raportu kwartalnego z serią i sortowaniem (#209) | dostarczanie raportów odbiorcom. Provider SMTP jest w `main` od #223 (kod z #205), ale harmonogramy raportów go nie używają; uwagi z przeglądu SMTP są otwarte w issue #213 |
+| Harmonogramy | dzienne harmonogramy z migawką zależną od uprawnień, historia, eksport i druk migawki, filtry enum/relacji/Tak/Nie i względne okresy; `lost_lease` (#185) | migawka z prawdziwego schedulera (#182), migawka raportu kwartalnego z serią i sortowaniem (#209) | dostarczanie migawek e-mailem przez workflow `report.completed` i istniejący provider SMTP (#242, sekcja „11.6 — dostarczanie migawek e-mailem”); brak UI wyzwalacza w Workflow Designerze i ręcznego odbioru |
 | Zakres `own` | agregaty, eksporty i migawki respektują `Scope.OWN` | tylko backend. Role w Live Preview mają wspólny `user_id` (`preview-user`), więc E2E nie odróżni rekordów różnych ról; pełny test wymaga SEC-02 (Codex) | E2E zakresu `own` |
 | Wydajność | agregacje backendowe, limit czasu SQLite, opcjonalne indeksy z benchmarkiem | backend: identyczne wyniki i użycie indeksu w benchmarku (#114) | cache wyników; pomiar na Raspberry Pi |
 
@@ -528,3 +528,27 @@ Serwerowy generator PDF powstał w PR #208 (decyzja i weryfikacja zależności: 
 - Wygląd PDF nie przeszedł ręcznego odbioru.
 - Brak pomiaru czasu generowania na fizycznym Raspberry Pi.
 - Etap 11 pozostaje w toku.
+
+### 11.6 — dostarczanie migawek e-mailem (#242)
+
+- Po zakończonym przebiegu harmonogramu raportu Runtime kolejkuje workflow z wyzwalaczem `report.completed` wskazującym ten raport (`report_id`). Kolejkowanie odbywa się w tej samej transakcji, która zapisuje wynik przebiegu, z kluczem idempotencji `report-run:<id przebiegu>`. Nieudany przebieg, przebieg bez READ albo utrata dzierżawy nie kolejkują niczego.
+- Workflow dostaje w `trigger.params` tylko dane zapisanej migawki (`report_title`, `report_text`, `run_id`, `scheduled_for`, `generated_at`). Bieżące rekordy nie są odpytywane ponownie.
+- Workflow działa jako właściciel harmonogramu. Przed wykonaniem Runtime ponownie sprawdza dostęp do strony raportu i READ encji. Odebrane uprawnienia kończą zadanie błędem bez wysyłki.
+- Wysyłkę wykonuje istniejący krok `integration_call` z akcją SMTP (allowlista serwera, weryfikowany TLS, połączenie z Connection Managera). Adresat jest częścią Blueprintu, a nie danych harmonogramu.
+- Ponawianie dziedziczy semantykę ENG-04:
+  - tymczasowa odmowa przed wysłaniem treści jest ponawiana przez kolejkę;
+  - utrata odpowiedzi po wysłaniu treści daje `unknown_effects` bez automatycznego ponowienia.
+- Wartości `trigger.params` są maskowane w komunikatach błędów workflow; test sprawdza, że treść raportu i hasło nie trafiają do logów.
+- Testy: `backend/tests/test_report_snapshot_delivery.py`, tylko z lokalnym syntetycznym sinkiem SMTP na SQLite i lokalnie na PostgreSQL 16. Obejmują:
+  - jedną wysyłkę migawki, a nie stanu późniejszego;
+  - brak duplikatu przy ponownym sygnale zakończenia;
+  - brak automatycznego ponowienia po nieznanym skutku;
+  - ponowienie po odmowie 450;
+  - brak wysyłki bez READ albo po nieudanym przebiegu;
+  - brak treści raportu i hasła w logach;
+  - kontrakt Blueprintu.
+- Ograniczenia:
+  - Workflow Designer w Builderze nie oferuje jeszcze wyzwalacza `report.completed`; kontrakt UI opisuje osobny task;
+  - brak testu z prawdziwym serwerem SMTP i na Raspberry Pi;
+  - treść to zwykły tekst, bez załącznika PDF/XLSX;
+  - ręczne ponowienie po nieznanym skutku (`confirm_unknown_effects`) nie było osobno testowane dla tego wyzwalacza.
