@@ -788,6 +788,7 @@ def create_runtime_router(
         include_total: bool = Query(default=False),
         limit: int = Query(default=MAX_ANALYTICS_GROUPS, ge=1, le=MAX_ANALYTICS_GROUPS),
         filter_values: Annotated[list[str] | None, Query(alias="filter")] = None,
+        group_interval: Literal["day", "month", "quarter", "year"] = Query(default="day"),
     ) -> StreamingResponse:
         _entity_or_404(blueprint, entity)
         scope = _scope(blueprint, active, entity, Action.READ)
@@ -806,6 +807,7 @@ def create_runtime_router(
                 include_total=include_total,
                 limit=limit,
                 filters=filters,
+                group_interval=group_interval,
             )
         except AnalyticsQueryTimeout as error:
             raise HTTPException(status_code=504, detail=str(error)) from error
@@ -818,6 +820,11 @@ def create_runtime_router(
         assert definition is not None
         field = next((item for item in definition.fields if item.name == group_by), None)
         group_label = (field.label or field.name) if field is not None else group_by
+        interval_label = {"month": "miesiąc", "quarter": "kwartał", "year": "rok"}.get(
+            group_interval
+        )
+        if interval_label is not None:
+            group_label = f"{group_label} ({interval_label})"
         series_definition = next(
             (item for item in definition.fields if item.name == series_field), None
         ) if series_field is not None else None
