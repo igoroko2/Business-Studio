@@ -7,13 +7,15 @@ import json
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, event, select, update
+from sqlalchemy import create_engine, event, insert, select, update
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.pool import StaticPool
 from starlette.requests import Request
 
@@ -31,6 +33,7 @@ from runtime.auth import (
     SESSION_COOKIE,
     SESSION_IDLE_LIMIT,
     SESSIONS,
+    USER_PERMISSION_OVERRIDES,
     LegacyCredential,
     RuntimeAuthManager,
 )
@@ -343,6 +346,217 @@ def test_invited_same_role_users_have_distinct_own_data(auth_app):
         client.close()
 
 
+def test_per_user_permission_overrides_are_enforced_audited_and_revoke_sessions(auth_app):
+    engine, auth, app = auth_app
+    with ExitStack() as stack:
+        admin = stack.enter_context(TestClient(app))
+        employee = stack.enter_context(TestClient(app))
+        other = stack.enter_context(TestClient(app))
+        admin_user = _bootstrap(admin)
+        invitation = admin.post(
+            "/api/runtime/auth/invites",
+            headers=_csrf(admin),
+            json={
+                "email": "scoped-user@example.test",
+                "display_name": "Scoped User",
+                "role": "handlowiec",
+            },
+        )
+        assert invitation.status_code == 201, invitation.text
+        invitation_token = invitation.json()["token"]
+
+        assert admin.get("/api/runtime/auth/users").status_code == 200
+        admin_permissions = admin.get(
+            f"/api/runtime/auth/users/{admin_user['id']}/permissions"
+        )
+        assert admin_permissions.status_code == 409
+
+        invalid = admin.put(
+            "/api/runtime/auth/users/not-a-user/permissions",
+            headers=_csrf(admin),
+            json={"overrides": [{
+                "resource_type": "entity",
+                "resource_name": "not-in-blueprint",
+                "action": "read",
+                "effect": "deny",
+            }]},
+        )
+        # Target lookup happens after schema validation; invalid Blueprint resources are rejected.
+        assert invalid.status_code == 422
+
+        accepted = employee.post(
+            "/api/runtime/auth/accept-invite",
+            json={"token": invitation_token, "password": "Employee-password-strong-2026"},
+        )
+        assert accepted.status_code == 201, accepted.text
+        employee_user = accepted.json()["user"]
+        assert employee.get("/api/runtime/klient").status_code == 200
+        employee_blueprint = employee.get("/api/runtime/blueprint").json()
+        assert any(page["id"] == "oferty" for page in employee_blueprint["pages"])
+
+        invite = admin.post(
+            "/api/runtime/auth/invites",
+            headers=_csrf(admin),
+            json={
+                "email": "other-user@example.test",
+                "display_name": "Other",
+                "role": "handlowiec",
+            },
+        )
+        assert invite.status_code == 201, invite.text
+        other_accepted = other.post(
+            "/api/runtime/auth/accept-invite",
+            json={"token": invite.json()["token"], "password": "Employee-password-strong-2026"},
+        )
+        assert other_accepted.status_code == 201, other_accepted.text
+        employee_customer = employee.post(
+            "/api/runtime/klient",
+            headers=_csrf(employee),
+            json={"nazwa": "Klient przypisany pracownikowi"},
+        )
+        assert employee_customer.status_code == 201, employee_customer.text
+        other_customer = other.post(
+            "/api/runtime/klient",
+            headers=_csrf(other),
+            json={"nazwa": "Klient przypisany innej osobie"},
+        )
+        assert other_customer.status_code == 201, other_customer.text
+        created = other.post(
+            "/api/runtime/zadanie",
+            headers=_csrf(other),
+            json={"tytul": "Inny użytkownik"},
+        )
+        assert created.status_code == 201, created.text
+
+        changes = [
+            {
+                "resource_type": "entity",
+                "resource_name": "klient",
+                "action": "read",
+                "effect": "deny",
+                "scope": None,
+            },
+            {
+                "resource_type": "entity",
+                "resource_name": "zadanie",
+                "action": "read",
+                "effect": "allow",
+                "scope": "all",
+            },
+            {
+                "resource_type": "page",
+                "resource_name": "oferty",
+                "action": "access",
+                "effect": "deny",
+                "scope": None,
+            },
+        ]
+        saved = admin.put(
+            f"/api/runtime/auth/users/{employee_user['id']}/permissions",
+            headers=_csrf(admin),
+            json={"overrides": changes},
+        )
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["changed"] is True
+        assert saved.json()["sessions_revoked"] == 1
+        assert employee.get("/api/runtime/auth/me").status_code == 401
+
+        login = employee.post(
+            "/api/runtime/auth/login",
+            json={"email": "scoped-user@example.test", "password": "Employee-password-strong-2026"},
+        )
+        assert login.status_code == 200, login.text
+        assert employee.get("/api/runtime/klient").status_code == 403
+        visible_tasks = employee.get("/api/runtime/zadanie").json()
+        assert [row["id"] for row in visible_tasks] == [created.json()["id"]]
+        blueprint = employee.get("/api/runtime/blueprint").json()
+        assert all(page["id"] != "oferty" for page in blueprint["pages"])
+
+        assert other.get("/api/runtime/klient").status_code == 200
+        other_blueprint = other.get("/api/runtime/blueprint").json()
+        assert any(page["id"] == "oferty" for page in other_blueprint["pages"])
+        assert employee.get("/api/runtime/auth/users").status_code == 403
+        assert (
+            employee.get(f"/api/runtime/auth/users/{employee_user['id']}/permissions").status_code
+            == 403
+        )
+
+        readback = admin.get(f"/api/runtime/auth/users/{employee_user['id']}/permissions")
+        assert readback.status_code == 200, readback.text
+        assert readback.json()["overrides"] == changes
+        with engine.connect() as connection:
+            rows = connection.execute(
+                select(USER_PERMISSION_OVERRIDES).where(
+                    USER_PERMISSION_OVERRIDES.c.user_id == employee_user["id"]
+                )
+            ).mappings().all()
+            event_row = connection.execute(
+                select(SECURITY_EVENTS)
+                .where(SECURITY_EVENTS.c.event == "user_permissions_updated")
+                .order_by(SECURITY_EVENTS.c.id.desc())
+            ).mappings().first()
+        assert len(rows) == 3
+        assert event_row is not None
+        assert event_row["actor_user_id"] == admin_user["id"]
+        assert event_row["target_id"] == employee_user["id"]
+        assert event_row["details"]["before"] == []
+        assert event_row["details"]["after"] == changes
+        assert event_row["details"]["sessions_revoked"] == 1
+
+        own_scope_changes = [
+            {
+                "resource_type": "entity",
+                "resource_name": "klient",
+                "action": "read",
+                "effect": "allow",
+                "scope": "own",
+            },
+            changes[1],
+            changes[2],
+        ]
+        own_scope_saved = admin.put(
+            f"/api/runtime/auth/users/{employee_user['id']}/permissions",
+            headers=_csrf(admin),
+            json={"overrides": own_scope_changes},
+        )
+        assert own_scope_saved.status_code == 200, own_scope_saved.text
+        assert employee.get("/api/runtime/auth/me").status_code == 401
+        employee_login = employee.post(
+            "/api/runtime/auth/login",
+            json={"email": "scoped-user@example.test", "password": "Employee-password-strong-2026"},
+        )
+        assert employee_login.status_code == 200, employee_login.text
+        employee_customers = employee.get("/api/runtime/klient")
+        assert employee_customers.status_code == 200, employee_customers.text
+        assert [row["id"] for row in employee_customers.json()] == [employee_customer.json()["id"]]
+        assert [row["id"] for row in other.get("/api/runtime/klient").json()] == [
+            employee_customer.json()["id"],
+            other_customer.json()["id"],
+        ]
+        execution_principal = auth.principal_for_execution("handlowiec", employee_user["id"])
+        assert execution_principal is not None
+        assert execution_principal.permission_overrides[0].scope == "own"
+        assert execution_principal.account_backed is True
+
+        changed_role = admin.patch(
+            f"/api/runtime/auth/users/{employee_user['id']}",
+            headers=_csrf(admin),
+            json={"role": "podglad"},
+        )
+        assert changed_role.status_code == 200, changed_role.text
+        cleared = admin.get(f"/api/runtime/auth/users/{employee_user['id']}/permissions")
+        assert cleared.status_code == 200
+        assert cleared.json()["overrides"] == []
+        updated_principal = auth.principal_for_execution("handlowiec", employee_user["id"])
+        assert updated_principal is not None
+        assert updated_principal.role == "podglad"
+        assert updated_principal.account_backed is True
+        admin.patch(
+            f"/api/runtime/auth/users/{employee_user['id']}",
+            headers=_csrf(admin),
+            json={"active": False},
+        )
+        assert auth.principal_for_execution("podglad", employee_user["id"]) is None
 def test_login_rotates_session_and_legacy_token_can_be_revoked(auth_app):
     engine, _, app = auth_app
     with TestClient(app) as admin:
@@ -892,3 +1106,78 @@ def test_postgres_accounts_scope_audit_and_token_expiry(postgres_auth_app):
     rotated_legacy.close()
     owner.close()
     other.close()
+
+
+def test_postgres_per_user_permission_overrides_are_persisted_and_constrained(postgres_auth_app):
+    engine, _, app = postgres_auth_app
+    with TestClient(app) as admin, TestClient(app) as employee:
+        _bootstrap(admin)
+        invitation = admin.post(
+            "/api/runtime/auth/invites",
+            headers=_csrf(admin),
+            json={
+                "email": "postgres-permission@example.test",
+                "display_name": "Postgres permission user",
+                "role": "handlowiec",
+            },
+        )
+        assert invitation.status_code == 201, invitation.text
+        accepted = employee.post(
+            "/api/runtime/auth/accept-invite",
+            json={
+                "token": invitation.json()["token"],
+                "password": "Postgres-password-strong-2026",
+            },
+        )
+        assert accepted.status_code == 201, accepted.text
+        user_id = accepted.json()["user"]["id"]
+        denied = admin.put(
+            f"/api/runtime/auth/users/{user_id}/permissions",
+            headers=_csrf(admin),
+            json={
+                "overrides": [
+                    {
+                        "resource_type": "entity",
+                        "resource_name": "klient",
+                        "action": "read",
+                        "effect": "deny",
+                        "scope": None,
+                    }
+                ]
+            },
+        )
+        assert denied.status_code == 200, denied.text
+        assert employee.get("/api/runtime/auth/me").status_code == 401
+        login = employee.post(
+            "/api/runtime/auth/login",
+            json={
+                "email": "postgres-permission@example.test",
+                "password": "Postgres-password-strong-2026",
+            },
+        )
+        assert login.status_code == 200, login.text
+        assert employee.get("/api/runtime/klient").status_code == 403
+        with engine.connect() as connection:
+            stored = connection.execute(
+                select(USER_PERMISSION_OVERRIDES).where(
+                    USER_PERMISSION_OVERRIDES.c.user_id == user_id
+                )
+            ).mappings().one()
+        assert stored["resource_type"] == "entity"
+        assert stored["resource_name"] == "klient"
+        assert stored["action"] == "read"
+        assert stored["effect"] == "deny"
+        assert stored["scope"] is None
+
+    with pytest.raises(IntegrityError):
+        with engine.begin() as connection:
+            connection.execute(
+                insert(USER_PERMISSION_OVERRIDES).values(
+                    user_id=user_id,
+                    resource_type="entity",
+                    resource_name="klient",
+                    action="create",
+                    effect="deny",
+                    scope="all",
+                )
+            )

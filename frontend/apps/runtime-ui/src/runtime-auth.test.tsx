@@ -76,6 +76,29 @@ describe("Runtime authentication client", () => {
     );
   });
 
+  it("loads and replaces per-user permission overrides with CSRF protection", async () => {
+    const overrides = [{
+      resource_type: "entity" as const,
+      resource_name: "customer",
+      action: "read" as const,
+      effect: "deny" as const,
+      scope: null,
+    }];
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ user_id: "user-1", role: "sales", overrides }))
+      .mockResolvedValueOnce(jsonResponse({ user_id: "user-1", role: "sales", overrides, changed: true, sessions_revoked: 2 }));
+    const api = createRuntimeAuthApi(fetcher, () => "business_studio_csrf=csrf-value");
+
+    expect(await api.getUserPermissionOverrides("user/1")).toEqual({ user_id: "user-1", role: "sales", overrides });
+    expect(await api.replaceUserPermissionOverrides("user/1", overrides)).toMatchObject({ changed: true, sessions_revoked: 2 });
+    expect(fetcher).toHaveBeenNthCalledWith(1, "/api/runtime/auth/users/user%2F1/permissions", expect.objectContaining({ cache: "no-store" }));
+    expect(fetcher).toHaveBeenNthCalledWith(2, "/api/runtime/auth/users/user%2F1/permissions", expect.objectContaining({
+      method: "PUT",
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": "csrf-value" },
+      body: JSON.stringify({ overrides }),
+    }));
+  });
+
   it("shows login instead of bootstrap when configured accounts have no current session", async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(jsonResponse({ configured: true }))
@@ -191,7 +214,7 @@ describe("Runtime auth forms", () => {
 
   it("shows account administration only to a Blueprint administrator", () => {
     const adminMarkup = renderToStaticMarkup(
-      <RuntimeAccountPanel user={user} roles={[{ name: "admin", admin: true }]} onClose={() => undefined} onSessionRevoked={() => undefined} />,
+      <RuntimeAccountPanel user={user} roles={[{ name: "admin", admin: true }]} entities={[]} pages={[]} onClose={() => undefined} onSessionRevoked={() => undefined} />,
     ).toLowerCase();
     expect(adminMarkup).toContain("użytkownicy");
     expect(adminMarkup).toContain("tokeny zgodności");
@@ -202,6 +225,8 @@ describe("Runtime auth forms", () => {
       <RuntimeAccountPanel
         user={{ ...user, role: "handlowiec" }}
         roles={[{ name: "handlowiec", admin: false }]}
+        entities={[]}
+        pages={[]}
         onClose={() => undefined}
         onSessionRevoked={() => undefined}
       />,
@@ -209,5 +234,6 @@ describe("Runtime auth forms", () => {
     expect(userMarkup).not.toContain("tokeny zgodności");
     expect(userMarkup).not.toContain("zdarzenia bezpieczeństwa");
     expect(userMarkup).not.toContain("historia operacji");
+    expect(userMarkup).toContain("dostosuj uprawnienia");
   });
 });

@@ -211,6 +211,7 @@ class WorkflowExecutor:
         integrations: Mapping[str, Callable[..., Any]] | None = None,
         integration_actions: Mapping[str, Callable[..., Any]] | None = None,
         integration_registry: IntegrationRegistry | None = None,
+        principal_loader: Callable[[str, str | None], RuntimePrincipal | None] | None = None,
     ) -> None:
         self.blueprint = blueprint
         self.engine = engine
@@ -220,6 +221,7 @@ class WorkflowExecutor:
         self.integrations = integrations or {}
         self.integration_actions = integration_actions or {}
         self.integration_registry = integration_registry
+        self.principal_loader = principal_loader
         self._last_prune: datetime | None = None
         self._worker_id = str(uuid4())
         ensure_workflow_log_table(engine)
@@ -414,7 +416,9 @@ class WorkflowExecutor:
             status = "failed"
             if progress[1] is not None:
                 trace.append(self._failed_step_trace(progress[1]))
-            retryable = isinstance(error, (TimeoutError, ConnectionError, OSError, SQLAlchemyError))
+            retryable = not isinstance(error, PermissionDenied) and isinstance(
+                error, (TimeoutError, ConnectionError, OSError, SQLAlchemyError)
+            )
             safe_errors = (
                 WorkflowExecutionError,
                 PermissionDenied,
@@ -1332,9 +1336,17 @@ class WorkflowExecutor:
         )
         heartbeat.start()
         try:
-            principal = RuntimePrincipal(
-                role=job["principal_role"], user_id=job["principal_user_id"]
+            principal = (
+                self.principal_loader(job["principal_role"], job["principal_user_id"])
+                if self.principal_loader is not None
+                else RuntimePrincipal(
+                    role=job["principal_role"], user_id=job["principal_user_id"]
+                )
             )
+            if principal is None:
+                raise WorkflowExecutionError(
+                    "Konto użytkownika jest nieaktywne; zadanie nie zostało wykonane."
+                )
             results = self.dispatch(
                 job["event"],
                 job["entity"],
@@ -1355,7 +1367,9 @@ class WorkflowExecutor:
             )
         except Exception as error:
             logger.exception("Nieobsłużony błąd workflow job %s.", job["id"])
-            retryable = isinstance(error, (TimeoutError, ConnectionError, OSError, SQLAlchemyError))
+            retryable = not isinstance(error, PermissionDenied) and isinstance(
+                error, (TimeoutError, ConnectionError, OSError, SQLAlchemyError)
+            )
             status = self.queue.fail_or_retry(
                 job,
                 self._worker_id,

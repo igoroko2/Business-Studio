@@ -507,6 +507,8 @@ function RuntimeApp({
         <RuntimeAccountPanel
           user={user}
           roles={runtime.blueprint.roles}
+          entities={runtime.blueprint.entities.map(({ name, label }) => ({ name, label }))}
+          pages={runtime.blueprint.pages.map(({ id, title }) => ({ id, title }))}
           onClose={() => setAccountPanelOpen(false)}
           onSessionRevoked={onSessionRevoked ?? (() => undefined)}
         />
