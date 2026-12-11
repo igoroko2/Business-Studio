@@ -112,7 +112,10 @@ class _SinkState:
         self.envelopes: list[tuple[str, str]] = []
         self.cleartext_commands: list[str] = []
         self.reply_delay = 0.0
+        # Extra delay before the first reply line of one phase: "GREETING" or a command.
+        self.phase_delays: dict[str, float] = {}
         self.data_commands = 0
+        self.content_bytes = 0
 
 
 class _SinkHandler(socketserver.BaseRequestHandler):
@@ -133,6 +136,12 @@ class _SinkHandler(socketserver.BaseRequestHandler):
                 time.sleep(state.reply_delay)
             sock.sendall(line.encode("ascii") + b"\r\n")
 
+        def pause(phase: str) -> None:
+            delay = state.phase_delays.get(phase, 0.0)
+            if delay:
+                time.sleep(delay)
+
+        pause("GREETING")
         send("220 sink.local ESMTP synthetic")
         sender = ""
         while True:
@@ -146,6 +155,7 @@ class _SinkHandler(socketserver.BaseRequestHandler):
             command = line.split(" ", 1)[0].upper()
             if not tls:
                 state.cleartext_commands.append(command)
+            pause(command)
             if command in {"EHLO", "HELO"}:
                 extensions = ["8BITMIME", "AUTH PLAIN"]
                 if not tls and state.offer_starttls and not state.implicit_tls:
@@ -184,12 +194,25 @@ class _SinkHandler(socketserver.BaseRequestHandler):
                     send("250 ok")
             elif command == "DATA":
                 state.data_commands += 1
-                send("354 go ahead")
+                if state.behaviour == "temp_reject_data":
+                    send("451 local problem, try later")
+                    continue
+                if state.behaviour == "reject_data":
+                    send("554 transaction failed")
+                    continue
+                try:
+                    send("354 go ahead")
+                except OSError:
+                    return
                 body = b""
                 while True:
-                    chunk = reader.readline(65536)
+                    try:
+                        chunk = reader.readline(65536)
+                    except (ssl.SSLError, OSError):
+                        return
                     if not chunk or chunk == b".\r\n":
                         break
+                    state.content_bytes += len(chunk)
                     body += chunk
                 if state.behaviour == "hang_after_data":
                     # Received, but the final reply comes only after the client gave up.
@@ -766,3 +789,79 @@ def test_non_ascii_credentials_fail_before_connecting(tls_files):
     error = _expect_failure(sender)
     assert error.workflow_effect_not_performed is True
     assert not isinstance(error, SmtpTransientError)
+
+
+# --- #230: one total deadline across every SMTP phase ----------------------------------
+
+
+@pytest.mark.parametrize("sink", ["starttls_sink", "tls_sink"])
+def test_slow_phases_are_bounded_by_one_total_deadline(request, tls_files, sink):
+    endpoint, state = request.getfixturevalue(sink)
+    # Each phase alone is well within the budget; together they exceed it.
+    state.phase_delays = {"GREETING": 0.4, "EHLO": 0.4, "AUTH": 0.4, "MAIL": 0.4}
+    started = time.monotonic()
+    error = _send(_sender(endpoint, tls_files), timeout_seconds=1.0)
+    elapsed = time.monotonic() - started
+    assert isinstance(error, SmtpTransientError)
+    assert error.workflow_effect_not_performed is True
+    assert state.data_commands == 0 and state.messages == []
+    assert elapsed < 1.5
+
+
+@pytest.mark.parametrize("sink", ["starttls_sink", "tls_sink"])
+def test_late_go_ahead_after_deadline_sends_no_content(request, tls_files, sink):
+    endpoint, state = request.getfixturevalue(sink)
+    state.phase_delays = {"DATA": 1.5}  # 354 arrives only after the deadline
+    started = time.monotonic()
+    error = _send(_sender(endpoint, tls_files), timeout_seconds=0.8)
+    elapsed = time.monotonic() - started
+    assert isinstance(error, SmtpTransientError)
+    assert error.workflow_effect_not_performed is True
+    assert elapsed < 1.3
+    time.sleep(1.2)  # let the sink send its late 354 and read whatever follows
+    assert state.data_commands == 1
+    assert state.content_bytes == 0 and state.messages == []
+
+
+@pytest.mark.parametrize("sink", ["starttls_sink", "tls_sink"])
+def test_temporary_refusal_of_data_command_is_retryable(request, tls_files, sink):
+    endpoint, state = request.getfixturevalue(sink)
+    state.behaviour = "temp_reject_data"
+    error = _expect_failure(_sender(endpoint, tls_files))
+    assert isinstance(error, SmtpTransientError)
+    assert error.workflow_effect_not_performed is True
+    assert state.data_commands == 1
+    assert state.content_bytes == 0 and state.messages == []
+
+
+def test_permanent_refusal_of_data_command_is_final_and_not_performed(
+    starttls_sink, tls_files
+):
+    endpoint, state = starttls_sink
+    state.behaviour = "reject_data"
+    error = _expect_failure(_sender(endpoint, tls_files))
+    assert not isinstance(error, SmtpTransientError)
+    assert error.workflow_effect_not_performed is True
+    assert state.content_bytes == 0 and state.messages == []
+
+
+def test_slow_name_resolution_counts_against_the_deadline(
+    tls_files, no_external_network, monkeypatch
+):
+    original = socket.getaddrinfo
+
+    def slow_lookup(host, *args, **kwargs):
+        if host == "smtp.slow-dns.test":
+            time.sleep(3)
+            raise socket.gaierror("synthetic lookup failure")
+        return original(host, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", slow_lookup)
+    started = time.monotonic()
+    error = _send(
+        _sender(SmtpServer("smtp.slow-dns.test", 465, "tls"), tls_files), timeout_seconds=0.8
+    )
+    elapsed = time.monotonic() - started
+    assert isinstance(error, SmtpTransientError)
+    assert error.workflow_effect_not_performed is True
+    assert elapsed < 1.3
