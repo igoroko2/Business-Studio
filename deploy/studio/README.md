@@ -136,12 +136,14 @@ BUSINESS_STUDIO_SMTP_SERVER_ALLOWLIST={"business-studio.email-smtp@1.0.0":"smtps
 - Ruch wychodzący: Studio działa z `network_mode: host`, a Runtime musi móc połączyć się
   z serwerem SMTP na wskazanym porcie. Polityka egress (firewall) jest po stronie
   administratora serwera.
-- Semantyka dostawy: wysyłka jest co najwyżej jednokrotna. Błąd przed rozpoczęciem
-  `DATA` (odmowa połączenia, timeout, TLS, odpowiedź 4xx) jest ponawiany przez kolejkę z
-  backoffem. Brak odpowiedzi po rozpoczęciu `DATA` oznacza wynik nieznany: job kończy się
-  `failed` z `unknown_effects`, a ponowienie wymaga potwierdzenia administratora. Cała
-  wymiana SMTP mieści się w jednym limicie czasu (maks. 20 s z manifestu i pozostały
-  czas workflow).
+- Semantyka dostawy: wysyłka jest co najwyżej jednokrotna. Błąd przed wysłaniem treści
+  wiadomości (odmowa połączenia, timeout, TLS, odpowiedź 4xx, także na polecenie `DATA`)
+  jest ponawiany przez kolejkę z backoffem. Odpowiedź 5xx przed treścią kończy job bez
+  ponawiania. Brak odpowiedzi po rozpoczęciu wysyłania treści oznacza wynik nieznany: job
+  kończy się `failed` z `unknown_effects`, a ponowienie wymaga potwierdzenia administratora.
+  Cała wymiana SMTP, od DNS i połączenia po `DATA`, mieści się w jednym limicie czasu
+  (maks. 20 s z manifestu i pozostały czas workflow). Po jego upływie połączenie jest
+  zamykane, a treść nie jest wysyłana.
 
 Podczas uruchamiania preview wybrane sekrety `test` są odczytywane po stronie serwera,
 przekazywane tylko do dedykowanego procesu Runtime i przechowywane w jego prywatnym katalogu

@@ -33,6 +33,8 @@ jobs:
           --health-retries 10
     env:
       TEST_DATABASE_URL: postgresql+psycopg://studio:studio@localhost:5432/business_studio_test
+      # The BackupManager drill must run here: a missing prerequisite fails instead of skipping.
+      BS_REQUIRE_BACKUP_DRILL: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

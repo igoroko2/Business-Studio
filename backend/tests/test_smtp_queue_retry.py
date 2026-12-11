@@ -35,3 +35,17 @@ def test_smtp_failure_after_data_is_unknown_and_not_retried(blueprint, engine):
     assert job["unknown_effects"] == 1
     assert executor.run_next_job(now=now + timedelta(hours=2)) is None
     assert len(mailer.calls) == 1
+
+
+def test_permanent_smtp_refusal_before_content_fails_without_retry(blueprint, engine):
+    # #230: e.g. 5xx to the DATA command; nothing was sent, but retrying cannot help.
+    failure = _not_performed(SmtpIntegrationError("Serwer SMTP odrzucił wiadomość (554)."))
+    mailer = _Mailer(failures=[failure])
+    executor, _job_id, now = _setup(blueprint, engine, mailer)
+
+    assert executor.run_next_job(now=now)["status"] == "failed"
+    [job] = executor.queue.list_jobs()
+    assert not job["unknown_effects"]
+    assert _effect_rows(engine) == []
+    assert executor.run_next_job(now=now + timedelta(hours=2)) is None
+    assert len(mailer.calls) == 1
