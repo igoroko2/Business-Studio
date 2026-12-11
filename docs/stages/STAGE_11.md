@@ -10,8 +10,8 @@ Sprawdzono przez GitHub API, że wszystkie wymienione PR-y są scalone do `main`
 | Wykresy | liniowy, słupkowy, obszarowy, kołowy, pierścieniowy, skumulowany, lejkowy, postęp, kombinowany (#147); przedziały dat z polskimi etykietami (#195, #197) | układ wykresu słupkowego (#194), przedziały dat (#195, #197) | wykres kombinowany z więcej niż dwiema metrykami |
 | Filtry globalne | okres, enum, relacja, pole Tak/Nie (#201) | zakres dat (#180), relacja (#186), Tak/Nie z harmonogramem (#201) | filtry pól tekstowych i zakresów liczbowych |
 | Raporty | raport grupowany: dwa poziomy, sortowanie, suma, przedział miesiąc/kwartał/rok (#200) | miesiąc, CSV, XLSX i druk (#200); kwartał z drugim grupowaniem, sortowanie po wartości malejąco, kolejność w CSV (#209) | szablony raportów dziedzinowych (finanse, magazyn, projekty, serwis) |
-| Eksport | CSV, XLSX, druk z nagłówkiem, stopką i numeracją stron (#137); PDF po stronie serwera dla raportu i migawki (#208, reportlab, ADR-0008, smoke AMD64/ARM64 w obrazie) | CSV/XLSX (#156, #200, #209). Przyciski „Pobierz PDF” w Runtime UI z E2E: otwarty PR #216 | logo w eksporcie |
-| Harmonogramy | dzienne harmonogramy z migawką zależną od uprawnień, historia, eksport i druk migawki, filtry enum/relacji/Tak/Nie i względne okresy; `lost_lease` (#185) | migawka z prawdziwego schedulera (#182), migawka raportu kwartalnego z serią i sortowaniem (#209) | dostarczanie raportów odbiorcom. Na `main` e-mail działa tylko jako testowy sink Live Preview; produkcyjny SMTP (#205) scalono do gałęzi stosu, nie do `main`, a poprawki i promocja czekają w issue #213 |
+| Eksport | CSV, XLSX, druk z nagłówkiem, stopką i numeracją stron (#137); PDF po stronie serwera dla raportu i migawki (#208, reportlab, ADR-0008, smoke AMD64/ARM64 w obrazie) | CSV/XLSX (#156, #200, #209); PDF raportu i migawki z poziomu Runtime UI (#216, sekcja 11.6n) | logo w eksporcie |
+| Harmonogramy | dzienne harmonogramy z migawką zależną od uprawnień, historia, eksport i druk migawki, filtry enum/relacji/Tak/Nie i względne okresy; `lost_lease` (#185) | migawka z prawdziwego schedulera (#182), migawka raportu kwartalnego z serią i sortowaniem (#209) | dostarczanie raportów odbiorcom. Provider SMTP jest w `main` od #223 (kod z #205), ale harmonogramy raportów go nie używają; uwagi z przeglądu SMTP są otwarte w issue #213 |
 | Zakres `own` | agregaty, eksporty i migawki respektują `Scope.OWN` | tylko backend. Role w Live Preview mają wspólny `user_id` (`preview-user`), więc E2E nie odróżni rekordów różnych ról; pełny test wymaga SEC-02 (Codex) | E2E zakresu `own` |
 | Wydajność | agregacje backendowe, limit czasu SQLite, opcjonalne indeksy z benchmarkiem | backend: identyczne wyniki i użycie indeksu w benchmarku (#114) | cache wyników; pomiar na Raspberry Pi |
 
@@ -457,3 +457,74 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - **Ograniczenie dla danych historycznych:** rekordy zapisane przed tą poprawką mogą mieć `null`. `null` nie jest równoznaczne z `false`, więc takie rekordy nie pojawiają się ani przy filtrze „Tak”, ani przy „Nie”. Migracja danych nie jest częścią PR-a; rekordy trzeba poprawić ręcznie lub zapisać ponownie.
 - Testy: backend (walidacja Blueprintu, przypięcie filtra w harmonogramie), Vitest (dane, renderer, Inspector, katalog, wartość początkowa formularza) oraz E2E `yes-no-filter.spec.ts`. Kontrola mutacyjna wykryła brak definicji filtra, pusty stan początkowy i brak sprawdzenia wartości w harmonogramie.
 - Ograniczenia: brak ręcznego odbioru.
+
+## 11.6n — PDF raportu i migawki: API Runtime i przyciski w UI (PR #208, #216)
+
+Serwerowy generator PDF powstał w PR #208 (decyzja i weryfikacja zależności: [ADR-0008](../adr/0008-serwerowy-pdf-reportlab.md)). PR #216 dodaje przyciski w Runtime UI. Issue #214 (UI) i #218 (dokumentacja).
+
+### API Runtime — eksport raportu grupowanego
+
+`GET /api/runtime/analytics/{entity}/export`
+
+- Parametry jak w zapytaniu raportu:
+  - `aggregate` (`count`, `sum`, `avg`, `min`, `max`), `value_field`, `group_by`, `series_field`;
+  - `sort_by` (`group`/`value`), `sort_direction` (`asc`/`desc`);
+  - `include_total`, `limit` (≤ 100 grup), `filter` (powtarzalny, JSON), `group_interval` (`day`/`month`/`quarter`/`year`).
+- `format`: `xlsx` (domyślnie, adres bez tego parametru) albo `pdf`.
+- Autoryzacja: odczyt encji przez rolę (`Action.READ`), zakres `own` i filtry są stosowane tak samo jak w zapytaniu raportu i eksporcie XLSX.
+- Odpowiedź PDF:
+  - `Content-Type: application/pdf`;
+  - `Content-Disposition: attachment; filename="raport.pdf"`;
+  - `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`.
+  - PDF ma tytuł „<encja>: <agregat>” i czas wygenerowania (UTC). XLSX zachowuje dotychczasowy układ.
+- Błędy: 403 (brak odczytu encji), 422 (niepoprawne parametry albo przekroczony limit PDF).
+
+### API Runtime — eksport zapisanej migawki harmonogramu
+
+`GET /api/runtime/reports/schedules/{schedule_id}/runs/{run_id}/export`
+
+- `format`: `xlsx` (domyślnie) albo `pdf`.
+- Plik powstaje z zapisanej migawki; nie odpytuje bieżących danych.
+- Dostęp: właściciel harmonogramu (ten sam użytkownik i rola) albo administrator, dostęp do strony raportu i odczyt encji przypiętego raportu.
+- Odpowiedź PDF jak wyżej, z nazwą `migawka-raportu.pdf`, tytułem raportu i czasem migawki.
+- Błędy: 404 (brak harmonogramu, wykonania lub dostępu), 409 (migawka ma nieprawidłowy format), 422 (przekroczony limit PDF).
+
+### Limity i bezpieczeństwo PDF (`backend/runtime/report_pdf.py`)
+
+- ≤ 1000 wierszy (endpointy dają ≤ 100 grup), ≤ 50 stron, plik ≤ 5 MiB, generowanie w pamięci.
+- Etykiety ≤ 200 znaków, komórki ≤ 1000 znaków, przycinane do szerokości kolumny.
+- Tylko niskopoziomowy canvas ReportLab: dane są zwykłym tekstem, bez HTML i bez parsera znaczników. Czcionka DejaVuSans jest dołączona, więc polskie znaki działają bez czcionek systemu. Bez zewnętrznej usługi.
+
+### Zachowanie Runtime UI (PR #216)
+
+- Raport grupowany: przycisk „Pobierz PDF” obok „Pobierz CSV” i „Pobierz XLSX”. Wysyła to samo zapytanie co XLSX (filtry, przedział, seria, sortowanie, suma) z `format=pdf`. Plik ma nazwę z tytułu raportu, np. `Sprzedaz-miesieczna.pdf`.
+- Migawka harmonogramu: przycisk „Pobierz migawkę PDF”, plik `migawka-raportu-<numer wykonania>.pdf`.
+- Przyciski widzi tylko rola, która może eksportować encję raportu (odczyt encji). Ten sam warunek obejmuje teraz także CSV i XLSX migawki. API nadal sprawdza każde żądanie.
+- Klient przyjmuje tylko odpowiedź `application/pdf`. Inny typ daje komunikat „Runtime zwrócił nieprawidłowy plik PDF”. Błąd API (np. 422) pokazuje komunikat serwera.
+- Eksport CSV raportu i migawki powstaje w przeglądarce z już pokazanych wierszy (nie przez API). „Drukuj / Zapisz jako PDF” to nadal widok druku przeglądarki, niezależny od serwerowego PDF.
+
+### Testy
+
+- Backend (PR #208, `test_report_pdf.py`):
+  - polskie znaki jako zwykły tekst, bez aktywnej treści;
+  - deterministyczny wynik, kolumna serii, przycinanie i paginacja;
+  - limity wejścia;
+  - zakres `own` i filtry, odmowa bez odczytu;
+  - PDF migawki z dostępem do harmonogramu.
+- Smoke PDF w obrazie Runtime na AMD64 (CI) i ARM64 pod QEMU. QEMU nie jest testem fizycznego Raspberry Pi.
+- Vitest (PR #216):
+  - adres i parametry eksportu PDF, adres XLSX bez `format`;
+  - odrzucenie odpowiedzi innej niż PDF;
+  - PDF migawki i nazwy plików;
+  - widoczność pobierania migawek zależnie od uprawnienia.
+- E2E (PR #216):
+  - `report-date-interval.spec.ts`: PDF raportu miesięcznego — nagłówek `%PDF-`, tekst odczytany przez pypdf z kolumną „Data (miesiąc)”, kluczami miesięcy i sumą;
+  - `report-schedule.spec.ts`: PDF migawki — tytuł, wartości, suma, bez rekordu dodanego po migawce.
+  - Kontrola mutacyjna: usunięcie `format=pdf` z obu żądań daje błędy w E2E i Vitest.
+
+### Ograniczenia
+
+- Brak logo w eksporcie i brak dostarczania PDF odbiorcom.
+- Wygląd PDF nie przeszedł ręcznego odbioru.
+- Brak pomiaru czasu generowania na fizycznym Raspberry Pi.
+- Etap 11 pozostaje w toku.

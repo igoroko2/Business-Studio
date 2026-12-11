@@ -286,6 +286,53 @@ describe("RuntimeDataSource.queryAggregate", () => {
   });
 });
 
+describe("RuntimeDataSource.exportAggregatePdf", () => {
+  it("requests the same grouped report query as a PDF and rejects other content", async () => {
+    let requestedUrl = "";
+    const fetcher: typeof fetch = async (input) => {
+      requestedUrl = String(input);
+      return new Response(new Blob(["%PDF-1.4"]), { status: 200, headers: { "Content-Type": "application/pdf" } });
+    };
+    const source = new RuntimeDataSource({}, () => ({ "X-Preview-Role": "owner" }), fetcher);
+    const result = await source.exportAggregatePdf("task", {
+      aggregate: "sum",
+      valueField: "amount",
+      groupBy: "due",
+      groupInterval: "quarter",
+      sortBy: "value",
+      sortDirection: "desc",
+    });
+    await expect(result.text()).resolves.toBe("%PDF-1.4");
+    const url = new URL(requestedUrl, "http://localhost");
+    expect(url.pathname).toBe("/api/runtime/analytics/task/export");
+    expect(url.searchParams.get("format")).toBe("pdf");
+    expect(url.searchParams.get("group_by")).toBe("due");
+    expect(url.searchParams.get("group_interval")).toBe("quarter");
+    expect(url.searchParams.get("sort_by")).toBe("value");
+    expect(url.searchParams.get("sort_direction")).toBe("desc");
+
+    const htmlSource = new RuntimeDataSource({}, () => ({}), async () => new Response("<html>", {
+      status: 200,
+      headers: { "Content-Type": "text/html" },
+    }));
+    await expect(htmlSource.exportAggregatePdf("task", { aggregate: "count", groupBy: "status" }))
+      .rejects.toThrow("nieprawidłowy plik PDF");
+  });
+
+  it("keeps the XLSX export URL without a format parameter", async () => {
+    let requestedUrl = "";
+    const source = new RuntimeDataSource({}, () => ({}), async (input) => {
+      requestedUrl = String(input);
+      return new Response("x", {
+        status: 200,
+        headers: { "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" },
+      });
+    });
+    await source.exportAggregateXlsx("task", { aggregate: "count", groupBy: "status" });
+    expect(new URL(requestedUrl, "http://localhost").searchParams.has("format")).toBe(false);
+  });
+});
+
 describe("RuntimeDataSource.queryComparison", () => {
   it("requests the typed period comparison with configured filters and role headers", async () => {
     let requestedUrl = "";

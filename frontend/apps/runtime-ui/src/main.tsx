@@ -26,6 +26,7 @@ import {
   buildGroupedReportCsv,
   buildGroupedReportPrintHtml,
   groupedReportFilename,
+  groupedReportPdfFilename,
   groupedReportXlsxFilename,
   type GroupedReportCsv,
   type ReportPrintContext,
@@ -427,6 +428,10 @@ function RuntimeApp({
                   const blob = await reportScheduleApi.exportRunXlsx(scheduleId, runId);
                   downloadBlob(blob, `migawka-raportu-${runId}.xlsx`);
                 },
+                onExportReportScheduleRunPdf: async (scheduleId, runId) => {
+                  const blob = await reportScheduleApi.exportRunPdf(scheduleId, runId);
+                  downloadBlob(blob, `migawka-raportu-${runId}.pdf`);
+                },
                 onSubmit: submit,
                 // Preview uses the selected test role; deployed Runtime uses the authenticated account role.
                 // The Runtime API remains authoritative for every operation.
@@ -456,6 +461,14 @@ function RuntimeApp({
                     window.setTimeout(() => URL.revokeObjectURL(url), 0);
                   } catch (reason) {
                     setNotice(reason instanceof Error ? reason.message : "Nie udało się pobrać raportu XLSX.");
+                  }
+                },
+                onExportGroupedReportPdf: async (report: GroupedReportActionData) => {
+                  try {
+                    const blob = await data.exportAggregatePdf(report.entity, report.query);
+                    downloadBlob(blob, groupedReportPdfFilename(report.title));
+                  } catch (reason) {
+                    setNotice(reason instanceof Error ? reason.message : "Nie udało się pobrać raportu PDF.");
                   }
                 },
                 onPrintGroupedReport: (report) => openGroupedReportPrintView(report, printContext, () => {

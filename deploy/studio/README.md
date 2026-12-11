@@ -113,6 +113,36 @@ Nie używa proxy ze zmiennych środowiska, nie podąża za przekierowaniami, ogr
 Odpowiedź HTTP błędu nie jest logowana ani zwracana; workflow otrzymuje jedynie bezpieczny
 komunikat o klasie błędu/statusie.
 
+### Poczta SMTP (podetap 10.6)
+
+Produkcyjny provider e-mail (`business-studio.email-smtp`) wysyła wiadomości wyłącznie do
+serwera wskazanego przez administratora instalacji. Adres serwera nie może pochodzić z
+Blueprintu. Ustaw w `.env` dokładną mapę `integration-id@version` na adres serwera:
+
+```dotenv
+BUSINESS_STUDIO_SMTP_SERVER_ALLOWLIST={"business-studio.email-smtp@1.0.0":"smtps://smtp.example.com"}
+```
+
+- Dozwolone są tylko `smtps://host[:port]` (TLS od początku, domyślnie port 465) i
+  `smtp+starttls://host[:port]` (STARTTLS, domyślnie 587). Czysty `smtp://`, ścieżki,
+  query, poświadczenia w adresie i wildcardy są odrzucane. Certyfikat serwera i nazwa
+  hosta są zawsze weryfikowane.
+- Poświadczenia trzymaj w połączeniu `production` w Connection Managerze, nigdy w
+  Blueprincie ani w `.env`: `from_address` (wymagany), oraz `username` i `password`
+  (oba albo żadne). Login i hasło mogą zawierać wyłącznie znaki ASCII; inne znaki są
+  odrzucane przy walidacji połączenia, bez ujawniania wartości.
+- W Live Preview i w środowisku testowym akcja e-mail trafia wyłącznie do testowego
+  sinka i nie otwiera połączeń sieciowych.
+- Ruch wychodzący: Studio działa z `network_mode: host`, a Runtime musi móc połączyć się
+  z serwerem SMTP na wskazanym porcie. Polityka egress (firewall) jest po stronie
+  administratora serwera.
+- Semantyka dostawy: wysyłka jest co najwyżej jednokrotna. Błąd przed rozpoczęciem
+  `DATA` (odmowa połączenia, timeout, TLS, odpowiedź 4xx) jest ponawiany przez kolejkę z
+  backoffem. Brak odpowiedzi po rozpoczęciu `DATA` oznacza wynik nieznany: job kończy się
+  `failed` z `unknown_effects`, a ponowienie wymaga potwierdzenia administratora. Cała
+  wymiana SMTP mieści się w jednym limicie czasu (maks. 20 s z manifestu i pozostały
+  czas workflow).
+
 Podczas uruchamiania preview wybrane sekrety `test` są odczytywane po stronie serwera,
 przekazywane tylko do dedykowanego procesu Runtime i przechowywane w jego prywatnym katalogu
 tymczasowym. Zatrzymanie lub sprzątnięcie preview usuwa ten katalog. Na Linux plik jest

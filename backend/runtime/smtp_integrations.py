@@ -63,9 +63,32 @@ class SmtpIntegrationError(EmailIntegrationError):
     """Safe-to-report SMTP failure: never contains credentials, recipients or content."""
 
 
+class SmtpTransientError(SmtpIntegrationError, ConnectionError):
+    """A transport failure that certainly happened before the message was handed over.
+
+    Being a ``ConnectionError`` makes the durable workflow queue retry the job with
+    backoff (as for ``RestConnectionError``). Always flagged not performed.
+    """
+
+
 def _not_performed(error: SmtpIntegrationError) -> SmtpIntegrationError:
     error.workflow_effect_not_performed = True  # type: ignore[attr-defined]
     return error
+
+
+def _refusal(message: str, code: int) -> SmtpIntegrationError:
+    """An explicit SMTP refusal; 4xx replies are temporary and may be retried."""
+    if 400 <= code < 500:
+        return SmtpTransientError(message)
+    return SmtpIntegrationError(message)
+
+
+def _is_ascii(value: str) -> bool:
+    try:
+        value.encode("ascii")
+    except UnicodeEncodeError:
+        return False
+    return True
 
 
 @dataclass(frozen=True)
@@ -177,6 +200,12 @@ def validate_smtp_credentials(credentials: Mapping[str, str]) -> None:
         or any(ord(char) < 32 or ord(char) == 127 for char in username + password)
     ):
         raise SmtpIntegrationError("Połączenie SMTP ma niepoprawną konfigurację.")
+    # smtplib encodes AUTH PLAIN/LOGIN as ASCII; refuse other characters up front with
+    # a message that names the field, never its value.
+    if not _is_ascii(username) or not _is_ascii(password):
+        raise SmtpIntegrationError(
+            "Login i hasło połączenia SMTP mogą zawierać wyłącznie znaki ASCII."
+        )
 
 
 class _SendLimiter:
@@ -307,37 +336,62 @@ class SmtpEmailSender:
     ) -> None:
         data_started = False
         client: smtplib.SMTP | None = None
+        # One absolute deadline for the whole exchange: each command gets only the
+        # remaining budget, and DATA is never started once the budget is spent.
+        deadline = time.monotonic() + timeout
+
+        def remaining() -> float:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise TimeoutError("SMTP deadline exceeded")
+            return left
+
+        def budget() -> None:
+            left = remaining()
+            sock = getattr(client, "sock", None)
+            if sock is not None:
+                sock.settimeout(left)
+
         try:
             context = self.ssl_context_factory()
             context.check_hostname = True
             context.verify_mode = ssl.CERT_REQUIRED
             if self.server.security == "tls":
                 client = self.smtp_ssl_factory(
-                    self.server.host, self.server.port, timeout=timeout, context=context
+                    self.server.host, self.server.port, timeout=remaining(), context=context
                 )
             else:
-                client = self.smtp_factory(self.server.host, self.server.port, timeout=timeout)
+                client = self.smtp_factory(
+                    self.server.host, self.server.port, timeout=remaining()
+                )
+                budget()
                 client.ehlo()
                 if not client.has_extn("starttls"):
                     raise SmtpIntegrationError("Serwer SMTP nie oferuje STARTTLS.")
+                budget()
                 client.starttls(context=context)
+            budget()
             client.ehlo()
             username = credentials.get(SMTP_USERNAME_FIELD, "")
             if username:
+                budget()
                 client.login(username, credentials[SMTP_PASSWORD_FIELD])
+            budget()
             code, _reply = client.mail(sender)
             if code != 250:
-                raise SmtpIntegrationError(f"Serwer SMTP odrzucił nadawcę (kod {code}).")
+                raise _refusal(f"Serwer SMTP odrzucił nadawcę (kod {code}).", code)
+            budget()
             code, _reply = client.rcpt(recipient)
             if code not in {250, 251}:
-                raise SmtpIntegrationError(f"Serwer SMTP odrzucił odbiorcę (kod {code}).")
+                raise _refusal(f"Serwer SMTP odrzucił odbiorcę (kod {code}).", code)
+            budget()
             # From here on the server may accept the message even if we never see the
             # final reply, so a failure is an unknown outcome, not a definite one.
             data_started = True
             code, _reply = client.data(message.as_bytes(policy=SMTP_POLICY))
             if code != 250:
                 data_started = False  # explicit refusal of the message
-                raise SmtpIntegrationError(f"Serwer SMTP odrzucił wiadomość (kod {code}).")
+                raise _refusal(f"Serwer SMTP odrzucił wiadomość (kod {code}).", code)
         except SmtpIntegrationError as error:
             if not data_started:
                 _not_performed(error)
@@ -351,13 +405,21 @@ class SmtpEmailSender:
             raise _not_performed(
                 SmtpIntegrationError("Serwer SMTP odrzucił logowanie.")
             ) from None
+        except UnicodeEncodeError:
+            # Defensive: credentials are validated as ASCII, but never let this surface
+            # as an unknown outcome; it happens before MAIL/DATA.
+            raise _not_performed(
+                SmtpIntegrationError("Login lub hasło SMTP zawiera nieobsługiwane znaki.")
+            ) from None
         except (TimeoutError, smtplib.SMTPException, ssl.SSLError, OSError) as error:
-            failure = SmtpIntegrationError(
-                f"Wysyłka SMTP nie powiodła się ({type(error).__name__})."
-            )
+            name = type(error).__name__
             if not data_started:
-                raise _not_performed(failure) from None
-            raise failure from None
+                # Nothing was handed over yet: a definite, transient failure that the
+                # queue may retry with backoff.
+                raise _not_performed(
+                    SmtpTransientError(f"Wysyłka SMTP nie powiodła się ({name}).")
+                ) from None
+            raise SmtpIntegrationError(f"Wysyłka SMTP nie powiodła się ({name}).") from None
         finally:
             if client is not None:
                 try:

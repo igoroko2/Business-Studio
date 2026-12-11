@@ -62,6 +62,18 @@ async function nextUtcMinute(): Promise<string> {
   return `${String(next.getUTCHours()).padStart(2, "0")}:${String(next.getUTCMinutes()).padStart(2, "0")}`;
 }
 
+function pdfText(file: string): string {
+  // The PDF is rendered by Runtime (reportlab); pypdf from requirements-dev reads its text layer.
+  const script = [
+    "import sys",
+    "from pypdf import PdfReader",
+    "reader = PdfReader(open(sys.argv[1], \"rb\"))",
+    "print(\"\\n\".join(page.extract_text() or \"\" for page in reader.pages))",
+  ].join("\n");
+  const python = process.env.BS_E2E_PYTHON ?? (process.platform === "win32" ? "python" : "python3");
+  return execFileSync(python, ["-I", "-c", script, file], { encoding: "utf8" });
+}
+
 test("report schedule: a daily run stores a frozen snapshot with the saved filter, exportable as CSV and XLSX", async ({ page, context }) => {
   test.setTimeout(240_000);
   await createBlankProject(page, PROJECT_NAME);
@@ -200,6 +212,19 @@ test("report schedule: a daily run stores a frozen snapshot with the saved filte
     expect(values.get("Beta")).toBe(30);
     expect(values.get("Ogółem")).toBe(80);
     expect(values.has("Gamma")).toBe(false);
+  });
+
+  await test.step("the snapshot downloads as a server-rendered PDF with the stored numbers", async () => {
+    const [pdf] = await Promise.all([
+      runtime.waitForEvent("download"),
+      runs.first().getByRole("button", { name: "Pobierz migawkę PDF" }).click(),
+    ]);
+    expect(pdf.suggestedFilename()).toMatch(/^migawka-raportu-\d+\.pdf$/);
+    const file = await pdf.path();
+    expect(readFileSync(file).subarray(0, 5).toString("latin1")).toBe("%PDF-");
+    const text = pdfText(file);
+    for (const expected of [REPORT_TITLE, "Alfa", "Beta", "Ogółem", "80"]) expect(text).toContain(expected);
+    expect(text).not.toContain("Gamma");
   });
 
   await test.step("disabling the schedule keeps its run history", async () => {
