@@ -1,16 +1,16 @@
 # Status Business Studio
 
-## Stan bieżący — po PR #163 (2026-12-11)
+## Stan bieżący — po PR #170 (2026-12-11)
 
-- Bieżący `main`: `0bdcabc` (PR #163). PR-y #117–#163 są scalone; kontrolki CI dla scalonych przyrostów przeszły. Przegląd każdego zakresu i odbiór całego produktu pozostają odrębnymi czynnościami.
-- **PR-y otwarte:** #164 (Builder: zachowanie niezapisanych zmian przy tworzeniu projektu; draft), #165 (test odtworzenia `BUSINESS_STUDIO_DATA_ROOT`) i #166 (admin-only historia audytu CRUD; gotowy do przeglądu, wszystkie sześć CI zielonych). Żaden z nich nie jest scalony.
-- **Etap 8:** 8.0–8.2 wykonane, kolejne podetapy są częściowo ukończone. PR #151 przygotowuje katalog danych Studio dla UID/GID `10001:10001`, sprawdza `/healthz` i `/api/projects`, zapisuje pierwszy projekt i weryfikuje jego odczyt po restarcie kontenera; PR #152 uzupełnia instrukcję instalacji. Linux CI dla #151 przeszło. Ręczne sprawdzenie interfejsu i instalacja na fizycznym Raspberry Pi nadal oczekują.
-- **Etapy 9–11:** zawierają działające moduły, integracje i analitykę. Nie uznawać etapów za zakończone bez pełnego odbioru ich kryteriów.
-- **Etap 12:** trwa. Po PR #148, #150, #157, #160, #161 i #162 w `main` są konta, Runtime UI, rotacja/wygaśnięcie tokenów legacy, zachowanie historycznych właścicieli, ochrona rollbacku i ograniczenie kosztownej weryfikacji haseł. PR #165 dodaje ćwiczenie odzyskiwania `BUSINESS_STUDIO_DATA_ROOT`; PR #166 dodaje administratorom zbiorczy podgląd audytu CRUD i testuje endpoint na PostgreSQL 16.
-- **SEC-02 nie jest zamknięte i nadal blokuje produkcję.** Kodowe testy obejmują indywidualne `user_id`, `own`, sesje, wygaśnięcie/rotację tokenów i audyt na PostgreSQL. Do odbioru pozostają ręczny przegląd UI, inwentaryzacja zewnętrznych integracji legacy, ustalenie polityki dla danych historycznych u konkretnego klienta oraz izolowany rollout/rollback/odzyskiwanie konta. Nie wykonano wdrożenia produkcyjnego ani testu na Raspberry Pi.
-- **Etap 8.7 — uprawnienia katalogu danych Studio:** implementacja, instrukcja i Docker smoke test są w `main` (#151–#152). Zmiana nie wykonuje rekurencyjnego `chown` istniejących danych. Pozostał fizyczny test instalacyjny na urządzeniu użytkownika; nie należy deklarować go jako wykonanego.
-- **ENG-04:** trwała kolejka workflow jest w `main`; odporność skutków zewnętrznych i pełny odbiór niezawodności nadal wymagają sprawdzenia.
-- Szczegółowy kontekst i przekazania Claude: `docs/CLAUDE_HANDOFF.md`. Pomysł ankiety startowej klienta: `docs/PRODUCT_INTAKE_PROPOSAL.md`.
+- Bieżący `main`: `74cffae` (PR #170). PR-y #164–#170 są scalone; przegląd każdego zakresu i odbiór całego produktu pozostają odrębnymi czynnościami.
+- **PR-y otwarte:** #171 (wiązanie pola relacji formularza z parametrem workflow), #172 (readiness Runtime), #173 (E2E historii błędnego workflow) i #174 (zapis kroku workflow, który zawiódł). Sprawdź bieżący status CI bezpośrednio na GitHubie przed scaleniem.
+- **Etap 8:** funkcje Buildera są rozwijane, ale odbiór całego etapu pozostaje otwarty. PR #171 rozwija 8.8. Nadal brakuje ręcznego odbioru scenariusza CRM, UI, publikacji i testowego wdrożenia/rollbacku.
+- **Etap 8.7 — uprawnienia katalogu danych Studio:** poprawka właściciela `/var/lib/business-studio` i `previews`, sprawdzenie `/healthz` oraz `/api/projects`, zapis pierwszego projektu i odczyt po restarcie są w `main` (#151–#152). PR #168 dodaje smoke test instalacji na linux/arm64 emulowany QEMU. To nie jest fizyczny test na Raspberry Pi 5; takiego testu nie wykonano.
+- **Etapy 9–11:** zawierają działające moduły, integracje i analitykę. Nie uznawać ich za zakończone bez pełnego odbioru kryteriów.
+- **Etap 12:** PR #164–#170 są scalone. Obejmują m.in. ćwiczenie odzyskiwania katalogu danych (#165), widok historii audytu CRUD dla administratora (#166), test przejścia ścieżek wdrożenia (#167), smoke ARM64 (#168), test zachowania sesji i rotacji tokenu po restarcie Runtime (#169) oraz testy przeglądarkowe auth (#170).
+- **SEC-02 nie jest zamknięte i nadal blokuje produkcję.** Testy kodu obejmują indywidualne `user_id`, zakres `own`, sesje, cykl życia tokenów i audyt. Do odbioru pozostają inwentaryzacja zewnętrznych konsumentów tokenów legacy, decyzja właściciela danych o rekordach historycznych, ręczny odbiór UI oraz izolowane ćwiczenie pełnego rollout/rollback/odzyskiwania konta. Test restartu Runtime (#169) i ćwiczenie odtworzenia katalogu danych (#165) nie zastępują pełnego ćwiczenia wdrożeniowego. Nie wykonano wdrożenia produkcyjnego ani testu na fizycznym Raspberry Pi.
+- **ENG-04:** trwała kolejka workflow jest w `main`. PR #174 dodaje zapis informacji o kroku, który zawiódł; odporność skutków zewnętrznych, obsługa providerów bez deduplikacji i pełny odbiór niezawodności nadal wymagają sprawdzenia.
+- Szczegółowy kontekst SEC-02 i przekazania Claude: `docs/audit/CODEX_HANDOFF.md` oraz `docs/audit/SEC-02_RUNTIME_AUTH.md`. Pomysł ankiety startowej klienta: `docs/PRODUCT_INTAKE_PROPOSAL.md`.
 
 ## Historyczny dziennik postępu (wpisy poniżej mogą poprzedzać scalone PR)
 
