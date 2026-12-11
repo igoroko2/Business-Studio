@@ -135,7 +135,11 @@ describe("PropertiesPanel field picker", () => {
       },
     });
     const blueprint = emptyBlueprint();
-    blueprint.entities = [entity];
+    blueprint.entities = [entity, {
+      name: "pracownik",
+      label: "Pracownik",
+      fields: [{ name: "nazwa", label: "Nazwa", type: "text" }],
+    }];
     blueprint.workflows = [{
       id: "create_followup",
       name: "Utwórz zadanie",
@@ -151,7 +155,7 @@ describe("PropertiesPanel field picker", () => {
       children: [{
         id: "customer-form",
         type: "form",
-        props: { entity: "klient", fields: ["nazwa", "wartosc"] },
+        props: { entity: "klient", fields: ["nazwa", "wartosc", "opiekun_id"] },
       }],
     };
     const markup = renderToStaticMarkup(
@@ -180,6 +184,8 @@ describe("PropertiesPanel field picker", () => {
     expect(markup).toContain('id="prop-workflow_bindings-customer_name-form"');
     expect(markup).toContain("Formularz customer-form · Klient");
     expect(markup).toContain("Nazwa");
+    expect(markup).toContain("Opiekun — ID rekordu Pracownik");
+    expect(markup).toContain("Pole relacji przekazuje ID wybranego rekordu.");
     expect(markup).not.toContain("Wartość</option>");
   });
 

@@ -456,3 +456,11 @@ Wymaga ręcznego odbioru (nie wykonano): przejście całego App Shell klawiatur�
 - Instrukcja wdrożenia uruchamia helper przed Compose i sprawdza oba endpointy: `/healthz` oraz `/api/projects`. Pierwszy projekt należy utworzyć i ponownie otworzyć w Builderze.
 - CI `runtime-image` uruchamia zbudowany obraz Studio jako UID `10001:10001` z pustym, testowym bind mountem; smoke test sprawdza właścicieli i tryby katalogów, HTTP 200 na `/api/projects`, utworzenie projektu Mini CRM oraz jego odczyt po restarcie kontenera.
 - Weryfikacja lokalna PR #151: Ruff i `git diff --check` zaliczone; `test_projects.py` oraz `test_studio_install.py` — **12 passed, 1 skipped** (Docker smoke jest pomijany na Windowsie). Linux CI PR #151, w tym job `runtime-image` ze świeżym bind mountem oraz integracja PostgreSQL, przeszło. Test na fizycznym Raspberry Pi nie został wykonany; po aktualizacji instalacji trzeba sprawdzić `/healthz`, `/api/projects`, utworzenie i ponowne otwarcie projektu.
+
+### Aktualne uzupełnienie 8.8 — relacja formularza jako wejście workflow
+
+- Parametr workflow typu tekst może być powiązany z polem relacji wybranym w formularzu tej samej strony. Pole jest oferowane tylko wtedy, gdy jego encja docelowa znajduje się w modelu danych projektu.
+- Inspector nazywa takie pole „ID rekordu …”, aby było jasne, że workflow otrzymuje identyfikator wybranego rekordu, nie jego etykietę. Wartość pochodzi z istniejącego kontrolowanego selektora relacji Runtime.
+- Brak encji docelowej wyklucza pole z listy. Zapis i operacje workflow nadal przechodzą przez istniejące API oraz autoryzację Runtime; powiązanie nie pobiera ani nie ujawnia dodatkowych rekordów.
+- Testy sprawdzają wybór zgodnego pola, etykietę z encją docelową, odrzucenie brakującego celu i przekazanie wybranego ID do tekstowego parametru.
+- Pozostają m.in. wartości początkowe pól relacji z wyników workflow. Wymaga to jawnej walidacji rekordu docelowego i dostępności dla bieżącej roli; obecne powiązania wyników formularzy obejmują pola skalarne.
