@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import type { Role } from "@business-studio/renderer";
+import type { Entity, Page, Role } from "@business-studio/renderer";
 
 import {
   createRuntimeAuthApi,
@@ -7,12 +7,27 @@ import {
   type RuntimeAuthUser,
   type RuntimeLegacyToken,
   type RuntimeManagedUser,
+  type RuntimeUserPermissionOverride,
   type RuntimeRecordAuditEvent,
   type RuntimeSecurityEvent,
 } from "./runtime-auth";
 
 type AccountTab = "account" | "sessions" | "users" | "legacy" | "audit" | "record-audit";
 type RoleOption = Pick<Role, "name" | "admin">;
+type PermissionAction = RuntimeUserPermissionOverride["action"];
+
+const ENTITY_PERMISSION_ACTIONS: { id: Exclude<PermissionAction, "access">; label: string }[] = [
+  { id: "read", label: "Odczyt" },
+  { id: "create", label: "Tworzenie" },
+  { id: "update", label: "Edycja" },
+  { id: "delete", label: "Usuwanie" },
+];
+
+const PERMISSION_EFFECT_LABELS = [
+  { value: "inherit", label: "Z roli" },
+  { value: "allow", label: "Dozwól" },
+  { value: "deny", label: "Zablokuj" },
+] as const;
 
 function displayDate(value: string | null): string {
   if (!value) return "Bez terminu";
@@ -29,11 +44,15 @@ function tokenLink(token: string, field: "invite_token" | "password_reset_token"
 export function RuntimeAccountPanel({
   user,
   roles,
+  entities,
+  pages,
   onClose,
   onSessionRevoked,
 }: {
   user: RuntimeAuthUser;
   roles: RoleOption[];
+  entities: Pick<Entity, "name" | "label">[];
+  pages: Pick<Page, "id" | "title">[];
   onClose: () => void;
   onSessionRevoked: () => void;
 }) {
@@ -44,6 +63,8 @@ export function RuntimeAccountPanel({
   const [sessions, setSessions] = useState<RuntimeAuthSession[]>([]);
   const [users, setUsers] = useState<RuntimeManagedUser[]>([]);
   const [drafts, setDrafts] = useState<Record<string, { role: string; active: boolean }>>({});
+  const [permissionTargetId, setPermissionTargetId] = useState<string | null>(null);
+  const [permissionDrafts, setPermissionDrafts] = useState<Record<string, RuntimeUserPermissionOverride[]>>({});
   const [legacyTokens, setLegacyTokens] = useState<RuntimeLegacyToken[]>([]);
   const [events, setEvents] = useState<RuntimeSecurityEvent[]>([]);
   const [recordAudit, setRecordAudit] = useState<RuntimeRecordAuditEvent[]>([]);
@@ -131,12 +152,86 @@ export function RuntimeAccountPanel({
     setBusy(true); setError(null); setNotice(null); setOneTimeLink(null); setOneTimeToken(null);
     try {
       await api.updateUser(userId, draft);
-      setNotice("Uprawnienia konta zaktualizowano; wcześniejsze sesje konta zostały unieważnione, jeśli zmieniła się rola lub status.");
+      setNotice("Konto zaktualizowano. Zmiana roli lub statusu unieważnia sesje i czyści wyjątki uprawnień.");
+      if (draft.role !== users.find((target) => target.id === userId)?.role) {
+        setPermissionDrafts((existing) => {
+          const next = { ...existing };
+          delete next[userId];
+          return next;
+        });
+        if (permissionTargetId === userId) setPermissionTargetId(null);
+      }
       if (userId === user.id && (draft.role !== user.role || !draft.active)) {
         onClose();
         onSessionRevoked();
         return;
       }
+      await reload();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally { setBusy(false); }
+  }
+
+  async function editUserPermissions(target: RuntimeManagedUser) {
+    if (permissionTargetId === target.id) {
+      setPermissionTargetId(null);
+      return;
+    }
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      const current = await api.getUserPermissionOverrides(target.id);
+      setPermissionDrafts((existing) => ({ ...existing, [target.id]: current.overrides }));
+      setPermissionTargetId(target.id);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally { setBusy(false); }
+  }
+
+  function setPermissionEffect(
+    userId: string,
+    resourceType: "entity" | "page",
+    resourceName: string,
+    action: PermissionAction,
+    effect: "allow" | "deny" | "inherit",
+  ) {
+    const keyMatches = (item: RuntimeUserPermissionOverride) =>
+      item.resource_type === resourceType && item.resource_name === resourceName && item.action === action;
+    setPermissionDrafts((current) => {
+      const existing = current[userId] ?? [];
+      const kept = existing.filter((item) => !keyMatches(item));
+      if (effect === "inherit") return { ...current, [userId]: kept };
+      const previous = existing.find(keyMatches);
+      return {
+        ...current,
+        [userId]: [...kept, {
+          resource_type: resourceType,
+          resource_name: resourceName,
+          action,
+          effect,
+          scope: resourceType === "entity" && effect === "allow" ? previous?.scope ?? "own" : null,
+        }],
+      };
+    });
+  }
+
+  function setPermissionScope(userId: string, resourceName: string, action: Exclude<PermissionAction, "access">, scope: "own" | "all") {
+    setPermissionDrafts((current) => ({
+      ...current,
+      [userId]: (current[userId] ?? []).map((item) =>
+        item.resource_type === "entity" && item.resource_name === resourceName && item.action === action && item.effect === "allow"
+          ? { ...item, scope }
+          : item,
+      ),
+    }));
+  }
+
+  async function saveUserPermissions(target: RuntimeManagedUser) {
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      const result = await api.replaceUserPermissionOverrides(target.id, permissionDrafts[target.id] ?? []);
+      setPermissionDrafts((current) => ({ ...current, [target.id]: result.overrides }));
+      setPermissionTargetId(null);
+      setNotice(`Wyjątki uprawnień zapisano dla ${target.email}. Unieważniono ${result.sessions_revoked ?? 0} sesji; użytkownik zaloguje się ponownie.`);
       await reload();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
@@ -309,8 +404,17 @@ export function RuntimeAccountPanel({
               <ul className="runtime-account-list">
                 {users.map((target) => {
                   const draft = drafts[target.id] ?? { role: target.role, active: target.active };
+                  const targetIsAdmin = roles.some((role) => role.name === target.role && role.admin);
+                  const targetOverrides = permissionDrafts[target.id] ?? [];
+                  const permissionFor = (
+                    resourceType: "entity" | "page",
+                    resourceName: string,
+                    action: PermissionAction,
+                  ) => targetOverrides.find((item) =>
+                    item.resource_type === resourceType && item.resource_name === resourceName && item.action === action,
+                  );
                   return (
-                    <li key={target.id}>
+                    <li key={target.id} className="runtime-account-user-item">
                       <div className="runtime-account-user">
                         <strong>{target.display_name} · {target.email}</strong>
                         <span>Utworzono: {displayDate(target.created_at)}{target.active ? " · aktywne" : " · wyłączone"}</span>
@@ -320,7 +424,84 @@ export function RuntimeAccountPanel({
                       <div className="runtime-account-row-actions">
                         <button type="button" disabled={busy || (draft.role === target.role && draft.active === target.active)} onClick={() => void saveUser(target.id)}>Zapisz</button>
                         <button type="button" disabled={busy || !target.active} onClick={() => void createResetLink(target)}>Utwórz link resetu hasła</button>
+                        <button type="button" disabled={busy || targetIsAdmin} onClick={() => void editUserPermissions(target)}>
+                          {permissionTargetId === target.id ? "Zamknij uprawnienia" : "Dostosuj uprawnienia"}
+                        </button>
                       </div>
+                      {targetIsAdmin && <p className="runtime-account-muted">Administratorzy mają pełny dostęp; nie można ustawiać dla nich wyjątków.</p>}
+                      {permissionTargetId === target.id && !targetIsAdmin && (
+                        <div className="runtime-user-permissions">
+                          <p>Każda reguła zastępuje uprawnienie tej osoby dla wskazanej encji lub strony. „Z roli” zachowuje uprawnienia Blueprintu. Zmiana unieważni wszystkie sesje tego konta.</p>
+                          <h4>Dostęp do encji</h4>
+                          {entities.length === 0 ? <p>Blueprint nie zawiera encji.</p> : (
+                            <div className="runtime-permission-table-wrap">
+                              <table className="runtime-permission-table">
+                                <thead><tr><th>Encja</th>{ENTITY_PERMISSION_ACTIONS.map((action) => <th key={action.id}>{action.label}</th>)}</tr></thead>
+                                <tbody>{entities.map((entity) => (
+                                  <tr key={entity.name}>
+                                    <th scope="row">{entity.label}</th>
+                                    {ENTITY_PERMISSION_ACTIONS.map((action) => {
+                                      const rule = permissionFor("entity", entity.name, action.id);
+                                      return (
+                                        <td key={action.id}>
+                                          <label className="runtime-permission-cell">
+                                            <span className="runtime-visually-hidden">{entity.label}: {action.label}</span>
+                                            <select
+                                              aria-label={`${entity.label}: ${action.label}`}
+                                              disabled={busy}
+                                              value={rule?.effect ?? "inherit"}
+                                              onChange={(event) => setPermissionEffect(target.id, "entity", entity.name, action.id, event.target.value as "allow" | "deny" | "inherit")}
+                                            >{PERMISSION_EFFECT_LABELS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select>
+                                            {rule?.effect === "allow" && (
+                                              <select
+                                                aria-label={`${entity.label}: zakres ${action.label}`}
+                                                disabled={busy}
+                                                value={rule.scope ?? "own"}
+                                                onChange={(event) => setPermissionScope(target.id, entity.name, action.id, event.target.value as "own" | "all")}
+                                              >
+                                                <option value="own">Własne</option>
+                                                <option value="all">Wszystkie</option>
+                                              </select>
+                                            )}
+                                          </label>
+                                        </td>
+                                      );
+                                    })}
+                                  </tr>
+                                ))}</tbody>
+                              </table>
+                            </div>
+                          )}
+                          <h4>Dostęp do stron</h4>
+                          {pages.length === 0 ? <p>Blueprint nie zawiera stron.</p> : (
+                            <div className="runtime-permission-table-wrap">
+                              <table className="runtime-permission-table runtime-page-permission-table">
+                                <thead><tr><th>Strona</th><th>Dostęp</th></tr></thead>
+                                <tbody>{pages.map((page) => {
+                                  const rule = permissionFor("page", page.id, "access");
+                                  return (
+                                    <tr key={page.id}>
+                                      <th scope="row">{page.title}</th>
+                                      <td>
+                                        <select
+                                          aria-label={`${page.title}: dostęp`}
+                                          disabled={busy}
+                                          value={rule?.effect ?? "inherit"}
+                                          onChange={(event) => setPermissionEffect(target.id, "page", page.id, "access", event.target.value as "allow" | "deny" | "inherit")}
+                                        >{PERMISSION_EFFECT_LABELS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select>
+                                      </td>
+                                    </tr>
+                                  );
+                                })}</tbody>
+                              </table>
+                            </div>
+                          )}
+                          <div className="runtime-account-row-actions">
+                            <button type="button" disabled={busy} onClick={() => void saveUserPermissions(target)}>{busy ? "Zapisuję…" : "Zapisz wyjątki"}</button>
+                            <button type="button" disabled={busy} onClick={() => setPermissionTargetId(null)}>Anuluj</button>
+                          </div>
+                        </div>
+                      )}
                     </li>
                   );
                 })}

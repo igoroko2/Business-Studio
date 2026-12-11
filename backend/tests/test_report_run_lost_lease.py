@@ -13,15 +13,17 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select, update
 
-from core.blueprint import Page, ViewNode
-from runtime.permissions import RuntimePrincipal
+from core.blueprint import Action, Page, Permission, Scope, ViewNode
+from runtime.permissions import RuntimePermissionOverride, RuntimePrincipal
 from runtime.records import RecordValidationError
 from runtime.report_schedules import ReportScheduleManager, _runs
 from runtime.schema import apply_schema
 from tests.test_runtime import blueprint, engine  # noqa: F401 - fixtures
 
+ADMIN = RuntimePrincipal(role="admin", user_id="u-admin")
 
-def _manager(blueprint, engine):  # noqa: F811
+
+def _manager(blueprint, engine, *, principal_loader=None):  # noqa: F811
     scheduled = blueprint.model_copy(deep=True)
     scheduled.pages = [
         Page(
@@ -47,7 +49,7 @@ def _manager(blueprint, engine):  # noqa: F811
         )
     ]
     apply_schema(engine, scheduled)
-    manager = ReportScheduleManager(scheduled, engine)
+    manager = ReportScheduleManager(scheduled, engine, principal_loader=principal_loader)
     schedule = manager.create(
         report_id="customer-report",
         page_id="dashboard",
@@ -97,6 +99,56 @@ def test_failure_while_owning_the_lease_is_still_recorded(blueprint, engine):  #
 
     result = manager.run_next(now=due + timedelta(seconds=1))
 
-    assert result is not None and result["status"] == "failed"
+    assert result is not None and result["status"] == "failed", manager.history(
+        manager.list(ADMIN, is_admin=True)[0]["id"]
+    )
     with engine.connect() as connection:
         assert connection.execute(select(_runs.c.status)).scalar_one() == "failed"
+
+
+def test_scheduled_report_rechecks_current_account_permissions(blueprint, engine):  # noqa: F811
+    scheduled = blueprint.model_copy(deep=True)
+    owner_role = next(role for role in scheduled.roles if role.name == "owner")
+    owner_role.pages = None
+    owner_role.permissions.append(
+        Permission(entity="customer", actions=[Action.READ], scope=Scope.ALL)
+    )
+    deny_customer_read = RuntimePermissionOverride(
+        resource_type="entity",
+        resource_name="customer",
+        action="read",
+        effect="deny",
+    )
+    allow_report_page = RuntimePermissionOverride(
+        resource_type="page",
+        resource_name="dashboard",
+        action="access",
+        effect="allow",
+    )
+    manager, due = _manager(
+        scheduled,
+        engine,
+        principal_loader=lambda _role, user_id: RuntimePrincipal(
+            role="owner",
+            user_id=user_id,
+            permission_overrides=(deny_customer_read, allow_report_page),
+        ),
+    )
+
+    result = manager.run_next(now=due + timedelta(seconds=1))
+
+    assert result is not None and result["status"] == "failed", manager.history(
+        manager.list(ADMIN, is_admin=True)[0]["id"]
+    )
+    assert manager.history(manager.list(ADMIN, is_admin=True)[0]["id"])[0]["result"] is None
+
+
+def test_account_report_schedule_survives_owner_role_change(blueprint, engine):  # noqa: F811
+    manager, _ = _manager(blueprint, engine)
+    account = RuntimePrincipal(role="admin", user_id="u-admin", account_backed=True)
+    changed_role = RuntimePrincipal(role="owner", user_id="u-admin", account_backed=True)
+    legacy = RuntimePrincipal(role="owner", user_id="u-admin")
+
+    assert len(manager.list(account, is_admin=False)) == 1
+    assert len(manager.list(changed_role, is_admin=False)) == 1
+    assert manager.list(legacy, is_admin=False) == []

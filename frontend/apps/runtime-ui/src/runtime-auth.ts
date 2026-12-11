@@ -170,6 +170,20 @@ export function createRuntimeAuthApi(
       { method: "DELETE", headers: csrfHeaders(readCookieHeader()) },
     ),
     listUsers: () => request<RuntimeManagedUser[]>("/api/runtime/auth/users"),
+    getUserPermissionOverrides: (userId: string) => request<RuntimeUserPermissionSet>(
+      `/api/runtime/auth/users/${encodeURIComponent(userId)}/permissions`,
+    ),
+    replaceUserPermissionOverrides: (
+      userId: string,
+      overrides: RuntimeUserPermissionOverride[],
+    ) => request<RuntimeUserPermissionSet & { changed: boolean; sessions_revoked?: number }>(
+      `/api/runtime/auth/users/${encodeURIComponent(userId)}/permissions`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", ...csrfHeaders(readCookieHeader()) },
+        body: JSON.stringify({ overrides }),
+      },
+    ),
     inviteUser: (email: string, displayName: string, role: string) => request<RuntimeInvite>(
       "/api/runtime/auth/invites",
       {
@@ -231,6 +245,20 @@ export interface RuntimeManagedUser {
   role: string;
   active: boolean;
   created_at: string;
+}
+
+export interface RuntimeUserPermissionOverride {
+  resource_type: "entity" | "page";
+  resource_name: string;
+  action: "read" | "create" | "update" | "delete" | "access";
+  effect: "allow" | "deny";
+  scope: "own" | "all" | null;
+}
+
+export interface RuntimeUserPermissionSet {
+  user_id: string;
+  role: string;
+  overrides: RuntimeUserPermissionOverride[];
 }
 
 export interface RuntimeInvite {

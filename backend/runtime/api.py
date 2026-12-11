@@ -330,15 +330,21 @@ def create_runtime_router(
     if config.auth_manager is not None:
         router.include_router(config.auth_manager.router())
     blueprint = config.effective_blueprint
+    principal_loader = (
+        config.auth_manager.principal_for_execution if config.auth_manager is not None else None
+    )
     workflows = WorkflowExecutor(
         blueprint,
         config.engine,
         config.integrations,
         config.integration_actions,
         config.integration_registry or integration_registry,
+        principal_loader=principal_loader,
     )
     store = RecordStore(blueprint, config.engine, workflow_enqueuer=workflows)
-    report_schedules = ReportScheduleManager(blueprint, config.engine)
+    report_schedules = ReportScheduleManager(
+        blueprint, config.engine, principal_loader=principal_loader
+    )
     webhook_receiver = (
         InboundWebhookReceiver(blueprint, config.engine, workflows.queue, config.inbound_webhooks)
         if config.inbound_webhooks
@@ -549,7 +555,10 @@ def create_runtime_router(
         if not is_admin and (
             active.user_id is None
             or schedule["owner_user_id"] != active.user_id
-            or schedule["owner_role"] != active.role
+            or (
+                not active.account_backed
+                and schedule["owner_role"] != active.role
+            )
         ):
             raise HTTPException(status_code=404, detail="Nie znaleziono harmonogramu raportu.")
         found = find_report(blueprint, schedule["page_id"], schedule["report_id"])

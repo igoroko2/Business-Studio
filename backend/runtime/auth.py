@@ -10,13 +10,14 @@ import threading
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import (
     JSON,
     Boolean,
+    CheckConstraint,
     Column,
     DateTime,
     ForeignKey,
@@ -37,7 +38,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
 from core.blueprint import Blueprint
-from runtime.permissions import RuntimePrincipal
+from runtime.permissions import RuntimePermissionOverride, RuntimePrincipal
 from runtime.schema import RECORD_AUDIT_TABLE
 
 SESSION_COOKIE = "business_studio_session"
@@ -70,6 +71,26 @@ USERS = Table(
     Column("active", Boolean, nullable=False, default=True),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=False),
+)
+USER_PERMISSION_OVERRIDES = Table(
+    "business_studio_runtime_user_permission_overrides",
+    _metadata,
+    Column(
+        "user_id", String(36), ForeignKey(f"{USERS.name}.id", ondelete="CASCADE"), primary_key=True
+    ),
+    Column("resource_type", String(16), primary_key=True),
+    Column("resource_name", String(128), primary_key=True),
+    Column("action", String(16), primary_key=True),
+    Column("effect", String(8), nullable=False),
+    Column("scope", String(8), nullable=True),
+    CheckConstraint(
+        "(resource_type = 'entity' AND action IN ('read', 'create', 'update', 'delete') "
+        "AND ((effect = 'allow' AND scope IN ('own', 'all')) OR "
+        "(effect = 'deny' AND scope IS NULL))) OR "
+        "(resource_type = 'page' AND action = 'access' AND scope IS NULL "
+        "AND effect IN ('allow', 'deny'))",
+        name="ck_runtime_user_permission_override_shape",
+    ),
 )
 SESSIONS = Table(
     "business_studio_runtime_sessions",
@@ -210,6 +231,18 @@ class PasswordChangeInput(AuthInput):
 class UserUpdateInput(AuthInput):
     role: str | None = Field(default=None, min_length=1, max_length=128)
     active: bool | None = None
+
+
+class UserPermissionOverrideInput(AuthInput):
+    resource_type: Literal["entity", "page"]
+    resource_name: str = Field(min_length=1, max_length=128)
+    action: Literal["read", "create", "update", "delete", "access"]
+    effect: Literal["allow", "deny"]
+    scope: Literal["own", "all"] | None = None
+
+
+class UserPermissionOverridesInput(AuthInput):
+    overrides: list[UserPermissionOverrideInput] = Field(default_factory=list, max_length=250)
 
 
 def _now() -> datetime:
@@ -356,7 +389,12 @@ class RuntimeAuthManager:
                     or not hmac.compare_digest(_digest(csrf_header), csrf_hash)
                 ):
                     raise HTTPException(status_code=403, detail="Nieprawidłowy token CSRF.")
-            return RuntimePrincipal(role=user["role"], user_id=user["id"])
+            return RuntimePrincipal(
+                role=user["role"],
+                user_id=user["id"],
+                permission_overrides=user["permission_overrides"],
+                account_backed=True,
+            )
 
         authorization = request.headers.get("Authorization", "")
         scheme, _, supplied = authorization.partition(" ")
@@ -464,6 +502,9 @@ class RuntimeAuthManager:
                         "email": row["email"],
                         "display_name": row["display_name"],
                         "role": role.name,
+                        "permission_overrides": self._permission_overrides(
+                            connection, row["user_id"]
+                        ),
                     }
                     csrf_hash = row["csrf_sha256"]
         if failure is not None:
@@ -532,6 +573,66 @@ class RuntimeAuthManager:
         if row is None:
             raise HTTPException(status_code=404, detail="Nie znaleziono użytkownika.")
         return dict(row)
+
+    def _permission_overrides(
+        self, connection, user_id: str
+    ) -> tuple[RuntimePermissionOverride, ...]:
+        rows = connection.execute(
+            select(USER_PERMISSION_OVERRIDES)
+            .where(USER_PERMISSION_OVERRIDES.c.user_id == user_id)
+            .order_by(
+                USER_PERMISSION_OVERRIDES.c.resource_type,
+                USER_PERMISSION_OVERRIDES.c.resource_name,
+                USER_PERMISSION_OVERRIDES.c.action,
+            )
+        ).mappings()
+        return tuple(
+            RuntimePermissionOverride(
+                resource_type=row["resource_type"],
+                resource_name=row["resource_name"],
+                action=row["action"],
+                effect=row["effect"],
+                scope=row["scope"],
+            )
+            for row in rows
+        )
+
+    def principal_for_execution(
+        self, fallback_role: str, user_id: str | None
+    ) -> RuntimePrincipal | None:
+        """Resolve queued work against the current account state and permissions.
+
+        Legacy role-token identities have no account row and retain their stored role
+        during the transition window. A deactivated individual account is rejected.
+        """
+        if user_id is None:
+            return RuntimePrincipal(role=fallback_role, user_id=None)
+        with self.engine.connect() as connection:
+            user = (
+                connection.execute(select(USERS).where(USERS.c.id == user_id))
+                .mappings()
+                .first()
+            )
+            if user is None:
+                return RuntimePrincipal(role=fallback_role, user_id=user_id)
+            if not user["active"]:
+                return None
+            return RuntimePrincipal(
+                role=user["role"],
+                user_id=user["id"],
+                permission_overrides=self._permission_overrides(connection, user_id),
+                account_backed=True,
+            )
+
+    @staticmethod
+    def _serialize_permission_override(row) -> dict[str, str | None]:
+        return {
+            "resource_type": row["resource_type"],
+            "resource_name": row["resource_name"],
+            "action": row["action"],
+            "effect": row["effect"],
+            "scope": row["scope"],
+        }
 
     def _require_admin(self, request: Request) -> tuple[RuntimePrincipal, dict[str, Any]]:
         principal = self.principal_from_request(request)
@@ -1036,6 +1137,151 @@ class RuntimeAuthManager:
                 for row in rows
             ]
 
+        @router.get("/users/{user_id}/permissions")
+        def get_user_permissions(user_id: str, request: Request) -> dict[str, Any]:
+            self._require_admin(request)
+            with self.engine.connect() as connection:
+                user = self._user(connection, user_id)
+                role = next(
+                    (item for item in self.blueprint.roles if item.name == user["role"]), None
+                )
+                if role is None:
+                    raise HTTPException(status_code=409, detail="Rola użytkownika nie istnieje.")
+                if role.admin:
+                    raise HTTPException(
+                        status_code=409,
+                        detail="Konto administratora ma pełny dostęp i nie przyjmuje wyjątków.",
+                    )
+                overrides = connection.execute(
+                    select(USER_PERMISSION_OVERRIDES)
+                    .where(USER_PERMISSION_OVERRIDES.c.user_id == user_id)
+                    .order_by(
+                        USER_PERMISSION_OVERRIDES.c.resource_type,
+                        USER_PERMISSION_OVERRIDES.c.resource_name,
+                        USER_PERMISSION_OVERRIDES.c.action,
+                    )
+                ).mappings()
+                return {
+                    "user_id": user_id,
+                    "role": user["role"],
+                    "overrides": [self._serialize_permission_override(row) for row in overrides],
+                }
+
+        @router.put("/users/{user_id}/permissions")
+        def replace_user_permissions(
+            user_id: str, payload: UserPermissionOverridesInput, request: Request
+        ) -> dict[str, Any]:
+            actor, _ = self._require_admin(request)
+            normalized: list[dict[str, str | None]] = []
+            seen: set[tuple[str, str, str]] = set()
+            entity_names = {entity.name for entity in self.blueprint.entities}
+            page_ids = {page.id for page in self.blueprint.pages}
+            for item in payload.overrides:
+                key = (item.resource_type, item.resource_name, item.action)
+                if key in seen:
+                    raise HTTPException(status_code=422, detail="Reguła uprawnień jest powtórzona.")
+                seen.add(key)
+                if item.resource_type == "entity":
+                    if item.resource_name not in entity_names or item.action == "access":
+                        raise HTTPException(
+                            status_code=422, detail="Nieprawidłowa encja lub akcja."
+                        )
+                    if item.effect == "allow" and item.scope is None:
+                        raise HTTPException(
+                            status_code=422,
+                            detail="Reguła zezwalająca dla encji wymaga zakresu own albo all.",
+                        )
+                    if item.effect == "deny" and item.scope is not None:
+                        raise HTTPException(
+                            status_code=422,
+                            detail="Reguła blokująca nie może zawierać zakresu danych.",
+                        )
+                elif (
+                    item.resource_name not in page_ids
+                    or item.action != "access"
+                    or item.scope is not None
+                ):
+                    raise HTTPException(
+                        status_code=422, detail="Nieprawidłowa reguła dostępu do strony."
+                    )
+                normalized.append(item.model_dump())
+            normalized.sort(
+                key=lambda item: (
+                    item["resource_type"],
+                    item["resource_name"],
+                    item["action"],
+                )
+            )
+
+            now = _now()
+            with self.engine.begin() as connection:
+                user = (
+                    connection.execute(
+                        select(USERS).where(USERS.c.id == user_id).with_for_update()
+                    )
+                    .mappings()
+                    .first()
+                )
+                if user is None:
+                    raise HTTPException(status_code=404, detail="Nie znaleziono użytkownika.")
+                role = next(
+                    (item for item in self.blueprint.roles if item.name == user["role"]), None
+                )
+                if role is None:
+                    raise HTTPException(status_code=409, detail="Rola użytkownika nie istnieje.")
+                if role.admin:
+                    raise HTTPException(
+                        status_code=409,
+                        detail="Konto administratora ma pełny dostęp i nie przyjmuje wyjątków.",
+                    )
+                current_rows = connection.execute(
+                    select(USER_PERMISSION_OVERRIDES)
+                    .where(USER_PERMISSION_OVERRIDES.c.user_id == user_id)
+                    .order_by(
+                        USER_PERMISSION_OVERRIDES.c.resource_type,
+                        USER_PERMISSION_OVERRIDES.c.resource_name,
+                        USER_PERMISSION_OVERRIDES.c.action,
+                    )
+                ).mappings()
+                before = [self._serialize_permission_override(row) for row in current_rows]
+                if before == normalized:
+                    return {
+                        "user_id": user_id,
+                        "role": user["role"],
+                        "overrides": before,
+                        "changed": False,
+                    }
+
+                connection.execute(
+                    delete(USER_PERMISSION_OVERRIDES).where(
+                        USER_PERMISSION_OVERRIDES.c.user_id == user_id
+                    )
+                )
+                if normalized:
+                    connection.execute(
+                        insert(USER_PERMISSION_OVERRIDES),
+                        [{"user_id": user_id, **item} for item in normalized],
+                    )
+                revoked = connection.execute(
+                    update(SESSIONS)
+                    .where(SESSIONS.c.user_id == user_id, SESSIONS.c.revoked_at.is_(None))
+                    .values(revoked_at=now)
+                ).rowcount or 0
+                self._event(
+                    connection,
+                    "user_permissions_updated",
+                    actor.user_id,
+                    user_id,
+                    {"before": before, "after": normalized, "sessions_revoked": revoked},
+                )
+            return {
+                "user_id": user_id,
+                "role": user["role"],
+                "overrides": normalized,
+                "changed": True,
+                "sessions_revoked": revoked,
+            }
+
         @router.post("/invites", status_code=201)
         def create_invite(payload: InviteInput, request: Request) -> dict[str, Any]:
             actor, _ = self._require_admin(request)
@@ -1132,18 +1378,45 @@ class RuntimeAuthManager:
                     .where(USERS.c.id == user_id)
                     .values(role=role_name, active=active, updated_at=now)
                 )
-                if role_name != user["role"] or not active:
+                cleared_overrides: list[dict[str, str | None]] = []
+                if role_name != user["role"]:
+                    rows = connection.execute(
+                        select(USER_PERMISSION_OVERRIDES)
+                        .where(USER_PERMISSION_OVERRIDES.c.user_id == user_id)
+                        .order_by(
+                            USER_PERMISSION_OVERRIDES.c.resource_type,
+                            USER_PERMISSION_OVERRIDES.c.resource_name,
+                            USER_PERMISSION_OVERRIDES.c.action,
+                        )
+                    ).mappings()
+                    cleared_overrides = [
+                        self._serialize_permission_override(row) for row in rows
+                    ]
                     connection.execute(
+                        delete(USER_PERMISSION_OVERRIDES).where(
+                            USER_PERMISSION_OVERRIDES.c.user_id == user_id
+                        )
+                    )
+                sessions_revoked = 0
+                if role_name != user["role"] or not active:
+                    sessions_revoked = connection.execute(
                         update(SESSIONS)
                         .where(SESSIONS.c.user_id == user_id, SESSIONS.c.revoked_at.is_(None))
                         .values(revoked_at=now)
-                    )
+                    ).rowcount or 0
                 self._event(
                     connection,
                     "user_updated",
                     actor.user_id,
                     user_id,
-                    {"role_changed": role_name != user["role"], "active": active},
+                    {
+                        "role_before": user["role"],
+                        "role_after": role_name,
+                        "active_before": user["active"],
+                        "active_after": active,
+                        "sessions_revoked": sessions_revoked,
+                        "permission_overrides_cleared": cleared_overrides,
+                    },
                 )
             return {
                 "id": user_id,

@@ -15,8 +15,9 @@ SEC-02 pozostaje otwarte i blokuje wdrożenie produkcyjne do czasu spełnienia k
 PR #157 dodaje administracyjną rotację i jednorazowe 90-dniowe wygaśnięcie tokenów legacy;
 PR #160 zachowuje historyczne `created_by` bez automatycznego przypisania do nowej osoby;
 PR #161 chroni dane i unieważnienia tokenów podczas rollbacku; PR #162 ogranicza
-współbieżne kosztowne weryfikacje haseł. Ten PR dodaje zbiorczy, tylko do odczytu widok
-historii operacji CRUD opisany w `SEC-02_RECORD_AUDIT_UI.md`.
+współbieżne kosztowne weryfikacje haseł. PR #166 dodał zbiorczy, tylko do odczytu widok
+historii operacji CRUD opisany w `SEC-02_RECORD_AUDIT_UI.md`. Bieżące rozszerzenie SEC-02
+dodaje jawne wyjątki uprawnień dla kont, zarządzane przez administratora.
 
 ## Co obejmuje przyrost
 
@@ -34,6 +35,14 @@ historii operacji CRUD opisany w `SEC-02_RECORD_AUDIT_UI.md`.
 - Administrowanie rolą Blueprintu i aktywnością użytkowników, ochrona przed wyłączeniem
   lub degradacją ostatniego administratora oraz unieważnienie sesji po zmianie roli lub
   dezaktywacji konta.
+- Administrator może ustawiać dla nieadministracyjnego konta wyjątki `allow`/`deny` dla
+  odczytu/zapisu encji i dostępu do stron. Reguła encji `allow` określa zakres `own` albo
+  `all`; wyjątek zastępuje decyzję roli dla danej akcji. Zmiana zapisuje poprzedni i nowy
+  stan do dziennika bezpieczeństwa i unieważnia aktywne sesje konta. Zmiana roli czyści
+  wyjątki, aby nie przenieść ich niejawnie do innego profilu.
+- Trwałe workflow i zaplanowane raporty konta ponownie pobierają aktualną rolę oraz wyjątki
+  przed wykonaniem. Nieaktywne konto lub odmowa dostępu kończy zadanie bez retry; legacy
+  zadania bez indywidualnego konta zachowują przejściową tożsamość tokenu roli.
 - Zgodnościowe tokeny ról przechowywane w bazie jako skróty, z administracyjnym
   unieważnieniem bez ponownego wdrożenia.
 - Przy pierwszym utworzeniu rejestru wszystkie aktywne tokeny legacy bez terminu dostają
@@ -57,6 +66,14 @@ powiązanie ze starymi licznikami, ale nie wpływa na konta ani sesje.
 Autoryzacja nadal korzysta z istniejących definicji ról i backendowych kontroli Runtime.
 Sesja konta ustawia `RuntimePrincipal.user_id` na UUID użytkownika. Dla nowych rekordów
 `created_by` otrzymuje ten UUID, a zakres `own` filtruje po nim.
+
+Wyjątki konta mają pierwszeństwo przed uprawnieniem nieadministracyjnej roli tylko dla
+konkretnej pary encja/akcja albo strony. `deny` blokuje akcję; `allow` jawnie nadaje ją
+w zakresie `own` lub `all`. Administratorzy zachowują pełny dostęp i nie mogą otrzymać
+wyjątków ograniczających. Zapisy wyjątków są atomowe, walidowane względem encji i stron
+Blueprintu, audytowane oraz unieważniają aktywne sesje. Przed wykonaniem trwałego workflow
+lub zaplanowanego raportu Runtime pobiera bieżącą rolę i wyjątki użytkownika; zmiana
+uprawnień nie pozostawia wcześniejszego dostępu w kolejce.
 
 Stary token roli nadal tworzy principal ze starym `user_id`. Użytkownicy korzystający z
 tego tokenu nadal współdzielą jego tożsamość. Przyjmujemy zachowawczą politykę dla danych
@@ -126,8 +143,9 @@ zrzutów ekranu z linkiem. Odpowiedzi endpointów auth nie powinny być buforowa
   które nadal używają tokenów ról, przed aktualizacją klienta.
 - Nie ma UI ani SMTP do wysyłania zaproszeń i resetu. Jednorazowy sekret wyświetla się
   administratorowi; Business Studio nie może go logować ani odkładać do trwałego storage.
-- Uprawnienia kont są przypisane przez role Blueprintu i egzekwowane backendowo; nie ma
-  osobnych wyjątków uprawnień dla pojedynczego użytkownika ani MFA.
+- Indywidualne wyjątki dotyczą akcji encji i dostępu do strony; nie obejmują jeszcze
+  uprawnień do poszczególnych pól ani arbitralnych reguł dostępu do pojedynczych rekordów.
+  MFA nie jest dostępne.
 - Stare rekordy `own` nie są mapowane z tożsamości roli na UUID konta. Historia działań
   sprzed migracji nie może zostać przypisana do konkretnej osoby.
 - Nie wykonano testu wdrożenia/rollbacku na fizycznym Raspberry Pi ani testu odzyskiwania
@@ -140,7 +158,8 @@ zrzutów ekranu z linkiem. Odpowiedzi endpointów auth nie powinny być buforowa
 
 ## Kryteria zamknięcia SEC-02
 
-SEC-02 można zamknąć dopiero po ręcznym odbiorze UI użytkownika, potwierdzeniu zachowawczej
+SEC-02 można zamknąć dopiero po ręcznym odbiorze UI użytkownika, testach uprawnień kont
+na PostgreSQL 16 w CI, potwierdzeniu zachowawczej
 polityki danych historycznych (oraz wykonaniu jawnej migracji, jeżeli wymaga jej klient),
 inwentaryzacji zewnętrznych integracji legacy przed ich wyłączeniem, potwierdzeniu
 rotacji/wygaśnięcia/unieważniania, sprawdzeniu pełnego audytu aktorów na PostgreSQL,
