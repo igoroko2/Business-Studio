@@ -456,3 +456,11 @@ Wymaga ręcznego odbioru (nie wykonano): przejście całego App Shell klawiatur�
 - Instrukcja wdrożenia uruchamia helper przed Compose i sprawdza oba endpointy: `/healthz` oraz `/api/projects`. Pierwszy projekt należy utworzyć i ponownie otworzyć w Builderze.
 - CI `runtime-image` uruchamia zbudowany obraz Studio jako UID `10001:10001` z pustym, testowym bind mountem; smoke test sprawdza właścicieli i tryby katalogów, HTTP 200 na `/api/projects`, utworzenie projektu Mini CRM oraz jego odczyt po restarcie kontenera.
 - PR #151 (implementacja) i #152 (dokumentacja) są scalone. Weryfikacja lokalna bieżącego kodu: `test_projects.py` oraz `test_studio_install.py` — **12 passed, 1 skipped** (Docker smoke jest pomijany na Windowsie); Ruff i `git diff --check` — zaliczone. Linux CI dla świeżego bind mountu oraz test pierwszego projektu przeszło; PR #168 dodał i zweryfikował dodatkowy smoke ARM64 przez QEMU. QEMU nie zastępuje testu na fizycznym Raspberry Pi 5. Nie uruchomiono helpera ani nie sprawdzono `/healthz`, `/api/projects`, utworzenia i ponownego otwarcia projektu na fizycznym urządzeniu; ten odbiór nadal jest otwarty.
+
+### Aktualne uzupełnienie 8.8 — relacja formularza jako wejście workflow
+
+- Parametr workflow typu tekst może być powiązany z polem relacji wybranym w formularzu tej samej strony. Pole jest oferowane tylko wtedy, gdy jego encja docelowa znajduje się w modelu danych projektu.
+- Inspector nazywa takie pole „ID rekordu …”, aby było jasne, że workflow otrzymuje identyfikator wybranego rekordu, nie jego etykietę. Wartość pochodzi z istniejącego kontrolowanego selektora relacji Runtime.
+- Brak encji docelowej wyklucza pole z listy. Zapis i operacje workflow nadal przechodzą przez istniejące API oraz autoryzację Runtime; powiązanie nie pobiera ani nie ujawnia dodatkowych rekordów.
+- Testy sprawdzają wybór zgodnego pola, etykietę z encją docelową, odrzucenie brakującego celu i przekazanie wybranego ID do tekstowego parametru.
+- Pozostają m.in. wartości początkowe pól relacji z wyników workflow. Wymaga to jawnej walidacji rekordu docelowego i dostępności dla bieżącej roli; obecne powiązania wyników formularzy obejmują pola skalarne.

@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { WorkflowPanel } from "./WorkflowPanel";
+import { WorkflowPanel, WorkflowRunHistory } from "./WorkflowPanel";
 import type { IntegrationManifest } from "./integrations";
 
 const entities = [{
@@ -514,5 +514,36 @@ describe("WorkflowPanel visual configuration", () => {
     expect(markup).toContain('<label>Nazwa klienta<input type="text" required=""');
     expect(markup).toContain('required="" maxLength="5000"');
     expect(markup).not.toContain("Blueprint zmienił się od ostatniego Preview");
+  });
+});
+
+describe("WorkflowRunHistory", () => {
+  it("marks the step that failed so the history shows where the run stopped", () => {
+    const markup = renderToStaticMarkup(
+      <WorkflowRunHistory runs={[{
+        id: 1,
+        workflow_id: "wf",
+        status: "failed",
+        event: "manual",
+        error: "Pole 'email' nie jest poprawnym adresem e-mail.",
+        steps: [
+          { type: "set_variable", name: "result", status: "success" },
+          { type: "create_record", entity: "klient", status: "failed" },
+        ],
+      }]} />,
+    );
+
+    expect(markup).toContain('<li data-status="success">Ustaw zmienną · result: zakończono</li>');
+    expect(markup).toContain(
+      '<li data-status="failed"><span class="bs-workflow-step-failed-marker">Krok, który zawiódł: </span>Utwórz rekord · klient: błąd</li>',
+    );
+  });
+
+  it("treats steps without a status as completed, as older run records do", () => {
+    const markup = renderToStaticMarkup(
+      <WorkflowRunHistory runs={[{ id: 2, workflow_id: "wf", status: "success", steps: [{ type: "set_variable", name: "x" }] }]} />,
+    );
+    expect(markup).toContain('<li data-status="success">Ustaw zmienną · x: zakończono</li>');
+    expect(markup).not.toContain("Krok, który zawiódł");
   });
 });

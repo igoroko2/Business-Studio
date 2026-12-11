@@ -361,6 +361,9 @@ class WorkflowExecutor:
         error_message: str | None = None
         retryable = False
         deadline = time.monotonic() + MAX_WORKFLOW_RUNTIME_SECONDS
+        # [executed step count, step currently running]; the second item lets the
+        # run history name the step that failed.
+        progress: list[Any] = [0, None]
         try:
             if workflow.condition and not self._condition(workflow.condition, context, variables):
                 status = "skipped"
@@ -372,7 +375,7 @@ class WorkflowExecutor:
                     principal,
                     queue,
                     trace,
-                    [0],
+                    progress,
                     0,
                     deadline=deadline,
                     idempotency_prefix=(
@@ -383,6 +386,8 @@ class WorkflowExecutor:
                 )
         except Exception as error:  # failures are persisted for Builder diagnostics
             status = "failed"
+            if progress[1] is not None:
+                trace.append(self._failed_step_trace(progress[1]))
             retryable = isinstance(error, (TimeoutError, ConnectionError, OSError, SQLAlchemyError))
             safe_errors = (
                 WorkflowExecutionError,
@@ -434,6 +439,21 @@ class WorkflowExecutor:
                 self._safe_manual_outputs(workflow, variables) if status == "success" else {}
             )
         return response
+
+    @staticmethod
+    def _failed_step_trace(step: Any) -> dict[str, Any]:
+        """Trace entry for the step that raised; same safe fields as a success entry."""
+        entry: dict[str, Any] = {"type": step.type}
+        if isinstance(step, SetVariableStep):
+            entry["name"] = step.name
+        elif isinstance(step, IntegrationCallStep):
+            entry["integration"] = step.integration
+            if step.action is not None:
+                entry.update({"action": step.action, "version": step.integration_version})
+        elif isinstance(getattr(step, "entity", None), str):
+            entry["entity"] = step.entity
+        entry["status"] = "failed"
+        return entry
 
     @staticmethod
     def _safe_manual_outputs(workflow: Workflow, variables: Mapping[str, Any]) -> dict[str, Any]:
@@ -601,7 +621,7 @@ class WorkflowExecutor:
         principal: RuntimePrincipal,
         queue: deque[tuple[str, str | None, dict[str, Any] | None]],
         trace: list[dict[str, Any]],
-        count: list[int],
+        count: list[Any],
         depth: int,
         *,
         deadline: float,
@@ -612,6 +632,7 @@ class WorkflowExecutor:
         if depth > MAX_BRANCH_DEPTH:
             raise WorkflowExecutionError("Przekroczono limit zagnieżdżenia gałęzi.")
         for step in steps:
+            count[1] = step
             if time.monotonic() > deadline:
                 raise TimeoutError("Workflow przekroczył limit czasu wykonania.")
             count[0] += 1

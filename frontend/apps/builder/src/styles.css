@@ -1965,6 +1965,15 @@ body {
   font-size: 0.875rem;
 }
 
+.bs-workflow-run-history ul li[data-status="failed"] {
+  color: var(--danger, #b91c1c);
+  font-weight: 600;
+}
+
+.bs-workflow-step-failed-marker {
+  font-weight: 700;
+}
+
 @media (max-width: 800px) {
   .bs-workflow-branch {
     grid-template-columns: 1fr;

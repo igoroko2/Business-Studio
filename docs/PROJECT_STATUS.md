@@ -1,15 +1,15 @@
 # Status Business Studio
 
-## Stan bieżący — po PR #170 (2026-12-11)
+## Stan bieżący — po PR #175 (2026-12-11)
 
-- Bieżący `main`: `74cffae` (PR #170). PR-y #164–#170 są scalone; przegląd każdego zakresu i odbiór całego produktu pozostają odrębnymi czynnościami.
-- **PR-y otwarte:** #171 (wiązanie pola relacji formularza z parametrem workflow), #172 (readiness Runtime), #173 (E2E historii błędnego workflow), #174 (zapis kroku, który zawiódł), #175 (wyróżnienie tego kroku w Builderze) i #177 (nie oznaczaj kroku odrzuconego przed startem przez limit jako `failed`; PR zależny od #174). Sprawdź bieżący status CI bezpośrednio na GitHubie przed scaleniem.
-- **Etap 8:** funkcje Buildera są rozwijane, ale odbiór całego etapu pozostaje otwarty. PR #171 rozwija 8.8. Nadal brakuje ręcznego odbioru scenariusza CRM, UI, publikacji i testowego wdrożenia/rollbacku.
+- Bieżący `main`: `4e3c49c` (PR #175). PR-y #164–#175 są scalone; przegląd każdego zakresu i odbiór całego produktu pozostają odrębnymi czynnościami.
+- **PR-y otwarte podczas aktualizacji:** #176 (ten dokument), #177–#184. Sprawdzaj aktualny stan i checki bezpośrednio na GitHubie przed scaleniem; wpis nie jest źródłem bieżącego statusu CI.
+- **Etap 8:** Builder jest nadal w rozwoju. PR #171 dodał wiązanie pola relacji formularza z parametrem workflow; dalsze wiązania danych 8.8, ręczny odbiór CRM/UI, publikacja oraz testowe wdrożenie i rollback pozostają otwarte.
 - **Etap 8.7 — uprawnienia katalogu danych Studio:** helper przygotowujący `/var/lib/business-studio` i `previews`, sprawdzenia `/healthz` oraz `/api/projects` i instrukcja pierwszego projektu są w `main` (#151–#152). Testy lokalne dla projektów i instalacji: 12 passed, 1 pominięty (Docker-only na Windows). CI obejmuje świeży bind mount; PR #168 dodał smoke ARM64 przez QEMU. Fizycznego testu na Raspberry Pi 5 ani uruchomienia helpera na urządzeniu nie wykonano.
 - **Etapy 9–11:** zawierają działające moduły, integracje i analitykę. Nie uznawać ich za zakończone bez pełnego odbioru kryteriów.
-- **Etap 12:** PR #164–#170 są scalone. Obejmują m.in. ćwiczenie odzyskiwania katalogu danych (#165), widok historii audytu CRUD dla administratora (#166), test przejścia ścieżek wdrożenia (#167), smoke ARM64 (#168), test zachowania sesji i rotacji tokenu po restarcie Runtime (#169) oraz testy przeglądarkowe auth (#170).
+- **Etap 12:** PR #164–#175 są scalone. Obejmują m.in. ćwiczenie odzyskiwania katalogu danych (#165), widok historii audytu CRUD dla administratora (#166), test przejścia ścieżek wdrożenia (#167), smoke ARM64 (#168), test zachowania sesji i rotacji tokenu po restarcie Runtime (#169) oraz testy przeglądarkowe auth (#170).
 - **SEC-02 nie jest zamknięte i nadal blokuje produkcję.** Testy kodu obejmują indywidualne `user_id`, zakres `own`, sesje, cykl życia tokenów i audyt. Do odbioru pozostają inwentaryzacja zewnętrznych konsumentów tokenów legacy, decyzja właściciela danych o rekordach historycznych, ręczny odbiór UI oraz izolowane ćwiczenie pełnego rollout/rollback/odzyskiwania konta. Test restartu Runtime (#169) i ćwiczenie odtworzenia katalogu danych (#165) nie zastępują pełnego ćwiczenia wdrożeniowego. Nie wykonano wdrożenia produkcyjnego ani testu na fizycznym Raspberry Pi.
-- **ENG-04:** trwała kolejka workflow jest w `main`. PR #174 dodaje zapis informacji o kroku, który zawiódł; #175 wyróżnia go w Builderze; #177 zabezpiecza przed fałszywym `failed` dla kroku, który timeout lub limit odrzucił przed wykonaniem. Odporność skutków zewnętrznych, obsługa providerów bez deduplikacji i pełny odbiór niezawodności nadal wymagają sprawdzenia.
+- **ENG-04:** trwała kolejka workflow jest w `main`. PR #174 zapisał krok, który zawiódł, a #175 wyróżnił go w Builderze. PR #177 zabezpiecza przed fałszywym `failed` dla kroku, który timeout lub limit odrzucił przed wykonaniem. Odporność skutków zewnętrznych, obsługa providerów bez deduplikacji i pełny odbiór niezawodności nadal wymagają sprawdzenia.
 - Szczegółowy kontekst SEC-02 i przekazania Claude: `docs/audit/CODEX_HANDOFF.md` oraz `docs/audit/SEC-02_RUNTIME_AUTH.md`. Pomysł ankiety startowej klienta: `docs/PRODUCT_INTAKE_PROPOSAL.md`.
 
 ## Historyczny dziennik postępu (wpisy poniżej mogą poprzedzać scalone PR)

@@ -151,7 +151,13 @@ describe("workflow input bindings", () => {
       { name: "amount", label: "Kwota", type: "decimal" },
       { name: "active", label: "Aktywny", type: "boolean" },
       { name: "start_date", label: "Data", type: "date" },
+      { name: "company_id", label: "Firma", type: "relation", target: "company" },
     ],
+  };
+  const companyEntity: Entity = {
+    name: "company",
+    label: "Firma",
+    fields: [{ name: "name", label: "Nazwa", type: "text" }],
   };
   const root: ViewNode = {
     id: "page",
@@ -159,13 +165,17 @@ describe("workflow input bindings", () => {
     children: [{
       id: "customer-form",
       type: "form",
-      props: { entity: "customer", fields: ["name", "amount", "active", "start_date"] },
+      props: { entity: "customer", fields: ["name", "amount", "active", "start_date", "company_id"] },
     }],
   };
 
   it("offers only fields selected in same-page forms with a compatible type", () => {
-    expect(workflowFormInputOptions(root, [entity], "text").map(({ formId, field }) => [formId, field.name]))
-      .toEqual([["customer-form", "name"]]);
+    expect(workflowFormInputOptions(root, [entity, companyEntity], "text").map(({ formId, field }) => [formId, field.name]))
+      .toEqual([["customer-form", "name"], ["customer-form", "company_id"]]);
+    expect(workflowFormInputOptions(root, [entity, companyEntity], "text")[1]?.fieldLabel)
+      .toBe("Firma — ID rekordu Firma");
+    expect(workflowFormInputOptions(root, [entity], "text").map(({ field }) => field.name))
+      .toEqual(["name"]);
     expect(workflowFormInputOptions(root, [entity], "number").map(({ field }) => field.name)).toEqual(["amount"]);
     expect(workflowFormInputOptions(root, [entity], "boolean").map(({ field }) => field.name)).toEqual(["active"]);
     expect(workflowFormInputOptions(root, [entity], "date").map(({ field }) => field.name)).toEqual(["start_date"]);
@@ -175,20 +185,22 @@ describe("workflow input bindings", () => {
   it("resolves bound inputs, preserves false values, and reports missing required values", () => {
     const parameters: WorkflowParameter[] = [
       { name: "customer_name", label: "Klient", type: "text" },
+      { name: "company_id", label: "Firma", type: "text" },
       { name: "active", label: "Aktywny", type: "boolean" },
       { name: "optional", label: "Notatka", type: "text", required: false },
     ];
     const bindings = {
       customer_name: { form_id: "customer-form", field: "name" },
+      company_id: { form_id: "customer-form", field: "company_id" },
       active: { form_id: "customer-form", field: "active" },
       optional: { form_id: "customer-form", field: "note" },
     };
 
     expect(resolveWorkflowFormInputs(parameters, bindings, {
-      "customer-form": { name: "Acme", active: false, note: "" },
-    })).toEqual({ values: { customer_name: "Acme", active: false }, missingRequired: [] });
+      "customer-form": { name: "Acme", company_id: "company-record-uuid", active: false, note: "" },
+    })).toEqual({ values: { customer_name: "Acme", company_id: "company-record-uuid", active: false }, missingRequired: [] });
     expect(resolveWorkflowFormInputs(parameters, bindings, {
       "customer-form": { name: "", active: "false" },
-    })).toEqual({ values: {}, missingRequired: ["Klient", "Aktywny"] });
+    })).toEqual({ values: {}, missingRequired: ["Klient", "Firma", "Aktywny"] });
   });
 });
