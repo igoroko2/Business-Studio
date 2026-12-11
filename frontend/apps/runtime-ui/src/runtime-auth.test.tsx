@@ -234,6 +234,6 @@ describe("Runtime auth forms", () => {
     expect(userMarkup).not.toContain("tokeny zgodności");
     expect(userMarkup).not.toContain("zdarzenia bezpieczeństwa");
     expect(userMarkup).not.toContain("historia operacji");
-    expect(userMarkup).toContain("dostosuj uprawnienia");
+    expect(userMarkup).not.toContain("dostosuj uprawnienia");
   });
 });
