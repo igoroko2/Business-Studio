@@ -47,6 +47,23 @@ Weryfikacja lokalna (Linux, Python 3.13, SQLite w pamięci, dane syntetyczne): p
 
 ## 12.x — weryfikacja backupu i odtwarzania PostgreSQL (częściowe)
 
+### Dodatkowy hardening rollbacku Runtime
+
+Rollback aplikacji nie powinien uruchamiać poprzedniej wersji na starej kopii jej
+izolowanej bazy: mogłoby to cofnąć również konta, sesje i unieważnienia tokenów, a także
+zgubić rekordy utworzone po poprzednim wdrożeniu. Przed przełączeniem Runtime zatrzymuje
+bieżącą usługę, wykonuje zaszyfrowany backup aktywnej bazy i odtwarza go do wolumenu
+poprzedniej wersji. Dopiero potem uruchamia i sprawdza poprzedni Runtime. Jeśli backup,
+odtworzenie lub health check zawiedzie, manager przywraca aktywną usługę. Rollback nadal
+nie wykonuje migracji wstecz; poprzednia wersja musi umieć odczytać bieżący schemat, co
+potwierdza health check. Testy regresji sprawdzają kolejność odtworzenia oraz odzyskanie
+bieżącego Runtime po błędzie odtwarzania.
+
+Kodowy przegląd konsumentów tokenów Runtime znajduje się w
+`docs/audit/SEC-02_LEGACY_TOKEN_INVENTORY.md`. Konsumenci zewnętrzni w instalacjach klientów
+pozostają nieznani do czasu sprawdzenia ich przez operatora; nie wyłączać tokenów dla takiej
+instalacji bez tego kroku.
+
 Stan przed zmianą: `BackupManager` (`studio/deployments.py`) tworzy `pg_dump -Fc` przez `docker compose exec -T db`, szyfruje go `age`, odtwarza do tymczasowej bazy `backup_check_*`, zapisuje manifest z SHA-256 i publikuje plik bez nadpisywania. `restore` sprawdza sumę i wykonuje `pg_restore --clean`. Istniejące testy sprawdzały ten mechanizm tylko na atrapach poleceń; `test_postgres_dump_and_restore_preserve_runtime_schema` wywołuje `pg_dump`/`pg_restore` bezpośrednio, z pominięciem `BackupManager` i szyfrowania.
 
 Znaleziony błąd: gdy `createdb` lub `dropdb` próby odtworzenia kończył się błędem, `create` rzucał niezłapany `CalledProcessError`, a zaszyfrowany plik `.partial` zostawał w katalogu kopii na stałe (retencja usuwa tylko pliki z manifestem). Przekroczenie czasu `pg_restore` także zostawiało plik i działające procesy. Poprawka: próba odtworzenia jest w `_restore_drill`, który zawsze usuwa tymczasową bazę i zamienia błędy na `DeploymentError`; `create` usuwa `.partial` w każdym przypadku, a kopia jest publikowana tylko po udanej próbie.

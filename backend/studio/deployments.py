@@ -900,6 +900,44 @@ class DeploymentManager:
             timeout=120,
         )
 
+    def _wait_for_database(self, deployment: dict[str, Any], timeout: float = 120) -> None:
+        """Wait for a Compose database service to accept connections before restore."""
+        deadline = time.monotonic() + timeout
+        last_error: Exception | None = None
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise DeploymentError(
+                    "Baza danych rollbacku nie osiągnęła gotowości."
+                ) from last_error
+            try:
+                self._command_runner(
+                    [
+                        "docker",
+                        "compose",
+                        "--env-file",
+                        deployment["env_path"],
+                        "-p",
+                        deployment["project_name"],
+                        "-f",
+                        deployment["compose_path"],
+                        "exec",
+                        "-T",
+                        "db",
+                        "pg_isready",
+                        "-U",
+                        "studio",
+                        "-d",
+                        "business_studio",
+                    ],
+                    cwd=self.repository_root,
+                    timeout=min(10, max(1, int(remaining))),
+                )
+                return
+            except (OSError, subprocess.SubprocessError) as error:
+                last_error = error
+                time.sleep(min(1, max(0, deadline - time.monotonic())))
+
     def create_app(
         self,
         document: dict[str, Any],
@@ -1406,7 +1444,6 @@ class DeploymentManager:
                 raise DeploymentError(
                     "Brakuje aktywnego wdrożenia lub zapisanej wersji do rollbacku."
                 )
-            backup = self.backups.create(active, self.root / "apps" / app_id)
             rollback_id = str(uuid.uuid4())
             rollback_compose = Path(previous["compose_path"]).with_name(
                 f"rollback-{rollback_id[:8]}.yml"
@@ -1430,13 +1467,60 @@ class DeploymentManager:
                 "url": f"http://{self.public_host}:{port}",
                 "port": port,
                 "compose_path": str(rollback_compose),
-                "backup_path": str(self.root / "apps" / app_id / "backups" / backup["file"]),
+                "backup_path": None,
                 "last_update": _now(),
                 "health_checked_at": None,
             }
             self.store.save_deployment(rollback)
             active_paused = False
             try:
+                # Quiesce writes before taking the snapshot. Each release has its own
+                # PostgreSQL volume; restoring the current snapshot into the old release
+                # preserves data and auth revocations instead of reviving stale state.
+                active_paused = True
+                self._deactivate_runtime(active)
+                self._command_runner(
+                    [
+                        "docker",
+                        "compose",
+                        "--env-file",
+                        active["env_path"],
+                        "-p",
+                        active["project_name"],
+                        "-f",
+                        active["compose_path"],
+                        "stop",
+                        "--timeout",
+                        "120",
+                        active["service_name"],
+                    ],
+                    cwd=self.repository_root,
+                    timeout=150,
+                )
+                backup = self.backups.create(active, self.root / "apps" / app_id)
+                rollback["backup_path"] = str(
+                    self.root / "apps" / app_id / "backups" / backup["file"]
+                )
+                self.store.save_deployment(rollback)
+                self._command_runner(
+                    [
+                        "docker",
+                        "compose",
+                        "--env-file",
+                        rollback["env_path"],
+                        "-p",
+                        rollback["project_name"],
+                        "-f",
+                        rollback["compose_path"],
+                        "up",
+                        "-d",
+                        "db",
+                    ],
+                    cwd=self.repository_root,
+                    timeout=300,
+                )
+                self._wait_for_database(rollback)
+                self.backups.restore(backup, self.root / "apps" / app_id / "backups", rollback)
                 self._command_runner(
                     [
                         "docker",
@@ -1456,8 +1540,6 @@ class DeploymentManager:
                 )
                 if not self._health_check(rollback["url"]):
                     raise DeploymentError("Przywrócona wersja nie przeszła kontroli zdrowia.")
-                active_paused = True
-                self._deactivate_runtime(active)
                 self._activate_runtime(rollback)
                 if not self._health_check(rollback["url"]):
                     raise DeploymentError(
@@ -1480,10 +1562,11 @@ class DeploymentManager:
                             "-f",
                             rollback["compose_path"],
                             "stop",
-                            rollback["service_name"],
+                            "--timeout",
+                            "120",
                         ],
                         cwd=self.repository_root,
-                        timeout=120,
+                        timeout=150,
                     )
                 except Exception:
                     pass
