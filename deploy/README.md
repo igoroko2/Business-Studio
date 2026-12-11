@@ -219,6 +219,16 @@ python -m tools.data_root_backup check-key --identity data-root.agekey --recipie
   tymczasowego obok celu i są synchronizowane z dyskiem; dopiero kompletny katalog jest
   przenoszony pod docelową nazwę. Przerwane odtworzenie (brak miejsca, uprawnienia,
   przerwanie procesu) nie zostawia połowicznego katalogu danych i można je powtórzyć.
+  Tryb pliku jest ustawiany przed jego synchronizacją. Przed przeniesieniem
+  synchronizowany jest każdy katalog (od najgłębszych), a po nim
+  katalog nadrzędny celu i każdy katalog nadrzędny utworzony przez `restore`.
+- Jeśli po przeniesieniu nie uda się potwierdzić zapisu wpisów katalogów, `restore`
+  kończy się błędem, ale **nie usuwa** odtworzonego katalogu: treść plików jest już
+  zsynchronizowana. Nie kasuj go; uruchom `sync`, sprawdź dysk, a ponowne `restore` rób
+  do innego pustego katalogu.
+- `create` wymaga `age-keygen`. Gdy w katalogu danych jest plik z kluczem prywatnym
+  `age`, a nie da się go sprawdzić, kopia jest przerywana zamiast powstać bez kontroli
+  klucza.
 - Jawny manifest kopii zapisuje klucz publiczny odbiorcy (`recipient`) oraz listę plików
   kluczy prywatnych `age` skopiowanych z katalogu danych (`age_identities_in_backup`,
   np. klucz kopii PostgreSQL). `verify` i `restore` od razu wskazują, którego klucza
@@ -230,8 +240,8 @@ python -m tools.data_root_backup check-key --identity data-root.agekey --recipie
 - Plik kopii i manifest są synchronizowane z dyskiem przed opublikowaniem pod końcową
   nazwą. `age` zapewnia poufność i wykrywa uszkodzenia, ale nie uwierzytelnia autora:
   każdy, kto zna klucz publiczny, może utworzyć kopię, którą da się odtworzyć. Kopie
-  przechowuj w miejscu z kontrolą zapisu i odtwarzaj tylko z zaufanego źródła. Przywraca tryby plików, ale nie właściciela ani
-  grupy: po odtworzeniu ustaw grupę snapshotów `runtime-secrets` tak jak przy wdrożeniu,
+  przechowuj w miejscu z kontrolą zapisu i odtwarzaj tylko z zaufanego źródła.
+- `restore` przywraca tryby plików, ale nie właściciela ani grupy: po odtworzeniu ustaw grupę snapshotów `runtime-secrets` tak jak przy wdrożeniu,
   zatrzymaj Studio, podmień katalog danych i uruchom Studio ponownie.
 - Katalog danych musi wrócić pod **pierwotną ścieżkę** `BUSINESS_STUDIO_DATA_ROOT`.
   Rejestr wdrożeń i pliki Compose zawierają ścieżki absolutne; Studio uruchomione na
