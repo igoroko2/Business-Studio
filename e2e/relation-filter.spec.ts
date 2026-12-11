@@ -115,20 +115,29 @@ test("dashboard: a global relation filter narrows the KPI, the grouped report an
   const clientForm = main.locator("form").nth(0);
   const orderForm = main.locator("form").nth(1);
   const saved = main.getByRole("status").filter({ hasText: "Rekord został zapisany." });
+  // The success notice persists between submissions, so wait for this submission's own POST
+  // before typing the next record or reloading the page.
+  const saveRecord = async (form: Locator, entity: string) => {
+    const [response] = await Promise.all([
+      runtime.waitForResponse((candidate) => candidate.request().method() === "POST"
+        && new URL(candidate.url()).pathname.endsWith(`/api/runtime/${entity}`)),
+      form.getByRole("button", { name: "Zapisz", exact: true }).click(),
+    ]);
+    expect(response.ok()).toBe(true);
+    await expect(saved).toBeVisible();
+  };
 
   await test.step("enter known synthetic clients and orders through the forms", async () => {
     for (const name of CLIENTS) {
       await clientForm.getByRole("textbox", { name: "Nazwa" }).fill(name);
-      await clientForm.getByRole("button", { name: "Zapisz", exact: true }).click();
-      await expect(saved).toBeVisible();
+      await saveRecord(clientForm, "klient");
     }
     await runtime.reload();
     for (const order of ORDERS) {
       await orderForm.getByRole("textbox", { name: "Nazwa" }).fill(order.name);
       await orderForm.getByRole("spinbutton", { name: "Kwota" }).fill(order.amount);
       await orderForm.getByRole("combobox", { name: "Klient", exact: true }).selectOption({ label: order.client });
-      await orderForm.getByRole("button", { name: "Zapisz", exact: true }).click();
-      await expect(saved).toBeVisible();
+      await saveRecord(orderForm, "zamowienie");
     }
     await runtime.reload();
   });
@@ -156,7 +165,9 @@ test("dashboard: a global relation filter narrows the KPI, the grouped report an
   await test.step("a client without orders gives an empty result, not stale numbers", async () => {
     await filter.selectOption({ label: "Klient Gamma" });
     await expect(kpi).toHaveText(`0${KPI_LABEL}`);
-    await expect(reportRows.filter({ hasText: /^Z-/ })).toHaveCount(0);
+    // Loading, error and empty states all hide the table, so assert the completed empty state.
+    await expect(report.getByText("Brak danych dla wybranych filtrów.")).toBeVisible();
+    await expect(reportRows).toHaveCount(0);
   });
 
   await test.step("the CSV export keeps the selected client", async () => {
