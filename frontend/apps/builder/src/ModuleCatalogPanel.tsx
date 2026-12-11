@@ -345,16 +345,12 @@ function ModuleCatalogPanelState({
     setInstallError(null);
     setInstallMessage(null);
     try {
-      for (const reference of selectedPlan.install_order) {
-        const dependency = modules.find(
-          ({ manifest }) => manifest.id === reference.id && manifest.version === reference.version,
-        )?.manifest;
-        if (!dependency) continue;
-        // Same checks as "Zapisz konfigurację": a missing required setting or a non-number
-        // is reported with the field label before anything is sent to the server.
-        const values = parseConfigurationDraft(dependency, configurationDraft[dependency.id] ?? {});
-        if (Object.keys(values).length) configuration[dependency.id] = values;
-      }
+      Object.assign(configuration, installConfiguration(
+        selectedPlan,
+        modules.map(({ manifest }) => manifest),
+        installedModules,
+        configurationDraft,
+      ));
     } catch (reason) {
       setInstallError({
         key,
@@ -861,6 +857,30 @@ function ConfigurationFields({
       })}
     </fieldset>
   );
+}
+
+/**
+ * Configuration sent with an install. Modules already pinned in the project are skipped:
+ * their settings are saved in the pin, the panel does not show fields for them and the
+ * server only accepts configuration for newly installed modules. For the others the same
+ * checks as "Zapisz konfigurację" run, so a missing required setting or a non-number is
+ * reported with the field label before anything is sent.
+ */
+export function installConfiguration(
+  plan: Pick<ModuleInstallPlan, "install_order">,
+  manifests: ModuleManifest[],
+  installed: Pick<BlueprintModule, "id">[],
+  drafts: Record<string, Record<string, string>>,
+): ModuleInstallConfiguration {
+  const configuration: ModuleInstallConfiguration = {};
+  for (const reference of plan.install_order) {
+    if (installed.some((pin) => pin.id === reference.id)) continue;
+    const manifest = manifests.find((item) => item.id === reference.id && item.version === reference.version);
+    if (!manifest) continue;
+    const values = parseConfigurationDraft(manifest, drafts[manifest.id] ?? {});
+    if (Object.keys(values).length) configuration[manifest.id] = values;
+  }
+  return configuration;
 }
 
 function parseConfigurationDraft(

@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { ModuleCatalogPanel, PreservedCustomizationList } from "./ModuleCatalogPanel";
-import type { ModuleCatalogEntry } from "./modules";
+import { installConfiguration, ModuleCatalogPanel, PreservedCustomizationList } from "./ModuleCatalogPanel";
+import type { ModuleCatalogEntry, ModuleManifest } from "./modules";
 
 const manifest: ModuleCatalogEntry = {
   manifest: {
@@ -197,5 +197,28 @@ describe("ModuleCatalogPanel", () => {
     );
 
     expect(markup).toContain("Odłącz moduł");
+  });
+});
+
+describe("installConfiguration", () => {
+  const field = (label: string, required: boolean, type: "text" | "integer" = "text") => ({
+    type, label, required, default: null, options: [], min: null, max: null, max_length: null,
+  });
+  const manifest = (id: string, configuration: ModuleManifest["configuration"]) => ({
+    manifest_version: 1, id, version: "1.0.0", name: id, description: "", category: "testing", icon: "",
+    compatibility: { min_version: "0.2.0", max_version: null }, dependencies: [], configuration,
+    api_resources: [], required_capabilities: [], exports: { entities: [], pages: [], roles: [], workflows: [] },
+  }) as unknown as ModuleManifest;
+  const base = manifest("e2e.base", { company: field("Nazwa działu", true) });
+  const addon = manifest("e2e.addon", { days: field("Dni", false, "integer") });
+  const plan = { install_order: [{ id: "e2e.base", version: "1.0.0" }, { id: "e2e.addon", version: "1.0.0" }] };
+
+  it("skips a dependency already pinned in the project, even with a required setting", () => {
+    expect(installConfiguration(plan, [base, addon], [{ id: "e2e.base" }], { "e2e.addon": { days: "5" } }))
+      .toEqual({ "e2e.addon": { days: 5 } });
+  });
+
+  it("reports a missing required setting of a new module by its label", () => {
+    expect(() => installConfiguration(plan, [base, addon], [], {})).toThrow("Uzupełnij wymagane ustawienie: Nazwa działu.");
   });
 });
