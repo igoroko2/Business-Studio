@@ -6,6 +6,7 @@ validated by RecordStore and checked against the active Blueprint role.
 
 from __future__ import annotations
 
+import hashlib
 import inspect
 import json
 import logging
@@ -808,8 +809,9 @@ class WorkflowExecutor:
                         raise WorkflowExecutionError(
                             "Provider kolejki musi obsługiwać idempotency_key i timeout_seconds."
                         )
+                    operation = self._integration_effect_operation(step, payload, principal)
                     response = self._call_recorded_integration(
-                        provider, payload, principal, effect_key, deadline
+                        provider, payload, principal, effect_key, deadline, operation
                     )
                 else:
                     response = provider(payload, principal)
@@ -849,6 +851,34 @@ class WorkflowExecutor:
             else:  # pragma: no cover - model validation makes this unreachable
                 raise WorkflowExecutionError("Nieobsługiwany typ kroku workflow.")
 
+    @staticmethod
+    def _integration_effect_operation(
+        step: IntegrationCallStep, payload: dict[str, Any], principal: RuntimePrincipal
+    ) -> str:
+        """Fingerprint the integration contract, resolved input, and caller.
+
+        The effects table has a 32-character operation column. A 124-bit digest
+        fits there while keeping credentials, payload values, and user identity
+        out of the row.
+        """
+        contract = {
+            "integration": step.integration,
+            "version": step.integration_version,
+            "manifest_sha256": step.integration_sha256,
+            "action": step.action,
+            "connection_name": step.connection_name,
+            "payload": payload,
+            "principal": {"role": principal.role, "user_id": principal.user_id},
+        }
+        canonical = json.dumps(
+            json.loads(encode_json(contract)),
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        return f"i{digest[:31]}"
+
     def _call_recorded_integration(
         self,
         provider: Callable[..., Any],
@@ -856,6 +886,7 @@ class WorkflowExecutor:
         principal: RuntimePrincipal,
         effect_key: str,
         deadline: float,
+        operation: str,
     ) -> Any:
         """Call a durable provider once per job step, replaying a recorded success.
 
@@ -865,7 +896,7 @@ class WorkflowExecutor:
         """
         with self.engine.connect() as connection:
             found, recorded = load_recorded_workflow_effect(
-                connection, idempotency_key=effect_key, operation="integration_call"
+                connection, idempotency_key=effect_key, operation=operation
             )
         if found:
             return recorded
@@ -887,7 +918,7 @@ class WorkflowExecutor:
             record_workflow_effect(
                 connection,
                 idempotency_key=effect_key,
-                operation="integration_call",
+                operation=operation,
                 result=response,
             )
         return response

@@ -16,6 +16,7 @@ Only synthetic data is used. PostgreSQL runs only against ``TEST_DATABASE_URL``.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 
@@ -123,9 +124,11 @@ class _FlakySync:
 
     def __init__(self) -> None:
         self.payloads: list[dict] = []
+        self.keys: list[str] = []
 
     def __call__(self, payload, principal, *, idempotency_key, timeout_seconds):
         self.payloads.append(dict(payload))
+        self.keys.append(idempotency_key)
         if len(self.payloads) == 1:
             raise TimeoutError("synthetic upstream timeout")
         return {"synced": True}
@@ -193,10 +196,127 @@ def test_failed_call_is_not_recorded_and_is_retried_with_same_key(blueprint, eng
         rows = connection.execute(
             select(_effects.c.idempotency_key, _effects.c.operation, _effects.c.completed)
         ).all()
-    integration_rows = [row for row in rows if row.operation == "integration_call"]
-    assert {row.idempotency_key.rsplit(":", 1)[1] for row in integration_rows} == {"1", "2"}
+    integration_rows = [row for row in rows if re.fullmatch(r"i[a-f0-9]{31}", row.operation)]
+    assert len(integration_rows) == 2
     assert all(row.completed for row in integration_rows)
     assert len(sync.payloads) == 2
+    assert sync.keys[0] == sync.keys[1]
+
+
+def test_integration_effect_fingerprint_is_bound_to_principal():
+    from core.blueprint import IntegrationCallStep
+
+    step = IntegrationCallStep(
+        type="integration_call", integration="crm_sync", payload={"customer_id": "secret"}
+    )
+    first = WorkflowExecutor._integration_effect_operation(
+        step, {"customer_id": "secret"}, RuntimePrincipal(role="admin", user_id="user-a")
+    )
+    second = WorkflowExecutor._integration_effect_operation(
+        step, {"customer_id": "secret"}, RuntimePrincipal(role="admin", user_id="user-b")
+    )
+
+    assert first != second
+    assert "secret" not in first and "user-a" not in first
+
+
+def test_retry_fails_closed_when_iteration_input_shifts_to_another_effect_key(blueprint, engine):
+    from core.blueprint import (
+        ForEachStep,
+        IntegrationCallStep,
+        QueryRecordsStep,
+        WorkflowValueReference,
+    )
+
+    blueprint = Blueprint(
+        meta=BlueprintMeta(name="Effect replay changed input"),
+        entities=blueprint.entities,
+        roles=blueprint.roles,
+        workflows=[
+            Workflow(
+                id="notify_then_sync",
+                name="Powiadom i synchronizuj",
+                trigger=WorkflowTrigger(event="manual"),
+                steps=[
+                    QueryRecordsStep(
+                        type="query_records", entity="ticket", variable="tickets", limit=100
+                    ),
+                    ForEachStep(
+                        type="for_each",
+                        items=WorkflowValueReference(ref="variables.tickets"),
+                        item_variable="ticket",
+                        steps=[
+                            IntegrationCallStep(
+                                type="integration_call",
+                                integration="mailer",
+                                payload={
+                                    "ticket_name": WorkflowValueReference(
+                                        ref="variables.ticket.name"
+                                    )
+                                },
+                                result_variable="notice",
+                            )
+                        ],
+                    ),
+                    IntegrationCallStep(
+                        type="integration_call",
+                        integration="crm_sync",
+                        payload={
+                            "message_id": WorkflowValueReference(
+                                ref="variables.notice.message_id"
+                            )
+                        },
+                    ),
+                ],
+            )
+        ],
+    )
+    apply_schema(engine, blueprint)
+
+    class DeletingMailer:
+        def __init__(self) -> None:
+            self.executor: WorkflowExecutor | None = None
+            self.first_record_id: int | None = None
+            self.calls: list[str] = []
+
+        def __call__(self, payload, principal, *, idempotency_key, timeout_seconds):
+            name = payload["ticket_name"]
+            self.calls.append(name)
+            if name == "Alpha":
+                assert self.executor is not None and self.first_record_id is not None
+                self.executor.records.delete(
+                    "ticket",
+                    self.first_record_id,
+                    ADMIN,
+                    Scope.ALL,
+                    idempotency_key=None,
+                    enqueue_workflow_events=False,
+                )
+            return {"message_id": f"message-{name}"}
+
+    mailer, sync = DeletingMailer(), _FlakySync()
+    executor = _executor(blueprint, engine, mailer, sync)
+    mailer.executor = executor
+    first_record = executor.records.create(
+        "ticket", {"name": "Alpha"}, ADMIN, enqueue_workflow_events=False
+    )
+    executor.records.create("ticket", {"name": "Beta"}, ADMIN, enqueue_workflow_events=False)
+    mailer.first_record_id = first_record["id"]
+    now = datetime.now(UTC).replace(microsecond=0)
+    _enqueue(executor, engine, now)
+
+    first = executor.run_next_job(now=now)
+    assert first is not None and first["status"] == "pending"
+    assert mailer.calls == ["Alpha", "Beta"]
+    assert sync.payloads == [{"message_id": "message-Beta"}]
+
+    retried = executor.run_next_job(now=now + timedelta(hours=2))
+    assert retried is not None and retried["status"] == "failed"
+    # The remaining Beta iteration collides with Alpha's old positional step key.
+    # Its different operation fingerprint must stop the job instead of replaying
+    # Alpha's result as Beta's and silently skipping the required provider call.
+    assert mailer.calls == ["Alpha", "Beta"]
+    assert sync.payloads == [{"message_id": "message-Beta"}]
 
 
 def test_inline_runs_without_queue_do_not_record_integration_results(blueprint, engine):
@@ -216,4 +336,4 @@ def test_inline_runs_without_queue_do_not_record_integration_results(blueprint, 
     assert len(mailer.calls) == 2
     with engine.connect() as connection:
         operations = connection.execute(select(_effects.c.operation)).scalars().all()
-    assert "integration_call" not in operations
+    assert not any(re.fullmatch(r"i[a-f0-9]{31}", operation) for operation in operations)
