@@ -1,4 +1,5 @@
 import type { Entity, EntityField, ViewNode, Workflow, WorkflowOutputScalar, WorkflowOutputValue, WorkflowParameter } from "./blueprint";
+import type { DataRecord } from "./data";
 
 export interface WorkflowFieldBinding {
   workflow_id: string;
@@ -127,12 +128,107 @@ export function formFieldWorkflowOutputs(
   workflows: Workflow[],
 ): { workflow: Workflow; output: NonNullable<Workflow["outputs"]>[number] }[] {
   const expectedType = outputTypeForFormField(field);
-  if (!expectedType) return [];
+  const expectedTypes = field.type === "relation" ? ["text", "number"] : expectedType ? [expectedType] : [];
+  if (expectedTypes.length === 0) return [];
   return workflows
     .filter((workflow) => workflow.enabled !== false && workflow.trigger.event === "manual")
     .flatMap((workflow) => (workflow.outputs ?? [])
-      .filter((output) => (output.value_type ?? "text") === expectedType)
+      .filter((output) => expectedTypes.includes(output.value_type ?? "text"))
       .map((output) => ({ workflow, output })));
+}
+
+export interface FormWorkflowRelationDefaultCandidate {
+  fieldName: string;
+  targetEntity: string;
+  recordId: number;
+}
+
+export interface ResolvedFormWorkflowRelationDefaults {
+  values: Record<string, number>;
+  records: Record<string, DataRecord>;
+}
+
+type RelationRecordResolver = (
+  entity: string,
+  ids: Array<number | string>,
+  signal?: AbortSignal,
+) => Promise<DataRecord[]>;
+
+/** Prepare only canonical positive record IDs from declared manual workflow outputs. */
+export function formRelationWorkflowDefaultCandidates(
+  fieldNames: string[],
+  entity: Entity | undefined,
+  bindings: unknown,
+  workflowOutputs: Record<string, Record<string, WorkflowOutputValue>> | undefined,
+  workflows: Workflow[],
+): FormWorkflowRelationDefaultCandidate[] {
+  if (!entity || typeof bindings !== "object" || bindings === null || Array.isArray(bindings)) return [];
+  const bindingMap = bindings as Record<string, unknown>;
+  const candidates: FormWorkflowRelationDefaultCandidate[] = [];
+  for (const fieldName of fieldNames) {
+    const field = entity.fields.find((item) => item.name === fieldName);
+    const binding = bindingMap[fieldName];
+    if (field?.type !== "relation" || !field.target || typeof binding !== "object" ||
+        binding === null || Array.isArray(binding)) continue;
+    const workflowId = (binding as Record<string, unknown>).workflow_id;
+    const outputName = (binding as Record<string, unknown>).output;
+    if (typeof workflowId !== "string" || typeof outputName !== "string") continue;
+    const workflow = workflows.find((item) => item.id === workflowId && item.enabled !== false &&
+      item.trigger.event === "manual");
+    const outputDefinition = workflow?.outputs?.find((item) => item.name === outputName);
+    if (!outputDefinition) continue;
+    const output = workflowOutputs?.[workflowId]?.[outputName];
+    const valueType = outputDefinition.value_type ?? "text";
+    if ((valueType !== "text" && valueType !== "number") ||
+        (valueType === "text" && typeof output !== "string") ||
+        (valueType === "number" && typeof output !== "number")) continue;
+    const recordId = positiveRelationRecordId(output);
+    if (recordId !== undefined) candidates.push({ fieldName, targetEntity: field.target, recordId });
+  }
+  return candidates;
+}
+
+/** Resolve relation defaults through Runtime's permission-scoped record lookup. */
+export async function resolveFormWorkflowRelationDefaults(
+  candidates: FormWorkflowRelationDefaultCandidate[],
+  resolveRecords: RelationRecordResolver,
+  signal?: AbortSignal,
+): Promise<ResolvedFormWorkflowRelationDefaults> {
+  const idsByEntity = new Map<string, Set<number>>();
+  for (const candidate of candidates) {
+    const ids = idsByEntity.get(candidate.targetEntity) ?? new Set<number>();
+    ids.add(candidate.recordId);
+    idsByEntity.set(candidate.targetEntity, ids);
+  }
+  const recordsByEntity = new Map<string, Map<number, DataRecord>>();
+  await Promise.all([...idsByEntity].map(async ([targetEntity, ids]) => {
+    const records = await resolveRecords(targetEntity, [...ids], signal);
+    const visible = new Map<number, DataRecord>();
+    for (const record of records) {
+      const recordId = positiveRelationRecordId(record.id);
+      if (recordId !== undefined) visible.set(recordId, record);
+    }
+    recordsByEntity.set(targetEntity, visible);
+  }));
+
+  const values: Record<string, number> = {};
+  const resolvedRecords: Record<string, DataRecord> = {};
+  for (const candidate of candidates) {
+    const record = recordsByEntity.get(candidate.targetEntity)?.get(candidate.recordId);
+    if (!record) continue;
+    values[candidate.fieldName] = candidate.recordId;
+    resolvedRecords[candidate.fieldName] = record;
+  }
+  return { values, records: resolvedRecords };
+}
+
+function positiveRelationRecordId(value: unknown): number | undefined {
+  if (typeof value === "number") {
+    return Number.isSafeInteger(value) && value > 0 ? value : undefined;
+  }
+  if (typeof value !== "string" || !/^[1-9]\d{0,15}$/.test(value)) return undefined;
+  const id = Number(value);
+  return Number.isSafeInteger(id) && id > 0 ? id : undefined;
 }
 
 export function formWorkflowValueIsCompatible(

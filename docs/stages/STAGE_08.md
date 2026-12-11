@@ -464,3 +464,12 @@ Wymaga ręcznego odbioru (nie wykonano): przejście całego App Shell klawiatur�
 - Brak encji docelowej wyklucza pole z listy. Zapis i operacje workflow nadal przechodzą przez istniejące API oraz autoryzację Runtime; powiązanie nie pobiera ani nie ujawnia dodatkowych rekordów.
 - Testy sprawdzają wybór zgodnego pola, etykietę z encją docelową, odrzucenie brakującego celu i przekazanie wybranego ID do tekstowego parametru.
 - Pozostają m.in. wartości początkowe pól relacji z wyników workflow. Wymaga to jawnej walidacji rekordu docelowego i dostępności dla bieżącej roli; obecne powiązania wyników formularzy obejmują pola skalarne.
+
+### Kontynuacja 8.8 — domyślna relacja z wyniku workflow
+
+- Inspector dopuszcza teraz jawne wyjścia ręcznych workflow typu tekst lub liczba dla pól relacji. Wymagana jest dodatnia, kanoniczna liczba całkowita jako ID.
+- Runtime grupuje kandydatów według encji docelowej i sprawdza ich przez istniejący `resolveRecords`, który używa API z zakresem odczytu bieżącej roli. Wartość trafia do formularza tylko po otrzymaniu dokładnie tego rekordu; brak rekordu i brak dostępu mają ten sam komunikat. Zapis nadal jest ponownie sprawdzany przez backend `assert_relation_targets`.
+- W trakcie kontroli dostępności Runtime blokuje wysłanie formularza. Po błędzie lub braku dostępu nie stosuje wartości z workflow i pozwala wybrać relację ręcznie.
+- Blueprint akceptuje dla relacji tylko wyniki tekstowe/liczbowe; testy backendu pokrywają oba typy i odrzucenie boolean. Test E2E tworzy syntetyczną firmę i sprawdza, że wynik workflow ustawia relację oraz jej etykietę w formularzu.
+- Lokalnie: `backend/tests/test_blueprint.py` — **154 passed**; Ruff dla zmienionych plików backendu — zaliczony. TypeScript, Vitest, build i E2E oczekują na środowisko frontendowe oraz CI PR.
+- To przyrost 8.8, nie odbiór całego podetapu. Pozostają pozostałe wiązania danych, testy frontendu/E2E w CI oraz pełny odbiór ergonomii i przepływu aplikacji.

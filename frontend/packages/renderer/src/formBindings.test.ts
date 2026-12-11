@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Entity, EntityField, ViewNode, Workflow, WorkflowParameter } from "./blueprint";
-import { formFieldWorkflowOutputs, formWorkflowValueIsCompatible, mergeUntouchedFormValues, retainFormWorkflowDefaults, resolveFormWorkflowDefaults, resolveWorkflowFormInputs, workflowFormInputOptions } from "./formBindings";
+import { formFieldWorkflowOutputs, formRelationWorkflowDefaultCandidates, formWorkflowValueIsCompatible, mergeUntouchedFormValues, retainFormWorkflowDefaults, resolveFormWorkflowDefaults, resolveFormWorkflowRelationDefaults, resolveWorkflowFormInputs, workflowFormInputOptions } from "./formBindings";
 
 const workflows: Workflow[] = [
   {
@@ -49,6 +49,8 @@ describe("form workflow defaults", () => {
       .map(({ output }) => output.name)).toEqual(["datetime"]);
     expect(formFieldWorkflowOutputs({ name: "status", label: "Status", type: "enum", options: ["new"] }, workflows)
       .map(({ output }) => output.name)).toEqual(["text"]);
+    expect(formFieldWorkflowOutputs({ name: "company_id", label: "Company", type: "relation", target: "company" }, workflows)
+      .map(({ output }) => output.name)).toEqual(["text", "number"]);
   });
 
   it("rejects values outside the entity field constraints", () => {
@@ -109,6 +111,65 @@ describe("form workflow defaults", () => {
       defaults: { text: "active" },
     })).toEqual({ status: "active" });
     expect(resolveFormWorkflowDefaults(["name"], entity, bindings, undefined)).toEqual({});
+  });
+
+  it("parses only canonical positive IDs from declared manual workflow outputs", () => {
+    const entity: Entity = {
+      name: "customer",
+      label: "Customer",
+      fields: [
+        { name: "valid_text", label: "Valid text", type: "relation", target: "company" },
+        { name: "valid_number", label: "Valid number", type: "relation", target: "company" },
+        { name: "bad_text", label: "Bad text", type: "relation", target: "company" },
+        { name: "bad_number", label: "Bad number", type: "relation", target: "company" },
+      ],
+    };
+    const relationWorkflow: Workflow = {
+      id: "relation-defaults",
+      name: "Relation defaults",
+      trigger: { event: "manual" },
+      steps: [],
+      outputs: [
+        { name: "text_id", label: "Text ID" },
+        { name: "number_id", label: "Number ID", value_type: "number" },
+        { name: "bad_text_id", label: "Bad text ID" },
+        { name: "bad_number_id", label: "Bad number ID", value_type: "number" },
+      ],
+    };
+    const bindings = {
+      valid_text: { workflow_id: relationWorkflow.id, output: "text_id" },
+      valid_number: { workflow_id: relationWorkflow.id, output: "number_id" },
+      bad_text: { workflow_id: relationWorkflow.id, output: "bad_text_id" },
+      bad_number: { workflow_id: relationWorkflow.id, output: "bad_number_id" },
+    };
+
+    expect(formRelationWorkflowDefaultCandidates(
+      Object.keys(bindings),
+      entity,
+      bindings,
+      { [relationWorkflow.id]: { text_id: "42", number_id: 43, bad_text_id: "042", bad_number_id: 1.5 } },
+      [relationWorkflow],
+    )).toEqual([
+      { fieldName: "valid_text", targetEntity: "company", recordId: 42 },
+      { fieldName: "valid_number", targetEntity: "company", recordId: 43 },
+    ]);
+  });
+
+  it("applies only records returned by the permission-scoped Runtime resolver", async () => {
+    const candidates = [
+      { fieldName: "visible_company", targetEntity: "company", recordId: 4 },
+      { fieldName: "private_company", targetEntity: "company", recordId: 8 },
+    ];
+    const resolveRecords = async (target: string, ids: Array<number | string>) => {
+      expect(target).toBe("company");
+      expect(ids).toEqual([4, 8]);
+      return [{ id: 4, name: "Visible Company" }];
+    };
+
+    await expect(resolveFormWorkflowRelationDefaults(candidates, resolveRecords)).resolves.toEqual({
+      values: { visible_company: 4 },
+      records: { visible_company: { id: 4, name: "Visible Company" } },
+    });
   });
 
   it("updates untouched fields without replacing values the user has edited", () => {

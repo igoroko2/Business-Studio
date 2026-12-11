@@ -10,7 +10,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSPr
 
 import type { Entity, EntityField, ResponsiveLayout, ViewNode, Workflow, WorkflowOutputValue, WorkflowParameter, WorkflowRecordCollectionValue } from "./blueprint";
 import { aggregate, buildRelationLookupRequests, filterAnalyticsRecords, formatMetricValue, groupAggregate, groupStackedAggregate, hasSupportedGlobalSelectFilterOptions, isGlobalSelectFilterValue, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, tableFilterConfig, withGlobalDateRange, withGlobalSelectFilter, type Aggregate, type AggregateComparisonQuery, type AggregateComparisonResult, type AggregateGroup, type AggregateQuery, type AggregateResult, type AnalyticsFilter, type DataPage, type DataRecord, type DataSource, type GlobalDateRange, type GlobalSelectFilterDefinition, type MetricFormatOptions, type RecordHistoryPage } from "./data";
-import { initialFormFieldValue, mergeUntouchedFormValues, resolveFormWorkflowDefaults, resolveWorkflowFormInputs, type WorkflowInputBindings } from "./formBindings";
+import { formRelationWorkflowDefaultCandidates, initialFormFieldValue, mergeUntouchedFormValues, resolveFormWorkflowDefaults, resolveFormWorkflowRelationDefaults, resolveWorkflowFormInputs, type WorkflowInputBindings } from "./formBindings";
 import { normalizeReportScheduleSnapshot } from "./reportScheduleSnapshot";
 
 const EMPTY_COLUMNS: string[] = [];
@@ -1123,9 +1123,63 @@ function FormView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
   const entity = prop(node, "entity", "");
   const fields = prop<string[]>(node, "fields", []);
   const definition = ctx.entities.find((item) => item.name === entity);
-  const workflowDefaults = useMemo(
+  const scalarWorkflowDefaults = useMemo(
     () => resolveFormWorkflowDefaults(fields, definition, node.props?.workflow_defaults, ctx.workflowOutputs),
     [fields, definition, node.props?.workflow_defaults, ctx.workflowOutputs],
+  );
+  const relationCandidates = useMemo(
+    () => formRelationWorkflowDefaultCandidates(
+      fields,
+      definition,
+      node.props?.workflow_defaults,
+      ctx.workflowOutputs,
+      ctx.workflows ?? [],
+    ),
+    [fields, definition, node.props?.workflow_defaults, ctx.workflowOutputs, ctx.workflows],
+  );
+  const relationCandidateKey = JSON.stringify(relationCandidates);
+  const resolveRecords = ctx.data.resolveRecords;
+  const [relationResolution, setRelationResolution] = useState<{
+    key: string;
+    status: "loading" | "loaded" | "error";
+    values: Record<string, number>;
+    records: Record<string, DataRecord>;
+  }>();
+  useEffect(() => {
+    if (ctx.mode !== "runtime" || !resolveRecords || relationCandidates.length === 0) {
+      setRelationResolution(undefined);
+      return;
+    }
+    const controller = new AbortController();
+    setRelationResolution({ key: relationCandidateKey, status: "loading", values: {}, records: {} });
+    void resolveFormWorkflowRelationDefaults(relationCandidates, resolveRecords, controller.signal).then((result) => {
+      if (!controller.signal.aborted) {
+        setRelationResolution({ key: relationCandidateKey, status: "loaded", ...result });
+      }
+    }).catch(() => {
+      if (!controller.signal.aborted) {
+        setRelationResolution({ key: relationCandidateKey, status: "error", values: {}, records: {} });
+      }
+    });
+    return () => controller.abort();
+  }, [ctx.mode, relationCandidates, relationCandidateKey, resolveRecords]);
+  const currentRelationResolution = relationResolution?.key === relationCandidateKey
+    ? relationResolution
+    : undefined;
+  const relationDefaultsPending = ctx.mode === "runtime" && Boolean(resolveRecords) && relationCandidates.length > 0 &&
+    (!currentRelationResolution || currentRelationResolution.status === "loading");
+  const relationDefaultsUnavailable = ctx.mode === "runtime" && relationCandidates.length > 0 &&
+    (!resolveRecords || (currentRelationResolution && currentRelationResolution.status !== "loading" &&
+      Object.keys(currentRelationResolution.values).length < relationCandidates.length));
+  const relationWorkflowDefaults = currentRelationResolution?.status === "loaded"
+    ? currentRelationResolution.values
+    : {};
+  const relationWorkflowRecords = currentRelationResolution?.status === "loaded"
+    ? currentRelationResolution.records
+    : {};
+  const workflowDefaults = useMemo(
+    () => ({ ...scalarWorkflowDefaults, ...relationWorkflowDefaults }),
+    [scalarWorkflowDefaults, relationWorkflowDefaults],
   );
   const [values, setValues] = useState<Record<string, unknown>>(() =>
     Object.fromEntries(
@@ -1151,7 +1205,7 @@ function FormView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!runtime || !ctx.onSubmit || createBlocked) return;
+    if (!runtime || !ctx.onSubmit || createBlocked || relationDefaultsPending) return;
     const selected = definition?.fields.filter((field) => fields.includes(field.name)) ?? [];
     const missingTag = requiredTagsError(selected, values);
     if (missingTag) {
@@ -1209,6 +1263,7 @@ function FormView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
                 ? ctx.entities.find((entity) => entity.name === field.target)?.display_field ??
                   ctx.entities.find((entity) => entity.name === field.target)?.fields.find((item) => item.type !== "relation")?.name
                 : undefined}
+              resolvedRelationRecord={relationWorkflowRecords[name]}
               onChange={(value) => {
                 setTouchedFields((current) => new Set(current).add(name));
                 const nextValues = { ...values, [name]: value };
@@ -1220,13 +1275,17 @@ function FormView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
         );
       })}
       {error && <p className="bs-error" role="alert">{error}</p>}
+      {relationDefaultsPending && <p role="status">Sprawdzam dostępność rekordu z workflow…</p>}
+      {relationDefaultsUnavailable && (
+        <p role="status">Nie można potwierdzić dostępności rekordu z workflow. Wybierz wartość ręcznie.</p>
+      )}
       {createBlocked && (
         <p className="bs-form-readonly" role="status">
           Bieżąca rola nie może dodawać rekordów: {definition?.label ?? entity}.
         </p>
       )}
       {runtime && ctx.onSubmit && !createBlocked && (
-        <button type="submit" disabled={saving}>
+        <button type="submit" disabled={saving || relationDefaultsPending}>
           {saving ? "Zapisuję…" : prop(node, "submit_label", "Zapisz")}
         </button>
       )}
@@ -1241,6 +1300,7 @@ function FieldInput({
   relationRecords,
   relationQueryPage,
   relationDisplayField,
+  resolvedRelationRecord,
   onChange,
 }: {
   field: EntityField;
@@ -1249,6 +1309,7 @@ function FieldInput({
   relationRecords: DataRecord[];
   relationQueryPage?: DataSource["queryPage"];
   relationDisplayField?: string;
+  resolvedRelationRecord?: DataRecord;
   onChange: (value: unknown) => void;
 }): ReactNode {
   if (field.type === "tags") {
@@ -1290,6 +1351,7 @@ function FieldInput({
         records={relationRecords}
         queryPage={relationQueryPage}
         displayField={relationDisplayField}
+        resolvedSelectedRecord={resolvedRelationRecord}
         onChange={onChange}
       />
     );
@@ -1446,6 +1508,7 @@ function RelationFieldInput({
   records: initialRecords,
   queryPage,
   displayField,
+  resolvedSelectedRecord,
   emptyLabel,
   onChange,
 }: {
@@ -1455,6 +1518,7 @@ function RelationFieldInput({
   records: DataRecord[];
   queryPage?: DataSource["queryPage"];
   displayField?: string;
+  resolvedSelectedRecord?: DataRecord;
   emptyLabel?: string;
   onChange: (value: unknown) => void;
 }): ReactNode {
@@ -1517,8 +1581,12 @@ function RelationFieldInput({
       return;
     }
     const visibleSelection = records.find((record) => String(record.id) === selectedValue);
-    if (visibleSelection) setSelectedRecord(visibleSelection);
-  }, [selectedValue, records]);
+    const resolvedSelection = resolvedSelectedRecord && String(resolvedSelectedRecord.id) === selectedValue
+      ? resolvedSelectedRecord
+      : undefined;
+    setSelectedRecord((current) => resolvedSelection ?? visibleSelection ??
+      (current && String(current.id) === selectedValue ? current : null));
+  }, [selectedValue, records, resolvedSelectedRecord]);
 
   const options = selectedRecord && !records.some((record) => String(record.id) === String(selectedRecord.id))
     ? [selectedRecord, ...records]
