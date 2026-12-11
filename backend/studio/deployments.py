@@ -378,6 +378,15 @@ class ReleaseStore:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    def interrupted_deployments(self) -> list[dict[str, Any]]:
+        """Deployments left in ``preparing`` by a Studio process that stopped mid-operation."""
+        with self._session() as connection:
+            rows = connection.execute(
+                "SELECT * FROM release_deployments WHERE status='preparing' "
+                "ORDER BY last_update ASC"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
     def stored_paths(self) -> list[str]:
         """Absolute file paths recorded for deployments (Compose, env, backup)."""
         with self._session() as connection:
@@ -1769,6 +1778,103 @@ class DeploymentManager:
                 for item in self.store.list_versions(app_id)
             ],
         }
+
+    def recover_interrupted_operations(self) -> list[dict[str, Any]]:
+        """Finish deploys and rollbacks interrupted by a Studio restart.
+
+        Operations run in this process under ``self._lock``, so a deployment still
+        ``preparing`` at startup belongs to a process that stopped mid-operation. Such
+        an operation may have paused the active Runtime (workflows deactivated,
+        container stopped). For each one this marks the candidate ``failed``, stops its
+        Runtime without removing volumes, restarts the active Runtime and records the
+        result of its health check. Nothing is deleted.
+        """
+        report: list[dict[str, Any]] = []
+        with self._lock:
+            interrupted = self.store.interrupted_deployments()
+            for candidate in interrupted:
+                report.append(self._recover_interrupted(candidate))
+        return report
+
+    def _recover_interrupted(self, candidate: dict[str, Any]) -> dict[str, Any]:
+        app_id = candidate["app_id"]
+        active = self.store.active_deployment(app_id)
+        result: dict[str, Any] = {
+            "app_id": app_id,
+            "deployment_id": candidate["deployment_id"],
+            "version": candidate["version"],
+            "active_deployment_id": active["deployment_id"] if active else None,
+            "candidate_stopped": False,
+            "active_health": None,
+            "errors": [],
+        }
+        shares_project = active is not None and (
+            active["project_name"] == candidate["project_name"]
+        )
+        if not shares_project:
+            try:
+                self._deactivate_runtime(candidate)
+                result["candidate_stopped"] = True
+            except Exception as error:
+                result["errors"].append(f"Nie udało się zatrzymać przerwanego Runtime: {error}")
+        secrets_file = (
+            self.root / "apps" / app_id / "runtime-secrets"
+            / f"integrations-{candidate['deployment_id']}.json"
+        )
+        try:
+            secrets_file.unlink(missing_ok=True)
+        except OSError as error:
+            result["errors"].append(
+                f"Nie udało się usunąć prywatnego pliku połączeń: {error.strerror or error}"
+            )
+        checked_at = _now()
+        candidate.update(
+            status="failed", health="failed", last_update=checked_at, health_checked_at=checked_at
+        )
+        self.store.save_deployment(candidate)
+        if active is not None:
+            recovery_error: Exception | None = None
+            try:
+                self._command_runner(
+                    [
+                        "docker",
+                        "compose",
+                        "--env-file",
+                        active["env_path"],
+                        "-p",
+                        active["project_name"],
+                        "-f",
+                        active["compose_path"],
+                        "up",
+                        "-d",
+                        active["service_name"],
+                    ],
+                    cwd=self.repository_root,
+                    timeout=300,
+                )
+                self._activate_runtime(active)
+                if not self._health_check(active["url"]):
+                    raise DeploymentError("Aktywny Runtime nie wrócił do zdrowego stanu.")
+            except Exception as error:
+                recovery_error = error
+                result["errors"].append(f"Nie udało się przywrócić aktywnego Runtime: {error}")
+            self._record_recovery_health(active, recovery_error)
+            result["active_health"] = active["health"]
+        if result["errors"]:
+            logger.error(
+                "Przerwane wdrożenie %s aplikacji %s: %s",
+                candidate["deployment_id"],
+                app_id,
+                "; ".join(result["errors"]),
+            )
+        else:
+            logger.warning(
+                "Przerwane wdrożenie %s aplikacji %s oznaczono jako nieudane; "
+                "aktywny Runtime działa.",
+                candidate["deployment_id"],
+                app_id,
+            )
+        return result
 
     def _record_recovery_health(
         self, deployment: dict[str, Any], recovery_error: Exception | None
