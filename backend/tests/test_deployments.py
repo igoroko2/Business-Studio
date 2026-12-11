@@ -458,11 +458,10 @@ def test_deployment_manager_rejects_registry_path_with_parent_traversal(deployme
 
 
 def test_deployment_manager_rejects_registry_path_through_external_symlink(
-    deployment_manager, tmp_path
+    deployment_manager, tmp_path_factory
 ):
     manager, deployment = _deployed_release(deployment_manager)
-    external_directory = tmp_path / "external-deployment-files"
-    external_directory.mkdir()
+    external_directory = tmp_path_factory.mktemp("external-deployment-files")
     escape_link = manager.root / "external-link"
     try:
         escape_link.symlink_to(external_directory, target_is_directory=True)
