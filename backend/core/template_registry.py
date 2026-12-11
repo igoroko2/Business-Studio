@@ -14,6 +14,7 @@ from core.blueprint import (
     Blueprint,
     BlueprintMeta,
     BlueprintModule,
+    Role,
     StrictModel,
 )
 from core.module_registry import (
@@ -165,7 +166,9 @@ class TemplateRegistry:
             entities=[item for module in modules for item in module.exports.entities],
             pages=[item for module in modules for item in module.exports.pages],
             theme=manifest.theme,
-            roles=[item for module in modules for item in module.exports.roles],
+            roles=_with_administrator(
+                [item for module in modules for item in module.exports.roles]
+            ),
             workflows=[item for module in modules for item in module.exports.workflows],
             modules=[
                 BlueprintModule(
@@ -200,6 +203,29 @@ class TemplateRegistry:
             "workflow_count": len(blueprint.workflows),
             "changes_data": False,
         }
+
+
+TEMPLATE_ADMIN_ROLE = "admin"
+
+
+def _with_administrator(roles: list[Role]) -> list[Role]:
+    """Put an Administrator role first, as in a blank project.
+
+    Module roles list explicit pages, so pages and entities added later would be hidden
+    from every module role. The Administrator sees all pages and is the default role of
+    Live Preview (the first role). It belongs to the template project, not to a module,
+    so deactivating a module keeps it. If a module already exports an administrator,
+    nothing is added.
+    """
+    if any(role.admin for role in roles):
+        return roles
+    name = TEMPLATE_ADMIN_ROLE
+    taken = {role.name for role in roles}
+    suffix = 2
+    while name in taken:
+        name = f"{TEMPLATE_ADMIN_ROLE}_{suffix}"
+        suffix += 1
+    return [Role(name=name, label="Administrator", admin=True), *roles]
 
 
 def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
