@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, localcontext
+from decimal import ROUND_HALF_UP, Decimal, Inexact, InvalidOperation, localcontext
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 type AnalyticsBoundary = date | datetime
@@ -118,6 +118,7 @@ def comparison_change(
 
 FORMULA_OPERATORS = ("add", "subtract", "multiply", "divide", "percent")
 MAX_FORMULA_SCALE = 10
+FORMULA_PRECISION = 60
 
 
 def formula_value(
@@ -125,10 +126,11 @@ def formula_value(
 ) -> tuple[str | None, str | None]:
     """Combine two server-side aggregates into one computed metric.
 
-    Returns ``(value, reason)``. ``add``/``subtract``/``multiply`` are exact.
-    ``divide`` and ``percent`` (left / right * 100) are rounded half-up to
-    ``scale`` decimal places; a zero denominator yields ``(None,
-    "division_by_zero")`` instead of an error, so a KPI can show "—".
+    Returns ``(value, reason)``. ``add``/``subtract``/``multiply`` must be
+    representable in ``FORMULA_PRECISION`` significant digits; a result that
+    would be rounded is rejected instead of returned as if exact. ``divide`` and
+    ``percent`` (left / right * 100) are rounded half-up to ``scale`` decimal
+    places; a zero denominator yields ``(None, "division_by_zero")``.
     """
     if operator not in FORMULA_OPERATORS:
         raise AnalyticsWindowError("Wybrano niedozwolony operator metryki.")
@@ -136,18 +138,24 @@ def formula_value(
         raise AnalyticsWindowError("Liczba miejsc po przecinku metryki jest nieprawidłowa.")
     left_value = _decimal(left)
     right_value = _decimal(right)
-    with localcontext() as context:
-        context.prec = 60
-        if operator == "add":
-            return _decimal_text(left_value + right_value), None
-        if operator == "subtract":
-            return _decimal_text(left_value - right_value), None
-        if operator == "multiply":
-            return _decimal_text(left_value * right_value), None
-        if right_value == 0:
-            return None, "division_by_zero"
-        result = left_value / right_value
-        if operator == "percent":
-            result *= Decimal(100)
-        quantum = Decimal(1).scaleb(-scale)
-        return _decimal_text(result.quantize(quantum, rounding=ROUND_HALF_UP)), None
+    try:
+        with localcontext() as context:
+            context.prec = FORMULA_PRECISION
+            if operator in {"add", "subtract", "multiply"}:
+                context.traps[Inexact] = True
+                if operator == "add":
+                    return _decimal_text(left_value + right_value), None
+                if operator == "subtract":
+                    return _decimal_text(left_value - right_value), None
+                return _decimal_text(left_value * right_value), None
+            if right_value == 0:
+                return None, "division_by_zero"
+            result = left_value / right_value
+            if operator == "percent":
+                result *= Decimal(100)
+            quantum = Decimal(1).scaleb(-scale)
+            return _decimal_text(result.quantize(quantum, rounding=ROUND_HALF_UP)), None
+    except (Inexact, InvalidOperation) as error:
+        raise AnalyticsWindowError(
+            "Wynik metryki przekracza dokładność obliczeń (60 cyfr znaczących)."
+        ) from error

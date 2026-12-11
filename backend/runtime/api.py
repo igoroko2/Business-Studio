@@ -932,32 +932,34 @@ def create_runtime_router(
     ) -> dict[str, Any]:
         """Compute ``left <operator> right`` from two aggregates of one entity.
 
-        Both operands use the same caller scope and analytics filters; only
-        enum operators and Blueprint field names are accepted, never an
-        expression. Values are exact decimal strings (64-bit-safe ints stay ints).
+        Both operands come from one SQL statement (one snapshot) with the same
+        caller scope and analytics filters; only enum operators and Blueprint
+        field names are accepted, never an expression.
         """
         _entity_or_404(blueprint, entity)
         scope = _scope(blueprint, active, entity, Action.READ)
         try:
             filters = parse_analytics_filters(filter_values)
-            operands = {}
-            for side, aggregate_name, value_field in (
-                ("left", left_aggregate, left_field),
-                ("right", right_aggregate, right_field),
-            ):
-                result = store.aggregate(
-                    entity,
-                    active,
-                    scope,
-                    aggregate=aggregate_name,
-                    value_field=value_field,
-                    filters=filters,
-                )
-                operands[side] = {
-                    "aggregate": aggregate_name,
-                    "value_field": value_field,
-                    "value": result["value"],
-                }
+            left_value, right_value = store.aggregate_pair(
+                entity,
+                active,
+                scope,
+                left=(left_aggregate, left_field),
+                right=(right_aggregate, right_field),
+                filters=filters,
+            )
+            operands = {
+                "left": {
+                    "aggregate": left_aggregate,
+                    "value_field": left_field,
+                    "value": left_value,
+                },
+                "right": {
+                    "aggregate": right_aggregate,
+                    "value_field": right_field,
+                    "value": right_value,
+                },
+            }
             value, reason = formula_value(
                 operator, operands["left"]["value"], operands["right"]["value"], scale=scale
             )

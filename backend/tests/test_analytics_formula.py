@@ -12,6 +12,7 @@ from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import event
 
 from core.blueprint import Action, EntityField, FieldType, Permission, Scope
 from runtime.analytics import AnalyticsWindowError, formula_value
@@ -51,6 +52,11 @@ def test_formula_value_is_exact_and_rounds_half_up(operator, left, right, scale,
         ("add", "abc", 1, 2),
         ("divide", 1, 2, 11),
         ("divide", 1, 2, True),
+        # 61 significant digits: an "exact" sum would have to be rounded.
+        ("add", "1" + "0" * 60, 1, 2),
+        ("multiply", "1" + "0" * 40 + "1", "1" + "0" * 40 + "1", 2),
+        # Quantizing to 10 places needs more than 60 digits.
+        ("divide", "1" + "0" * 55, 1, 10),
     ],
 )
 def test_formula_value_rejects_unknown_operator_and_bad_numbers(operator, left, right, scale):
@@ -204,3 +210,49 @@ def test_formula_rejects_invalid_input_and_missing_permission(
     reader = RuntimePrincipal(role="reader", user_id="u-reader")
     denied = _client(blueprint, engine, reader).get(URL, params={"operator": "add"})
     assert denied.status_code == 403
+
+
+def test_both_operands_come_from_one_sql_statement(blueprint, engine, seeded):  # noqa: F811
+    owner, _admin = seeded
+    client = _client(blueprint, engine, owner)
+    statements: list[str] = []
+
+    def record(_conn, _cursor, statement, *_args):
+        if statement.lstrip().upper().startswith("SELECT") and "customer" in statement:
+            statements.append(statement)
+
+    event.listen(engine, "before_cursor_execute", record)
+    try:
+        response = client.get(
+            URL,
+            params={
+                "operator": "percent",
+                "left_aggregate": "sum",
+                "left_field": "cost",
+                "right_aggregate": "sum",
+                "right_field": "revenue",
+            },
+        )
+    finally:
+        event.remove(engine, "before_cursor_execute", record)
+
+    assert response.status_code == 200
+    # One snapshot: both aggregates are selected by the same statement.
+    assert len(statements) == 1
+    assert statements[0].upper().count("SUM(") == 2
+
+
+def test_formula_precision_overflow_is_a_validation_error(blueprint, engine, seeded):  # noqa: F811
+    owner, _admin = seeded
+    response = _client(blueprint, engine, owner).get(
+        URL,
+        params={
+            "operator": "divide",
+            "left_aggregate": "sum",
+            "left_field": "revenue",
+            "right_aggregate": "count",
+            "scale": 10,
+        },
+    )
+    assert response.status_code == 200  # 150 / 2 fits easily
+    assert response.json()["value"] == "75.0000000000"
