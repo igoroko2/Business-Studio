@@ -1225,6 +1225,24 @@ class Validator:
                         f"{where}.line_value_field",
                         "Liczba rekordów linii nie używa pola wartości.",
                     )
+            # Month/quarter/year buckets match the Runtime API: an entity date group field only.
+            group_interval = node.props.get("group_interval", "day")
+            if group_interval != "day":
+                group_field = (
+                    next(
+                        (item for item in entity.fields if item.name == node.props.get("group_by")),
+                        None,
+                    )
+                    if entity is not None
+                    else None
+                )
+                if node.props.get("data_source") == "workflow_output" or (
+                    group_field is None or group_field.type != FieldType.DATE
+                ):
+                    self._error(
+                        f"{where}.group_interval",
+                        "Przedział dat wymaga grupowania po polu typu Data w encji.",
+                    )
 
         if node.type == "report":
             if entity is None:

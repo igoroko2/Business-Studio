@@ -366,10 +366,47 @@ export function filterAnalyticsRecords(
   }));
 }
 
+export type DateGroupInterval = "day" | "month" | "quarter" | "year";
+
+export const DATE_GROUP_INTERVALS: readonly DateGroupInterval[] = ["day", "month", "quarter", "year"];
+
+export function isDateGroupInterval(value: unknown): value is DateGroupInterval {
+  return typeof value === "string" && (DATE_GROUP_INTERVALS as readonly string[]).includes(value);
+}
+
+/** Same bucket keys as the Runtime API: "2026-03-14", "2026-03", "2026-Q1", "2026". */
+export function dateIntervalKey(value: unknown, interval: DateGroupInterval): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+  if (!match) return undefined;
+  const [, year, month, day] = match;
+  switch (interval) {
+    case "day": return `${year}-${month}-${day}`;
+    case "month": return `${year}-${month}`;
+    case "quarter": return `${year}-Q${Math.floor((Number(month) - 1) / 3) + 1}`;
+    case "year": return year;
+  }
+}
+
+/** Builder preview: replace a date field with its interval bucket before local grouping. */
+export function bucketRecordsByDateInterval(
+  records: DataRecord[],
+  field: string,
+  interval: DateGroupInterval,
+): DataRecord[] {
+  if (interval === "day") return records;
+  return records.map((record) => {
+    const key = dateIntervalKey(record[field], interval);
+    return key === undefined ? record : { ...record, [field]: key };
+  });
+}
+
 export interface AggregateQuery {
   aggregate: Aggregate;
   valueField?: string;
   groupBy?: string;
+  /** Buckets a date group field on the server; omitted for "day". */
+  groupInterval?: DateGroupInterval;
   seriesField?: string;
   sortBy?: "group" | "value";
   sortDirection?: "asc" | "desc";

@@ -627,6 +627,8 @@ function PropEditor({
               value: option,
               label: name === "number_format"
                 ? ({ number: "Liczba", currency: "Waluta" }[option] ?? option)
+                : name === "group_interval"
+                  ? ({ day: "Dzień (dokładna data)", month: "Miesiąc", quarter: "Kwartał", year: "Rok" }[option] ?? option)
                 : (name === "aggregate" || name === "line_aggregate") && node.type === "chart"
                   ? ({ count: "Liczba rekordów", sum: "Suma", avg: "Średnia", min: "Minimum", max: "Maksimum" }[option] ?? option)
                 : name === "kind" && node.type === "chart"
@@ -707,6 +709,12 @@ function PropEditor({
               if (node.type === "table" && name === "filter_field") {
                 const field = componentFieldOptions(blueprint, node).find((candidate) => candidate.name === next);
                 onChangeMany(tableFilterFieldDefaults(field));
+              } else if (node.type === "chart" && name === "group_by") {
+                const field = componentFieldOptions(blueprint, node).find((candidate) => candidate.name === next);
+                onChangeMany({
+                  group_by: next || undefined,
+                  ...(field?.type !== "date" ? { group_interval: undefined } : {}),
+                });
               } else if (node.type === "report" && name === "group_by") {
                 onChangeMany({
                   group_by: next || undefined,
@@ -1379,6 +1387,10 @@ export function PropertiesPanel({
         (node.type === "stat" && node.props?.value_source !== "workflow_output") ||
         ((node.type === "chart" || node.type === "table") && node.props?.data_source !== "workflow_output") ||
         node.type === "report"
+      )) &&
+      (name !== "group_interval" || (
+        node.type === "chart" && !workflowOutputBinding &&
+        componentFieldOptions(blueprint, node).some((field) => field.name === node.props?.group_by && field.type === "date")
       )) &&
       (!name.startsWith("comparison_") || (
         node.type === "stat" &&

@@ -162,6 +162,13 @@
           "label": "Grupuj po",
           "field_types": ["text", "integer", "decimal", "boolean", "date", "datetime", "email", "phone", "enum", "relation"]
         },
+        "group_interval": {
+          "type": "enum",
+          "label": "Przedział dat",
+          "group": "Dane",
+          "default": "day",
+          "options": ["day", "month", "quarter", "year"]
+        },
         "series_field": {
           "type": "field",
           "label": "Podział serii",

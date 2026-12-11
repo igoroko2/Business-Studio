@@ -380,3 +380,18 @@ describe("RuntimeDataSource.history", () => {
     expect(requestedSignal).toBe(controller.signal);
   });
 });
+
+describe("RuntimeDataSource.queryAggregate date interval", () => {
+  it("sends group_interval only for month, quarter or year buckets", async () => {
+    const urls: URL[] = [];
+    const fetcher: typeof fetch = async (input) => {
+      urls.push(new URL(String(input), "http://localhost"));
+      return new Response(JSON.stringify({ value: null, groups: [{ key: "2026-Q1", value: 3 }], truncated: false }), { status: 200 });
+    };
+    const source = new RuntimeDataSource({}, () => ({}), fetcher);
+    await source.queryAggregate("invoice", { aggregate: "count", groupBy: "issued", groupInterval: "quarter" });
+    await source.queryAggregate("invoice", { aggregate: "count", groupBy: "issued", groupInterval: "day" });
+    expect(urls[0]?.searchParams.get("group_interval")).toBe("quarter");
+    expect(urls[1]?.searchParams.has("group_interval")).toBe(false);
+  });
+});
