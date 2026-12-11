@@ -14,6 +14,8 @@ const HEALTH_LABELS: Record<string, string> = {
   healthy: "Zdrowe",
   unhealthy: "Niezdrowe",
   failed: "Kontrola nieudana",
+  // Deployment Manager (#215) reports this when it could not store a fresh check after a failed operation.
+  unconfirmed: "Niepotwierdzone",
 };
 
 export function deploymentStatusLabel(status: string): string {
@@ -103,7 +105,8 @@ export function ReleaseDeployments({
   const selectedVersion = selected !== null && published.some((item) => item.version === selected) ? selected : newest;
   const active = status?.active_deployment ?? null;
   const candidates = status ? rollbackCandidates(status) : [];
-  const staleHealth = activeHealthIsStale(status);
+  // A backend "unconfirmed" value already says it; do not wrap it in a second "unconfirmed" note.
+  const staleHealth = activeHealthIsStale(status) && active?.health !== "unconfirmed";
 
   function confirm() {
     if (!pending) return;
