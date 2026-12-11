@@ -88,8 +88,9 @@ test("Builder button reports a failed workflow in Live Preview", async ({ page, 
     await expect(run.locator(".bs-workflow-run-status")).toHaveAttribute("data-status", "failed");
     await expect(run.locator(".bs-error")).toContainText(EMAIL_ERROR);
     await expect(run.locator(".bs-workflow-run-metadata")).toContainText("Uruchomienie ręczne");
-    // The run records the steps completed before the failure; the failing step itself is
-    // reported through the run error above.
-    await expect(run.locator("ul > li")).toHaveText(["Ustaw zmienną · result: zakończono"]);
+    // The run records the steps completed before the failure. Whether the failing step is
+    // also listed depends on the Runtime trace (PR #174), so only the completed step is
+    // asserted here.
+    await expect(run.locator("ul > li").first()).toHaveText("Ustaw zmienną · result: zakończono");
   });
 });
