@@ -2217,6 +2217,14 @@ body {
 .bs-deployment-health.is-failed {
   color: var(--danger);
 }
+.bs-deployment-health.is-unconfirmed {
+  color: var(--warning);
+  font-weight: 600;
+}
+.bs-deployment-health-previous {
+  color: var(--muted);
+  font-weight: 400;
+}
 .bs-deployment-confirm {
   display: flex;
   flex-wrap: wrap;
