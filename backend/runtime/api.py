@@ -449,6 +449,7 @@ def create_runtime_router(
     def retry_workflow_job(
         job_id: int,
         active: RuntimePrincipal = principal,
+        confirm_unknown_effects: Annotated[bool, Body(embed=True)] = False,
     ) -> dict[str, Any]:
         role = next((item for item in blueprint.roles if item.name == active.role), None)
         if role is None or not role.admin:
@@ -457,8 +458,19 @@ def create_runtime_router(
                 detail="Ponawianie zadań workflow jest dostępne dla administratora.",
             )
         outcome = workflows.queue.retry_failed(
-            job_id, blueprint_fingerprint=workflows.fingerprint
+            job_id,
+            blueprint_fingerprint=workflows.fingerprint,
+            release_unknown_effects=confirm_unknown_effects,
         )
+        if outcome == "unknown_effects":
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Zadanie ma wywołanie integracji o nieznanym wyniku. Sprawdź skutek u "
+                    "dostawcy i ponów z confirm_unknown_effects=true, akceptując możliwy "
+                    "duplikat."
+                ),
+            )
         if outcome == "not_found":
             raise HTTPException(status_code=404, detail="Nie znaleziono zadania workflow.")
         if outcome == "stale_blueprint":
