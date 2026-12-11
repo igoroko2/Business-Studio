@@ -1063,11 +1063,13 @@ class Validator:
                     ) if selector_definition is not None else None
                     if selected_field is None or selected_field.type not in {
                         FieldType.ENUM,
+                        FieldType.BOOLEAN,
                         FieldType.RELATION,
                     }:
                         self._error(
                             f"{where}.global_filter_id",
-                            "Powiązany filtr musi wskazywać pole typu enum albo relację tej encji.",
+                            "Powiązany filtr musi wskazywać pole typu enum, Tak/Nie "
+                            "albo relację tej encji.",
                         )
 
         global_date_field = node.props.get("global_date_field")

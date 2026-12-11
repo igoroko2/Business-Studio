@@ -9,7 +9,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 import type { Entity, EntityField, ResponsiveLayout, ViewNode, Workflow, WorkflowOutputValue, WorkflowParameter, WorkflowRecordCollectionValue } from "./blueprint";
-import { aggregate, bucketRecordsByDateInterval, formatDateIntervalKey, buildRelationLookupRequests, isDateGroupInterval, formatScaledDecimal, isFormulaOperator, localFormulaValue, normalizeFormulaScale, filterAnalyticsRecords, formatMetricValue, groupAggregate, groupStackedAggregate, hasSupportedGlobalSelectFilterOptions, isGlobalSelectFilterValue, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, tableFilterConfig, withGlobalDateRange, withGlobalSelectFilter, type Aggregate, type AggregateComparisonQuery, type AggregateComparisonResult, type AggregateGroup, type AggregateQuery, type AggregateResult, type AnalyticsFilter, type FormulaQuery, type FormulaResult, type DataPage, type DataRecord, type DataSource, type GlobalDateRange, type GlobalSelectFilterDefinition, type MetricFormatOptions, type RecordHistoryPage } from "./data";
+import { aggregate, GLOBAL_BOOLEAN_FILTER_OPTIONS, globalSelectFilterValueLabel, bucketRecordsByDateInterval, formatDateIntervalKey, buildRelationLookupRequests, isDateGroupInterval, formatScaledDecimal, isFormulaOperator, localFormulaValue, normalizeFormulaScale, filterAnalyticsRecords, formatMetricValue, groupAggregate, groupStackedAggregate, hasSupportedGlobalSelectFilterOptions, isGlobalSelectFilterValue, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, tableFilterConfig, withGlobalDateRange, withGlobalSelectFilter, type Aggregate, type AggregateComparisonQuery, type AggregateComparisonResult, type AggregateGroup, type AggregateQuery, type AggregateResult, type AnalyticsFilter, type FormulaQuery, type FormulaResult, type DataPage, type DataRecord, type DataSource, type GlobalDateRange, type GlobalSelectFilterDefinition, type MetricFormatOptions, type RecordHistoryPage } from "./data";
 import { formRelationWorkflowDefaultCandidates, initialFormFieldValue, mergeUntouchedFormValues, resolveFormWorkflowDefaults, resolveFormWorkflowRelationDefaults, resolveWorkflowFormInputs, type WorkflowInputBindings } from "./formBindings";
 import { normalizeReportScheduleSnapshot } from "./reportScheduleSnapshot";
 
@@ -319,7 +319,7 @@ function GlobalSelectFilterView({ node, ctx }: { node: ViewNode; ctx: RenderCont
       </label>
     );
   }
-  const options = definition?.kind === "enum" ? definition.options ?? [] : [];
+  const options = definition?.kind === "enum" || definition?.kind === "boolean" ? definition.options ?? [] : [];
   const selectedIndex = options.findIndex((option) => option === selected);
 
   return (
@@ -342,11 +342,11 @@ function GlobalSelectFilterView({ node, ctx }: { node: ViewNode; ctx: RenderCont
         }}
       >
         <option value="">Wszystkie</option>
-        {options.map((option, index) => <option key={`${index}:${option}`} value={`option:${index}`}>{option}</option>)}
+        {options.map((option, index) => <option key={`${index}:${option}`} value={`option:${index}`}>{globalSelectFilterValueLabel(definition, option)}</option>)}
       </select>
       {!definition && unsupportedOptions
         ? <small role="alert">Filtr wymaga od 1 do 100 opcji tekstowych bez spacji brzegowych; każda może mieć do 1000 znaków.</small>
-        : !definition && <small role="status">Wybierz encję i pole typu Wybór w Inspectorze.</small>}
+        : !definition && <small role="status">Wybierz encję i pole typu Wybór albo Tak/Nie w Inspectorze.</small>}
     </label>
   );
 }
@@ -2633,6 +2633,7 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
             globalDateFieldLabel={globalDateField ? fieldLabel(ctx, entity, globalDateField) : undefined}
             globalSelectFilterLabel={globalSelectDefinition ? fieldLabel(ctx, entity, globalSelectDefinition.field) : undefined}
             selectedGlobalFilterValue={globalSelectDefinition ? globalSelectValue : undefined}
+            formatGlobalFilterValue={(value) => globalSelectFilterValueLabel(globalSelectDefinition, value)}
             onList={ctx.onListReportSchedules}
             onCreate={ctx.onCreateReportSchedule}
             onListRuns={ctx.onListReportScheduleRuns}
@@ -2740,6 +2741,7 @@ function ReportSchedulePanel({
   globalDateFieldLabel,
   globalSelectFilterLabel,
   selectedGlobalFilterValue,
+  formatGlobalFilterValue = (value: string) => value,
   onList,
   onCreate,
   onListRuns,
@@ -2756,6 +2758,8 @@ function ReportSchedulePanel({
   globalDateFieldLabel?: string;
   globalSelectFilterLabel?: string;
   selectedGlobalFilterValue?: string;
+  /** Reader label of a filter value, e.g. "Tak" for a yes/no filter. */
+  formatGlobalFilterValue?: (value: string) => string;
   onList: () => Promise<ReportSchedule[]>;
   onCreate: (input: CreateReportScheduleInput) => Promise<ReportSchedule>;
   onListRuns: (scheduleId: string) => Promise<ReportScheduleRun[]>;
@@ -2888,7 +2892,7 @@ function ReportSchedulePanel({
               )}
               {globalSelectFilterLabel && (
                 <p className="bs-report-schedule-note" role="status">
-                  Zapiszemy bieżący filtr „{globalSelectFilterLabel}”: {selectedGlobalFilterValue ?? "Wszystkie"}.
+                  Zapiszemy bieżący filtr „{globalSelectFilterLabel}”: {selectedGlobalFilterValue === undefined ? "Wszystkie" : formatGlobalFilterValue(selectedGlobalFilterValue)}.
                 </p>
               )}
               <form className="bs-report-schedule-form" onSubmit={(event) => void create(event)}>
@@ -2927,7 +2931,7 @@ function ReportSchedulePanel({
                       <strong>{schedule.enabled ? "Aktywny" : "Wyłączony"}</strong>
                       {` · codziennie ${schedule.daily_time} (${schedule.timezone})`}
                       {schedule.global_select_filter_value !== undefined && (
-                        <small> Filtr: {schedule.global_select_filter_value ?? "Wszystkie"}</small>
+                        <small> Filtr: {schedule.global_select_filter_value == null ? "Wszystkie" : formatGlobalFilterValue(schedule.global_select_filter_value)}</small>
                       )}
                       {schedule.global_date_period && (
                         <small> Okres: {REPORT_DATE_PERIOD_OPTIONS.find((option) => option.value === schedule.global_date_period)?.label ?? schedule.global_date_period}</small>
@@ -3374,6 +3378,14 @@ function collectGlobalSelectFilters(root: ViewNode, entities: Entity[]): GlobalS
           field: field.name,
           kind: "enum",
           options: field.options,
+        });
+      } else if (entity && field?.type === "boolean") {
+        definitions.push({
+          id: node.id,
+          entity: entity.name,
+          field: field.name,
+          kind: "boolean",
+          options: GLOBAL_BOOLEAN_FILTER_OPTIONS,
         });
       } else if (entity && field?.type === "relation" && field.target) {
         const target = entities.find((item) => item.name === field.target);

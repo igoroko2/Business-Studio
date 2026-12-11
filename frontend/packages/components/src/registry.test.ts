@@ -129,6 +129,6 @@ describe("wbudowany katalog", () => {
     expect(registry.get("stat")?.props["global_filter_id"]?.group).toBe("Dane");
     expect(registry.get("date_filter")?.container).toBe(false);
     expect(registry.get("global_select_filter")?.container).toBe(false);
-    expect(registry.get("global_select_filter")?.props["field"]?.field_types).toEqual(["enum", "relation"]);
+    expect(registry.get("global_select_filter")?.props["field"]?.field_types).toEqual(["enum", "boolean", "relation"]);
   });
 });

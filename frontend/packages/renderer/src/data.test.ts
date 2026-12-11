@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Entity } from "./blueprint";
-import { aggregate, bucketRecordsByDateInterval, formatDateIntervalKey, buildRelationLookupRequests, dateIntervalKey, filterAnalyticsRecords, formatMetricValue, formatScaledDecimal, groupAggregate, groupStackedAggregate, groupSum, hasSupportedGlobalSelectFilterOptions, isGlobalRelationFilterValue, isFormulaOperator, isGlobalSelectFilterOption, localFormulaValue, nextTableSort, normalizeFormulaScale, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, SampleDataSource, tableFilterConfig, withGlobalDateRange, withGlobalSelectFilter, type FormulaQuery } from "./data";
+import { aggregate, bucketRecordsByDateInterval, formatDateIntervalKey, buildRelationLookupRequests, dateIntervalKey, filterAnalyticsRecords, formatMetricValue, formatScaledDecimal, groupAggregate, groupStackedAggregate, groupSum, hasSupportedGlobalSelectFilterOptions, isGlobalRelationFilterValue, isFormulaOperator, isGlobalSelectFilterOption, localFormulaValue, nextTableSort, normalizeFormulaScale, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, SampleDataSource, tableFilterConfig, withGlobalDateRange, withGlobalSelectFilter, globalSelectFilterValueLabel, GLOBAL_BOOLEAN_FILTER_OPTIONS, type FormulaQuery } from "./data";
 
 const entities: Entity[] = [
   {
@@ -84,6 +84,25 @@ describe("withGlobalSelectFilter", () => {
       { field: "stan", operator: "equals", value: "szkic" },
     ]);
     expect(withGlobalSelectFilter(existing, "oferta", undefined, "szkic", definitions)).toEqual(existing);
+  });
+
+  it("filters a yes/no field only by the canonical true or false values", () => {
+    const yesNo = [{ id: "vip-filter", entity: "klient", field: "vip", kind: "boolean" as const, options: GLOBAL_BOOLEAN_FILTER_OPTIONS }];
+    expect(withGlobalSelectFilter([], "klient", "vip-filter", "true", yesNo)).toEqual([
+      { field: "vip", operator: "equals", value: "true" },
+    ]);
+    expect(withGlobalSelectFilter([], "klient", "vip-filter", "false", yesNo)).toEqual([
+      { field: "vip", operator: "equals", value: "false" },
+    ]);
+    expect(withGlobalSelectFilter([], "klient", "vip-filter", "True", yesNo)).toEqual([]);
+    expect(withGlobalSelectFilter([], "klient", "vip-filter", "1", yesNo)).toEqual([]);
+    expect(globalSelectFilterValueLabel(yesNo[0], "true")).toBe("Tak");
+    expect(globalSelectFilterValueLabel(yesNo[0], "false")).toBe("Nie");
+    expect(globalSelectFilterValueLabel(definitions[0], "szkic")).toBe("szkic");
+    expect(filterAnalyticsRecords(
+      [{ id: 1, vip: true }, { id: 2, vip: false }, { id: 3, vip: null }],
+      withGlobalSelectFilter([], "klient", "vip-filter", "false", yesNo),
+    ).map((record) => record.id)).toEqual([2]);
   });
 
   it("filters a relation by a canonical positive record ID", () => {
