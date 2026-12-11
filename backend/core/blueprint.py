@@ -272,7 +272,7 @@ class WorkflowOutput(StrictModel):
 
     name: str = Field(pattern=IDENTIFIER)
     label: str = Field(min_length=1, max_length=120)
-    value_type: Literal["text", "number", "boolean", "date", "records"] = "text"
+    value_type: Literal["text", "number", "boolean", "date", "datetime", "records"] = "text"
     entity: str | None = Field(default=None, pattern=IDENTIFIER)
     fields: list[str] = Field(default_factory=list, max_length=20)
 

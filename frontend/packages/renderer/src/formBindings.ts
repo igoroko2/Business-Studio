@@ -104,11 +104,12 @@ function isWorkflowParameterValue(type: WorkflowParameter["type"], value: unknow
   return type === "date" && typeof value === "string" && isCanonicalIsoDate(value);
 }
 
-export function outputTypeForFormField(field: EntityField): "text" | "number" | "boolean" | "date" | null {
+export function outputTypeForFormField(field: EntityField): "text" | "number" | "boolean" | "date" | "datetime" | null {
   if (["text", "long_text", "email", "phone", "enum"].includes(field.type)) return "text";
   if (["integer", "decimal"].includes(field.type)) return "number";
   if (field.type === "boolean") return "boolean";
   if (field.type === "date") return "date";
+  if (field.type === "datetime") return "datetime";
   return null;
 }
 
@@ -144,6 +145,8 @@ export function formWorkflowValueIsCompatible(
       return typeof value === "boolean";
     case "date":
       return typeof value === "string" && isCanonicalIsoDate(value);
+    case "datetime":
+      return typeof value === "string" && isCanonicalUtcDateTime(value);
     default:
       return false;
   }
@@ -163,6 +166,34 @@ function isCanonicalIsoDate(value: string): boolean {
     parsed.getUTCDate() === day;
 }
 
+function isCanonicalUtcDateTime(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})Z$/.exec(value);
+  if (!match || !isCanonicalIsoDate(`${match[1]}-${match[2]}-${match[3]}`)) return false;
+  return Number(match[4]) <= 23 && Number(match[5]) <= 59 && Number(match[6]) <= 59;
+}
+
+function utcDateTimeToLocalInputValue(value: string): string | undefined {
+  const instant = new Date(value);
+  if (Number.isNaN(instant.getTime())) return undefined;
+  const parts = [
+    String(instant.getFullYear()).padStart(4, "0"),
+    String(instant.getMonth() + 1).padStart(2, "0"),
+    String(instant.getDate()).padStart(2, "0"),
+    String(instant.getHours()).padStart(2, "0"),
+    String(instant.getMinutes()).padStart(2, "0"),
+    String(instant.getSeconds()).padStart(2, "0"),
+  ];
+  const year = Number(parts[0]);
+  const month = Number(parts[1]);
+  const day = Number(parts[2]);
+  const hour = Number(parts[3]);
+  const minute = Number(parts[4]);
+  const second = Number(parts[5]);
+  if (year < 1 || year > 9999 || !isCanonicalIsoDate(`${parts[0]}-${parts[1]}-${parts[2]}`) ||
+      hour > 23 || minute > 59 || second > 59) return undefined;
+  return `${parts[0]}-${parts[1]}-${parts[2]}T${parts[3]}:${parts[4]}:${parts[5]}`;
+}
+
 export function resolveFormWorkflowDefaults(
   fieldNames: string[],
   entity: Entity | undefined,
@@ -180,7 +211,14 @@ export function resolveFormWorkflowDefaults(
     const outputName = (binding as Record<string, unknown>).output;
     if (typeof workflowId !== "string" || typeof outputName !== "string") continue;
     const output = workflowOutputs?.[workflowId]?.[outputName];
-    if (formWorkflowValueIsCompatible(field, output)) result[fieldName] = output;
+    if (formWorkflowValueIsCompatible(field, output)) {
+      if (field.type === "datetime" && typeof output === "string") {
+        const localValue = utcDateTimeToLocalInputValue(output);
+        if (localValue !== undefined) result[fieldName] = localValue;
+      } else {
+        result[fieldName] = output;
+      }
+    }
   }
   return result;
 }

@@ -750,13 +750,14 @@ class Validator:
                 "decimal": {"number"},
                 "boolean": {"boolean"},
                 "date": {"date"},
+                "datetime": {"datetime"},
             }
             expected = allowed_types.get(field.type.value, set())
             if output.value_type not in expected:
                 self._error(
                     binding_where,
                     f"Wynik typu {output.value_type} nie pasuje do pola typu {field.type.value}; "
-                    "obsługiwane są zgodne pola tekstowe, liczbowe i logiczne.",
+                    "obsługiwane są zgodne pola tekstowe, liczbowe, logiczne i daty/czasu.",
                 )
 
     def _check_field_reference(

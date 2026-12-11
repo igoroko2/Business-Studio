@@ -29,6 +29,28 @@ describe("parseWorkflowOutputs", () => {
     expect(parseWorkflowOutputs("not an object")).toEqual({});
   });
 
+  it("accepts canonical UTC datetime outputs and rejects malformed timestamps", () => {
+    const workflow: Workflow = {
+      id: "set_appointment",
+      name: "Ustaw termin",
+      trigger: { event: "manual" },
+      steps: [{ type: "set_variable", name: "appointment", value: "2024-02-29T10:15:30Z" }],
+      outputs: [{ name: "appointment", label: "Termin", value_type: "datetime" }],
+    };
+    expect(parseWorkflowOutputs({ appointment: "2024-02-29T10:15:30Z" }, workflow)).toEqual({
+      appointment: "2024-02-29T10:15:30Z",
+    });
+    for (const invalid of [
+      "2024-02-30T10:15:30Z",
+      "2024-01-01T24:00:00Z",
+      "2024-01-01T10:15:30.000Z",
+      "2024-01-01T10:15:30+02:00",
+      "2024-01-01T10:15:30",
+    ]) {
+      expect(parseWorkflowOutputs({ appointment: invalid }, workflow)).toEqual({});
+    }
+  });
+
   it("projects record collections to fields declared by the workflow", () => {
     const workflow: Workflow = {
       id: "list_customers",

@@ -1206,6 +1206,72 @@ def test_form_can_bind_a_declared_date_workflow_output(doc):
     assert messages(doc) == []
 
 
+def test_form_can_bind_a_declared_datetime_workflow_output(doc):
+    doc["entities"][0]["fields"].append({
+        "name": "appointment_at",
+        "label": "Termin",
+        "type": "datetime",
+    })
+    doc["workflows"] = [{
+        "id": "appointment_default",
+        "name": "Ustaw termin",
+        "trigger": {"event": "manual"},
+        "steps": [{
+            "type": "set_variable",
+            "name": "appointment_at",
+            "value": "2024-02-29T10:15:30Z",
+        }],
+        "outputs": [{"name": "appointment_at", "label": "Termin", "value_type": "datetime"}],
+    }]
+    doc["pages"][0]["root"]["children"].append({
+        "id": "appointment-form",
+        "type": "form",
+        "props": {
+            "entity": "klient",
+            "fields": ["appointment_at"],
+            "workflow_defaults": {
+                "appointment_at": {
+                    "workflow_id": "appointment_default",
+                    "output": "appointment_at",
+                },
+            },
+        },
+    })
+
+    assert messages(doc) == []
+
+
+def test_form_rejects_a_date_workflow_output_for_datetime_field(doc):
+    doc["entities"][0]["fields"].append({
+        "name": "appointment_at",
+        "label": "Termin",
+        "type": "datetime",
+    })
+    doc["workflows"] = [{
+        "id": "date_default",
+        "name": "Ustaw dzień",
+        "trigger": {"event": "manual"},
+        "steps": [{"type": "set_variable", "name": "date", "value": "2024-02-29"}],
+        "outputs": [{"name": "date", "label": "Data", "value_type": "date"}],
+    }]
+    doc["pages"][0]["root"]["children"].append({
+        "id": "appointment-form",
+        "type": "form",
+        "props": {
+            "entity": "klient",
+            "fields": ["appointment_at"],
+            "workflow_defaults": {
+                "appointment_at": {
+                    "workflow_id": "date_default",
+                    "output": "date",
+                },
+            },
+        },
+    })
+
+    assert any("nie pasuje do pola typu datetime" in message for message in messages(doc))
+
+
 def test_form_can_bind_a_text_workflow_output_to_enum_field(doc):
     doc["workflows"] = [{
         "id": "status_default",

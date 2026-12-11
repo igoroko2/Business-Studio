@@ -1321,7 +1321,7 @@ function FieldInput({
     <input
       name={field.name}
       type={type}
-      step={field.type === "decimal" ? "any" : undefined}
+      step={field.type === "decimal" ? "any" : field.type === "datetime" ? 1 : undefined}
       required={field.required}
       maxLength={field.max_length ?? undefined}
       min={field.min ?? undefined}

@@ -22,9 +22,29 @@ function scalarOutput(value: unknown, valueType: string | undefined): string | n
   if (type === "text" || type === "date") {
     return typeof value === "string" && value.length <= MAX_OUTPUT_STRING_LENGTH ? value : undefined;
   }
+  if (type === "datetime") {
+    return typeof value === "string" && isCanonicalUtcDateTime(value) ? value : undefined;
+  }
   if (type === "number") return typeof value === "number" && Number.isFinite(value) ? value : undefined;
   if (type === "boolean") return typeof value === "boolean" ? value : undefined;
   return undefined;
+}
+
+function isCanonicalUtcDateTime(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})Z$/.exec(value);
+  if (!match) return false;
+  const [, yearText, monthText, dayText, hourText, minuteText, secondText] = match;
+  const year = Number(yearText);
+  const month = Number(monthText);
+  const day = Number(dayText);
+  const hour = Number(hourText);
+  const minute = Number(minuteText);
+  const second = Number(secondText);
+  const parsed = new Date(0);
+  parsed.setUTCFullYear(year, month - 1, day);
+  parsed.setUTCHours(hour, minute, second, 0);
+  return parsed.getUTCFullYear() === year && parsed.getUTCMonth() === month - 1 &&
+    parsed.getUTCDate() === day && hour <= 23 && minute <= 59 && second <= 59;
 }
 
 function recordCollection(value: unknown, fields: string[]): WorkflowRecordCollectionValue | undefined {

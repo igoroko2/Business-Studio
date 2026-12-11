@@ -156,7 +156,7 @@ export interface WorkflowParameter {
 export interface WorkflowOutput {
   name: string;
   label: string;
-  value_type?: "text" | "number" | "boolean" | "date" | "records";
+  value_type?: "text" | "number" | "boolean" | "date" | "datetime" | "records";
   entity?: string;
   fields?: string[];
 }

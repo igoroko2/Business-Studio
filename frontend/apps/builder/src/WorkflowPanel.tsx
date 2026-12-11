@@ -163,6 +163,7 @@ function WorkflowOutputsEditor({
                 <option value="number">Liczba</option>
                 <option value="boolean">Tak/Nie</option>
                 <option value="date">Data</option>
+                <option value="datetime">Data i czas</option>
                 <option value="records" disabled={!hasAvailableRecordCandidate}>Kolekcja rekordów</option>
               </select>
             </label>
