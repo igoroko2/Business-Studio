@@ -405,8 +405,10 @@ def test_record_validation_matches_database_column_limits():
         validate_record(entity, {"title": "a" * 256})
     with pytest.raises(RecordValidationError, match="NUL"):
         validate_record(entity, {"title": "a\x00b"})
-    # long_text nie ma limitu domyslnego
-    assert len(validate_record(entity, {"notes": "a" * 5000})["notes"]) == 5000
+    # long_text bez max_length: domyslnie 10 000 znakow (jak maksimum w Blueprincie)
+    assert len(validate_record(entity, {"notes": "a" * 10_000})["notes"]) == 10_000
+    with pytest.raises(RecordValidationError, match="maksymalną długość 10000"):
+        validate_record(entity, {"notes": "a" * 10_001})
 
     # integer to 32-bitowy INTEGER w bazie
     assert validate_record(entity, {"qty": 2**31 - 1})["qty"] == 2**31 - 1
@@ -2716,8 +2718,11 @@ def test_oversized_workflow_outbox_rolls_back_record_and_audit(blueprint, engine
     from core.blueprint import EntityField
     from runtime.workflow_queue import MAX_JOB_PAYLOAD_BYTES, WorkflowQueueError
 
-    blueprint.entity("customer").fields.append(
-        EntityField(name="notes", label="Notatki", type=FieldType.LONG_TEXT)
+    # long_text has a 10 000-character default, so the payload needs many fields of
+    # 4-byte characters (30 x 40 000 bytes) to exceed the outbox limit.
+    note_fields = [f"notes_{index}" for index in range(30)]
+    blueprint.entity("customer").fields.extend(
+        EntityField(name=name, label=name, type=FieldType.LONG_TEXT) for name in note_fields
     )
     blueprint.workflows = [
         Workflow(
@@ -2734,9 +2739,10 @@ def test_oversized_workflow_outbox_rolls_back_record_and_audit(blueprint, engine
     with pytest.raises(WorkflowQueueError):
         executor.records.create(
             "customer",
-            {"name": "Synthetic", "notes": "x" * (MAX_JOB_PAYLOAD_BYTES + 1)},
+            {"name": "Synthetic", **{name: "\U0001F600" * 10_000 for name in note_fields}},
             principal,
         )
+    assert len(note_fields) * 10_000 * 4 > MAX_JOB_PAYLOAD_BYTES
 
     assert executor.records.list("customer", principal, Scope.ALL) == []
     assert executor.queue.list_jobs() == []
@@ -3258,7 +3264,10 @@ def test_large_record_audit_marks_omitted_snapshot_explicitly(engine):
             Entity(
                 name="note",
                 label="Notatka",
-                fields=[EntityField(name="body", label="Treść", type=FieldType.LONG_TEXT)],
+                fields=[
+                    EntityField(name="body", label="Treść", type=FieldType.LONG_TEXT),
+                    EntityField(name="appendix", label="Załącznik", type=FieldType.LONG_TEXT),
+                ],
             )
         ],
         roles=[Role(name="admin", label="Administrator", admin=True)],
@@ -3266,11 +3275,17 @@ def test_large_record_audit_marks_omitted_snapshot_explicitly(engine):
     apply_schema(engine, blueprint)
     store = RecordStore(blueprint, engine)
 
-    store.create("note", {"body": "x" * (70 * 1024)}, RuntimePrincipal("admin", "u-1"))
+    # Two long_text fields at the 10 000-character default, 4 bytes per character,
+    # exceed the 64 KiB audit snapshot limit.
+    store.create(
+        "note",
+        {"body": "\U0001F600" * 10_000, "appendix": "\U0001F600" * 10_000},
+        RuntimePrincipal("admin", "u-1"),
+    )
     history, total = store.history("note", 1, RuntimePrincipal("admin", "u-1"), Scope.ALL)
 
     assert total == 1
-    assert history[0]["changed_fields"] == ["body"]
+    assert sorted(history[0]["changed_fields"]) == ["appendix", "body"]
     assert history[0]["before_values"] is None
     assert history[0]["after_values"] is None
     assert history[0]["snapshot_complete"] is False
