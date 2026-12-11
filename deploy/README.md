@@ -406,7 +406,11 @@ ARM64 (`build-multiarch.yml`). Test `backend/tests/test_image_pinning.py` pilnuj
 żaden `FROM` ani obraz bazy nie wrócił do pływającego tagu.
 
 Nowe digesty dla tych samych tagów proponuje Dependabot (`.github/dependabot.yml`, co
-tydzień, jeden zbiorczy PR). Zmiany wersji głównej i pomocniczej (np. `postgres:17`,
+tydzień). Grupa `base-images` łączy aktualizacje w obrębie jednego katalogu, więc przy
+obecnej konfiguracji może powstać do trzech PR-ów naraz, po jednym dla `/deploy`,
+`/deploy/studio` i `/deploy/postgres`. Ten sam obraz (np. `python:3.12-slim` w obu
+Dockerfile) może więc przyjść w dwóch PR-ach. Test zgodności digestów padnie, dopóki
+oba nie zostaną scalone razem albo jeden nie zostanie uzupełniony o drugi plik. Zmiany wersji głównej i pomocniczej (np. `postgres:17`,
 `python:3.13`) są pomijane i pozostają świadomą, ręczną zmianą. Obraz PostgreSQL jest
 zapisany w pliku referencyjnym `deploy/postgres/Dockerfile`, którego nikt nie buduje:
 Dependabot nie zmienia kodu Pythona. Gdy jego PR podbije ten plik, test

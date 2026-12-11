@@ -13,6 +13,7 @@ updates:
       day: monday
       timezone: Europe/Warsaw
     open-pull-requests-limit: 3
+    # Groups apply per directory: up to one grouped PR for each directory above.
     groups:
       base-images:
         patterns:
