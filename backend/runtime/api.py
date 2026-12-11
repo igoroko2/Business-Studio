@@ -600,6 +600,12 @@ def create_runtime_router(
             pinned_report.get("scheduled_global_date_period"), str
         ):
             public["global_date_period"] = pinned_report["scheduled_global_date_period"]
+        if isinstance(pinned_report, dict):
+            if isinstance(pinned_report.get("scheduled_global_text_value"), str):
+                public["global_text_value"] = pinned_report["scheduled_global_text_value"]
+            pinned_range = pinned_report.get("scheduled_global_number_range")
+            if isinstance(pinned_range, list) and len(pinned_range) == 2:
+                public["global_number_min"], public["global_number_max"] = pinned_range
         return public
 
     def ensure_report_schedules_writable() -> None:
@@ -647,10 +653,20 @@ def create_runtime_router(
                 active,
                 global_select_value=payload.global_select_value,
                 global_date_range=global_date_range,
+                global_text_value=payload.global_text_value,
+                global_number_range=payload.global_number_range(),
             )
             report_config = report_query_config(blueprint, page, report)
             report_config["scheduled_global_select_value"] = payload.global_select_value
             report_config["scheduled_global_date_period"] = payload.global_date_period
+            # Pinned only when used, so older schedules keep their exact stored config.
+            if payload.global_text_value is not None:
+                report_config["scheduled_global_text_value"] = payload.global_text_value.strip()
+            if payload.global_number_range() is not None:
+                report_config["scheduled_global_number_range"] = [
+                    None if bound is None else bound.strip()
+                    for bound in payload.global_number_range()
+                ]
             schedule = report_schedules.create(
                 report_id=report.id,
                 page_id=page.id,

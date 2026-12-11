@@ -6,6 +6,7 @@ import json
 import re
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from typing import Any, Literal
 from uuid import uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -36,7 +37,16 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
-from core.blueprint import IDENTIFIER, Action, Blueprint, FieldType, Page, StrictModel, ViewNode
+from core.blueprint import (
+    IDENTIFIER,
+    Action,
+    Blueprint,
+    Entity,
+    FieldType,
+    Page,
+    StrictModel,
+    ViewNode,
+)
 from runtime.permissions import PermissionDenied, RuntimePrincipal, authorize, can_access_page
 from runtime.records import (
     MAX_ANALYTICS_GROUPS,
@@ -236,6 +246,8 @@ def report_snapshot(
     *,
     global_select_value: str | None = None,
     global_date_range: tuple[str, str] | None = None,
+    global_text_value: str | None = None,
+    global_number_range: tuple[str | None, str | None] | None = None,
     generated_at: datetime | None = None,
 ) -> dict[str, Any]:
     """Execute a Blueprint report through the same READ/own analytics path as Runtime."""
@@ -339,6 +351,9 @@ def report_snapshot(
         )
     elif global_date_range is not None:
         raise RecordValidationError("Raport nie ma globalnego filtra daty.")
+    filters.extend(
+        report_reader_filters(entity, props, global_text_value, global_number_range)
+    )
     if len(filters) > 12:
         raise RecordValidationError("Filtry raportu przekraczają limit 12 warunków.")
     group_interval = report_group_interval(report)
@@ -436,6 +451,67 @@ def report_completed_params(run: dict[str, Any], snapshot: dict[str, Any]) -> di
     }
 
 
+REPORT_TEXT_FILTER_MAX_LENGTH = 200
+_REPORT_TEXT_FILTER_TYPES = frozenset(
+    {FieldType.TEXT, FieldType.LONG_TEXT, FieldType.EMAIL, FieldType.PHONE}
+)
+_INTEGER_BOUND = re.compile(r"[+-]?[0-9]{1,15}")
+# Numeric(18, 4): at most 14 digits before and 4 after the decimal point.
+_DECIMAL_BOUND = re.compile(r"[+-]?[0-9]{1,14}(?:\.[0-9]{1,4})?")
+
+
+def report_reader_filters(
+    entity: Entity,
+    props: dict[str, Any],
+    text_value: str | None,
+    number_range: tuple[str | None, str | None] | None,
+) -> list[AnalyticsFilter]:
+    """#240: typed text (contains) and number-range (gte/lte) filters chosen by a reader.
+
+    Only fields the Blueprint declares on the report are accepted; values are bounded
+    and become ordinary parameterized analytics filters on the same READ/own path.
+    """
+    fields = {field.name: field for field in entity.fields}
+    result: list[AnalyticsFilter] = []
+    if text_value is not None:
+        field = fields.get(props.get("global_text_field") or "")
+        if field is None or field.type not in _REPORT_TEXT_FILTER_TYPES:
+            raise RecordValidationError("Raport nie ma globalnego filtra tekstu.")
+        value = text_value.strip()
+        if not value or len(value) > REPORT_TEXT_FILTER_MAX_LENGTH or not value.isprintable():
+            raise RecordValidationError(
+                "Tekst filtra musi mieć od 1 do "
+                f"{REPORT_TEXT_FILTER_MAX_LENGTH} drukowalnych znaków."
+            )
+        result.append(AnalyticsFilter(field=field.name, operator="contains", value=value))
+    if number_range is not None:
+        field = fields.get(props.get("global_number_field") or "")
+        if field is None or field.type not in {FieldType.INTEGER, FieldType.DECIMAL}:
+            raise RecordValidationError("Raport nie ma globalnego zakresu liczb.")
+        pattern = _INTEGER_BOUND if field.type is FieldType.INTEGER else _DECIMAL_BOUND
+        bounds: list[Decimal | None] = []
+        for raw in number_range:
+            if raw is None:
+                bounds.append(None)
+                continue
+            if not isinstance(raw, str) or pattern.fullmatch(raw.strip()) is None:
+                raise RecordValidationError(
+                    "Granica zakresu musi być liczbą zgodną z typem pola."
+                )
+            bounds.append(Decimal(raw.strip()))
+        low, high = bounds
+        if low is None and high is None:
+            raise RecordValidationError("Zakres liczb wymaga co najmniej jednej granicy.")
+        if low is not None and high is not None and low > high:
+            raise RecordValidationError("Dolna granica zakresu jest większa niż górna.")
+        for operator, bound in (("gte", low), ("lte", high)):
+            if bound is not None:
+                result.append(
+                    AnalyticsFilter(field=field.name, operator=operator, value=format(bound, "f"))
+                )
+    return result
+
+
 def report_group_interval(report: ViewNode) -> str:
     """Date bucket of a report; validation allows it only for an entity date group field."""
     interval = report.props.get("group_interval", "day")
@@ -463,6 +539,8 @@ def report_query_config(blueprint: Blueprint, page: Page, report: ViewNode) -> d
         "show_total",
         "global_filter_id",
         "global_date_field",
+        "global_text_field",
+        "global_number_field",
     )
     config = {key: report.props[key] for key in keys if key in report.props}
     # Only a real bucket is pinned, so schedules created before this option stay valid.
@@ -484,6 +562,14 @@ class DailyReportScheduleCreate(StrictModel):
     timezone: str = Field(min_length=1, max_length=64)
     global_select_value: str | None = Field(default=None, max_length=1000)
     global_date_period: ReportDatePeriod | None = None
+    global_text_value: str | None = Field(default=None, max_length=REPORT_TEXT_FILTER_MAX_LENGTH)
+    global_number_min: str | None = Field(default=None, max_length=40)
+    global_number_max: str | None = Field(default=None, max_length=40)
+
+    def global_number_range(self) -> tuple[str | None, str | None] | None:
+        if self.global_number_min is None and self.global_number_max is None:
+            return None
+        return self.global_number_min, self.global_number_max
 
     @field_validator("timezone")
     @classmethod
@@ -717,6 +803,13 @@ class ReportScheduleManager:
             pinned_report_config = json.loads(schedule["report_config"])
             global_select_value = pinned_report_config.pop("scheduled_global_select_value", None)
             global_date_period = pinned_report_config.pop("scheduled_global_date_period", None)
+            global_text_value = pinned_report_config.pop("scheduled_global_text_value", None)
+            pinned_range = pinned_report_config.pop("scheduled_global_number_range", None)
+            global_number_range = (
+                (pinned_range[0], pinned_range[1])
+                if isinstance(pinned_range, list) and len(pinned_range) == 2
+                else None
+            )
             if report_query_config(self.blueprint, page, report) != pinned_report_config:
                 raise RecordValidationError(
                     "Konfiguracja raportu zmieniła się; utwórz harmonogram ponownie."
@@ -733,6 +826,8 @@ class ReportScheduleManager:
                 global_date_range=scheduled_report_date_range(
                     global_date_period, run["scheduled_for"], schedule["timezone"]
                 ),
+                global_text_value=global_text_value,
+                global_number_range=global_number_range,
                 generated_at=current,
             )
             encoded = json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"))

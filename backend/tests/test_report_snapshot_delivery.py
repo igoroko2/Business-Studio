@@ -247,7 +247,7 @@ def test_unknown_outcome_after_content_is_not_retried(engine, starttls_sink, tls
     endpoint, state = starttls_sink
     state.behaviour = "drop_after_data"
     setup = _Setup(engine, endpoint, tls_files)
-    run = setup.complete_run()
+    assert setup.complete_run()["status"] == "completed"
 
     assert setup.executor.run_next_job()["status"] == "failed"
     state.behaviour = "accept"
@@ -261,7 +261,7 @@ def test_temporary_refusal_before_content_is_retried(engine, starttls_sink, tls_
     endpoint, state = starttls_sink
     state.behaviour = "temp_reject_recipient"
     setup = _Setup(engine, endpoint, tls_files)
-    run = setup.complete_run()
+    assert setup.complete_run()["status"] == "completed"
 
     assert setup.executor.run_next_job()["status"] == "pending"
     assert state.messages == []
