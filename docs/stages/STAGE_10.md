@@ -31,6 +31,28 @@ Semantyka po tej weryfikacji: zapisy Runtime są wykonywane raz, wywołania zewn
 
 Pozostaje otwarte: audyt operatora dla ręcznego ponowienia (zależy od SEC-02), deduplikacja po stronie konkretnych providerów, odbiór end-to-end i test na Raspberry Pi.
 
+### 10.1b — kontrakt nieznanego skutku zewnętrznego (ENG-04, częściowe)
+
+Stan w `main` po PR #203 i poprawce 4xx (ten PR). Opis „wywołania zewnętrzne co najmniej raz” z 10.1a jest historyczny: dotyczy stanu sprzed #203.
+
+- Przed wywołaniem providera Runtime zapisuje w tabeli efektów znacznik „w toku”. Po sukcesie zapisuje wynik. Ponowienie z zapisanym wynikiem odtwarza go bez nowego wywołania.
+- Provider oznaczony `workflow_retry_safe` może zostać wywołany ponownie z tym samym `idempotency_key`. Dotyczy to REST `GET` oraz akcji REST z `rest.deduplicates_idempotency_key: true` w manifeście. Tę flagę ustawia się tylko wtedy, gdy zewnętrzne API rzeczywiście deduplikuje żądania z nagłówkiem `Idempotency-Key`; manifest `GET` nie może jej deklarować.
+- Każdy inny provider (domyślnie akcje REST zmieniające dane i SMTP) jest wywoływany co najwyżej raz. Gdy wynik jest nieznany (timeout, błąd sieci po wysłaniu, odpowiedź HTTP błędu po wysłaniu, awaria workera po wywołaniu), job kończy się `failed` z `unknown_effects` > 0. Kolejka nie ponawia go automatycznie.
+- Ręczne ponowienie takiego joba (`POST /api/runtime/workflows/jobs/{id}/retry`) wymaga `{"confirm_unknown_effects": true}`; bez tego API zwraca 409. Potwierdzenie oznacza decyzję operatora, że ewentualny duplikat skutku jest akceptowalny.
+- **Odpowiedzi HTTP po wysłaniu żądania (także 4xx) domyślnie oznaczają wynik nieznany.** Sam status nie gwarantuje, że provider nic nie zrobił przed odpowiedzią. Manifest może zadeklarować w `rest.not_performed_statuses` (różne statusy 400–499, maks. 20) statusy, które dane API dokumentuje jako odrzucenie bez skutku. Tylko one zwalniają znacznik i zachowują zwykłą obsługę błędu. Pusta lista nie zmienia odcisku (fingerprint) istniejących manifestów.
+- Błędy przed wysłaniem żądania (brak połączenia z aliasem, odmowa połączenia, walidacja, rozwiązywanie adresu) zawsze oznaczają brak skutku i mogą być ponawiane.
+
+Czego kolejka nie gwarantuje: exactly-once poza własną bazą Runtime; deduplikacji po stronie providera, który nie obsługuje `Idempotency-Key`; ochrony przed skutkiem wykonanym przez providera mimo odpowiedzi błędu niezadeklarowanej w manifeście (dlatego taki wynik jest nieznany, a nie ponawiany).
+
+Testy: `backend/tests/test_workflow_unknown_effects.py` (SQLite i PostgreSQL 16). Domyślnie 4xx i 5xx po wysłaniu nie zwalniają znacznika. Zadeklarowane statusy zwalniają go, a niezadeklarowane nie. Walidacja listy statusów, stabilny odcisk manifestu, w workflow niezadeklarowane 409 daje `unknown_effects = 1` bez ponowienia.
+
+Uzupełnienie (#212, PR #224):
+- Nieznany skutek (`UnknownExternalEffectError`) nie jest obsługiwany przez `try_catch`: kroki `catch` (np. kompensacja) się nie wykonują, a job kończy się `failed` z `unknown_effects` do decyzji operatora. Zwykłe błędy, w tym błędy z pewnym brakiem skutku, nadal obsługuje `catch`.
+- `complete_workflow_effect` zapisuje wynik tylko dla efektu jeszcze niezakończonego. Spóźniony worker, którego dzierżawę przejął inny, nie nadpisuje zapisanego wyniku: zwraca wynik zapisany przez następcę, więc kolejne kroki i odtworzenia widzą tę samą odpowiedź.
+- Testy: `backend/tests/test_workflow_unknown_effect_handling.py` (SQLite i PostgreSQL 16).
+
+Pozostaje otwarte: audyt operatora (SEC-02), odbiór end-to-end i test na Raspberry Pi. ENG-04 nie jest zamknięte i nie gwarantuje exactly-once.
+
 ## 10.2 — wersjonowany rejestr integracji
 
 Gałąź `codex/stage-10-integration-registry` dodaje deklaratywne manifesty oraz katalog API. Manifest opisuje identyfikator, wersję, kompatybilność, limity, metody uwierzytelniania, metadane poświadczeń, triggery, akcje i typowane wejścia/wyjścia. Rejestr odrzuca zduplikowane klucze JSON/wersje, nieznane pola i deklaracje punktów wejścia; nie importuje ani nie uruchamia kodu.

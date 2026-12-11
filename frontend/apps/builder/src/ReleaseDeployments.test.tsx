@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { activeHealthIsStale, ReleaseDeployments, rollbackCandidates, type ReleaseDeploymentsProps } from "./ReleaseDeployments";
+import { activeHealthIsStale, deploymentHealthLabel, ReleaseDeployments, rollbackCandidates, type ReleaseDeploymentsProps } from "./ReleaseDeployments";
 import type { ReleaseDeployment, ReleaseVersion } from "./releases";
 
 function version(number: number, status: ReleaseVersion["status"]): ReleaseVersion {
@@ -115,14 +115,29 @@ describe("health after a failed operation", () => {
     const status = statusWith("2026-12-10T12:00:05Z");
     expect(activeHealthIsStale(status)).toBe(true);
     const markup = render({ status });
-    expect(markup).toContain("niepotwierdzone po nieudanej operacji");
+    // The primary state is no longer "Zdrowe": the old check is shown only as history.
+    expect(markup).toContain('class="bs-deployment-health is-unconfirmed">Niepotwierdzone');
+    expect(markup).not.toContain("is-healthy");
+    expect(markup).toContain("ostatnia kontrola przed nieudaną operacją: zdrowe");
     expect(markup).toContain('role="note">Ostatnia operacja nie powiodła się po tej kontroli zdrowia.');
   });
 
   it("trusts a health check that came after the failure", () => {
     const status = statusWith("2026-12-10T11:59:00Z");
     expect(activeHealthIsStale(status)).toBe(false);
-    expect(render({ status })).not.toContain("niepotwierdzone");
+    const markup = render({ status });
+    expect(markup).not.toContain("Niepotwierdzone");
+    expect(markup).toContain('class="bs-deployment-health is-healthy">Zdrowe');
     expect(activeHealthIsStale(null)).toBe(false);
+  });
+
+  it("shows the backend's own unconfirmed health as Niepotwierdzone, not as an unknown value", () => {
+    const unconfirmed = { ...active, health: "unconfirmed" };
+    const status = { ...statusWith("2026-12-10T12:00:05Z"), active_deployment: unconfirmed, deployments: [unconfirmed] };
+    expect(deploymentHealthLabel("unconfirmed")).toBe("Niepotwierdzone");
+    const markup = render({ status });
+    expect(markup).toContain('class="bs-deployment-health is-unconfirmed">Niepotwierdzone');
+    expect(markup).not.toContain("Stan: unconfirmed");
+    expect(markup).not.toContain("ostatnia kontrola przed nieudaną operacją");
   });
 });

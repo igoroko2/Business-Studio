@@ -66,7 +66,15 @@ kroku; ponowienie zwraca zapisany wynik zamiast tworzyć kolejny rekord. Provide
 integracji wykonywany przez kolejkę musi przyjmować stabilny `idempotency_key`
 oraz pozostały `timeout_seconds`, respektować klucz dla efektów zewnętrznych i
 egzekwować przekazany timeout w kliencie sieciowym. Runtime nie deklaruje
-„exactly once” dla zewnętrznych systemów. Limit workflow 300 sekund jest
+„exactly once” dla zewnętrznych systemów. Provider, który nie deklaruje
+`workflow_retry_safe` (np. REST POST bez `deduplicates_idempotency_key`, SMTP),
+jest wywoływany co najwyżej raz: gdy wynik jest nieznany, także po odpowiedzi
+HTTP błędu po wysłaniu żądania, job kończy się `failed` z `unknown_effects`, a
+ręczne ponowienie wymaga `confirm_unknown_effects: true`. Tylko statusy 4xx
+zadeklarowane w manifeście w `rest.not_performed_statuses` oznaczają brak skutku.
+Nieznany skutek nie jest przechwytywany przez `try_catch` (kroki `catch` się nie
+wykonują), a spóźniony worker nie nadpisuje wyniku zapisanego przez następcę.
+Szczegóły: `docs/stages/STAGE_10.md`, sekcja 10.1b. Limit workflow 300 sekund jest
 dodatkowo sprawdzany przed każdym krokiem; dowolnego zaufanego synchronicznego
 callable Pythona nie da się bezpiecznie przerwać po przekroczeniu deadline.
 

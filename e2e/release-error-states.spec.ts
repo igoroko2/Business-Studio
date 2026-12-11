@@ -46,6 +46,7 @@ test("deployments: invalid license, a failed health check and a failed rollback 
 
   const deployments = panel.getByRole("region", { name: "Wdrożenia testowe" });
   const active = deployments.getByLabel("Aktywne wdrożenie");
+  const health = active.locator(".bs-deployment-health");
   const history = deployments.getByRole("list", { name: "Historia wdrożeń" });
   const appId = await panel.locator(".bs-release-app-id").getAttribute("title");
   const installationId = (await deployments.locator(".bs-release-project code").textContent())?.trim();
@@ -87,8 +88,8 @@ test("deployments: invalid license, a failed health check and a failed rollback 
     await deploy("1", license);
     await expect(deployments.getByRole("status")).toContainText("Wdrożono wersję 1. Kontrola zdrowia: zdrowe.");
     await expect(active).toContainText("v0.1.0");
-    await expect(active).toContainText("Zdrowe");
-    await expect(active).not.toContainText("niepotwierdzone");
+    await expect(health).toHaveText(/^Zdrowe/);
+    await expect(health).toHaveClass(/is-healthy/);
   });
 
   await test.step("deploy a second release to have a rollback target", async () => {
@@ -112,15 +113,19 @@ test("deployments: invalid license, a failed health check and a failed rollback 
     await expect(alert).toContainText("Rollback nie powiódł się (Przywrócona wersja nie przeszła kontroli zdrowia.)");
     await expect(alert).toContainText("nie udało się też przywrócić aktywnego Runtime");
     await expect(active).toContainText("v0.1.1");
-    // The stored "Zdrowe" predates the failed rollback, so the panel does not vouch for it.
-    await expect(active).toContainText("niepotwierdzone po nieudanej operacji");
+    // The stored "Zdrowe" predates the failed rollback: the primary state is "Niepotwierdzone"
+    // and the old result is only history until a fresh check succeeds.
+    await expect(health).toHaveText(/^Niepotwierdzone/);
+    await expect(health).toHaveClass(/is-unconfirmed/);
+    await expect(health).not.toHaveClass(/is-healthy/);
+    await expect(health).toContainText("ostatnia kontrola przed nieudaną operacją: zdrowe");
     await expect(active.getByRole("note")).toContainText("Kliknij „Sprawdź zdrowie”");
     await expect(history.getByRole("listitem").filter({ hasText: "Nieudane" })).toHaveCount(2);
 
     await deployments.getByRole("button", { name: "Sprawdź zdrowie" }).click();
     await expect(deployments.getByRole("status")).toHaveText("Kontrola zdrowia: niezdrowe.");
-    await expect(active).toContainText("Niezdrowe");
-    await expect(active).not.toContainText("niepotwierdzone");
+    await expect(health).toHaveText(/^Niezdrowe/);
+    await expect(health).toHaveClass(/is-unhealthy/);
   });
 
   await test.step("after recovery a health check confirms the active version again", async () => {
@@ -128,7 +133,8 @@ test("deployments: invalid license, a failed health check and a failed rollback 
     await deployments.getByRole("button", { name: "Sprawdź zdrowie" }).click();
     await expect(deployments.getByRole("status")).toHaveText("Kontrola zdrowia: zdrowe.");
     await expect(active).toContainText("v0.1.1");
-    await expect(active).toContainText("Zdrowe");
+    await expect(health).toHaveText(/^Zdrowe/);
+    await expect(health).toHaveClass(/is-healthy/);
     await expect(active.getByRole("note")).toHaveCount(0);
   });
 });

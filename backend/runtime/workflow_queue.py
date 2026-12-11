@@ -195,14 +195,24 @@ def claim_workflow_effect(
 
 def complete_workflow_effect(
     connection: Connection, *, idempotency_key: str | None, result: Any
-) -> None:
+) -> bool:
+    """Record the result of an in-flight effect; never replace a recorded one.
+
+    Returns ``False`` when the effect was already completed, e.g. by a worker that
+    took over an expired lease while this (late) worker's call was still running.
+    The caller must then use the recorded result, not its own.
+    """
     if idempotency_key is None:
-        return
-    connection.execute(
+        return True
+    updated = connection.execute(
         update(_effects)
-        .where(_effects.c.idempotency_key == idempotency_key)
+        .where(
+            _effects.c.idempotency_key == idempotency_key,
+            _effects.c.completed.is_(False),
+        )
         .values(result=encode_json(result), completed=True)
     )
+    return updated.rowcount == 1
 
 
 def load_recorded_workflow_effect(
