@@ -24,6 +24,7 @@ export interface WorkflowFormInputOption {
   formId: string;
   formLabel: string;
   field: EntityField;
+  fieldLabel: string;
 }
 
 export function workflowFormInputOptions(
@@ -48,8 +49,16 @@ export function workflowFormInputOptions(
         const formLabel = `Formularz ${String(node.props?.title ?? node.id)} · ${entity.label}`;
         for (const fieldName of selectedFields) {
           const field = entity.fields.find((candidate) => candidate.name === fieldName);
-          if (field && allowedFieldTypes[parameterType].includes(field.type)) {
-            result.push({ formId: node.id, formLabel, field });
+          if (!field) continue;
+          const relationTarget = field.type === "relation" && field.target
+            ? entities.find((candidate) => candidate.name === field.target)
+            : undefined;
+          const compatibleRelation = parameterType === "text" && field.type === "relation" && relationTarget !== undefined;
+          if (allowedFieldTypes[parameterType].includes(field.type) || compatibleRelation) {
+            const fieldLabel = field.type === "relation" && relationTarget
+              ? `${field.label || field.name} — ID rekordu ${relationTarget.label}`
+              : field.label || field.name;
+            result.push({ formId: node.id, formLabel, field, fieldLabel });
           }
         }
       }

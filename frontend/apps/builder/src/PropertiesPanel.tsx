@@ -469,7 +469,7 @@ function PropEditor({
     return (
       <fieldset className="bs-prop bs-form-workflow-defaults">
         <legend>{def.label}</legend>
-        <small>Wartości z bieżącego formularza trafią do workflow. Pozostałe parametry wpiszesz przy uruchomieniu.</small>
+        <small>Wartości z bieżącego formularza trafią do workflow. Pole relacji przekazuje ID wybranego rekordu. Pozostałe parametry wpiszesz przy uruchomieniu.</small>
         {!workflow ? (
           <p role="status">Wybierz aktywny workflow ręczny.</p>
         ) : parameters.length === 0 ? (
@@ -1618,7 +1618,7 @@ function WorkflowParameterBindingRow({ parameter, options, binding, onChange }: 
                 : undefined)}
             >
               <option value="">— wybierz pole —</option>
-              {fieldOptions.map(({ field }) => <option key={field.name} value={field.name}>{field.label || field.name}</option>)}
+              {fieldOptions.map(({ field, fieldLabel }) => <option key={field.name} value={field.name}>{fieldLabel}</option>)}
             </select>
           </label>
         </>
