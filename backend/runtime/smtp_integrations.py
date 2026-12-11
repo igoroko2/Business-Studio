@@ -513,6 +513,10 @@ def _resolve(host: str, port: int, timeout: float) -> list[str]:
             seen: list[str] = []
             for info in infos:
                 address = str(info[4][0])
+                # A link-local IPv6 sockaddr carries its interface only as scope_id;
+                # keep it, or the next connect() would use scope 0 and fail.
+                if info[0] == socket.AF_INET6 and len(info[4]) > 3 and info[4][3]:
+                    address = f"{address.split('%', 1)[0]}%{info[4][3]}"
                 if address not in seen:
                     seen.append(address)
             result.append(seen)
