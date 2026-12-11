@@ -60,8 +60,13 @@ from core.blueprint import (
     WorkflowStep,
     WorkflowValueReference,
 )
-from core.integrations import IntegrationRegistry
-from runtime.permissions import PermissionDenied, RuntimePrincipal, authorize
+from core.integrations import IntegrationRegistry, integration_action_permissions
+from runtime.permissions import (
+    PermissionDenied,
+    RuntimePrincipal,
+    authorize,
+    authorize_integration,
+)
 from runtime.records import (
     AnalyticsFilter,
     RecordNotFound,
@@ -851,7 +856,9 @@ class WorkflowExecutor:
                 trace.append({"type": step.type, "status": "success"})
             elif isinstance(step, IntegrationCallStep):
                 if step.action is not None and step.integration_version is not None:
-                    self._validate_integration_pin(step)
+                    required = self._validate_integration_pin(step)
+                    # Checked before the provider is resolved or called: no effect marker.
+                    authorize_integration(self.blueprint, principal, required)
                     executor_key = (
                         f"{step.integration}@{step.integration_version}:{step.action}"
                     )
@@ -1043,8 +1050,11 @@ class WorkflowExecutor:
                 return recorded
         return response
 
-    def _validate_integration_pin(self, step: IntegrationCallStep) -> None:
-        """Fail closed if a versioned action no longer matches its pinned contract."""
+    def _validate_integration_pin(self, step: IntegrationCallStep) -> list[str]:
+        """Fail closed if a versioned action no longer matches its pinned contract.
+
+        Returns the permissions the pinned manifest requires for this action.
+        """
         registry = self.integration_registry
         if registry is None:
             raise WorkflowExecutionError(
@@ -1055,8 +1065,10 @@ class WorkflowExecutor:
             raise WorkflowExecutionError("Nie znaleziono przypiętego manifestu integracji.")
         if registry.fingerprint(manifest) != step.integration_sha256:
             raise WorkflowExecutionError("Skrót przypiętego manifestu integracji jest niezgodny.")
-        if not any(action.id == step.action for action in manifest.actions):
+        action = next((item for item in manifest.actions if item.id == step.action), None)
+        if action is None:
             raise WorkflowExecutionError("Akcja nie istnieje w przypiętym manifeście integracji.")
+        return integration_action_permissions(manifest, action)
 
     @classmethod
     def _resolve_mapping(
