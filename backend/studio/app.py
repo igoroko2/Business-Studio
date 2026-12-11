@@ -166,7 +166,9 @@ def create_app(
                 runtime.integration_registry or integration_registry,
             )
             report_scheduler = (
-                ReportScheduleManager(runtime.effective_blueprint, runtime.engine)
+                ReportScheduleManager(
+                    runtime.effective_blueprint, runtime.engine, workflow_enqueuer=executor
+                )
                 if has_reports
                 else None
             )

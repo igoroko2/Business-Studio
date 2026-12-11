@@ -1,0 +1,97 @@
+{
+  "manifest_version": 1,
+  "id": "e2e.upgradable",
+  "version": "1.0.0",
+  "name": "Moduł testowy E2E z aktualizacją",
+  "description": "Syntetyczny moduł wyłącznie do testów E2E aktualizacji. Nie jest częścią katalogu produkcyjnego.",
+  "category": "testing",
+  "icon": "box",
+  "compatibility": {
+    "min_version": "0.2.0"
+  },
+  "dependencies": [],
+  "configuration": {},
+  "api_resources": [
+    {
+      "entity": "e2e_ticket",
+      "actions": [
+        "read",
+        "create",
+        "update",
+        "delete"
+      ]
+    }
+  ],
+  "required_capabilities": [],
+  "exports": {
+    "entities": [
+      {
+        "name": "e2e_ticket",
+        "label": "Zgłoszenie E2E",
+        "label_plural": "Zgłoszenia E2E",
+        "display_field": "title",
+        "fields": [
+          {
+            "name": "title",
+            "label": "Tytuł",
+            "type": "text",
+            "required": true,
+            "max_length": 200
+          },
+          {
+            "name": "status",
+            "label": "Status",
+            "type": "enum",
+            "options": [
+              "Nowe",
+              "Zamknięte"
+            ],
+            "default": "Nowe"
+          }
+        ]
+      }
+    ],
+    "pages": [
+      {
+        "id": "e2e_tickets",
+        "title": "Zgłoszenia E2E",
+        "path": "/e2e/tickets",
+        "root": {
+          "id": "e2e_tickets_root",
+          "type": "page",
+          "props": {
+            "title": "Zgłoszenia E2E"
+          },
+          "children": [
+            {
+              "id": "e2e_tickets_table",
+              "type": "table",
+              "props": {
+                "entity": "e2e_ticket",
+                "columns": [
+                  "title",
+                  "status"
+                ],
+                "page_size": 25
+              }
+            },
+            {
+              "id": "e2e_tickets_form",
+              "type": "form",
+              "props": {
+                "entity": "e2e_ticket",
+                "fields": [
+                  "title",
+                  "status"
+                ],
+                "submit_label": "Dodaj zgłoszenie"
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "roles": [],
+    "workflows": []
+  }
+}

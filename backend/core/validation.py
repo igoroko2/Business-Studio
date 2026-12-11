@@ -23,6 +23,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from core.blueprint import (
     PAGE_RESERVED_PATH_PREFIXES,
+    REPORT_COMPLETED_PARAMETERS,
     RESERVED_ENTITY_PREFIX,
     RESERVED_FIELD_NAMES,
     Action,
@@ -40,6 +41,7 @@ from core.blueprint import (
     TryCatchStep,
     UpdateRecordStep,
     ViewNode,
+    Workflow,
     WorkflowStep,
     WorkflowValueReference,
 )
@@ -1595,7 +1597,15 @@ class Validator:
             seen.add(workflow.id)
             trigger_entity = workflow.trigger.entity
             trigger_parameters = {parameter.name for parameter in workflow.trigger.parameters}
-            if len(trigger_parameters) != len(workflow.trigger.parameters):
+            if workflow.trigger.event == "report.completed":
+                trigger_parameters = set(REPORT_COMPLETED_PARAMETERS)
+            elif workflow.trigger.report_id is not None:
+                self._error(
+                    f"{where}.trigger.report_id",
+                    "report_id jest dozwolone tylko dla wyzwalacza report.completed.",
+                )
+            declared_names = {parameter.name for parameter in workflow.trigger.parameters}
+            if len(declared_names) != len(workflow.trigger.parameters):
                 self._error(
                     f"{where}.trigger.parameters", "Nazwy parametrów workflow muszą być unikalne."
                 )
@@ -1753,6 +1763,8 @@ class Validator:
                     self._error(where, "Workflow webhook wymaga jawnego run_as_role.")
                 elif not any(role.name == workflow.run_as_role for role in self.bp.roles):
                     self._error(where, f"Nieznana rola run_as_role {workflow.run_as_role!r}.")
+            elif workflow.trigger.event == "report.completed":
+                self._check_report_completed_trigger(workflow, where)
             else:
                 if workflow.trigger.parameters or workflow.trigger.webhook_id is not None:
                     self._error(
@@ -1788,6 +1800,39 @@ class Validator:
                 trigger_entity,
                 f"{where}.steps",
                 trigger_parameters=trigger_parameters,
+            )
+
+    def _check_report_completed_trigger(self, workflow: Workflow, where: str) -> None:
+        """#242: a workflow started by a finished scheduled run of one report."""
+        trigger = workflow.trigger
+        if (
+            trigger.entity is not None
+            or trigger.webhook_id is not None
+            or trigger.parameters
+            or trigger.interval_seconds is not None
+            or trigger.daily_time is not None
+            or trigger.timezone is not None
+        ):
+            self._error(
+                f"{where}.trigger",
+                "Wyzwalacz report.completed nie może mieć encji, webhook_id, parametrów "
+                "ani harmonogramu.",
+            )
+        if workflow.run_as_role is not None:
+            self._error(
+                where,
+                "Workflow report.completed działa jako właściciel harmonogramu raportu; "
+                "usuń run_as_role.",
+            )
+        report_found = trigger.report_id is not None and any(
+            node.id == trigger.report_id and node.type == "report"
+            for page in self.bp.pages
+            for node in _iter_view_nodes(page.root)
+        )
+        if not report_found:
+            self._error(
+                f"{where}.trigger.report_id",
+                "Wyzwalacz report.completed musi wskazywać istniejący raport.",
             )
 
     def _check_workflow_steps(

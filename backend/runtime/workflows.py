@@ -66,6 +66,7 @@ from runtime.permissions import (
     RuntimePrincipal,
     authorize,
     authorize_integration,
+    can_access_page,
 )
 from runtime.records import (
     AnalyticsFilter,
@@ -208,6 +209,10 @@ def _latest_daily_run(at: datetime, daily_time: str, timezone: str) -> datetime 
     return None
 
 
+# Events whose workflows read trigger.params (report.completed: stored snapshot values).
+_PARAMETER_EVENTS = frozenset({"manual", "webhook", "report.completed"})
+
+
 class WorkflowExecutor:
     def __init__(
         self,
@@ -293,8 +298,13 @@ class WorkflowExecutor:
             "record.created",
             "record.updated",
             "record.deleted",
+            "report.completed",
         }:
             raise WorkflowExecutionError("Nieobsługiwane zdarzenie workflow.")
+        if event == "report.completed":
+            # The snapshot is delivered as the schedule owner saw it; re-check that the
+            # owner may still read the report before any step can send it anywhere.
+            self._authorize_report_delivery(entity, principal)
         if event in {"manual", "scheduled"} and workflow_id is None:
             raise WorkflowExecutionError("Uruchomienie workflow wymaga workflow_id.")
 
@@ -344,7 +354,7 @@ class WorkflowExecutor:
                         event_depth=event_depth,
                         lease_worker_id=lease_worker_id,
                         trigger_params=(trigger_params or {})
-                        if current_event in {"manual", "webhook"}
+                        if current_event in _PARAMETER_EVENTS
                         else None,
                     )
                 )
@@ -358,7 +368,63 @@ class WorkflowExecutor:
             return True
         if event == "webhook":
             return workflow.trigger.webhook_id == entity
+        if event == "report.completed":
+            return workflow.trigger.report_id == entity
         return workflow.trigger.entity == entity
+
+    def _authorize_report_delivery(
+        self, report_id: str | None, principal: RuntimePrincipal
+    ) -> None:
+        for page in self.blueprint.pages:
+            pending = [page.root]
+            while pending:
+                node = pending.pop()
+                if node.id == report_id and node.type == "report":
+                    entity = node.props.get("entity")
+                    if not isinstance(entity, str) or not can_access_page(
+                        self.blueprint, principal, page.id
+                    ):
+                        raise PermissionDenied("Właściciel harmonogramu nie ma dostępu do raportu.")
+                    authorize(self.blueprint, principal, entity, Action.READ)
+                    return
+                pending.extend(node.children)
+        raise WorkflowExecutionError("Raport zdarzenia report.completed już nie istnieje.")
+
+    def enqueue_report_completed(
+        self,
+        connection: Any,
+        *,
+        report_id: str,
+        run_id: int,
+        principal: RuntimePrincipal,
+        params: dict[str, Any],
+    ) -> int | None:
+        """Queue report.completed workflows in the transaction that stored the run.
+
+        The key binds one job to one report run, so a retried or duplicated completion
+        cannot queue a second delivery.
+        """
+        workflow_ids = [
+            workflow.id
+            for workflow in self.blueprint.workflows
+            if workflow.enabled
+            and workflow.trigger.event == "report.completed"
+            and workflow.trigger.report_id == report_id
+        ]
+        if not workflow_ids:
+            return None
+        return self.queue.enqueue(
+            connection,
+            event="report.completed",
+            entity=report_id,
+            record=None,
+            role=principal.role,
+            user_id=principal.user_id,
+            workflow_ids=workflow_ids,
+            blueprint_fingerprint=self.fingerprint,
+            idempotency_key=f"report-run:{run_id}",
+            trigger_params=params,
+        )
 
     def _run_one(
         self,
@@ -378,9 +444,9 @@ class WorkflowExecutor:
         started = datetime.now(UTC)
         context = {
             "event": event,
-            "entity": None if event == "webhook" else entity,
+            "entity": None if event in {"webhook", "report.completed"} else entity,
             "record": record or {},
-            "params": dict(trigger_params or {}) if event in {"manual", "webhook"} else {},
+            "params": dict(trigger_params or {}) if event in _PARAMETER_EVENTS else {},
         }
         variables: dict[str, Any] = {}
         trace: list[dict[str, Any]] = []
@@ -433,7 +499,7 @@ class WorkflowExecutor:
             )
             if isinstance(error, safe_errors):
                 message = str(error)
-            elif event in {"manual", "webhook"} and trigger_params:
+            elif event in _PARAMETER_EVENTS and trigger_params:
                 message = self._redact_parameters(str(error), trigger_params)
             else:
                 logger.error(
@@ -443,7 +509,7 @@ class WorkflowExecutor:
                 )
                 message = f"Operacja workflow nie powiodła się ({type(error).__name__})."
             error_message = self._redact_parameters(
-                message, trigger_params if event in {"manual", "webhook"} else None
+                message, trigger_params if event in _PARAMETER_EVENTS else None
             )[:1000]
         finished = datetime.now(UTC)
         detail = {"steps": trace, "error": error_message}
