@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Entity } from "./blueprint";
-import { aggregate, buildRelationLookupRequests, filterAnalyticsRecords, formatMetricValue, formatScaledDecimal, groupAggregate, groupStackedAggregate, groupSum, hasSupportedGlobalSelectFilterOptions, isGlobalRelationFilterValue, isFormulaOperator, isGlobalSelectFilterOption, localFormulaValue, nextTableSort, normalizeFormulaScale, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, SampleDataSource, tableFilterConfig, withGlobalDateRange, withGlobalSelectFilter, type FormulaQuery } from "./data";
+import { aggregate, bucketRecordsByDateInterval, buildRelationLookupRequests, dateIntervalKey, filterAnalyticsRecords, formatMetricValue, formatScaledDecimal, groupAggregate, groupStackedAggregate, groupSum, hasSupportedGlobalSelectFilterOptions, isGlobalRelationFilterValue, isFormulaOperator, isGlobalSelectFilterOption, localFormulaValue, nextTableSort, normalizeFormulaScale, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, SampleDataSource, tableFilterConfig, withGlobalDateRange, withGlobalSelectFilter, type FormulaQuery } from "./data";
 
 const entities: Entity[] = [
   {
@@ -464,5 +464,29 @@ describe("computed metric helpers", () => {
     expect(normalizeFormulaScale(10)).toBe(10);
     expect(normalizeFormulaScale(11)).toBe(2);
     expect(normalizeFormulaScale(1.5)).toBe(2);
+  });
+});
+
+describe("date interval grouping", () => {
+  it("builds the same bucket keys as the Runtime API", () => {
+    expect(dateIntervalKey("2026-03-14", "day")).toBe("2026-03-14");
+    expect(dateIntervalKey("2026-03-14", "month")).toBe("2026-03");
+    expect(dateIntervalKey("2026-03-31", "quarter")).toBe("2026-Q1");
+    expect(dateIntervalKey("2026-04-01", "quarter")).toBe("2026-Q2");
+    expect(dateIntervalKey("2026-12-31", "quarter")).toBe("2026-Q4");
+    expect(dateIntervalKey("2026-12-31", "year")).toBe("2026");
+    expect(dateIntervalKey("bad", "month")).toBeUndefined();
+    expect(dateIntervalKey(null, "month")).toBeUndefined();
+  });
+
+  it("buckets local preview records before grouping", () => {
+    const records = [
+      { id: 1, data: "2026-01-05", kwota: 10 },
+      { id: 2, data: "2026-02-20", kwota: 5 },
+      { id: 3, data: "2026-04-01", kwota: 7 },
+    ];
+    expect(groupAggregate(bucketRecordsByDateInterval(records, "data", "quarter"), "data", "sum", "kwota"))
+      .toEqual([{ key: "2026-Q1", value: 15 }, { key: "2026-Q2", value: 7 }]);
+    expect(bucketRecordsByDateInterval(records, "data", "day")).toBe(records);
   });
 });

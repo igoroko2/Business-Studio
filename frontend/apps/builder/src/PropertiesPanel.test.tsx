@@ -766,6 +766,36 @@ describe("PropertiesPanel field picker", () => {
     expect(rightSum).toContain('id="prop-formula_right_field"');
   });
 
+  it("offers a month, quarter or year interval only when a chart groups by a date field", () => {
+    const blueprint = emptyBlueprint();
+    blueprint.entities = [{
+      name: "faktura",
+      label: "Faktura",
+      fields: [
+        { name: "wystawiono", label: "Wystawiono", type: "date" },
+        { name: "utworzono", label: "Utworzono", type: "datetime" },
+        { name: "status", label: "Status", type: "text" },
+      ],
+    }];
+    const renderChart = (props: Record<string, unknown>) => renderToStaticMarkup(
+      <PropertiesPanel
+        registry={createBuiltinRegistry()}
+        blueprint={blueprint}
+        node={{ id: "chart", type: "chart", props: { entity: "faktura", kind: "bar", aggregate: "count", ...props } }}
+        responsiveViewport="desktop"
+        onResponsiveChange={() => undefined}
+        onChange={() => undefined}
+        onChangeMany={() => undefined}
+      />,
+    );
+
+    const byDate = renderChart({ group_by: "wystawiono" });
+    expect(byDate).toContain('id="prop-group_interval"');
+    expect(byDate).toContain("Kwartał");
+    expect(renderChart({ group_by: "utworzono" })).not.toContain('id="prop-group_interval"');
+    expect(renderChart({ group_by: "status" })).not.toContain('id="prop-group_interval"');
+  });
+
   it("offers a date-only global filter binding and reserves its filter capacity", () => {
     const blueprint = emptyBlueprint();
     blueprint.entities = [{

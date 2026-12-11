@@ -9,7 +9,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 import type { Entity, EntityField, ResponsiveLayout, ViewNode, Workflow, WorkflowOutputValue, WorkflowParameter, WorkflowRecordCollectionValue } from "./blueprint";
-import { aggregate, buildRelationLookupRequests, formatScaledDecimal, isFormulaOperator, localFormulaValue, normalizeFormulaScale, filterAnalyticsRecords, formatMetricValue, groupAggregate, groupStackedAggregate, hasSupportedGlobalSelectFilterOptions, isGlobalSelectFilterValue, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, tableFilterConfig, withGlobalDateRange, withGlobalSelectFilter, type Aggregate, type AggregateComparisonQuery, type AggregateComparisonResult, type AggregateGroup, type AggregateQuery, type AggregateResult, type AnalyticsFilter, type FormulaQuery, type FormulaResult, type DataPage, type DataRecord, type DataSource, type GlobalDateRange, type GlobalSelectFilterDefinition, type MetricFormatOptions, type RecordHistoryPage } from "./data";
+import { aggregate, bucketRecordsByDateInterval, buildRelationLookupRequests, isDateGroupInterval, formatScaledDecimal, isFormulaOperator, localFormulaValue, normalizeFormulaScale, filterAnalyticsRecords, formatMetricValue, groupAggregate, groupStackedAggregate, hasSupportedGlobalSelectFilterOptions, isGlobalSelectFilterValue, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, tableFilterConfig, withGlobalDateRange, withGlobalSelectFilter, type Aggregate, type AggregateComparisonQuery, type AggregateComparisonResult, type AggregateGroup, type AggregateQuery, type AggregateResult, type AnalyticsFilter, type FormulaQuery, type FormulaResult, type DataPage, type DataRecord, type DataSource, type GlobalDateRange, type GlobalSelectFilterDefinition, type MetricFormatOptions, type RecordHistoryPage } from "./data";
 import { formRelationWorkflowDefaultCandidates, initialFormFieldValue, mergeUntouchedFormValues, resolveFormWorkflowDefaults, resolveFormWorkflowRelationDefaults, resolveWorkflowFormInputs, type WorkflowInputBindings } from "./formBindings";
 import { normalizeReportScheduleSnapshot } from "./reportScheduleSnapshot";
 
@@ -1685,7 +1685,7 @@ function useRuntimeAggregate(
       }
     });
     return () => controller.abort();
-  }, [ctx.data, ctx.mode, enabled, entity, query.aggregate, query.groupBy, query.limit, query.valueField, queryKey]);
+  }, [ctx.data, ctx.mode, enabled, entity, query.aggregate, query.groupBy, query.groupInterval, query.limit, query.valueField, queryKey]);
 
   return state?.key === queryKey ? state : undefined;
 }
@@ -2374,10 +2374,19 @@ function ChartView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
     ? ctx.workflowOutputs?.[workflowId]?.[workflowOutputName]
     : undefined;
   const workflowCollection = workflowOutputSource ? workflowRecordCollection(workflowValue) : undefined;
-  const sourceRecords = workflowOutputSource
+  const filteredSourceRecords = workflowOutputSource
     ? (workflowCollection?.records as DataRecord[] | undefined) ?? EMPTY_RECORDS
     : filterAnalyticsRecords(ctx.data.list(entity), effectiveFilters);
   const groupBy = prop(node, "group_by", "");
+  // Month/quarter/year buckets apply only to an entity date field; anything else groups by value.
+  const configuredInterval = node.props?.group_interval;
+  const groupInterval = !workflowOutputSource && isDateGroupInterval(configuredInterval) && configuredInterval !== "day" &&
+    ctx.entities.find((item) => item.name === entity)?.fields.find((field) => field.name === groupBy)?.type === "date"
+    ? configuredInterval
+    : undefined;
+  const sourceRecords = groupInterval
+    ? bucketRecordsByDateInterval(filteredSourceRecords, groupBy, groupInterval)
+    : filteredSourceRecords;
   const configuredKind = prop<string>(node, "kind", "bar");
   const seriesField = prop<string | undefined>(node, "series_field", undefined);
   const valueField = prop<string | undefined>(node, "value_field", undefined);
@@ -2389,6 +2398,7 @@ function ChartView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
       aggregate: aggregateKind,
       valueField,
       groupBy,
+      groupInterval,
       seriesField: configuredKind === "stacked" ? seriesField : undefined,
       sortBy: configuredKind === "funnel" ? "value" : undefined,
       sortDirection: configuredKind === "funnel" ? "desc" : undefined,
@@ -2404,7 +2414,7 @@ function ChartView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   const remoteLine = useRuntimeAggregate(
     ctx,
     entity,
-    { aggregate: lineAggregate, valueField: lineValueField, groupBy, limit: 50, filters: effectiveFilters },
+    { aggregate: lineAggregate, valueField: lineValueField, groupBy, groupInterval, limit: 50, filters: effectiveFilters },
     comboConfigured && Boolean(groupBy),
   );
   const serverBacked = ctx.mode === "runtime" && !workflowOutputSource &&

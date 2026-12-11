@@ -28,6 +28,9 @@ function aggregateParameters(query: AggregateQuery): URLSearchParams {
   const parameters = new URLSearchParams({ aggregate: query.aggregate });
   if (query.valueField) parameters.set("value_field", query.valueField);
   if (query.groupBy) parameters.set("group_by", query.groupBy);
+  if (query.groupBy && query.groupInterval && query.groupInterval !== "day") {
+    parameters.set("group_interval", query.groupInterval);
+  }
   if (query.seriesField) parameters.set("series_field", query.seriesField);
   if (query.sortBy) parameters.set("sort_by", query.sortBy);
   if (query.sortDirection) parameters.set("sort_direction", query.sortDirection);

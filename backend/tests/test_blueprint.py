@@ -549,6 +549,29 @@ def test_combo_chart_draws_a_second_numeric_metric_over_the_same_groups(doc):
     assert any("nie obsługuje podziału serii" in message for message in messages(doc))
 
 
+def test_chart_date_interval_requires_an_entity_date_group_field(doc):
+    chart = doc["pages"][0]["root"]["children"][1]["children"][0]
+    chart["props"].pop("series_field", None)
+    chart["props"].update({
+        "entity": "oferta",
+        "kind": "bar",
+        "group_by": "wazna_do",
+        "aggregate": "count",
+    })
+    chart["props"].pop("value_field", None)
+    for interval in ("day", "month", "quarter", "year"):
+        chart["props"]["group_interval"] = interval
+        assert messages(doc) == [], interval
+
+    chart["props"]["group_by"] = "stan"
+    chart["props"]["group_interval"] = "month"
+    assert any("Przedział dat wymaga grupowania" in message for message in messages(doc))
+
+    chart["props"]["group_by"] = "wazna_do"
+    chart["props"]["group_interval"] = "week"
+    assert messages(doc) != []
+
+
 def test_line_metric_is_rejected_outside_combo_charts(doc):
     chart = doc["pages"][0]["root"]["children"][1]["children"][0]
     chart["props"].pop("series_field", None)

@@ -45,8 +45,8 @@ export {
   setProp,
 } from "./tree-ops";
 
-export { aggregate, buildRelationLookupRequests, filterAnalyticsRecords, formatMetricValue, formatScaledDecimal, FORMULA_MAX_SCALE, FORMULA_OPERATORS, isFormulaOperator, localFormulaValue, GLOBAL_SELECT_FILTER_MAX_OPTIONS, groupAggregate, groupSum, hasSupportedGlobalSelectFilterOptions, isGlobalSelectFilterOption, nextTableSort, requiredRelationFilterIsMissing, SampleDataSource, tableFilterConfig } from "./data";
-export type { Aggregate, AggregateComparisonQuery, AggregateComparisonResult, AggregateGroup, AggregateQuery, AggregateResult, AnalyticsFilter, AnalyticsFilterOperator, DataPage, DataRecord, DataSource, FormulaOperand, FormulaOperator, FormulaQuery, FormulaResult, RecordHistoryEntry, RecordHistoryPage, RelationLookupRequest, TableQuery, TableQueryConfig, TableSort } from "./data";
+export { aggregate, bucketRecordsByDateInterval, buildRelationLookupRequests, DATE_GROUP_INTERVALS, dateIntervalKey, isDateGroupInterval, filterAnalyticsRecords, formatMetricValue, formatScaledDecimal, FORMULA_MAX_SCALE, FORMULA_OPERATORS, isFormulaOperator, localFormulaValue, GLOBAL_SELECT_FILTER_MAX_OPTIONS, groupAggregate, groupSum, hasSupportedGlobalSelectFilterOptions, isGlobalSelectFilterOption, nextTableSort, requiredRelationFilterIsMissing, SampleDataSource, tableFilterConfig } from "./data";
+export type { Aggregate, AggregateComparisonQuery, DateGroupInterval, AggregateComparisonResult, AggregateGroup, AggregateQuery, AggregateResult, AnalyticsFilter, AnalyticsFilterOperator, DataPage, DataRecord, DataSource, FormulaOperand, FormulaOperator, FormulaQuery, FormulaResult, RecordHistoryEntry, RecordHistoryPage, RelationLookupRequest, TableQuery, TableQueryConfig, TableSort } from "./data";
 
 export { formFieldWorkflowOutputs, formWorkflowValueIsCompatible, mergeUntouchedFormValues, outputTypeForFormField, resolveFormWorkflowDefaults, retainFormWorkflowDefaults, resolveWorkflowFormInputs, workflowFormInputOptions } from "./formBindings";
 export type { WorkflowFieldBinding, WorkflowFieldBindings, WorkflowFormInputBinding, WorkflowFormInputOption, WorkflowInputBindings } from "./formBindings";

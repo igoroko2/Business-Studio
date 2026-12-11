@@ -176,6 +176,33 @@ describe("layout rendered from Blueprint", () => {
     expect(html).toContain("Runtime nie obsługuje metryk wyliczanych.");
   });
 
+  it("groups a Builder chart preview by quarter only for a date field", () => {
+    const entities: Entity[] = [{
+      name: "faktura",
+      label: "Faktura",
+      fields: [{ name: "wystawiono", label: "Wystawiono", type: "date" }, { name: "kwota", label: "Kwota", type: "decimal" }],
+    }];
+    const rows = [
+      { id: 1, wystawiono: "2026-01-05", kwota: 10 },
+      { id: 2, wystawiono: "2026-02-20", kwota: 5 },
+      { id: 3, wystawiono: "2026-04-01", kwota: 7 },
+    ];
+    const chart = (props: Record<string, unknown>): ViewNode => ({
+      id: "sales",
+      type: "chart",
+      props: { entity: "faktura", kind: "bar", group_by: "wystawiono", aggregate: "sum", value_field: "kwota", ...props },
+      children: [],
+    });
+    const render = (root: ViewNode) => renderToStaticMarkup(
+      <RenderView root={root} ctx={{ data: { list: () => rows }, entities, mode: "builder" }} />,
+    );
+    const quarterly = render(chart({ group_interval: "quarter" }));
+    expect(quarterly).toContain("2026-Q1");
+    expect(quarterly).toContain("2026-Q2");
+    expect(quarterly).not.toContain("2026-01-05");
+    expect(render(chart({ group_interval: "day" }))).toContain("2026-01-05");
+  });
+
   it("renders an accessible page-wide date range control", () => {
     const root: ViewNode = {
       id: "orders-date-filter",
