@@ -223,16 +223,20 @@ test("invitation and password-reset links scrub URL fragments and reject expired
   await expect.poll(() => page.evaluate(() => `${window.location.href}${window.localStorage.length}${window.sessionStorage.length}`))
     .not.toContain("synthetic-invite-secret");
 
-  await page.goto(`${runtimeUi.origin}/#password_reset_token=synthetic-reset-secret&source=mail`);
-  await expect(page.getByRole("heading", { name: "Ustaw nowe hasło" })).toBeVisible();
-  await expect.poll(() => page.evaluate(() => window.location.hash)).toBe("#source=mail");
-  await page.getByLabel("Nowe hasło (minimum 12 znaków)").fill("Reset-password-2026");
-  await page.getByLabel("Powtórz hasło").fill("Reset-password-2026");
-  await page.getByRole("button", { name: "Zmień hasło" }).click();
-  await expect(page.getByRole("alert")).toHaveText("Link resetujący wygasł.");
+  // A reset link is opened from a fresh email/browser navigation, not by changing
+  // the hash in an already-mounted Runtime UI (which only parses tokens at startup).
+  const resetPage = await page.context().newPage();
+  await installRuntimeApi(resetPage, state);
+  await resetPage.goto(`${runtimeUi.origin}/#password_reset_token=synthetic-reset-secret&source=mail`);
+  await expect(resetPage.getByRole("heading", { name: "Ustaw nowe hasło" })).toBeVisible();
+  await expect.poll(() => resetPage.evaluate(() => window.location.hash)).toBe("#source=mail");
+  await resetPage.getByLabel("Nowe hasło (minimum 12 znaków)").fill("Reset-password-2026");
+  await resetPage.getByLabel("Powtórz hasło").fill("Reset-password-2026");
+  await resetPage.getByRole("button", { name: "Zmień hasło" }).click();
+  await expect(resetPage.getByRole("alert")).toHaveText("Link resetujący wygasł.");
   const reset = state.requests.find((request) => request.path === "/api/runtime/auth/password-reset");
   expect(reset?.body).toEqual({ token: "synthetic-reset-secret", password: "Reset-password-2026" });
-  await expect.poll(() => page.evaluate(() => `${window.location.href}${window.localStorage.length}${window.sessionStorage.length}`))
+  await expect.poll(() => resetPage.evaluate(() => `${window.location.href}${window.localStorage.length}${window.sessionStorage.length}`))
     .not.toContain("synthetic-reset-secret");
 });
 
