@@ -2,6 +2,8 @@
 
 Stan bazowy tego dokumentu: `main` `60ed755f5a952b534b1ad4cc99389d66b7560d11` po PR #148, 2026-12-10. Przed każdym zadaniem pobierz jednak aktualny `origin/main`; nie zakładaj, że ten SHA nadal jest najnowszy.
 
+**Uwaga (2026-12-11, `main` po PR #224):** sekcje „Punkt bazowy” i „Gotowe, niezależne zadania” są historyczne. Zadania A (ENG-04) i B (E2E analityki) oraz zadania rezerwowe zostały wykonane w kolejnych PR-ach (m.in. #155, #156, #158, #159, #203, #222, #224). Aktualny stan: `docs/PROJECT_STATUS.md`. Etapy 8–15 są zatwierdzone do realizacji bez ogólnych bramek zgody; zgoda Igora jest potrzebna tylko dla produkcji, prawdziwych danych, operacji destrukcyjnych, kosztów i dużych decyzji architektonicznych. Zasady i procedura poniżej nadal obowiązują. Doświadczenie z #205: PR ustawiony na gałąź innego PR-a po jego scaleniu trafia do tej gałęzi, nie do `main`; po scaleniu bazy zmień bazę PR-a na `main` i sprawdź, czy zmiany są w `main`.
+
 ## Cel produktu i granice
 
 Business Studio jest wewnętrzną platformą firmy do budowania i wdrażania niezależnych aplikacji CRM/ERP. Realizuj tylko bieżący, ograniczony zakres z etapów 8–15; pełna roadmapa jest w `docs/MASTER_ROADMAP.md`.
