@@ -752,6 +752,23 @@ LOG_MAX_SIZE = "10m"
 LOG_MAX_FILES = 5
 
 
+def _failed_runtime_cleanup_note(
+    deactivate_error: Exception | None, stop_error: Exception | None
+) -> str:
+    """Describe a failed Runtime that may still be running after a failed deploy/rollback.
+
+    A deactivation error alone is expected when the container never started; once
+    Compose stopped the service, the Runtime cannot execute workflows. Only a failed
+    stop leaves a Runtime that the operator must check by hand.
+    """
+    if stop_error is None:
+        return ""
+    note = f" Nieudanego Runtime nie udało się zatrzymać ({stop_error})"
+    if deactivate_error is not None:
+        note += f"; nie udało się też wyłączyć jego workflow ({deactivate_error})"
+    return note + ". Sprawdź i zatrzymaj go ręcznie."
+
+
 def _logging_lines() -> list[str]:
     return [
         "    logging:",
@@ -1313,10 +1330,12 @@ class DeploymentManager:
                         "Runtime nie przeszedł kontroli zdrowia po aktywacji workflow."
                     )
             except Exception as error:
+                deactivate_error: Exception | None = None
                 try:
                     self._deactivate_runtime(deployment)
-                except Exception:
-                    pass
+                except Exception as cleanup_failure:
+                    deactivate_error = cleanup_failure
+                stop_error: Exception | None = None
                 try:
                     self._command_runner(
                         [
@@ -1334,8 +1353,9 @@ class DeploymentManager:
                         cwd=self.repository_root,
                         timeout=120,
                     )
-                except Exception:
-                    pass
+                except Exception as cleanup_failure:
+                    stop_error = cleanup_failure
+                cleanup_note = _failed_runtime_cleanup_note(deactivate_error, stop_error)
                 secret_cleanup_error = None
                 if integration_secrets_path is not None:
                     try:
@@ -1374,16 +1394,20 @@ class DeploymentManager:
                 if recovery_error is not None:
                     raise DeploymentError(
                         f"Wdrożenie nie powiodło się ({error}); nie udało się też "
-                        f"przywrócić poprzedniego Runtime ({recovery_error})."
+                        f"przywrócić poprzedniego Runtime ({recovery_error}).{cleanup_note}"
                     ) from error
                 if secret_cleanup_error is not None:
                     raise DeploymentError(
                         "Wdrożenie nie powiodło się, a prywatnego pliku połączeń "
-                        "nie udało się usunąć z dysku."
+                        f"nie udało się usunąć z dysku.{cleanup_note}"
                     ) from secret_cleanup_error
-                if isinstance(error, DeploymentError):
+                if isinstance(error, DeploymentError) and not cleanup_note:
                     raise
-                raise DeploymentError(f"Wdrożenie nie powiodło się: {error}") from error
+                if isinstance(error, DeploymentError):
+                    raise DeploymentError(f"{error}{cleanup_note}") from error
+                raise DeploymentError(
+                    f"Wdrożenie nie powiodło się: {error}{cleanup_note}"
+                ) from error
 
             deployment.update(
                 status="active", health="healthy", last_update=_now(), health_checked_at=_now()
@@ -1580,10 +1604,12 @@ class DeploymentManager:
                         "Przywrócona wersja nie przeszła kontroli po aktywacji workflow."
                     )
             except Exception as error:
+                deactivate_error: Exception | None = None
                 try:
                     self._deactivate_runtime(rollback)
-                except Exception:
-                    pass
+                except Exception as cleanup_failure:
+                    deactivate_error = cleanup_failure
+                stop_error: Exception | None = None
                 try:
                     self._command_runner(
                         [
@@ -1602,8 +1628,9 @@ class DeploymentManager:
                         cwd=self.repository_root,
                         timeout=150,
                     )
-                except Exception:
-                    pass
+                except Exception as cleanup_failure:
+                    stop_error = cleanup_failure
+                cleanup_note = _failed_runtime_cleanup_note(deactivate_error, stop_error)
                 recovery_error = None
                 if active_paused:
                     try:
@@ -1638,11 +1665,15 @@ class DeploymentManager:
                 if recovery_error is not None:
                     raise DeploymentError(
                         f"Rollback nie powiódł się ({error}); nie udało się też "
-                        f"przywrócić aktywnego Runtime ({recovery_error})."
+                        f"przywrócić aktywnego Runtime ({recovery_error}).{cleanup_note}"
                     ) from error
-                if isinstance(error, DeploymentError):
+                if isinstance(error, DeploymentError) and not cleanup_note:
                     raise
-                raise DeploymentError(f"Rollback wdrożenia nie powiódł się: {error}") from error
+                if isinstance(error, DeploymentError):
+                    raise DeploymentError(f"{error}{cleanup_note}") from error
+                raise DeploymentError(
+                    f"Rollback wdrożenia nie powiódł się: {error}{cleanup_note}"
+                ) from error
             rollback.update(
                 status="active", health="healthy", last_update=_now(), health_checked_at=_now()
             )
