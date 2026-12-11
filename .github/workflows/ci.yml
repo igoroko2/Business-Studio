@@ -96,6 +96,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - run: docker build --file deploy/Dockerfile.runtime --tag business-studio-runtime:ci .
       - run: docker build --file deploy/studio/Dockerfile --tag business-studio-studio:ci .
+      # Etap 11: serwerowy PDF (ReportLab + Pillow + dołączona czcionka) w zbudowanym obrazie.
+      - name: PDF smoke test in the Runtime image (linux/amd64)
+        run: docker run --rm --network none --entrypoint python business-studio-runtime:ci backend/scripts/pdf_smoke.py
       # SEC-06: prawdziwe wdrożenie wygenerowanym Compose (dane syntetyczne, tylko
       # 127.0.0.1) sprawdza, że utwardzony Runtime startuje i obsługuje API.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
