@@ -211,6 +211,23 @@ Ograniczenia, przez które SEC-06 pozostaje częściowe/otwarte:
 - brak polityki ruchu wychodzącego (egress): Studio działa z `network_mode: host`, a Runtime i PostgreSQL nie mają ograniczeń sieci wychodzącej;
 - zestaw capabilities PostgreSQL zależy od obrazu `postgres:16` przypiętego digestem; zmiana obrazu wymaga powtórzenia testu dymnego.
 
+### Stan zdrowia po nieudanym wdrożeniu lub rollbacku (PR #215, częściowe)
+
+Stan przed zmianą: gdy nowe wdrożenie albo rollback nie przechodził health checku, manager przywracał poprzedni Runtime, ale w rejestrze zostawał stary wynik kontroli aktywnej wersji. Panel mógł więc pokazywać `healthy` dla Runtime, który nie wrócił, albo stary wynik dla Runtime, który wrócił.
+
+Zmiana (`backend/studio/deployments.py`, `_record_recovery_health`):
+- `healthy` jest zapisywane tylko wtedy, gdy przywrócony Runtime przeszedł health check;
+- `unhealthy` jest zapisywane, gdy przywrócenie lub health check zawiódł;
+- wynik jest zapisywany po zapisaniu nieudanej operacji, więc nie jest starszy od niej i Builder pokazuje go wprost, a nie jako „Niepotwierdzone”;
+- jeśli zapis wyniku do rejestru się nie powiedzie, odpowiedź nadal niesie pierwotny błąd wdrożenia lub rollbacku. Stary wynik nie jest pokazywany jako aktualny: w katalogu danych powstaje znacznik `health-unconfirmed/<deployment_id>`, a `status()` zwraca `health: "unconfirmed"`, poprzedni wynik w `health_previous` i komunikat z prośbą o kontrolę zdrowia. Gdy nie da się zapisać nawet znacznika, stan jest trzymany w pamięci procesu. Jawna kontrola (`check_health`) albo udany zapis usuwa znacznik.
+
+Testy: `backend/tests/test_deployment_failure_health.py` (7 testów, atrapa Dockera i health checku): odzyskany i nieodzyskany Runtime po nieudanym wdrożeniu i rollbacku, błąd zapisu do rejestru pokazany jako `unconfirmed` z zachowaniem pierwotnego błędu, czyszczenie znacznika, wariant tylko w pamięci. Testy korzystają z fiksury `test_deployments`, więc w kontenerze uruchamianym jako root trzeba je wykonać jako zwykły użytkownik.
+
+Ograniczenia:
+- stan w pamięci (gdy nie da się zapisać znacznika) znika po restarcie Studio; wtedy do czasu kolejnej kontroli widoczny jest zapisany wcześniej wynik;
+- przerwanie Studio w trakcie wdrożenia lub rollbacku (crash, restart) nie jest tu obsługiwane;
+- nie było testu z prawdziwym Dockerem ani na Raspberry Pi.
+
 Pozostałe prace Etapu 12:
 
 - Ta zmiana odcina API Buildera od aplikacji klienta, ale nie zastępuje pełnego audytu bezpieczeństwa, weryfikacji RBAC i izolacji klientów, cyklu życia tożsamości/sesji/tokenów ani przeglądu pozostałych ścieżek licencyjnych (np. wydawania i rotacji kluczy), wdrożeń oraz backupu poza bazą PostgreSQL (`BUSINESS_STUDIO_DATA_ROOT`, kopie poza serwerem, odzyskanie klucza age). Indywidualne konta i cykl życia tokenów (SEC-02) nie są częścią tej zmiany.
