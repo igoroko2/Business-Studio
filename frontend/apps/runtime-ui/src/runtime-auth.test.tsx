@@ -120,6 +120,10 @@ describe("Runtime authentication client", () => {
       .mockResolvedValueOnce(jsonResponse({ user }))
       .mockResolvedValueOnce(jsonResponse({ status: "changed" }))
       .mockResolvedValueOnce(jsonResponse(invite))
+      .mockResolvedValueOnce(jsonResponse({
+        id: "legacy-new", role: "admin", created_at: "2026-12-10T12:00:00Z",
+        expires_at: "2027-03-10T12:00:00Z", revoked: false, token: "replacement-secret",
+      }, 201))
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockResolvedValueOnce(jsonResponse({ user_id: user.id, expires_at: "2026-12-10T12:00:00Z", token: "reset" }));
     const api = createRuntimeAuthApi(fetcher, () => "business_studio_csrf=csrf-token");
@@ -127,6 +131,7 @@ describe("Runtime authentication client", () => {
     await api.rotateSession();
     await api.changePassword("current password", "new sufficiently long password");
     await api.inviteUser("new@example.test", "New user", "handlowiec");
+    await api.rotateLegacyToken("legacy-token-id");
     await api.revokeLegacyToken("legacy-token-id");
     await api.issuePasswordReset(user.id);
 
@@ -135,6 +140,7 @@ describe("Runtime authentication client", () => {
       "/api/runtime/auth/rotate",
       "/api/runtime/auth/password",
       "/api/runtime/auth/invites",
+      "/api/runtime/auth/legacy-tokens/legacy-token-id/rotate",
       "/api/runtime/auth/legacy-tokens/legacy-token-id",
       `/api/runtime/auth/users/${user.id}/password-reset`,
     ]);
@@ -142,6 +148,8 @@ describe("Runtime authentication client", () => {
     expect(fetcher.mock.calls[3]?.[1]?.headers).toMatchObject({ "X-CSRF-Token": "csrf-token" });
     expect(fetcher.mock.calls[4]?.[1]?.headers).toMatchObject({ "X-CSRF-Token": "csrf-token" });
     expect(fetcher.mock.calls[5]?.[1]?.headers).toMatchObject({ "X-CSRF-Token": "csrf-token" });
+    expect(fetcher.mock.calls[4]?.[1]).toMatchObject({ method: "POST" });
+    expect(fetcher.mock.calls[6]?.[1]?.headers).toMatchObject({ "X-CSRF-Token": "csrf-token" });
   });
 });
 

@@ -391,6 +391,91 @@ def test_login_rotates_session_and_legacy_token_can_be_revoked(auth_app):
         assert "legacy_token_revoked" in events
 
 
+def test_legacy_token_rotation_revokes_old_token_and_preserves_role_identity(auth_app):
+    engine, auth, app = auth_app
+    with TestClient(app) as admin:
+        admin_user = _bootstrap(admin)
+        legacy_tokens = admin.get("/api/runtime/auth/legacy-tokens")
+        assert legacy_tokens.status_code == 200
+        old_token = legacy_tokens.json()[0]
+
+        rotated = admin.post(
+            f"/api/runtime/auth/legacy-tokens/{old_token['id']}/rotate",
+            headers=_csrf(admin),
+        )
+        assert rotated.status_code == 201, rotated.text
+        replacement = rotated.json()
+        assert replacement["role"] == old_token["role"] == "admin"
+        expires_at = datetime.fromisoformat(replacement["expires_at"])
+        assert (
+            timedelta(days=89) < expires_at - datetime.now(UTC) <= LEGACY_TOKEN_MIGRATION_LIFETIME
+        )
+        assert replacement["token"]
+        assert len(replacement["token"]) >= 40
+
+        listed = admin.get("/api/runtime/auth/legacy-tokens").json()
+        old_after_rotation = next(row for row in listed if row["id"] == old_token["id"])
+        replacement_after_rotation = next(row for row in listed if row["id"] == replacement["id"])
+        assert old_after_rotation["revoked"] is True
+        assert replacement_after_rotation["revoked"] is False
+        assert "token" not in replacement_after_rotation
+        event_payload = json.dumps(admin.get("/api/runtime/auth/security-events").json())
+        assert replacement["token"] not in event_payload
+
+        old_client = TestClient(app)
+        old_result = old_client.get(
+            "/api/runtime/blueprint",
+            headers={"Authorization": f"Bearer {LEGACY_ADMIN_TOKEN}"},
+        )
+        new_result = old_client.get(
+            "/api/runtime/blueprint",
+            headers={"Authorization": f"Bearer {replacement['token']}"},
+        )
+        assert old_result.status_code == 401
+        assert new_result.status_code == 200
+        old_client.close()
+
+        replacement_principal = auth.authenticate_legacy_token(replacement["token"])
+        assert replacement_principal is not None
+        assert replacement_principal.user_id == "legacy-admin-user"
+        assert replacement_principal.user_id != admin_user["id"]
+
+    # Startup re-imports the original deployment token hash; it must not undo revocation.
+    auth.ensure_schema()
+    assert auth.authenticate_legacy_token(LEGACY_ADMIN_TOKEN) is None
+    assert auth.authenticate_legacy_token(replacement["token"]) is not None
+
+    with engine.connect() as connection:
+        rotated_event = (
+            connection.execute(
+                select(SECURITY_EVENTS)
+                .where(SECURITY_EVENTS.c.event == "legacy_token_rotated")
+                .order_by(SECURITY_EVENTS.c.id.desc())
+            )
+            .mappings()
+            .one()
+        )
+    assert rotated_event["actor_user_id"] == admin_user["id"]
+    assert rotated_event["target_id"] == old_token["id"]
+    assert rotated_event["details"]["replacement_token_id"] == replacement["id"]
+    assert replacement["token"] not in json.dumps(rotated_event["details"])
+
+
+def test_legacy_token_rotation_requires_authenticated_admin_and_csrf(auth_app):
+    _, _, app = auth_app
+    with TestClient(app) as admin:
+        _bootstrap(admin)
+        token_id = admin.get("/api/runtime/auth/legacy-tokens").json()[0]["id"]
+        no_csrf = admin.post(f"/api/runtime/auth/legacy-tokens/{token_id}/rotate")
+        assert no_csrf.status_code == 403
+
+    with TestClient(app) as anonymous:
+        unauthorized = anonymous.post(
+            f"/api/runtime/auth/legacy-tokens/{token_id}/rotate",
+        )
+        assert unauthorized.status_code == 401
+
+
 def test_legacy_admin_can_issue_one_time_password_recovery(auth_app):
     _, _, app = auth_app
     with TestClient(app) as admin:
@@ -539,6 +624,13 @@ def test_postgres_accounts_scope_audit_and_token_expiry(postgres_auth_app):
             headers=_csrf(admin),
         )
         assert reset.status_code == 201, reset.text
+        legacy_token = admin.get("/api/runtime/auth/legacy-tokens").json()[0]
+        rotated = admin.post(
+            f"/api/runtime/auth/legacy-tokens/{legacy_token['id']}/rotate",
+            headers=_csrf(admin),
+        )
+        assert rotated.status_code == 201, rotated.text
+        replacement_token = rotated.json()["token"]
 
     expired_at = datetime.now(UTC) - timedelta(seconds=1)
     with engine.begin() as connection:
@@ -624,5 +716,12 @@ def test_postgres_accounts_scope_audit_and_token_expiry(postgres_auth_app):
         == 401
     )
     legacy.close()
+    rotated_legacy = TestClient(app)
+    replacement_response = rotated_legacy.get(
+        "/api/runtime/blueprint",
+        headers={"Authorization": f"Bearer {replacement_token}"},
+    )
+    assert replacement_response.status_code == 200
+    rotated_legacy.close()
     owner.close()
     other.close()

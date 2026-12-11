@@ -50,6 +50,7 @@ export function RuntimeAccountPanel({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [oneTimeLink, setOneTimeLink] = useState<string | null>(null);
+  const [oneTimeToken, setOneTimeToken] = useState<string | null>(null);
 
   async function reload() {
     setLoading(true);
@@ -99,7 +100,7 @@ export function RuntimeAccountPanel({
     event.preventDefault();
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
-    setBusy(true); setError(null); setNotice(null); setOneTimeLink(null);
+    setBusy(true); setError(null); setNotice(null); setOneTimeLink(null); setOneTimeToken(null);
     try {
       const invite = await api.inviteUser(
         String(form.get("email") ?? ""),
@@ -118,7 +119,7 @@ export function RuntimeAccountPanel({
   async function saveUser(userId: string) {
     const draft = drafts[userId];
     if (!draft) return;
-    setBusy(true); setError(null); setNotice(null); setOneTimeLink(null);
+    setBusy(true); setError(null); setNotice(null); setOneTimeLink(null); setOneTimeToken(null);
     try {
       await api.updateUser(userId, draft);
       setNotice("Uprawnienia konta zaktualizowano; wcześniejsze sesje konta zostały unieważnione, jeśli zmieniła się rola lub status.");
@@ -134,7 +135,7 @@ export function RuntimeAccountPanel({
   }
 
   async function createResetLink(target: RuntimeManagedUser) {
-    setBusy(true); setError(null); setNotice(null); setOneTimeLink(null);
+    setBusy(true); setError(null); setNotice(null); setOneTimeLink(null); setOneTimeToken(null);
     try {
       const reset = await api.issuePasswordReset(target.id);
       setOneTimeLink(tokenLink(reset.token, "password_reset_token"));
@@ -171,10 +172,30 @@ export function RuntimeAccountPanel({
   async function revokeLegacyToken(token: RuntimeLegacyToken) {
     const ok = window.confirm(`Unieważnić token roli „${token.role}”? Starsze klienty lub integracje używające tego tokenu stracą dostęp.`);
     if (!ok) return;
-    setBusy(true); setError(null); setNotice(null);
+    setBusy(true); setError(null); setNotice(null); setOneTimeToken(null);
     try {
       await api.revokeLegacyToken(token.id);
       setNotice(`Token roli „${token.role}” został unieważniony.`);
+      await reload();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally { setBusy(false); }
+  }
+
+  async function rotateLegacyToken(token: RuntimeLegacyToken) {
+    const ok = window.confirm(
+      `Obrócić token roli „${token.role}”? Stary token przestanie działać natychmiast. ` +
+        "Zaktualizuj wszystkie integracje nowym tokenem; zostanie pokazany tylko raz i wygaśnie za 90 dni.",
+    );
+    if (!ok) return;
+    setBusy(true); setError(null); setNotice(null); setOneTimeLink(null); setOneTimeToken(null);
+    try {
+      const replacement = await api.rotateLegacyToken(token.id);
+      setOneTimeToken(replacement.token);
+      setNotice(
+        `Nowy token roli „${replacement.role}” wygaśnie ${displayDate(replacement.expires_at)}. ` +
+          "Zapisz go w menedżerze haseł i zaktualizuj integracje.",
+      );
       await reload();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
@@ -210,7 +231,7 @@ export function RuntimeAccountPanel({
               role="tab"
               aria-selected={tab === item.id}
               aria-controls="runtime-account-content"
-              onClick={() => { setTab(item.id); setError(null); setNotice(null); setOneTimeLink(null); }}
+              onClick={() => { setTab(item.id); setError(null); setNotice(null); setOneTimeLink(null); setOneTimeToken(null); }}
             >{item.label}</button>
           ))}
         </div>
@@ -222,6 +243,13 @@ export function RuntimeAccountPanel({
               <label htmlFor="runtime-one-time-link">Link jednorazowy — skopiuj teraz</label>
               <input id="runtime-one-time-link" readOnly value={oneTimeLink} onFocus={(event) => event.currentTarget.select()} />
               <p>Link zawiera sekret. Przekaż go odbiorcy bezpiecznym kanałem i nie umieszczaj go w publicznych wiadomościach ani logach.</p>
+            </div>
+          )}
+          {oneTimeToken && (
+            <div className="runtime-account-one-time">
+              <label htmlFor="runtime-one-time-token">Token legacy — skopiuj teraz</label>
+              <input id="runtime-one-time-token" readOnly value={oneTimeToken} onFocus={(event) => event.currentTarget.select()} />
+              <p>Token jest wyświetlany tylko raz. Zapisz go w menedżerze haseł, przekaż wyłącznie zaufanej integracji i nie umieszczaj w logach ani zgłoszeniach.</p>
             </div>
           )}
           {loading && <p aria-live="polite">Ładowanie ustawień…</p>}
@@ -292,12 +320,17 @@ export function RuntimeAccountPanel({
           {!loading && tab === "legacy" && isAdmin && (
             <section className="runtime-account-section">
               <h3>Stare tokeny ról</h3>
-              <p>To zgodnościowe poświadczenia współdzielone przez rolę. Nie identyfikują osoby i mogą nadal dawać dostęp do czasu unieważnienia. Najpierw sprawdź, czy nie korzystają z nich stare integracje.</p>
+              <p>To zgodnościowe poświadczenia współdzielone przez rolę. Nie identyfikują osoby, a zakres <code>own</code> obejmuje całą rolę. Obrót unieważnia stary token natychmiast i wyświetla zamiennik tylko raz; sprawdź integracje przed operacją.</p>
               {legacyTokens.length === 0 ? <p>Nie znaleziono zapisanych tokenów.</p> : (
                 <ul className="runtime-account-list">
                   {legacyTokens.map((token) => <li key={token.id}>
                     <div><strong>Rola: {token.role}{token.revoked ? " · unieważniony" : " · aktywny"}</strong><span>Utworzono: {displayDate(token.created_at)} · Wygasa: {displayDate(token.expires_at)}</span></div>
-                    {!token.revoked && <button type="button" disabled={busy} onClick={() => void revokeLegacyToken(token)}>Unieważnij token</button>}
+                    {!token.revoked && (
+                      <div className="runtime-account-row-actions">
+                        <button type="button" disabled={busy} onClick={() => void rotateLegacyToken(token)}>Obróć token</button>
+                        <button type="button" disabled={busy} onClick={() => void revokeLegacyToken(token)}>Unieważnij token</button>
+                      </div>
+                    )}
                   </li>)}
                 </ul>
               )}
