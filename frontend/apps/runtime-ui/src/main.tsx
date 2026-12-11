@@ -26,6 +26,7 @@ import {
   buildGroupedReportCsv,
   buildGroupedReportPrintHtml,
   groupedReportFilename,
+  groupedReportXlsxFilename,
   type GroupedReportCsv,
   type ReportPrintContext,
 } from "./report-export";
@@ -447,7 +448,7 @@ function RuntimeApp({
                     const url = URL.createObjectURL(blob);
                     const link = document.createElement("a");
                     link.href = url;
-                    link.download = groupedReportFilename(report.title).replace(/\\.csv$/, ".xlsx");
+                    link.download = groupedReportXlsxFilename(report.title);
                     link.hidden = true;
                     document.body.append(link);
                     link.click();

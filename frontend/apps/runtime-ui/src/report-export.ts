@@ -46,6 +46,10 @@ export function groupedReportFilename(title: string): string {
   return `${slug || "raport"}.csv`;
 }
 
+export function groupedReportXlsxFilename(title: string): string {
+  return groupedReportFilename(title).replace(/\.csv$/, ".xlsx");
+}
+
 function htmlText(value: string | number): string {
   return String(value).replace(/[&<>"']/g, (character) => ({
     "&": "&amp;",
