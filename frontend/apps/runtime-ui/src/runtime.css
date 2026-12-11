@@ -253,7 +253,7 @@ button:disabled { opacity: .6; cursor: default; }
 .bs-chart-value { text-align: right; font-variant-numeric: tabular-nums; }
 .bs-chart-track { position: relative; display: block; min-width: 0; height: 18px; overflow: hidden; border-radius: 999px; background: color-mix(in srgb, var(--app-primary, #4f46e5) 10%, transparent); }
 .bs-chart-zero { position: absolute; z-index: 1; top: 0; bottom: 0; width: 1px; background: var(--app-border, #cbd5e1); }
-.bs-chart-bar { position: absolute; top: 3px; bottom: 3px; border-radius: 999px; background: var(--app-primary, #4f46e5); }
+.bs-chart-bar-fill { position: absolute; top: 3px; bottom: 3px; border-radius: 999px; background: var(--app-primary, #4f46e5); }
 .bs-chart-empty { margin: 0; padding: 18px; color: var(--app-muted, #64748b); text-align: center; }
 .bs-chart-svg { display: block; width: 100%; }
 .bs-chart-line-svg { height: 240px; color: var(--app-muted, #64748b); }

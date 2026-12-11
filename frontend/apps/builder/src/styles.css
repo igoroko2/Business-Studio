@@ -1747,7 +1747,7 @@ body {
 
 .bs-client-theme-preview .bs-stat { background: var(--app-surface); border-radius: var(--app-radius); }
 
-.bs-client-theme-preview .bs-chart-bar { background: var(--app-primary); }
+.bs-client-theme-preview .bs-chart-bar-fill { background: var(--app-primary); }
 
 @media (prefers-color-scheme: dark) {
   .bs-client-theme-preview[data-appearance="system"] {
@@ -4353,7 +4353,7 @@ main[id="bs-main-content"]:focus-visible {
   background: var(--app-border, var(--border));
 }
 
-.bs-chart-bar {
+.bs-chart-bar-fill {
   position: absolute;
   top: 3px;
   bottom: 3px;

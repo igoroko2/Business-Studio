@@ -560,6 +560,13 @@ def test_line_metric_is_rejected_outside_combo_charts(doc):
         "line_aggregate": "count",
     })
     chart["props"].pop("value_field", None)
+    # An inert "count" left by older Builder defaults does not block publishing.
+    assert messages(doc) == []
+
+    chart["props"]["line_aggregate"] = "sum"
+    assert any("wyłącznie dla wykresu kombinowanego" in message for message in messages(doc))
+
+    chart["props"].update({"line_aggregate": "count", "line_value_field": "wartosc"})
     assert any("wyłącznie dla wykresu kombinowanego" in message for message in messages(doc))
 
 

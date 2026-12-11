@@ -108,6 +108,8 @@ describe("wbudowany katalog", () => {
     expect(registry.get("chart")?.props["number_format"]?.group).toBe("Wygląd");
     expect(registry.get("chart")?.props["number_locale"]?.default).toBe("pl-PL");
     expect(registry.get("report")?.props["currency_code"]?.options).toEqual(["PLN", "EUR", "USD", "GBP"]);
+    // A new bar chart must not carry a combo-only line metric that blocks validation.
+    expect(registry.defaultProps("chart")).not.toHaveProperty("line_aggregate");
     expect(registry.get("stat")?.props["number_format"]?.default).toBe("number");
     expect(registry.get("stat")?.props["analytics_filters"]?.type).toBe("analytics_filters");
     expect(registry.get("stat")?.props["comparison_enabled"]?.default).toBe(false);
