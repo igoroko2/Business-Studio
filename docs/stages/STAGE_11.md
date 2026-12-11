@@ -1,6 +1,23 @@
 # Etap 11 — Business Intelligence & Reporting
 
-## Stan na `main` (2026-12-10, `23d5c4d`)
+## Stan na `main` po PR #209 (2026-12-11, `ccc7939`)
+
+Sprawdzono przez GitHub API, że wszystkie wymienione PR-y są scalone do `main`, z wyjątkiem jawnie oznaczonego #216. Kryteria Etapu 11 z `MASTER_ROADMAP.md` porównane z kodem i testami:
+
+| Obszar | Kod w `main` | Testy automatyczne (E2E headless, chyba że zaznaczono inaczej) | Brak lub niepotwierdzone |
+| --- | --- | --- | --- |
+| Agregacje i metryki | `count`, `sum`, `avg`, `min`, `max` po stronie serwera; porównanie okresów; metryki wyliczane z dwóch agregatów (#187 API, #190 UI); trendy w przedziałach miesiąc/kwartał/rok (#189) | pulpit KPI (#156), porównanie okresów (#180), metryki wyliczane (#190) | trendy jako osobny typ metryki |
+| Wykresy | liniowy, słupkowy, obszarowy, kołowy, pierścieniowy, skumulowany, lejkowy, postęp, kombinowany (#147); przedziały dat z polskimi etykietami (#195, #197) | układ wykresu słupkowego (#194), przedziały dat (#195, #197) | wykres kombinowany z więcej niż dwiema metrykami |
+| Filtry globalne | okres, enum, relacja, pole Tak/Nie (#201) | zakres dat (#180), relacja (#186), Tak/Nie z harmonogramem (#201) | filtry pól tekstowych i zakresów liczbowych |
+| Raporty | raport grupowany: dwa poziomy, sortowanie, suma, przedział miesiąc/kwartał/rok (#200) | miesiąc, CSV, XLSX i druk (#200); kwartał z drugim grupowaniem, sortowanie po wartości malejąco, kolejność w CSV (#209) | szablony raportów dziedzinowych (finanse, magazyn, projekty, serwis) |
+| Eksport | CSV, XLSX, druk z nagłówkiem, stopką i numeracją stron (#137); PDF po stronie serwera dla raportu i migawki (#208, reportlab, ADR-0008, smoke AMD64/ARM64 w obrazie) | CSV/XLSX (#156, #200, #209). Przyciski „Pobierz PDF” w Runtime UI z E2E: otwarty PR #216 | logo w eksporcie |
+| Harmonogramy | dzienne harmonogramy z migawką zależną od uprawnień, historia, eksport i druk migawki, filtry enum/relacji/Tak/Nie i względne okresy; `lost_lease` (#185) | migawka z prawdziwego schedulera (#182), migawka raportu kwartalnego z serią i sortowaniem (#209) | dostarczanie raportów odbiorcom: provider SMTP istnieje od #205 (Etap 10.6), ale harmonogramy raportów go nie używają |
+| Zakres `own` | agregaty, eksporty i migawki respektują `Scope.OWN` | tylko backend. Role w Live Preview mają wspólny `user_id` (`preview-user`), więc E2E nie odróżni rekordów różnych ról; pełny test wymaga SEC-02 (Codex) | E2E zakresu `own` |
+| Wydajność | agregacje backendowe, limit czasu SQLite, opcjonalne indeksy z benchmarkiem | backend: identyczne wyniki i użycie indeksu w benchmarku (#114) | cache wyników; pomiar na Raspberry Pi |
+
+Odbiór użytkowy („użytkownik bez kodu tworzy dashboard, metryki, filtry, raport, eksport i harmonogram; wyniki zweryfikowane na znanych danych”) nie został wykonany ręcznie. Etap 11 pozostaje w toku.
+
+## Stan na `main` (2026-12-10, `23d5c4d`) — historyczny
 
 Sprawdzono przez GitHub API: każdy PR wymieniony w tym pliku (#82–#116 i #118) jest zamknięty jako scalony, a jego ostatni commit jest zawarty w `main` (porównanie `compare/<head>...main` zwraca `ahead`). Dotyczy to także PR-ów scalanych najpierw do gałęzi stosu (#89–#97, #99–#106, #111, #112, #114, #115); trafiły do `main` przez PR #107 i #113 albo późniejsze scalenia. Wzmianki „otwarty”, „gotowy do przeglądu” lub „bazuje na” w sekcjach poniżej są historyczne.
 
