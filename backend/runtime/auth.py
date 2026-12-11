@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import re
 import secrets
+import threading
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -48,6 +49,7 @@ LEGACY_TOKEN_MIGRATION_LIFETIME = timedelta(days=90)
 LOGIN_WINDOW = timedelta(minutes=15)
 LOGIN_FAILURE_LIMIT = 8
 LOGIN_ADDRESS_FAILURE_LIMIT = 40
+LOGIN_HASH_WAIT_SECONDS = 2
 PASSWORD_MIN_LENGTH = 12
 PASSWORD_MAX_LENGTH = 128
 PASSWORD_HASH_N = 2**14
@@ -296,6 +298,9 @@ class RuntimeAuthManager:
         self.blueprint = blueprint
         self.legacy_credentials = tuple(legacy_credentials)
         self.secure_cookies = secure_cookies
+        # A Runtime normally runs with one worker; serialize scrypt checks per process
+        # so a burst cannot run an unbounded number of expensive verifications at once.
+        self._login_hash_slot = threading.BoundedSemaphore(value=1)
         if isinstance(rate_limit_key, str):
             rate_limit_key = rate_limit_key.encode("utf-8")
         if rate_limit_key is not None and len(rate_limit_key) < 32:
@@ -687,41 +692,52 @@ class RuntimeAuthManager:
 
         @router.post("/login")
         def login(payload: LoginInput, request: Request, response: Response) -> dict[str, Any]:
-            email = payload.email.strip().casefold()
-            rate_keys = self._login_rate_keys(request, email)
-            now = _now()
-            with self.engine.connect() as connection:
-                blocked = self._login_blocked(connection, rate_keys, now)
-                user = (
-                    connection.execute(select(USERS).where(USERS.c.email == email))
-                    .mappings()
-                    .first()
-                )
-            if blocked:
-                raise HTTPException(status_code=429, detail="Logowanie czasowo zablokowane.")
-            stored_hash = user["password_hash"] if user else _dummy_password_hash()
-            valid = _verify_password(payload.password, stored_hash)
-            if user is None or not user["active"] or not valid:
-                self._record_login_failure(rate_keys, now)
-                raise HTTPException(status_code=401, detail="Nieprawidłowy adres e-mail lub hasło.")
-            if not any(item.name == user["role"] for item in self.blueprint.roles):
+            if not self._login_hash_slot.acquire(timeout=LOGIN_HASH_WAIT_SECONDS):
                 raise HTTPException(
-                    status_code=403, detail="Rola użytkownika nie istnieje w aplikacji."
+                    status_code=429,
+                    detail="Serwer jest zajęty obsługą logowania. Spróbuj ponownie.",
+                    headers={"Retry-After": str(LOGIN_HASH_WAIT_SECONDS)},
                 )
-            with self.engine.begin() as connection:
-                connection.execute(
-                    delete(LOGIN_LIMITS).where(LOGIN_LIMITS.c.key_sha256.in_(rate_keys))
-                )
-                self._new_session(connection, user["id"], request, response)
-                self._event(connection, "login_succeeded", user["id"], user["id"])
-            return {
-                "user": {
-                    "id": user["id"],
-                    "email": user["email"],
-                    "display_name": user["display_name"],
-                    "role": user["role"],
+            try:
+                email = payload.email.strip().casefold()
+                rate_keys = self._login_rate_keys(request, email)
+                now = _now()
+                with self.engine.connect() as connection:
+                    blocked = self._login_blocked(connection, rate_keys, now)
+                    user = (
+                        connection.execute(select(USERS).where(USERS.c.email == email))
+                        .mappings()
+                        .first()
+                    )
+                if blocked:
+                    raise HTTPException(status_code=429, detail="Logowanie czasowo zablokowane.")
+                stored_hash = user["password_hash"] if user else _dummy_password_hash()
+                valid = _verify_password(payload.password, stored_hash)
+                if user is None or not user["active"] or not valid:
+                    self._record_login_failure(rate_keys, now)
+                    raise HTTPException(
+                        status_code=401, detail="Nieprawidłowy adres e-mail lub hasło."
+                    )
+                if not any(item.name == user["role"] for item in self.blueprint.roles):
+                    raise HTTPException(
+                        status_code=403, detail="Rola użytkownika nie istnieje w aplikacji."
+                    )
+                with self.engine.begin() as connection:
+                    connection.execute(
+                        delete(LOGIN_LIMITS).where(LOGIN_LIMITS.c.key_sha256.in_(rate_keys))
+                    )
+                    self._new_session(connection, user["id"], request, response)
+                    self._event(connection, "login_succeeded", user["id"], user["id"])
+                return {
+                    "user": {
+                        "id": user["id"],
+                        "email": user["email"],
+                        "display_name": user["display_name"],
+                        "role": user["role"],
+                    }
                 }
-            }
+            finally:
+                self._login_hash_slot.release()
 
         @router.post("/accept-invite", status_code=201)
         def accept_invite(

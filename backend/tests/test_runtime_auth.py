@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -21,6 +24,7 @@ from runtime.auth import (
     INVITES,
     LEGACY_TOKEN_MIGRATION_LIFETIME,
     LEGACY_TOKENS,
+    LOGIN_FAILURE_LIMIT,
     LOGIN_LIMITS,
     PASSWORD_RESETS,
     SECURITY_EVENTS,
@@ -577,6 +581,70 @@ def test_login_rate_limit_and_audit_do_not_store_email_or_password(auth_app):
     assert "admin@example.test" not in serialized_events
     assert "Wrong-password-2026" not in serialized_events
     attacker.close()
+
+
+def test_concurrent_login_burst_is_bounded_before_password_verification(auth_app, monkeypatch):
+    _, auth, app = auth_app
+    with TestClient(app) as admin:
+        _bootstrap(admin)
+
+    active = 0
+    maximum_active = 0
+    verification_count = 0
+    lock = threading.Lock()
+
+    def fake_verify_password(_password: str, _stored: str) -> bool:
+        nonlocal active, maximum_active, verification_count
+        with lock:
+            active += 1
+            verification_count += 1
+            maximum_active = max(maximum_active, active)
+        time.sleep(0.005)
+        with lock:
+            active -= 1
+        return False
+
+    monkeypatch.setattr("runtime.auth._verify_password", fake_verify_password)
+    attacker = TestClient(app)
+    barrier = threading.Barrier(16)
+
+    def attempt_login():
+        barrier.wait(timeout=5)
+        return attacker.post(
+            "/api/runtime/auth/login",
+            json={"email": "admin@example.test", "password": "Wrong-password-2026"},
+        )
+
+    try:
+        with ThreadPoolExecutor(max_workers=16) as pool:
+            responses = list(pool.map(lambda _: attempt_login(), range(16)))
+    finally:
+        attacker.close()
+
+    assert maximum_active == 1
+    assert verification_count == LOGIN_FAILURE_LIMIT
+    assert sum(response.status_code == 401 for response in responses) == LOGIN_FAILURE_LIMIT
+    assert sum(response.status_code == 429 for response in responses) == (
+        len(responses) - LOGIN_FAILURE_LIMIT
+    )
+
+    class BusyLoginSlot:
+        def acquire(self, *, timeout: int) -> bool:
+            assert timeout > 0
+            return False
+
+        def release(self) -> None:
+            raise AssertionError("Odrzucone logowanie nie powinno zwalniać niepozyskanej blokady.")
+
+    monkeypatch.setattr(auth, "_login_hash_slot", BusyLoginSlot())
+    with TestClient(app) as overloaded:
+        response = overloaded.post(
+            "/api/runtime/auth/login",
+            json={"email": "other@example.test", "password": "Wrong-password-2026"},
+        )
+    assert response.status_code == 429
+    assert response.headers["retry-after"] == "2"
+    assert verification_count == LOGIN_FAILURE_LIMIT
 
 
 def test_login_rate_limit_identifiers_are_keyed_per_installation(auth_app):
