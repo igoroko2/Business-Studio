@@ -111,12 +111,29 @@ def _databases(maintenance: Engine) -> set[str]:
         return set(connection.execute(text("SELECT datname FROM pg_database")).scalars())
 
 
+# Set by the PostgreSQL CI job: there a missing prerequisite must fail the run instead of
+# silently skipping the only test that runs BackupManager against a real server.
+REQUIRED_ENV = "BS_REQUIRE_BACKUP_DRILL"
+
+
+def _unavailable(reason: str) -> None:
+    if os.environ.get(REQUIRED_ENV) == "1":
+        pytest.fail(f"{reason} ({REQUIRED_ENV}=1: the backup drill may not be skipped).")
+    pytest.skip(reason)
+
+
+@pytest.fixture(autouse=True)
+def _drill_prerequisites() -> None:
+    if not os.environ.get("TEST_DATABASE_URL"):
+        _unavailable("TEST_DATABASE_URL is not configured for the PostgreSQL backup drill.")
+
+
 @pytest.fixture
 def age_key(tmp_path) -> tuple[Path, str]:
     if shutil.which("age") is None or shutil.which("age-keygen") is None:
         if os.environ.get("CI"):
             pytest.fail("CI must install age/age-keygen; the backup drill may not be skipped.")
-        pytest.skip("Install age and age-keygen to run the backup drill.")
+        _unavailable("Install age and age-keygen to run the backup drill.")
     identity = tmp_path / "keys" / "backup.agekey"
     identity.parent.mkdir()
     subprocess.run(["age-keygen", "-o", str(identity)], check=True, capture_output=True)
@@ -135,7 +152,7 @@ def docker_shim(tmp_path, postgres_url: URL, monkeypatch):
         connection = ["--host=127.0.0.1"]
     else:
         if shutil.which("pg_dump") is None or shutil.which("pg_restore") is None:
-            pytest.skip("Install pg_dump/pg_restore or set TEST_POSTGRES_DOCKER_CONTAINER.")
+            _unavailable("Install pg_dump/pg_restore or set TEST_POSTGRES_DOCKER_CONTAINER.")
         connection = [f"--host={postgres_url.host or 'localhost'}"]
         if postgres_url.port:
             connection.append(f"--port={postgres_url.port}")
