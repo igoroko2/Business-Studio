@@ -176,6 +176,19 @@ Weryfikacja lokalna (Linux, Python 3.13, `age` z Ubuntu): nowy plik **11 passed*
 
 Ograniczenia: brak wysyłki poza serwer, retencji i harmonogramu; właściciel i grupa plików nie są odtwarzane; pliki inne niż SQLite zmieniane w trakcie kopii mogą być w stanie pośrednim; odzyskanie klucza `age` pozostaje procedurą operatora.
 
+### DR: atomowe odtworzenie i kontrola klucza `age` (PR #211, częściowe)
+
+Zakres:
+- `restore` zapisuje pliki w katalogu tymczasowym obok celu, synchronizuje (fsync) wszystkie pliki i wpisy wszystkich katalogów, od najgłębszych do korzenia, a dopiero potem publikuje drzewo jednym `rename` i synchronizuje katalog nadrzędny. Błąd w trakcie (brak miejsca, uprawnienia, przerwanie) usuwa katalog tymczasowy i zostawia cel bez zmian.
+- `create` synchronizuje kopię i manifest. W jawnym manifeście zapisuje odbiorcę (`recipient`) i listę plików kluczy `age` zawartych w kopii (`age_identities_in_backup`).
+- `create` odmawia utworzenia kopii, gdy klucz prywatny pasujący do odbiorcy leży w kopiowanym katalogu danych (klucz zaszyfrowany samym sobą). Jeśli w katalogu danych jest plik klucza `age`, a brakuje `age-keygen`, `create` także przerywa (fail closed), bo nie da się wykonać tej kontroli.
+- `verify`/`restore` przed odszyfrowaniem porównują podany klucz z odbiorcą z manifestu i wyjaśniają niezgodność.
+- Nowe polecenie `check-key --identity <plik> [--recipient age1...]` to ćwiczenie odzyskania klucza bez odtwarzania danych. Wypisuje klucze publiczne pliku i sprawdza zgodność z odbiorcą kopii. Procedura: `deploy/README.md`, sekcja „Kopia `BUSINESS_STUDIO_DATA_ROOT`”.
+
+Testy (`backend/tests/test_data_root_backup.py`, prawdziwe `age`): atomowość przy braku miejsca i przy pustym istniejącym celu, fsync katalogów zagnieżdżonych przed `rename`, odbiorca w manifeście i czytelny błąd złego klucza, `check-key` (także uszkodzony klucz bez cytowania treści), odmowa kopii z własnym kluczem w środku, brak `age-keygen` przy kluczu w katalogu danych, inne klucze `age` kopiowane i odtwarzane z trybem `0600`. Lokalnie: plik **19 passed**, DR drill i kopia jako użytkownik nie-root **passed**.
+
+Ograniczenia: brak wysyłki poza urządzenie, retencji i harmonogramu. Odzyskanie klucza nadal wymaga przechowywania go poza serwerem przez operatora. Brak testu na fizycznym Raspberry Pi i na systemie plików z prawdziwą awarią zasilania (fsync sprawdzany kolejnością wywołań, nie odcięciem zasilania). To nie jest odbiór DR Etapu 12.
+
 ## 12.x — utwardzenie generowanego Compose (SEC-06, częściowe)
 
 Stan przed zmianą: generowany Compose nie ograniczał kontenerów (brak `read_only`, `cap_drop`, `no-new-privileges`, limitów pamięci i PID, rotacji logów). Dodatkowo wpisy montowania plików konfiguracji miały postać `"ścieżka":/config/plik:ro`, która nie jest poprawnym YAML-em (PyYAML jej nie parsuje); żaden test nie uruchamiał wygenerowanego Compose w Dockerze, więc nie było to sprawdzane.

@@ -240,6 +240,14 @@ def _fsync_directory(path: Path) -> None:
         os.close(descriptor)
 
 
+def _fsync_tree(root: Path) -> None:
+    """Synchronizuje wpisy wszystkich katalogów drzewa, od najgłębszych do ``root``."""
+    directories = [Path(path) for path, _dirs, _files in os.walk(root)]
+    directories.sort(key=lambda path: len(path.parts), reverse=True)
+    for directory in directories:
+        _fsync_directory(directory)
+
+
 def extract(files: dict[str, tuple[bytes, int]], target: Path) -> None:
     """Zapisuje sprawdzone pliki do nowego lub pustego katalogu ``target``.
 
@@ -256,7 +264,7 @@ def extract(files: dict[str, tuple[bytes, int]], target: Path) -> None:
     staging.mkdir(mode=0o700)
     try:
         _write_files(files, staging)
-        _fsync_directory(staging)
+        _fsync_tree(staging)
         if target.exists():
             target.rmdir()  # pusty katalog; rename nie zastępuje katalogu na Windows
         os.rename(staging, target)
@@ -298,10 +306,16 @@ AGE_SECRET_MARKER = b"AGE-SECRET-KEY-1"
 MAX_KEY_SCAN_BYTES = 64 * 1024
 
 
+class KeyInspectionUnavailable(BackupError):
+    """Nie da się sprawdzić klucza age (brak ``age-keygen``); to nie jest zły klucz."""
+
+
 def recipients_of_identity(identity: Path) -> list[str]:
     """Publiczne klucze ``age1...`` odpowiadające plikowi klucza prywatnego."""
     if shutil.which("age-keygen") is None:
-        raise BackupError("Brakuje polecenia age-keygen (https://age-encryption.org).")
+        raise KeyInspectionUnavailable(
+            "Brakuje polecenia age-keygen (https://age-encryption.org)."
+        )
     result = subprocess.run(
         ["age-keygen", "-y", str(identity)],
         capture_output=True,
@@ -337,6 +351,13 @@ def _identities_inside(root: Path, include_db_backups: bool) -> list[tuple[str, 
             continue
         try:
             found.append((relative, recipients_of_identity(path)))
+        except KeyInspectionUnavailable as error:
+            # Fail closed: without age-keygen the circular-key check cannot run.
+            raise BackupError(
+                f"Katalog danych zawiera klucz prywatny age ({relative}), a nie można "
+                "sprawdzić, czy to klucz tej kopii: brakuje polecenia age-keygen. "
+                "Zainstaluj age-keygen i ponów tworzenie kopii."
+            ) from error
         except BackupError:
             found.append((relative, []))
     return found

@@ -386,3 +386,68 @@ def test_other_age_keys_in_data_root_are_listed_and_restored(tmp_path, age_key, 
     restored_key = target / "keys" / "postgres-backups.agekey"
     assert restored_key.read_bytes() == postgres_key.read_bytes()
     assert oct(restored_key.stat().st_mode & 0o777) == "0o600"
+
+
+def test_restore_syncs_every_nested_directory_before_publishing(
+    tmp_path, age_key, data_root, monkeypatch
+):
+    import tools.data_root_backup.archive as archive_module
+
+    identity, recipient = age_key
+    root, writer = data_root
+    writer.close()
+    summary = create_backup(root, tmp_path / "copies", recipient)
+    target = tmp_path / "restored"
+    synced: list[Path] = []
+    real_fsync_directory = archive_module._fsync_directory
+    real_rename = archive_module.os.rename
+    synced_before_rename: list[Path] = []
+
+    def record_fsync(path):
+        synced.append(Path(path))
+        real_fsync_directory(path)
+
+    def record_rename(source, destination):
+        synced_before_rename.extend(synced)
+        real_rename(source, destination)
+
+    monkeypatch.setattr(archive_module, "_fsync_directory", record_fsync)
+    monkeypatch.setattr(archive_module.os, "rename", record_rename)
+    restore_backup(tmp_path / "copies" / summary["file"], identity, target)
+
+    staging = synced_before_rename[-1]
+    assert ".restore-" in staging.name
+    relative = [path.relative_to(staging) for path in synced_before_rename]
+    expected = {
+        path.relative_to(target) for path in [target, *target.rglob("*")] if path.is_dir()
+    }
+    assert Path("apps/crm") in expected
+    assert set(relative) == expected
+    # Children are synced before their parents.
+    depths = [len(path.parts) for path in relative]
+    assert depths == sorted(depths, reverse=True)
+
+
+def test_backup_fails_closed_without_age_keygen_when_data_root_holds_a_key(
+    tmp_path, age_key, data_root, monkeypatch
+):
+    import tools.data_root_backup.archive as archive_module
+
+    identity, recipient = age_key
+    root, writer = data_root
+    writer.close()
+    shutil.copy2(identity, root / "keys-copy.agekey")
+    real_which = shutil.which
+    monkeypatch.setattr(
+        archive_module.shutil,
+        "which",
+        lambda name, *a, **k: None if name == "age-keygen" else real_which(name, *a, **k),
+    )
+    with pytest.raises(BackupError, match="brakuje polecenia age-keygen"):
+        create_backup(root, tmp_path / "copies", recipient)
+    assert not (tmp_path / "copies").exists() or not list((tmp_path / "copies").iterdir())
+
+    # Without a key-like file in the data root, age alone is enough.
+    (root / "keys-copy.agekey").unlink()
+    summary = create_backup(root, tmp_path / "copies", recipient)
+    assert summary["age_identities_in_backup"] == []
