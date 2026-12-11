@@ -1,16 +1,17 @@
 import { readFile, stat } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { preview } from "vite";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const runtimeRoot = resolve(here, "../frontend/apps/runtime-ui");
+// Playwright loads spec files through its CommonJS transform in repositories without
+// package.json `type: module`; resolve paths from the npm script's repository cwd.
+const repositoryRoot = process.cwd();
+const runtimeRoot = resolve(repositoryRoot, "frontend/apps/runtime-ui");
 const runtimeDist = resolve(runtimeRoot, "dist");
 const blueprint = JSON.parse(
-  await readFile(resolve(here, "../blueprint/examples/mini-crm.json"), "utf-8"),
+  await readFile(resolve(repositoryRoot, "blueprint/examples/mini-crm.json"), "utf-8"),
 ) as Record<string, unknown>;
 const testUser = {
   id: "2a2ebd90-333e-47a5-b319-6373355e8e1c",
