@@ -14,6 +14,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
 from starlette.routing import Mount
 
+from runtime.auth import CSRF_COOKIE, SESSION_COOKIE
 from runtime.licensing import (
     FORMAT_VERSION,
     PRODUCT_ID,
@@ -344,6 +345,73 @@ def test_deployed_runtime_exposes_runtime_but_not_studio_api(deployed_app):
         unknown = client.get("/api/runtime/klient/1/unknown/deeper", headers=headers)
         assert unknown.status_code == 404
         assert "<main>runtime</main>" not in unknown.text
+
+
+def test_deployed_runtime_preserves_account_and_token_state_after_restart(deployed_app):
+    """An old immutable auth.json must not reactivate a revoked legacy token."""
+    with TestClient(deployed_app, base_url="https://testserver") as first_runtime:
+        bootstrapped = first_runtime.post(
+            "/api/runtime/auth/bootstrap",
+            headers={"Authorization": f"Bearer {RUNTIME_TOKEN}"},
+            json={
+                "email": "restart-admin@example.test",
+                "display_name": "Restart Admin",
+                "password": "Runtime-restart-test-password-2026",
+            },
+        )
+        assert bootstrapped.status_code == 201, bootstrapped.text
+        user_id = bootstrapped.json()["user"]["id"]
+        csrf = first_runtime.cookies.get(CSRF_COOKIE)
+        assert csrf
+
+        listed = first_runtime.get("/api/runtime/auth/legacy-tokens")
+        assert listed.status_code == 200, listed.text
+        legacy_token_id = listed.json()[0]["id"]
+        rotated = first_runtime.post(
+            f"/api/runtime/auth/legacy-tokens/{legacy_token_id}/rotate",
+            headers={"X-CSRF-Token": csrf},
+        )
+        assert rotated.status_code == 201, rotated.text
+        replacement_token = rotated.json()["token"]
+        session_cookie = first_runtime.cookies.get(SESSION_COOKIE)
+        assert session_cookie
+
+    # Recreate the deployed Runtime with its unchanged release snapshot and the same DB.
+    # This models a restart or rollback to the immutable auth.json used before rotation.
+    deployed_module = importlib.import_module("studio.deployed_runtime")
+    restarted_app = deployed_module.create_deployed_runtime()
+    with TestClient(restarted_app, base_url="https://testserver") as restarted_runtime:
+        restarted_runtime.cookies.update({SESSION_COOKIE: session_cookie, CSRF_COOKIE: csrf})
+        current_user = restarted_runtime.get("/api/runtime/auth/me")
+        assert current_user.status_code == 200, current_user.text
+        assert current_user.json()["id"] == user_id
+
+        # A session cookie takes precedence over Authorization, so isolate Bearer checks.
+        restarted_runtime.cookies.clear()
+        old_token = restarted_runtime.get(
+            "/api/runtime/blueprint",
+            headers={"Authorization": f"Bearer {RUNTIME_TOKEN}"},
+        )
+        assert old_token.status_code == 401
+        replacement = restarted_runtime.get(
+            "/api/runtime/blueprint",
+            headers={"Authorization": f"Bearer {replacement_token}"},
+        )
+        assert replacement.status_code == 200, replacement.text
+
+        restarted_runtime.cookies.update({SESSION_COOKIE: session_cookie, CSRF_COOKIE: csrf})
+        created = restarted_runtime.post(
+            "/api/runtime/klient",
+            json={"nazwa": "Dostęp po restarcie"},
+            headers={"X-CSRF-Token": csrf},
+        )
+        assert created.status_code == 201, created.text
+        events = restarted_runtime.get("/api/runtime/auth/security-events")
+        assert events.status_code == 200, events.text
+        assert any(
+            event["event"] == "legacy_token_rotated" and event["actor_user_id"] == user_id
+            for event in events.json()
+        )
 
 
 @pytest.mark.parametrize("app_fixture", ["deployed_app", "preview_app"])

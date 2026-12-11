@@ -70,6 +70,13 @@ potwierdza zachowanie starego identyfikatora, brak widoczności dla nowego konta
 i dostęp administratora. To polityka bez automatycznej migracji, nie dowód, że historyczne
 rekordy zostały przypisane do konkretnych osób.
 
+Test `test_deployed_runtime_preserves_account_and_token_state_after_restart` uruchamia
+wdrożony Runtime z syntetycznym Blueprintem, licencją i `auth.json`, zakłada konto, obraca
+token legacy, a następnie tworzy nową instancję Runtime z tym samym niezmienionym
+`auth.json` i trwałą bazą. Sprawdza zachowanie sesji i wpisu audytu, odrzucenie starego
+tokenu oraz działanie nowego. To automatyczny test restartu/odtworzenia migawki auth, nie
+pełne ćwiczenie `DeploymentManager` rollback, odtworzenie bazy z backupu ani test na Pi.
+
 ## Przepływ pierwszego uruchomienia
 
 1. Zbuduj i uruchom testowe wdrożenie Runtime zawierające te zmiany.
