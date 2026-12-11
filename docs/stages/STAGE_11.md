@@ -11,7 +11,7 @@ Sprawdzono przez GitHub API, że wszystkie wymienione PR-y są scalone do `main`
 | Filtry globalne | okres, enum, relacja, pole Tak/Nie (#201) | zakres dat (#180), relacja (#186), Tak/Nie z harmonogramem (#201) | filtry pól tekstowych i zakresów liczbowych |
 | Raporty | raport grupowany: dwa poziomy, sortowanie, suma, przedział miesiąc/kwartał/rok (#200) | miesiąc, CSV, XLSX i druk (#200); kwartał z drugim grupowaniem, sortowanie po wartości malejąco, kolejność w CSV (#209) | szablony raportów dziedzinowych (finanse, magazyn, projekty, serwis) |
 | Eksport | CSV, XLSX, druk z nagłówkiem, stopką i numeracją stron (#137); PDF po stronie serwera dla raportu i migawki (#208, reportlab, ADR-0008, smoke AMD64/ARM64 w obrazie) | CSV/XLSX (#156, #200, #209). Przyciski „Pobierz PDF” w Runtime UI z E2E: otwarty PR #216 | logo w eksporcie |
-| Harmonogramy | dzienne harmonogramy z migawką zależną od uprawnień, historia, eksport i druk migawki, filtry enum/relacji/Tak/Nie i względne okresy; `lost_lease` (#185) | migawka z prawdziwego schedulera (#182), migawka raportu kwartalnego z serią i sortowaniem (#209) | dostarczanie raportów odbiorcom: provider SMTP istnieje od #205 (Etap 10.6), ale harmonogramy raportów go nie używają |
+| Harmonogramy | dzienne harmonogramy z migawką zależną od uprawnień, historia, eksport i druk migawki, filtry enum/relacji/Tak/Nie i względne okresy; `lost_lease` (#185) | migawka z prawdziwego schedulera (#182), migawka raportu kwartalnego z serią i sortowaniem (#209) | dostarczanie raportów odbiorcom. Na `main` e-mail działa tylko jako testowy sink Live Preview; produkcyjny SMTP (#205) scalono do gałęzi stosu, nie do `main`, a poprawki i promocja czekają w issue #213 |
 | Zakres `own` | agregaty, eksporty i migawki respektują `Scope.OWN` | tylko backend. Role w Live Preview mają wspólny `user_id` (`preview-user`), więc E2E nie odróżni rekordów różnych ról; pełny test wymaga SEC-02 (Codex) | E2E zakresu `own` |
 | Wydajność | agregacje backendowe, limit czasu SQLite, opcjonalne indeksy z benchmarkiem | backend: identyczne wyniki i użycie indeksu w benchmarku (#114) | cache wyników; pomiar na Raspberry Pi |
 
@@ -439,3 +439,21 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - Walidator Blueprint: metryka linii tylko dla `combo`; agregat inny niż `count` wymaga liczbowego pola linii; `count` nie przyjmuje pola; `combo` odrzuca `series_field` i źródło `workflow_output`.
 - Inspector: rodzaj „Kombinowany (słupki + linia)”, pola „Agregacja linii” i „Pole wartości linii” pokazywane tylko dla tego rodzaju; zmiana rodzaju lub przełączenie na wynik workflow czyści właściwości linii.
 - Weryfikacja lokalna: testy `test_blueprint.py` (walidacja), `render.test.tsx` (znaczniki SVG, osie, lista dostępna, scalanie grup) i `registry.test.ts`. Nie wykonano ręcznego odbioru wizualnego w przeglądarce.
+
+## 11.5e — przedział miesiąc/kwartał/rok w raporcie grupowanym (PR #200)
+
+- Raport grupowany ma właściwość `group_interval`: `day` (domyślnie), `month`, `quarter` albo `year`. Walidacja Blueprintu dopuszcza przedział inny niż `day` tylko wtedy, gdy pole grupowania jest polem typu data tej encji.
+- Grupowanie odbywa się po stronie serwera. Klucze grup są sortowalnym tekstem: `2026-03` (miesiąc), `2026-Q1` (kwartał), `2026` (rok).
+- Tabela w Runtime i widok wydruku pokazują polskie etykiety (np. „sty 2026”, „I kw. 2026”), a nagłówek kolumny ma dopisek, np. „Data (kwartał)”. CSV i XLSX zachowują surowe, sortowalne klucze.
+- Harmonogram przypina `group_interval` w konfiguracji raportu (gdy nie jest `day`), a migawka zachowuje przedział i etykietę kolumny.
+- Testy: backend (walidacja pola daty, migawka z przedziałem), Vitest (renderer i Inspector), E2E `report-date-interval.spec.ts` (miesiące w tabeli, CSV, XLSX i wydruk) oraz `report-sort-series-snapshot.spec.ts` z PR #209 (kwartały z drugim grupowaniem, sortowanie po wartości, CSV i migawka z prawdziwego schedulera).
+- Ograniczenia: brak ręcznego odbioru i pomiaru na Raspberry Pi.
+
+## 11.4h — globalny filtr Tak/Nie (PR #201)
+
+- Filtr globalny strony (`global_select_filter`) może wskazywać pole typu Tak/Nie (`boolean`), obok enum i relacji. Builder pokazuje je jako „<etykieta> · <pole> (Tak/Nie)”, a Runtime jako listę „Tak”/„Nie”.
+- Kontrakt: wartości filtra to wyłącznie `true` i `false`. Harmonogram raportu zapisuje filtr jako `{"kind": "boolean", ...}` i odrzuca inne wartości. Migawka i opis harmonogramu pokazują „Tak” albo „Nie”.
+- Poprawka formularza: niezaznaczone pole Tak/Nie zapisuje teraz `false`. Wcześniej zapisywało `null`.
+- **Ograniczenie dla danych historycznych:** rekordy zapisane przed tą poprawką mogą mieć `null`. `null` nie jest równoznaczne z `false`, więc takie rekordy nie pojawiają się ani przy filtrze „Tak”, ani przy „Nie”. Migracja danych nie jest częścią PR-a; rekordy trzeba poprawić ręcznie lub zapisać ponownie.
+- Testy: backend (walidacja Blueprintu, przypięcie filtra w harmonogramie), Vitest (dane, renderer, Inspector, katalog, wartość początkowa formularza) oraz E2E `yes-no-filter.spec.ts`. Kontrola mutacyjna wykryła brak definicji filtra, pusty stan początkowy i brak sprawdzenia wartości w harmonogramie.
+- Ograniczenia: brak ręcznego odbioru.

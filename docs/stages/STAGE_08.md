@@ -1,6 +1,6 @@
 # Etap 8 — Professional Builder & UI/UX
 
-**Status po PR #209 (2026-12-11, `main` `ccc7939`):** kod i headless E2E pokrywają wszystkie osiem kryteriów akceptacji (tabela niżej). Etap 8 **nie jest ukończony**: nie wykonano ręcznego odbioru UI, wdrożenie testowe sprawdzono tylko w symulowanym Deployment Managerze, a fizycznego Raspberry Pi 5 nie testowano. Sekcje poniżej tabeli są zapisem historycznym z chwili ich sporządzenia.
+**Status po PR #209 (2026-12-11, `main` `ccc7939`):** automatyczne testy (headless E2E) obejmują obszary wszystkich ośmiu kryteriów akceptacji (tabela niżej), ale **pełny odbiór Etapu 8 pozostaje otwarty**, a kryteria końcowe nie są spełnione: nie wykonano ręcznego odbioru UI, wdrożenie testowe sprawdzono tylko w symulowanym Deployment Managerze, a fizycznego Raspberry Pi 5 nie testowano. Sekcje poniżej tabeli są zapisem historycznym z chwili ich sporządzenia.
 
 ## Stan kryteriów akceptacji po PR #209
 
@@ -206,7 +206,7 @@ Business Studio jest wewnętrznym narzędziem firmy wdrożeniowej, nie publiczny
 
 ### 8.7 — Testy użytkowe i odbiór Etapu 8
 
-- Dodać testy E2E głównego procesu tworzenia CRM na danych syntetycznych.
+- ~~Dodać testy E2E głównego procesu tworzenia CRM na danych syntetycznych.~~ Zrobione w PR #204 (sekcja „8.7 — pełny scenariusz mini-CRM w jednym projekcie” na końcu pliku). Ręczny odbiór pozostaje otwarty.
 - Przetestować tworzenie encji klientów, formularz, tabelę, powiązanie danych, workflow, role, motyw, ponowne otwarcie projektu i Live Preview wraz z logami, błędami, zmianą roli, odświeżeniem, zatrzymaniem i sprzątaniem instancji.
 - Zmierzyć czas oraz zbędne kroki w podstawowym scenariuszu CRM. Przetestować walidację, utworzenie niezmiennego wydania i testowe wdrożenie z użyciem Deployment Managera; bez wdrożenia produkcyjnego.
 - Zrzuty przed/po wykonywać bez otwierania przeglądarki przez agenta, chyba że użytkownik później zmieni tę instrukcję; można użyć lokalnych artefaktów testów, o ile nie przejmują jego sesji przeglądarki.
@@ -494,3 +494,11 @@ Wymaga ręcznego odbioru (nie wykonano): przejście całego App Shell klawiatur�
 - Blueprint akceptuje dla relacji tylko wyniki tekstowe/liczbowe; testy backendu pokrywają oba typy i odrzucenie boolean. Test E2E tworzy syntetyczną firmę i sprawdza, że wynik workflow ustawia relację oraz jej etykietę w formularzu.
 - Lokalnie: `backend/tests/test_blueprint.py` — **154 passed**; Ruff dla zmienionych plików backendu — zaliczony. TypeScript, Vitest, build i E2E oczekują na środowisko frontendowe oraz CI PR.
 - To przyrost 8.8, nie odbiór całego podetapu. Pozostają pozostałe wiązania danych, testy frontendu/E2E w CI oraz pełny odbiór ergonomii i przepływu aplikacji.
+
+### 8.7 — pełny scenariusz mini-CRM w jednym projekcie (PR #204)
+
+- Test `e2e/mini-crm-full-flow.spec.ts` przechodzi cały proces w jednym projekcie, bez edycji JSON: encje Klient i Zadanie z relacją, workflow `create_record`, strona Pulpit (formularz, tabela, przycisk uruchamiający workflow), zagnieżdżona strona Zadania w menu oraz rola „Handlowiec” (odczyt klientów, odczyt i tworzenie zadań).
+- Po ponownym otwarciu projektu test sprawdza zapisane elementy: pole relacji (typ i encja docelowa), powiązanie przycisku z workflow i rolę.
+- W Live Preview: CRUD, uruchomienie workflow przyciskiem, etykieta relacji w tabeli, ograniczenia roli „Handlowiec” oraz widok telefonu 390 px (kontrolki mieszczą się w szerokości ekranu), a na końcu usunięcie rekordu.
+- Kontrola mutacyjna: wymuszenie minimalnej szerokości pól 600 px powoduje błąd testu.
+- Ograniczenia: dane syntetyczne; przeglądarka headless z emulowanym rozmiarem ekranu (to nie jest prawdziwy telefon); brak ręcznego odbioru UI; brak testu na fizycznym Raspberry Pi. Role w Live Preview mają wspólny `user_id`, więc test nie rozróżnia zakresu `own` między rolami.
