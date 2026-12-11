@@ -119,6 +119,9 @@ class WorkflowEventEnqueuer(Protocol):
 
 # Limity kolumn w bazie (muszą zgadzać się z runtime/schema.py).
 DEFAULT_TEXT_LENGTH = 255
+# Same ceiling as EntityField.max_length in the Blueprint (le=10_000), so an undeclared
+# long_text cannot accept more than a declared one.
+DEFAULT_LONG_TEXT_LENGTH = 10_000
 INTEGER_MIN = -(2**31)
 INTEGER_MAX = 2**31 - 1
 DECIMAL_MAX_ABS = Decimal(10) ** 14  # Numeric(18, 4): 14 cyfr przed przecinkiem
@@ -365,12 +368,12 @@ def _validate_value(field: EntityField, value: Any) -> Any:
             if not isinstance(value, str):
                 raise RecordValidationError(f"Pole {field.name!r} musi być tekstem.")
             if field.max_length is not None:
-                limit: int | None = field.max_length
+                limit = field.max_length
             elif field.type is FieldType.LONG_TEXT:
-                limit = None
+                limit = DEFAULT_LONG_TEXT_LENGTH
             else:
                 limit = DEFAULT_TEXT_LENGTH
-            if limit is not None and len(value) > limit:
+            if len(value) > limit:
                 raise RecordValidationError(
                     f"Pole {field.name!r} przekracza maksymalną długość {limit}."
                 )
