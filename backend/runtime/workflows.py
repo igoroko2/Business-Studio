@@ -72,7 +72,10 @@ from runtime.schema import blueprint_fingerprint
 from runtime.workflow_queue import (
     MAX_JOB_EVENT_DEPTH,
     WorkflowJobQueue,
+    encode_json,
     ensure_workflow_queue_tables,
+    load_recorded_workflow_effect,
+    record_workflow_effect,
 )
 
 LOG_TABLE_NAME = "business_studio_workflow_runs"
@@ -805,11 +808,8 @@ class WorkflowExecutor:
                         raise WorkflowExecutionError(
                             "Provider kolejki musi obsługiwać idempotency_key i timeout_seconds."
                         )
-                    response = provider(
-                        payload,
-                        principal,
-                        idempotency_key=effect_key,
-                        timeout_seconds=max(0.001, deadline - time.monotonic()),
+                    response = self._call_recorded_integration(
+                        provider, payload, principal, effect_key, deadline
                     )
                 else:
                     response = provider(payload, principal)
@@ -848,6 +848,49 @@ class WorkflowExecutor:
                 )
             else:  # pragma: no cover - model validation makes this unreachable
                 raise WorkflowExecutionError("Nieobsługiwany typ kroku workflow.")
+
+    def _call_recorded_integration(
+        self,
+        provider: Callable[..., Any],
+        payload: dict[str, Any],
+        principal: RuntimePrincipal,
+        effect_key: str,
+        deadline: float,
+    ) -> Any:
+        """Call a durable provider once per job step, replaying a recorded success.
+
+        A retried job runs all steps again. Without this record a provider that
+        ignores ``Idempotency-Key`` would repeat an already accepted operation
+        whenever a later step failed with a retryable error.
+        """
+        with self.engine.connect() as connection:
+            found, recorded = load_recorded_workflow_effect(
+                connection, idempotency_key=effect_key, operation="integration_call"
+            )
+        if found:
+            return recorded
+        response = provider(
+            payload,
+            principal,
+            idempotency_key=effect_key,
+            timeout_seconds=max(0.001, deadline - time.monotonic()),
+        )
+        try:
+            encode_json(response)
+        except (TypeError, ValueError):
+            logger.warning(
+                "Wynik integracji workflow nie jest serializowalny; ponowienie joba "
+                "wywoła providera ponownie z tym samym kluczem."
+            )
+            return response
+        with self.engine.begin() as connection:
+            record_workflow_effect(
+                connection,
+                idempotency_key=effect_key,
+                operation="integration_call",
+                result=response,
+            )
+        return response
 
     def _validate_integration_pin(self, step: IntegrationCallStep) -> None:
         """Fail closed if a versioned action no longer matches its pinned contract."""
