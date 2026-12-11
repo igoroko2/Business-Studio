@@ -192,19 +192,37 @@ def _send_https(
     target: str,
     headers: dict[str, str],
     body: bytes | None,
-    timeout: int,
+    timeout: float,
     addresses: tuple[str, ...],
 ) -> RestResponse:
+    """Send one request, failing over between addresses only before it is sent.
+
+    Once a connection is established the request may reach the provider, so any
+    later error ends the call instead of repeating the request elsewhere. All
+    addresses share one time budget.
+    """
+    deadline = time.monotonic() + timeout
     last_error: OSError | None = None
     for address in addresses:
-        connection = _PinnedHTTPSConnection(origin.host, origin.port, address, timeout)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        connection = _PinnedHTTPSConnection(origin.host, origin.port, address, remaining)
         try:
-            connection.request(method, target, body=body, headers=headers)
-            response = connection.getresponse()
-            payload = response.read(MAX_REST_RESPONSE_BYTES + 1)
+            try:
+                connection.connect()
+            except (OSError, ssl.SSLError, http.client.HTTPException) as error:
+                last_error = error if isinstance(error, OSError) else OSError()
+                continue
+            try:
+                connection.request(method, target, body=body, headers=headers)
+                response = connection.getresponse()
+                payload = response.read(MAX_REST_RESPONSE_BYTES + 1)
+            except (OSError, ssl.SSLError, http.client.HTTPException) as error:
+                raise RestIntegrationError(
+                    "Połączenie z integracją zostało przerwane po wysłaniu żądania."
+                ) from error
             return RestResponse(response.status, payload)
-        except (OSError, ssl.SSLError, http.client.HTTPException) as error:
-            last_error = error if isinstance(error, OSError) else OSError()
         finally:
             connection.close()
     raise RestIntegrationError("Połączenie z integracją nie powiodło się.") from last_error
