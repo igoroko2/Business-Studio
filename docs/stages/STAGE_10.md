@@ -84,7 +84,23 @@ Po aktualizacji PR #74 do `main` lokalna weryfikacja: pełny backend **382 passe
 - Sink nie otwiera połączeń sieciowych, nie odczytuje poświadczeń i nie zapisuje treści. Zwraca wyłącznie `accepted`, syntetyczny identyfikator testowy oraz `delivery_mode=test_sink`.
 - Provider przyjmuje `idempotency_key` i `timeout_seconds` z trwałej kolejki. Ponieważ sink nie wykonuje zewnętrznego efektu, oba parametry nie zmieniają jego zachowania. Test integracyjny wykonuje `record.created` przez pełny worker kolejki.
 - Workflow Engine zapisuje w historii tylko typ i status kroku integracji, nie payload ani wynik providera. Test Live Preview używa znacznika syntetycznej treści i potwierdza, że nie trafia on do odpowiedzi ani historii.
-- Ograniczenie: to nie jest produkcyjny konektor SMTP ani rzeczywista dostawa wiadomości. W pełnym stosie połączenie e-maila z providerem SMTP pozostaje poza zakresem.
+- Ograniczenie (stan sprzed #223): sam sink nie jest produkcyjnym konektorem SMTP. Produkcyjny provider opisuje sekcja niżej.
+
+### E-mail 10.6 — produkcyjny provider SMTP (częściowe)
+
+Kod z PR #205 trafił do `main` dopiero przez #223: #205 scalono do gałęzi #203, a nie do `main`. Poprawki z #213 są w tym PR.
+
+- `backend/runtime/smtp_integrations.py` i manifest `business-studio.email-smtp`: serwer tylko z allowlisty administratora `BUSINESS_STUDIO_SMTP_SERVER_ALLOWLIST` (`smtps://` lub `smtp+starttls://`), weryfikowane TLS, deterministyczny `Message-ID` z klucza idempotencji, treść tekstowa UTF-8, limit wysyłek na minutę. Instrukcja instalacji: `deploy/studio/README.md`, sekcja „Poczta SMTP”.
+- Live Preview i środowisko testowe zawsze kierują akcję do sinka.
+- Provider jest co najwyżej jednokrotny (`workflow_retry_safe = False`), zgodnie z kontraktem ENG-04.
+- Błąd przed rozpoczęciem `DATA` (odmowa połączenia, timeout, błąd TLS, rozłączenie, odpowiedź 4xx) daje `SmtpTransientError`. Ten wyjątek oznacza brak skutku i jest ponawiany przez kolejkę z backoffem. Odmowy 5xx, błąd logowania i niepoprawna konfiguracja oznaczają brak skutku, ale nie są ponawiane.
+- Po rozpoczęciu `DATA` timeout lub rozłączenie dają wynik nieznany (`unknown_effects`). Wtedy potrzebne jest ręczne ponowienie z `confirm_unknown_effects`.
+- Jeden bezwzględny deadline obejmuje całą wymianę (połączenie, EHLO, STARTTLS, logowanie, MAIL, RCPT, DATA). Każde polecenie dostaje tylko pozostały czas, a `DATA` nie rusza po jego upływie.
+- Login i hasło spoza ASCII są odrzucane przy walidacji połączenia bezpiecznym komunikatem. `UnicodeEncodeError` nie może już dać fałszywego „wyniku nieznanego”.
+
+Testy: `backend/tests/test_smtp_integrations.py` (lokalny sink TLS, tylko loopback): odmowa połączenia, timeout przed `DATA`, wspólny deadline (żadne `DATA` nie zostaje wysłane), timeout po `DATA` (wynik nieznany, wiadomość dotarła), tymczasowa odmowa 450, poświadczenia spoza ASCII. `backend/tests/test_smtp_queue_retry.py` (SQLite i PostgreSQL 16): błąd przejściowy jest ponawiany, błąd po `DATA` nie.
+
+Ograniczenia: brak testu z prawdziwym serwerem SMTP i na Raspberry Pi; brak załączników, HTML i szablonów; brak polityki egress. ENG-04 i 10.6 nie są zamknięte.
 
 ## 10.7 — Import/Export Center
 

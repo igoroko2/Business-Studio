@@ -15,6 +15,7 @@ import socket
 import socketserver
 import ssl
 import threading
+import time
 from collections.abc import Iterator
 from email import message_from_bytes, policy
 from pathlib import Path
@@ -37,6 +38,7 @@ from runtime.smtp_integrations import (
     SmtpIntegrationError,
     SmtpServer,
     SmtpServerAllowlist,
+    SmtpTransientError,
     parse_smtp_server,
     validate_smtp_credentials,
 )
@@ -109,6 +111,8 @@ class _SinkState:
         self.logins: list[tuple[str, str]] = []
         self.envelopes: list[tuple[str, str]] = []
         self.cleartext_commands: list[str] = []
+        self.reply_delay = 0.0
+        self.data_commands = 0
 
 
 class _SinkHandler(socketserver.BaseRequestHandler):
@@ -125,6 +129,8 @@ class _SinkHandler(socketserver.BaseRequestHandler):
         reader = sock.makefile("rb")
 
         def send(line: str) -> None:
+            if state.reply_delay:
+                time.sleep(state.reply_delay)
             sock.sendall(line.encode("ascii") + b"\r\n")
 
         send("220 sink.local ESMTP synthetic")
@@ -171,10 +177,13 @@ class _SinkHandler(socketserver.BaseRequestHandler):
             elif command == "RCPT":
                 if state.behaviour == "reject_recipient":
                     send("550 no such user")
+                elif state.behaviour == "temp_reject_recipient":
+                    send("450 mailbox busy, try later")
                 else:
                     state.envelopes.append((sender, line[8:].strip("<>")))
                     send("250 ok")
             elif command == "DATA":
+                state.data_commands += 1
                 send("354 go ahead")
                 body = b""
                 while True:
@@ -182,6 +191,11 @@ class _SinkHandler(socketserver.BaseRequestHandler):
                     if not chunk or chunk == b".\r\n":
                         break
                     body += chunk
+                if state.behaviour == "hang_after_data":
+                    # Received, but the final reply comes only after the client gave up.
+                    state.messages.append(body)
+                    time.sleep(3)
+                    return
                 if state.behaviour == "drop_after_data":
                     # The message was received, but the reply never reaches the client.
                     state.messages.append(body)
@@ -665,3 +679,90 @@ def test_studio_prepares_smtp_only_for_production_with_allowlisted_server(tmp_pa
             RestOriginAllowlist(),
             environment="production",
         )
+
+
+# --- #213: transient failures, one deadline, credential encoding ----------------------
+
+
+def _send(sender, timeout_seconds):
+    with pytest.raises(SmtpIntegrationError) as caught:
+        sender(_payload(), ADMIN, idempotency_key="k-213", timeout_seconds=timeout_seconds)
+    return caught.value
+
+
+def test_refused_connection_is_retryable_and_not_performed(tls_files, no_external_network):
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    port = listener.getsockname()[1]
+    listener.close()
+    error = _expect_failure(_sender(SmtpServer("127.0.0.1", port, "starttls"), tls_files))
+    assert isinstance(error, SmtpTransientError) and isinstance(error, ConnectionError)
+    assert error.workflow_effect_not_performed is True
+
+
+def test_timeout_before_data_is_retryable_and_not_performed(starttls_sink, tls_files):
+    endpoint, state = starttls_sink
+    state.reply_delay = 1.5  # the greeting alone exceeds the budget
+    error = _send(_sender(endpoint, tls_files), timeout_seconds=1)
+    assert isinstance(error, SmtpTransientError)
+    assert error.workflow_effect_not_performed is True
+    assert state.data_commands == 0 and state.messages == []
+
+
+def test_one_deadline_covers_the_whole_exchange(starttls_sink, tls_files):
+    endpoint, state = starttls_sink
+    # Every reply is well within a per-command timeout, but together they exceed it.
+    state.reply_delay = 0.25
+    started = time.monotonic()
+    error = _send(_sender(endpoint, tls_files), timeout_seconds=1.2)
+    elapsed = time.monotonic() - started
+    assert error.workflow_effect_not_performed is True
+    assert isinstance(error, SmtpTransientError)
+    assert state.data_commands == 0 and state.messages == []  # DATA never started
+    assert elapsed < 2.5
+
+
+def test_timeout_after_data_started_stays_unknown(starttls_sink, tls_files):
+    endpoint, state = starttls_sink
+    state.behaviour = "hang_after_data"
+    error = _send(_sender(endpoint, tls_files), timeout_seconds=1.5)
+    assert getattr(error, "workflow_effect_not_performed", False) is False
+    assert not isinstance(error, SmtpTransientError)
+    assert len(state.messages) == 1
+
+
+def test_temporary_recipient_refusal_is_retryable(starttls_sink, tls_files):
+    endpoint, state = starttls_sink
+    state.behaviour = "temp_reject_recipient"
+    error = _expect_failure(_sender(endpoint, tls_files))
+    assert isinstance(error, SmtpTransientError)
+    assert error.workflow_effect_not_performed is True
+    assert state.messages == []
+
+
+@pytest.mark.parametrize("field", ["username", "password"])
+def test_non_ascii_credentials_are_refused_without_revealing_them(field):
+    credentials = {**CREDENTIALS, field: "zażółć-sekret"}
+    with pytest.raises(SmtpIntegrationError) as caught:
+        validate_smtp_credentials(credentials)
+    assert "ASCII" in str(caught.value)
+    assert "zażółć" not in str(caught.value) and "sekret" not in str(caught.value)
+
+
+def test_non_ascii_credentials_fail_before_connecting(tls_files):
+    def must_not_connect(*_args, **_kwargs):
+        raise AssertionError("SMTP connection attempted")
+
+    manifest = smtp_manifest()
+    credentials = {**CREDENTIALS, "password": "hasło-ż"}
+    sender = SmtpEmailSender(
+        manifest,
+        manifest.actions[0],
+        SmtpServer("127.0.0.1", 1, "tls"),
+        lambda name: credentials if name == "office" else {},
+        smtp_factory=must_not_connect,
+        smtp_ssl_factory=must_not_connect,
+    )
+    error = _expect_failure(sender)
+    assert error.workflow_effect_not_performed is True
+    assert not isinstance(error, SmtpTransientError)
