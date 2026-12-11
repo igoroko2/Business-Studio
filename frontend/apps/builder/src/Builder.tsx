@@ -1531,6 +1531,22 @@ export function Builder({ initial }: { initial?: Blueprint }) {
           onCancel={() => setShowCreateProject(false)}
           onSubmit={() => void submitCreateProject()}
           busy={workspaceLoading}
+          {...(!copyCurrentProject ? {
+            onFromTemplate: () => {
+              setShowCreateProject(false);
+              setShowTemplateLibrary(true);
+            },
+            onImportTemplate: () => {
+              setShowCreateProject(false);
+              setShowTemplateImport(true);
+            },
+          } : {})}
+        />
+      )}
+      {showTemplateLibrary && (
+        <TemplateLibraryDialog
+          onClose={() => setShowTemplateLibrary(false)}
+          onCreate={submitCreateTemplate}
         />
       )}
       {showProjectHistory && historyProject && (
@@ -1862,12 +1878,18 @@ function ProjectDialog({
   onCancel,
   onSubmit,
   busy,
+  onFromTemplate,
+  onImportTemplate,
 }: {
   name: string;
   onNameChange: (name: string) => void;
   onCancel: () => void;
   onSubmit: () => void;
   busy: boolean;
+  // Offered while another project is open, where the start screen with these actions
+  // is not shown.
+  onFromTemplate?: () => void;
+  onImportTemplate?: () => void;
 }) {
   return (
     <div className="bs-dialog-backdrop">
@@ -1887,6 +1909,13 @@ function ProjectDialog({
             value={name}
             onChange={(event) => onNameChange(event.target.value)}
           />
+          {(onFromTemplate || onImportTemplate) && (
+            <p className="bs-project-dialog-alternatives">
+              Albo zacznij od gotowego punktu wyjścia:{" "}
+              {onFromTemplate && <button type="button" onClick={onFromTemplate} disabled={busy}>Utwórz z szablonu</button>}{" "}
+              {onImportTemplate && <button type="button" onClick={onImportTemplate} disabled={busy}>Importuj plik szablonu</button>}
+            </p>
+          )}
           <div className="bs-dialog-actions">
             <button type="button" onClick={onCancel} disabled={busy}>Anuluj</button>
             <button type="submit" className="bs-primary" disabled={busy || !name.trim()}>

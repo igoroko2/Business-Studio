@@ -2625,6 +2625,16 @@ a:focus-visible {
   margin-top: 12px;
 }
 
+.bs-project-dialog-alternatives {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
 .bs-template-dialog {
   display: flex;
   flex-direction: column;
