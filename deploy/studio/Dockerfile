@@ -1,4 +1,4 @@
-FROM node:22-bookworm-slim AS frontend-build
+FROM node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS frontend-build
 WORKDIR /src
 COPY package.json ./package.json
 COPY package-lock.json ./package-lock.json
@@ -7,7 +7,7 @@ COPY frontend ./frontend
 COPY blueprint ./blueprint
 RUN npm ci --ignore-scripts && npm run build
 
-FROM python:3.12-slim AS studio
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS studio
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PYTHONPATH=/app/backend \
