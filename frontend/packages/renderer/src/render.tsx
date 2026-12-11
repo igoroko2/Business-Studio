@@ -2309,6 +2309,12 @@ const REPORT_AGGREGATE_LABELS: Record<Aggregate, string> = {
 function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactNode {
   const entity = prop(node, "entity", "");
   const valueFormat = metricFormatOptions(node);
+  // The live table and saved schedule snapshots share one display format; exports keep raw values.
+  const formatReportValue = (value: number | string | null) => formatMetricValue(value, {
+    ...valueFormat,
+    minimumFractionDigits: valueFormat.currency ? 2 : undefined,
+    fixedFractionForNonInteger: false,
+  });
   const groupBy = prop(node, "group_by", "");
   const seriesField = prop<string | undefined>(node, "series_field", undefined);
   const sortBy = prop<"group" | "value">(node, "sort_by", "group");
@@ -2420,6 +2426,7 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
             onExportRun={ctx.onExportReportScheduleRun}
             onPrintRun={ctx.onPrintReportScheduleRun}
             onExportRunXlsx={ctx.onExportReportScheduleRunXlsx}
+            formatValue={formatReportValue}
           />
         )}
       {message
@@ -2464,11 +2471,7 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
                   <tr key={`${group.key}:${group.series_key ?? ""}`}>
                     <th scope="row" className="bs-report-group" title={group.key}>{group.key}</th>
                     {seriesField && <td className="bs-report-group" title={group.series_key ?? "—"}>{group.series_key ?? "—"}</td>}
-                    <td className="bs-report-value">{formatMetricValue(group.value, {
-                      ...valueFormat,
-                      minimumFractionDigits: valueFormat.currency ? 2 : undefined,
-                      fixedFractionForNonInteger: false,
-                    })}</td>
+                    <td className="bs-report-value">{formatReportValue(group.value)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -2477,11 +2480,7 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
                   <tr className="bs-report-total">
                     <th scope="row">Ogółem</th>
                     {seriesField && <td />}
-                    <td className="bs-report-value">{formatMetricValue(total ?? null, {
-                      ...valueFormat,
-                      minimumFractionDigits: valueFormat.currency ? 2 : undefined,
-                      fixedFractionForNonInteger: false,
-                    })}</td>
+                    <td className="bs-report-value">{formatReportValue(total ?? null)}</td>
                   </tr>
                 </tfoot>
               )}
@@ -2533,6 +2532,7 @@ function ReportSchedulePanel({
   onExportRun,
   onPrintRun,
   onExportRunXlsx,
+  formatValue,
 }: {
   pageId: string;
   reportId: string;
@@ -2547,6 +2547,7 @@ function ReportSchedulePanel({
   onExportRun?: (report: GroupedReportOutputData) => void;
   onPrintRun?: (report: GroupedReportOutputData) => void;
   onExportRunXlsx?: (scheduleId: string, runId: number) => Promise<void>;
+  formatValue: (value: number | string | null) => string;
 }): ReactNode {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<ReportSchedule[]>([]);
@@ -2758,7 +2759,7 @@ function ReportSchedulePanel({
                                                 <tr key={`${group.key}-${group.series_key ?? ""}-${index}`}>
                                                   <th scope="row">{group.key}</th>
                                                   {snapshot.seriesLabel && <td>{group.series_key ?? "—"}</td>}
-                                                  <td className="bs-report-value">{group.value}</td>
+                                                  <td className="bs-report-value">{formatValue(group.value)}</td>
                                                 </tr>
                                               ))}
                                         </tbody>
@@ -2767,7 +2768,7 @@ function ReportSchedulePanel({
                                             <tr className="bs-report-total">
                                               <th scope="row">Ogółem</th>
                                               {snapshot.seriesLabel && <td />}
-                                              <td className="bs-report-value">{snapshot.total ?? "—"}</td>
+                                              <td className="bs-report-value">{snapshot.total === null || snapshot.total === undefined ? "—" : formatValue(snapshot.total)}</td>
                                             </tr>
                                           </tfoot>
                                         )}
