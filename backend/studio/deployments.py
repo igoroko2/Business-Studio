@@ -375,6 +375,14 @@ class ReleaseStore:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    def stored_paths(self) -> list[str]:
+        """Absolute file paths recorded for deployments (Compose, env, backup)."""
+        with self._session() as connection:
+            rows = connection.execute(
+                "SELECT compose_path,env_path,backup_path FROM release_deployments"
+            ).fetchall()
+        return [value for row in rows for value in row if value]
+
     def previous_deployment(self, app_id: str, version: int) -> dict[str, Any] | None:
         with self._session() as connection:
             row = connection.execute(
@@ -812,6 +820,7 @@ class DeploymentManager:
         self.public_host = public_host or "127.0.0.1"
         self.repository_root = repository_root or Path(__file__).resolve().parents[2]
         self.store = ReleaseStore(self.root / "deployment-registry.sqlite3")
+        self._require_registry_inside_root()
         self.backups = BackupManager(
             Path(os.environ["BUSINESS_STUDIO_BACKUP_AGE_IDENTITY"])
             if os.environ.get("BUSINESS_STUDIO_BACKUP_AGE_IDENTITY")
@@ -831,6 +840,23 @@ class DeploymentManager:
             self._health_check = self._simulated_health
             self.backups = SimulatedBackupManager()
         self._lock = threading.RLock()
+
+    def _require_registry_inside_root(self) -> None:
+        """Refuse a registry whose deployments point into another data directory.
+
+        The registry and generated Compose files store absolute paths. A
+        ``BUSINESS_STUDIO_DATA_ROOT`` restored under a different path would
+        otherwise stop, rewrite and start the old installation's files.
+        """
+        foreign = [
+            path for path in self.store.stored_paths() if not Path(path).is_relative_to(self.root)
+        ]
+        if foreign:
+            raise ValueError(
+                "Rejestr wdrożeń wskazuje pliki poza BUSINESS_STUDIO_DATA_ROOT "
+                f"({len(foreign)} ścieżek). Odtwórz kopię katalogu danych pod jego "
+                "pierwotną ścieżką."
+            )
 
     def _simulated_command(self, args: list[str], cwd: Path, timeout: int = 300) -> None:
         """Symulacja: zapisuje polecenie do dziennika zamiast je uruchamiać."""

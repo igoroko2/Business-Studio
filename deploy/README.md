@@ -216,6 +216,11 @@ python -m tools.data_root_backup restore /srv/kopie-data-root/data-root-<czas>.t
   `..`, dowiązania oraz pliki specjalne. Przywraca tryby plików, ale nie właściciela ani
   grupy: po odtworzeniu ustaw grupę snapshotów `runtime-secrets` tak jak przy wdrożeniu,
   zatrzymaj Studio, podmień katalog danych i uruchom Studio ponownie.
+- Katalog danych musi wrócić pod **pierwotną ścieżkę** `BUSINESS_STUDIO_DATA_ROOT`.
+  Rejestr wdrożeń i pliki Compose zawierają ścieżki absolutne; Studio uruchomione na
+  odtworzonym katalogu pod inną ścieżką odmawia startu, zamiast zatrzymywać, nadpisywać
+  i uruchamiać pliki starej instalacji. Ćwiczenie odtworzenia (kopia → odtworzenie →
+  podmiana → status i rollback wdrożenia) sprawdza `backend/tests/test_data_root_dr_drill.py`.
 - Pliki zmieniane w trakcie kopii (poza SQLite) mogą trafić do kopii w stanie pośrednim;
   najpewniejsza kopia powstaje przy zatrzymanym Studio. Narzędzie nie wysyła kopii poza
   serwer i nie ma retencji — przenieś kopie i klucz prywatny `age` w osobne miejsce.
