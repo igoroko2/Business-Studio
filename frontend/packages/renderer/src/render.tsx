@@ -2006,7 +2006,7 @@ function BarChart({ groups, formatOptions }: { groups: ChartGroup[]; formatOptio
             <span className="bs-chart-key" title={group.key}>{group.key}</span>
             <span className="bs-chart-track" aria-hidden="true">
               <span className="bs-chart-zero" style={{ left: `${zeroPosition}%` }} />
-              <span className="bs-chart-bar" style={{ left: `${left}%`, width: `${width}%` }} />
+              <span className="bs-chart-bar-fill" style={{ left: `${left}%`, width: `${width}%` }} />
             </span>
             <span className="bs-chart-value">{formatChartValue(group.displayValue ?? group.value, formatOptions)}</span>
           </div>

@@ -173,7 +173,6 @@
           "type": "enum",
           "label": "Agregacja linii",
           "group": "Dane",
-          "default": "count",
           "options": ["count", "sum", "avg", "min", "max"]
         },
         "line_value_field": { "type": "field", "label": "Pole wartości linii", "group": "Dane", "field_types": ["integer", "decimal"] },

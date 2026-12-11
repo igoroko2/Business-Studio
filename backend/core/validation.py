@@ -1208,7 +1208,14 @@ class Validator:
             line_value_field = node.props.get("line_value_field")
             if chart_kind != "combo":
                 for line_prop in ("line_aggregate", "line_value_field"):
-                    if node.props.get(line_prop) is not None:
+                    value = node.props.get(line_prop)
+                    # Charts created before the catalog dropped the default carry an inert
+                    # line_aggregate "count"; only a configured line metric is an error.
+                    if line_prop == "line_aggregate" and value == "count" and (
+                        node.props.get("line_value_field") is None
+                    ):
+                        continue
+                    if value is not None:
                         self._error(
                             f"{where}.{line_prop}",
                             "Metryka linii jest dostępna wyłącznie dla wykresu kombinowanego.",
