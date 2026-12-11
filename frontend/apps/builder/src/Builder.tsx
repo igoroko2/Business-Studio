@@ -470,6 +470,22 @@ export function Builder({ initial }: { initial?: Blueprint }) {
     }
   }
 
+  // Creating another project replaces the editor state and cancels the debounced
+  // autosave of the current one. Save its pending edits first, as switching projects
+  // does, so an edit made just before "Utwórz projekt" is not lost.
+  async function saveActiveProjectBeforeLeaving(): Promise<void> {
+    const currentProject = activeProjectRef.current;
+    if (!currentProject || !stateRef.current.dirty) return;
+    if (moduleInstallConflictRef.current) {
+      throw new Error("Najpierw wczytaj wersję serwera i rozwiąż lokalne zmiany po instalacji modułu.");
+    }
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    await queueSave(currentProject.id, stateRef.current.blueprint);
+  }
+
   function beginCreateProject(copyCurrent = false) {
     setCopyCurrentProject(copyCurrent);
     const baseName = activeProjectRef.current?.name ?? stateRef.current.blueprint.meta.name;
@@ -488,6 +504,7 @@ export function Builder({ initial }: { initial?: Blueprint }) {
       meta: { ...source.meta, name },
     };
     try {
+      await saveActiveProjectBeforeLeaving();
       const created = await createSavedProject(blueprint);
       revisionsRef.current.set(created.project.id, created.project.revision);
       activeProjectRef.current = created.project;
@@ -511,6 +528,7 @@ export function Builder({ initial }: { initial?: Blueprint }) {
   async function submitCreateTemplate(templateId: string, version: string, projectName: string) {
     setWorkspaceError(null);
     try {
+      await saveActiveProjectBeforeLeaving();
       const created = await createProjectFromTemplate(templateId, version, projectName);
       revisionsRef.current.set(created.project.id, created.project.revision);
       activeProjectRef.current = created.project;
@@ -532,6 +550,7 @@ export function Builder({ initial }: { initial?: Blueprint }) {
   }
 
   async function submitImportTemplate(projectName: string, templatePackage: PortableTemplatePackage) {
+    await saveActiveProjectBeforeLeaving();
     const created = await createProjectFromTemplatePackage(projectName, templatePackage);
     revisionsRef.current.set(created.project.id, created.project.revision);
     activeProjectRef.current = created.project;
