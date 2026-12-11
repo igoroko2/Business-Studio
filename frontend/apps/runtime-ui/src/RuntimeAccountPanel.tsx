@@ -7,10 +7,11 @@ import {
   type RuntimeAuthUser,
   type RuntimeLegacyToken,
   type RuntimeManagedUser,
+  type RuntimeRecordAuditEvent,
   type RuntimeSecurityEvent,
 } from "./runtime-auth";
 
-type AccountTab = "account" | "sessions" | "users" | "legacy" | "audit";
+type AccountTab = "account" | "sessions" | "users" | "legacy" | "audit" | "record-audit";
 type RoleOption = Pick<Role, "name" | "admin">;
 
 function displayDate(value: string | null): string {
@@ -45,6 +46,9 @@ export function RuntimeAccountPanel({
   const [drafts, setDrafts] = useState<Record<string, { role: string; active: boolean }>>({});
   const [legacyTokens, setLegacyTokens] = useState<RuntimeLegacyToken[]>([]);
   const [events, setEvents] = useState<RuntimeSecurityEvent[]>([]);
+  const [recordAudit, setRecordAudit] = useState<RuntimeRecordAuditEvent[]>([]);
+  const [recordAuditHasMore, setRecordAuditHasMore] = useState(false);
+  const [recordAuditOffset, setRecordAuditOffset] = useState(0);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -59,13 +63,18 @@ export function RuntimeAccountPanel({
       const sessionRows = await api.listSessions();
       setSessions(sessionRows);
       if (isAdmin) {
-        const [userRows, tokenRows, eventRows] = await Promise.all([
-          api.listUsers(), api.listLegacyTokens(), api.listSecurityEvents(),
+        const [userRows, tokenRows, eventRows, auditPage] = await Promise.all([
+          api.listUsers(),
+          api.listLegacyTokens(),
+          api.listSecurityEvents(),
+          api.listRecordAudit(recordAuditOffset),
         ]);
         setUsers(userRows);
         setDrafts(Object.fromEntries(userRows.map((row) => [row.id, { role: row.role, active: row.active }])));
         setLegacyTokens(tokenRows);
         setEvents(eventRows);
+        setRecordAudit(auditPage.events);
+        setRecordAuditHasMore(auditPage.has_more);
       }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
@@ -74,7 +83,7 @@ export function RuntimeAccountPanel({
     }
   }
 
-  useEffect(() => { void reload(); }, [api, isAdmin]);
+  useEffect(() => { void reload(); }, [api, isAdmin, recordAuditOffset]);
 
   async function changePassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -209,6 +218,7 @@ export function RuntimeAccountPanel({
       { id: "users" as const, label: "Użytkownicy" },
       { id: "legacy" as const, label: "Tokeny zgodności" },
       { id: "audit" as const, label: "Zdarzenia bezpieczeństwa" },
+      { id: "record-audit" as const, label: "Historia operacji" },
     ] : []),
   ];
 
@@ -345,6 +355,30 @@ export function RuntimeAccountPanel({
                   {events.map((item) => <li key={item.id}><div><strong>{item.event}</strong><span>{displayDate(item.occurred_at)} · aktor: {item.actor_user_id ?? "system/legacy"}{item.target_id ? ` · cel: ${item.target_id}` : ""}</span></div></li>)}
                 </ul>
               )}
+            </section>
+          )}
+          {!loading && tab === "record-audit" && isAdmin && (
+            <section className="runtime-account-section">
+              <h3>Historia operacji na rekordach</h3>
+              <p>Widok tylko do odczytu. Pokazuje aktora, rodzaj operacji i zmienione pola; nie ujawnia wartości zapisanych w rekordach.</p>
+              {recordAudit.length === 0 ? <p>Brak zarejestrowanych operacji.</p> : (
+                <ul className="runtime-account-list">
+                  {recordAudit.map((item) => (
+                    <li key={item.id}>
+                      <div>
+                        <strong>{({ created: "Utworzenie", updated: "Zmiana", deleted: "Usunięcie" })[item.event]} · {item.entity_name} #{item.record_id}</strong>
+                        <span>{displayDate(item.occurred_at)} · {item.actor_display_name ?? (item.actor_user_id ? `ID ${item.actor_user_id}` : "System / legacy")}{item.actor_email ? ` (${item.actor_email})` : ""} · rola: {item.actor_role}</span>
+                        <span>Zmienione pola: {item.changed_fields.join(", ") || "brak"}{item.snapshot_complete ? "" : " · migawka częściowa"}</span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="runtime-account-row-actions">
+                <button type="button" disabled={busy || recordAuditOffset === 0} onClick={() => setRecordAuditOffset((offset) => Math.max(0, offset - 50))}>Poprzednie</button>
+                <span>{recordAudit.length === 0 ? "Brak wpisów na tej stronie" : `Pozycje ${recordAuditOffset + 1}–${recordAuditOffset + recordAudit.length}`}</span>
+                <button type="button" disabled={busy || !recordAuditHasMore || recordAuditOffset + 50 > 5000} onClick={() => setRecordAuditOffset((offset) => offset + 50)}>Następne</button>
+              </div>
             </section>
           )}
         </div>

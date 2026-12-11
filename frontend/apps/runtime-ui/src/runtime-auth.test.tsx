@@ -66,6 +66,16 @@ describe("Runtime authentication client", () => {
     }));
   });
 
+  it("loads bounded record-audit pages without caching", async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse({ events: [], has_more: true }));
+    const page = await createRuntimeAuthApi(fetcher).listRecordAudit(50);
+    expect(page).toEqual({ events: [], has_more: true });
+    expect(fetcher).toHaveBeenCalledWith(
+      "/api/runtime/auth/record-audit?limit=50&offset=50",
+      expect.objectContaining({ credentials: "same-origin", cache: "no-store" }),
+    );
+  });
+
   it("shows login instead of bootstrap when configured accounts have no current session", async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(jsonResponse({ configured: true }))
@@ -186,6 +196,7 @@ describe("Runtime auth forms", () => {
     expect(adminMarkup).toContain("użytkownicy");
     expect(adminMarkup).toContain("tokeny zgodności");
     expect(adminMarkup).toContain("zdarzenia bezpieczeństwa");
+    expect(adminMarkup).toContain("historia operacji");
 
     const userMarkup = renderToStaticMarkup(
       <RuntimeAccountPanel
@@ -197,5 +208,6 @@ describe("Runtime auth forms", () => {
     ).toLowerCase();
     expect(userMarkup).not.toContain("tokeny zgodności");
     expect(userMarkup).not.toContain("zdarzenia bezpieczeństwa");
+    expect(userMarkup).not.toContain("historia operacji");
   });
 });

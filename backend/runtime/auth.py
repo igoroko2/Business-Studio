@@ -38,6 +38,7 @@ from sqlalchemy.exc import IntegrityError
 
 from core.blueprint import Blueprint
 from runtime.permissions import RuntimePrincipal
+from runtime.schema import RECORD_AUDIT_TABLE
 
 SESSION_COOKIE = "business_studio_session"
 CSRF_COOKIE = "business_studio_csrf"
@@ -1366,6 +1367,84 @@ class RuntimeAuthManager:
                 }
                 for row in rows
             ]
+
+        @router.get("/record-audit")
+        def list_record_audit(
+            request: Request,
+            limit: int = 50,
+            offset: int = 0,
+            actor_user_id: str | None = None,
+            entity_name: str | None = None,
+            event: str | None = None,
+        ) -> dict[str, Any]:
+            self._require_admin(request)
+            if not 1 <= limit <= 100 or not 0 <= offset <= 5000:
+                raise HTTPException(
+                    status_code=422,
+                    detail="Zakres historii audytu musi wynosić limit 1–100 i offset 0–5000.",
+                )
+            if actor_user_id is not None and len(actor_user_id) > 255:
+                raise HTTPException(
+                    status_code=422, detail="Identyfikator użytkownika jest za długi."
+                )
+            if entity_name is not None and len(entity_name) > 63:
+                raise HTTPException(status_code=422, detail="Nazwa encji jest za długa.")
+            if event is not None and event not in {"created", "updated", "deleted"}:
+                raise HTTPException(status_code=422, detail="Nieznany typ zdarzenia audytu.")
+
+            conditions = []
+            if actor_user_id is not None:
+                conditions.append(RECORD_AUDIT_TABLE.c.actor_user_id == actor_user_id)
+            if entity_name is not None:
+                conditions.append(RECORD_AUDIT_TABLE.c.entity_name == entity_name)
+            if event is not None:
+                conditions.append(RECORD_AUDIT_TABLE.c.event == event)
+            query = (
+                select(
+                    RECORD_AUDIT_TABLE.c.id,
+                    RECORD_AUDIT_TABLE.c.entity_name,
+                    RECORD_AUDIT_TABLE.c.record_id,
+                    RECORD_AUDIT_TABLE.c.event,
+                    RECORD_AUDIT_TABLE.c.actor_user_id,
+                    RECORD_AUDIT_TABLE.c.actor_role,
+                    RECORD_AUDIT_TABLE.c.occurred_at,
+                    RECORD_AUDIT_TABLE.c.changed_fields,
+                    RECORD_AUDIT_TABLE.c.snapshot_complete,
+                    USERS.c.display_name.label("actor_display_name"),
+                    USERS.c.email.label("actor_email"),
+                )
+                .select_from(
+                    RECORD_AUDIT_TABLE.outerjoin(
+                        USERS, USERS.c.id == RECORD_AUDIT_TABLE.c.actor_user_id
+                    )
+                )
+                .where(*conditions)
+                .order_by(RECORD_AUDIT_TABLE.c.occurred_at.desc(), RECORD_AUDIT_TABLE.c.id.desc())
+                .limit(limit + 1)
+                .offset(offset)
+            )
+            with self.engine.connect() as connection:
+                rows = connection.execute(query).mappings().all()
+            has_more = len(rows) > limit
+            return {
+                "events": [
+                    {
+                        "id": row["id"],
+                        "entity_name": row["entity_name"],
+                        "record_id": row["record_id"],
+                        "event": row["event"],
+                        "actor_user_id": row["actor_user_id"],
+                        "actor_display_name": row["actor_display_name"],
+                        "actor_email": row["actor_email"],
+                        "actor_role": row["actor_role"],
+                        "occurred_at": _aware(row["occurred_at"]).isoformat(),
+                        "changed_fields": row["changed_fields"],
+                        "snapshot_complete": row["snapshot_complete"],
+                    }
+                    for row in rows[:limit]
+                ],
+                "has_more": has_more,
+            }
 
         return router
 

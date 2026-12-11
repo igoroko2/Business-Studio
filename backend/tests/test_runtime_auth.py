@@ -647,6 +647,79 @@ def test_concurrent_login_burst_is_bounded_before_password_verification(auth_app
     assert verification_count == LOGIN_FAILURE_LIMIT
 
 
+def test_record_audit_is_admin_only_bounded_and_omits_value_snapshots(auth_app):
+    _, _, app = auth_app
+    with TestClient(app) as admin:
+        admin_user = _bootstrap(admin)
+        created = admin.post(
+            "/api/runtime/klient",
+            json={"nazwa": "Przed zmianą"},
+            headers=_csrf(admin),
+        )
+        assert created.status_code == 201, created.text
+        record_id = created.json()["id"]
+        updated = admin.patch(
+            f"/api/runtime/klient/{record_id}",
+            json={"nazwa": "Po zmianie"},
+            headers=_csrf(admin),
+        )
+        assert updated.status_code == 200, updated.text
+
+        audit = admin.get(
+            "/api/runtime/auth/record-audit",
+            params={
+                "actor_user_id": admin_user["id"],
+                "entity_name": "klient",
+                "event": "updated",
+                "limit": 1,
+            },
+        )
+        assert audit.status_code == 200, audit.text
+        body = audit.json()
+        assert body["has_more"] is False
+        assert len(body["events"]) == 1
+        item = body["events"][0]
+        assert item["actor_user_id"] == admin_user["id"]
+        assert item["actor_display_name"] == "Administrator"
+        assert item["actor_email"] == "admin@example.test"
+        assert item["actor_role"] == "admin"
+        assert (item["entity_name"], item["record_id"], item["event"]) == (
+            "klient",
+            record_id,
+            "updated",
+        )
+        assert "nazwa" in item["changed_fields"]
+        assert "before_values" not in item and "after_values" not in item
+        assert "record_owner_id" not in item
+
+        assert admin.get("/api/runtime/auth/record-audit", params={"limit": 0}).status_code == 422
+        assert (
+            admin.get("/api/runtime/auth/record-audit", params={"event": "unknown"}).status_code
+            == 422
+        )
+
+        invitation = admin.post(
+            "/api/runtime/auth/invites",
+            headers=_csrf(admin),
+            json={
+                "email": "audit-reader@example.test",
+                "display_name": "Audit Reader",
+                "role": "handlowiec",
+            },
+        )
+        assert invitation.status_code == 201, invitation.text
+        with TestClient(app) as employee:
+            accepted = employee.post(
+                "/api/runtime/auth/accept-invite",
+                json={
+                    "token": invitation.json()["token"],
+                    "password": "Employee-password-2026",
+                },
+            )
+            assert accepted.status_code == 201, accepted.text
+            assert employee.get("/api/runtime/auth/record-audit").status_code == 403
+
+
 def test_login_rate_limit_identifiers_are_keyed_per_installation(auth_app):
     _, auth, _ = auth_app
     request = Request({"type": "http", "client": ("192.0.2.10", 443)})

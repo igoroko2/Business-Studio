@@ -464,6 +464,22 @@ def test_apply_schema_adds_missing_indexes_to_existing_tables(blueprint, engine)
     assert ("created_by",) in _indexed_columns(engine, table_name)
 
 
+def test_apply_schema_adds_record_audit_indexes_to_existing_table(blueprint, engine):
+    apply_schema(engine, blueprint)
+    expected = {index.name for index in RECORD_AUDIT_TABLE.indexes}
+    with engine.begin() as connection:
+        for index in RECORD_AUDIT_TABLE.indexes:
+            index.drop(connection, checkfirst=True)
+    assert not expected.intersection(
+        item["name"] for item in inspect(engine).get_indexes(RECORD_AUDIT_TABLE_NAME)
+    )
+
+    apply_schema(engine, blueprint)
+
+    actual = {item["name"] for item in inspect(engine).get_indexes(RECORD_AUDIT_TABLE_NAME)}
+    assert expected <= actual
+
+
 def test_apply_schema_adds_opt_in_analytics_index_to_existing_table(blueprint, engine):
     indexed_blueprint = blueprint.model_copy(deep=True)
     entity = indexed_blueprint.entity("customer")
