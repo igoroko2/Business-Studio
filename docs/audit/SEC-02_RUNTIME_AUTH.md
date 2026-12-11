@@ -12,6 +12,11 @@ integration — przeszło. Testy auth (8/8), Vitest (399/399), Ruff, TypeScript 
 przeszły lokalnie. Pełny backend na Windows: 611 passed, 23 skipped, 8 failed i 10 errors w
 testach zależnych od `icacls`/subprocess; te błędy sandboxa nie powtórzyły się w Linux CI.
 SEC-02 pozostaje otwarte i blokuje wdrożenie produkcyjne do czasu spełnienia kryteriów poniżej.
+PR #157 dodaje administracyjną rotację i jednorazowe 90-dniowe wygaśnięcie tokenów legacy;
+PR #160 zachowuje historyczne `created_by` bez automatycznego przypisania do nowej osoby;
+PR #161 chroni dane i unieważnienia tokenów podczas rollbacku; PR #162 ogranicza
+współbieżne kosztowne weryfikacje haseł. Ten PR dodaje zbiorczy, tylko do odczytu widok
+historii operacji CRUD opisany w `SEC-02_RECORD_AUDIT_UI.md`.
 
 ## Co obejmuje przyrost
 
@@ -36,6 +41,9 @@ SEC-02 pozostaje otwarte i blokuje wdrożenie produkcyjne do czasu spełnienia k
 - Runtime UI ma ekran konta: przyjęcie zaproszenia, zmianę hasła, sesje i ich rotację;
   administrator może zapraszać konta, zmieniać role/status, wydawać link resetu,
   przeglądać i unieważniać legacy tokeny oraz czytać zdarzenia bezpieczeństwa.
+- Runtime prowadzi osobny dziennik CRUD `business_studio_record_audit`. Zbiorczy widok
+  admina pokazuje aktora, rodzaj operacji, encję, rekord i zmienione pola; nie pokazuje
+  wartości pól. Historia pojedynczego rekordu nadal respektuje `READ` i `own`.
 
 Tabele mają prefiks `business_studio_` i są tworzone w bazie danych konkretnej instalacji
 Runtime. Hasła, surowe tokeny sesji, zaproszeń i resetu nie są zapisywane w bazie.
@@ -103,8 +111,9 @@ zrzutów ekranu z linkiem. Odpowiedzi endpointów auth nie powinny być buforowa
 
 ## Ograniczenia i ryzyka, które nadal blokują produkcję
 
-- Ta gałąź dodaje Runtime UI dla kont, ale wymaga przejścia testów i przeglądu CI przed
-  uznaniem przepływu za zintegrowany.
+- Kod kont, sesji, rotacji legacy tokenów, zachowania właścicieli i odzyskiwania po rollbacku
+  jest w `main` po PR #148, #150, #157, #160 i #161; współbieżność logowania jest ograniczona
+  po PR #162. Każdy nowy przyrost nadal wymaga testów i przeglądu CI.
 - Niewykorzystane tokeny legacy wygasną 90 dni po pierwszym uruchomieniu wersji wdrażającej
   migrację. Administrator może je unieważnić wcześniej. Trzeba zinwentaryzować integracje,
   które nadal używają tokenów ról, przed aktualizacją klienta.
@@ -117,16 +126,18 @@ zrzutów ekranu z linkiem. Odpowiedzi endpointów auth nie powinny być buforowa
 - Nie wykonano testu wdrożenia/rollbacku na fizycznym Raspberry Pi ani testu odzyskiwania
   konta przez użytkownika nietechnicznego.
 - Sesje i tokeny są per instalacja, lecz brak automatycznego czyszczenia wszystkich
-  wygasłych rekordów oraz polityki retencji audytu.
+  wygasłych rekordów oraz polityki retencji audytu. Wpisy audytu nie są kryptograficznie
+  odporne na administratora bazy danych ani osobę mającą dostęp do hosta.
 - Reset hasła unieważnia aktywne sesje; użytkownik musi zalogować się ponownie. Link wydaje
   administrator poza kanałem e-mail, więc odzyskiwanie pozostaje zależne od obsługi admina.
 
 ## Kryteria zamknięcia SEC-02
 
-SEC-02 można zamknąć dopiero po odbiorze UI użytkownika, potwierdzeniu zachowawczej
+SEC-02 można zamknąć dopiero po ręcznym odbiorze UI użytkownika, potwierdzeniu zachowawczej
 polityki danych historycznych (oraz wykonaniu jawnej migracji, jeżeli wymaga jej klient),
-potwierdzeniu rotacji/wygaśnięcia/unieważniania,
-sprawdzeniu pełnego audytu aktorów i działania na PostgreSQL, a także przeprowadzeniu
-testowego rollout/rollback/odzyskiwania konta na izolowanym środowisku. Historycznych
+inwentaryzacji zewnętrznych integracji legacy przed ich wyłączeniem, potwierdzeniu
+rotacji/wygaśnięcia/unieważniania, sprawdzeniu pełnego audytu aktorów na PostgreSQL,
+a także przeprowadzeniu testowego rollout/rollback/odzyskiwania konta na izolowanym
+środowisku. Historycznych
 rekordów `own` nie wolno automatycznie przypisywać administratorowi ani pierwszemu
 użytkownikowi. Przegląd kodu i zielone testy API same nie spełniają tych kryteriów.
