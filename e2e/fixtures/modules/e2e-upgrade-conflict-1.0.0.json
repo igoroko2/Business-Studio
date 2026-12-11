@@ -1,0 +1,56 @@
+{
+  "manifest_version": 1,
+  "id": "e2e.upgrade-conflict",
+  "version": "1.0.0",
+  "name": "Moduł testowy E2E z niezgodną aktualizacją",
+  "description": "Syntetyczny moduł: wersja 1.1.0 zawęża zakres ustawienia, więc aktualizacja projektu z wartością spoza zakresu musi zostać odrzucona.",
+  "category": "testing",
+  "icon": "box",
+  "compatibility": {
+    "min_version": "0.2.0"
+  },
+  "dependencies": [],
+  "configuration": {
+    "max_notes": {
+      "type": "integer",
+      "label": "Limit notatek",
+      "default": 10,
+      "min": 1,
+      "max": 100
+    }
+  },
+  "api_resources": [
+    {
+      "entity": "e2e_note",
+      "actions": [
+        "read",
+        "create",
+        "update",
+        "delete"
+      ]
+    }
+  ],
+  "required_capabilities": [],
+  "exports": {
+    "entities": [
+      {
+        "name": "e2e_note",
+        "label": "Notatka E2E",
+        "label_plural": "Notatki E2E",
+        "display_field": "title",
+        "fields": [
+          {
+            "name": "title",
+            "label": "Tytuł notatki",
+            "type": "text",
+            "required": true,
+            "max_length": 200
+          }
+        ]
+      }
+    ],
+    "pages": [],
+    "roles": [],
+    "workflows": []
+  }
+}
