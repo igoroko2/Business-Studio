@@ -50,6 +50,10 @@ export function groupedReportXlsxFilename(title: string): string {
   return groupedReportFilename(title).replace(/\.csv$/, ".xlsx");
 }
 
+export function groupedReportPdfFilename(title: string): string {
+  return groupedReportFilename(title).replace(/\.csv$/, ".pdf");
+}
+
 function htmlText(value: string | number): string {
   return String(value).replace(/[&<>"']/g, (character) => ({
     "&": "&amp;",

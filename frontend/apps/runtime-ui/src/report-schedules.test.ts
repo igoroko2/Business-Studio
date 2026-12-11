@@ -122,6 +122,26 @@ describe("Runtime report schedule API", () => {
     await expect(wrongType.exportRunXlsx("schedule-1", 1)).rejects.toThrow("nieprawidłowy plik XLSX");
   });
 
+  it("downloads a saved snapshot as a server-rendered PDF and rejects a non-PDF response", async () => {
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      expect(String(input)).toBe("/api/runtime/reports/schedules/schedule-1/runs/7/export?format=pdf");
+      return new Response(new Blob(["%PDF-1.4"]), { status: 200, headers: { "Content-Type": "application/pdf" } });
+    });
+    const api = createReportScheduleApi(fetcher, () => ({ "X-Preview-Role": "owner" }));
+    await expect(api.exportRunPdf("schedule-1", 7)).resolves.toBeInstanceOf(Blob);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    await expect(api.exportRunPdf("schedule-1", -1)).rejects.toThrow("identyfikator wykonania");
+
+    const xlsxInstead = createReportScheduleApi(
+      vi.fn(async () => new Response("xlsx", {
+        status: 200,
+        headers: { "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" },
+      })),
+      () => ({}),
+    );
+    await expect(xlsxInstead.exportRunPdf("schedule-1", 1)).rejects.toThrow("nieprawidłowy plik PDF");
+  });
+
   it("disables a schedule without discarding history", async () => {
     const fetcher = vi.fn(async () => ({ ok: true, status: 204 } as Response));
     const api = createReportScheduleApi(fetcher, () => ({ Authorization: "Bearer test" }));

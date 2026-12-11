@@ -67,6 +67,8 @@ export interface RenderContext {
   onExportGroupedReport?: (report: GroupedReportOutputData) => void;
   onPrintGroupedReport?: (report: GroupedReportOutputData) => void;
   onExportGroupedReportXlsx?: (report: GroupedReportActionData) => void | Promise<void>;
+  /** Server-rendered PDF of the same bounded, permission-scoped report query. */
+  onExportGroupedReportPdf?: (report: GroupedReportActionData) => void | Promise<void>;
   /** Runtime-only report schedule operations. Builder never receives these callbacks. */
   reportSchedulePageId?: string;
   onListReportSchedules?: () => Promise<ReportSchedule[]>;
@@ -76,6 +78,28 @@ export interface RenderContext {
   onExportReportScheduleRun?: (report: GroupedReportOutputData) => void;
   onPrintReportScheduleRun?: (report: GroupedReportOutputData) => void;
   onExportReportScheduleRunXlsx?: (scheduleId: string, runId: number) => Promise<void>;
+  onExportReportScheduleRunPdf?: (scheduleId: string, runId: number) => Promise<void>;
+}
+
+/**
+ * Snapshot downloads (CSV, XLSX, PDF) follow the same rule as the live report export: only a role
+ * that may export the report's entity sees them. The Runtime API still checks every request.
+ */
+export function snapshotExportCallbacks(
+  ctx: Pick<RenderContext, "canExportGroupedReport" | "onExportReportScheduleRun" |
+    "onExportReportScheduleRunXlsx" | "onExportReportScheduleRunPdf">,
+  entity: string,
+): {
+  onExportRun?: RenderContext["onExportReportScheduleRun"];
+  onExportRunXlsx?: RenderContext["onExportReportScheduleRunXlsx"];
+  onExportRunPdf?: RenderContext["onExportReportScheduleRunPdf"];
+} {
+  if (!entity || !ctx.canExportGroupedReport?.(entity)) return {};
+  return {
+    onExportRun: ctx.onExportReportScheduleRun,
+    onExportRunXlsx: ctx.onExportReportScheduleRunXlsx,
+    onExportRunPdf: ctx.onExportReportScheduleRunPdf,
+  };
 }
 
 export interface GroupedReportOutputData {
@@ -2590,7 +2614,8 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
     : undefined;
   const canExport = serverBacked && remote?.status === "loaded" && groups.length > 0 &&
     Boolean(
-      (ctx.onExportGroupedReport || ctx.onPrintGroupedReport || ctx.onExportGroupedReportXlsx) &&
+      (ctx.onExportGroupedReport || ctx.onPrintGroupedReport || ctx.onExportGroupedReportXlsx ||
+        ctx.onExportGroupedReportPdf) &&
       ctx.canExportGroupedReport?.(entity),
     );
   // CSV keeps the sortable bucket keys (as the XLSX export does); print shows reader labels.
@@ -2638,9 +2663,8 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
             onCreate={ctx.onCreateReportSchedule}
             onListRuns={ctx.onListReportScheduleRuns}
             onDisable={ctx.onDisableReportSchedule}
-            onExportRun={ctx.onExportReportScheduleRun}
+            {...snapshotExportCallbacks(ctx, entity)}
             onPrintRun={ctx.onPrintReportScheduleRun}
-            onExportRunXlsx={ctx.onExportReportScheduleRunXlsx}
             formatValue={formatReportValue}
             formatGroupKey={groupKeyLabel}
           />
@@ -2663,6 +2687,13 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
                     aria-label={`Pobierz raport ${title || "grupowany"} jako XLSX`}
                     onClick={() => void ctx.onExportGroupedReportXlsx?.(reportAction)}
                   >Pobierz XLSX</button>
+                )}
+                {ctx.onExportGroupedReportPdf && (
+                  <button
+                    type="button"
+                    aria-label={`Pobierz raport ${title || "grupowany"} jako PDF`}
+                    onClick={() => void ctx.onExportGroupedReportPdf?.(reportAction)}
+                  >Pobierz PDF</button>
                 )}
                 {ctx.onPrintGroupedReport && (
                   <button
@@ -2749,6 +2780,7 @@ function ReportSchedulePanel({
   onExportRun,
   onPrintRun,
   onExportRunXlsx,
+  onExportRunPdf,
   formatValue,
   formatGroupKey,
 }: {
@@ -2767,6 +2799,7 @@ function ReportSchedulePanel({
   onExportRun?: (report: GroupedReportOutputData) => void;
   onPrintRun?: (report: GroupedReportOutputData) => void;
   onExportRunXlsx?: (scheduleId: string, runId: number) => Promise<void>;
+  onExportRunPdf?: (scheduleId: string, runId: number) => Promise<void>;
   formatValue: (value: number | string | null) => string;
   /** Reader label for a saved group key, e.g. "I kw. 2026" for a quarter bucket. */
   formatGroupKey?: (key: string) => string;
@@ -2783,14 +2816,15 @@ function ReportSchedulePanel({
   const [globalDatePeriod, setGlobalDatePeriod] = useState<ReportDatePeriod>("last_30_days");
   const panelId = `report-schedules-${reportId}`;
 
-  const exportRunXlsx = async (scheduleId: string, runId: number) => {
-    if (!onExportRunXlsx) return;
+  const exportRunFile = async (format: "xlsx" | "pdf", scheduleId: string, runId: number) => {
+    const exportRun = format === "pdf" ? onExportRunPdf : onExportRunXlsx;
+    if (!exportRun) return;
     setBusy(true);
     setError(null);
     try {
-      await onExportRunXlsx(scheduleId, runId);
+      await exportRun(scheduleId, runId);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Nie udało się pobrać migawki XLSX.");
+      setError(reason instanceof Error ? reason.message : `Nie udało się pobrać migawki ${format.toUpperCase()}.`);
     } finally {
       setBusy(false);
     }
@@ -2997,7 +3031,7 @@ function ReportSchedulePanel({
                                       </table>
                                     </div>
                                     {truncated && <small role="status">Migawka zawiera pierwsze 100 grup.</small>}
-                                    {(onExportRun || onPrintRun || onExportRunXlsx) && (
+                                    {(onExportRun || onPrintRun || onExportRunXlsx || onExportRunPdf) && (
                                       <div className="bs-report-actions">
                                         {onExportRun && <button type="button" onClick={() => onExportRun(snapshot)}>Pobierz migawkę CSV</button>}
                                         {onPrintRun && (
@@ -3015,9 +3049,18 @@ function ReportSchedulePanel({
                                           <button
                                             type="button"
                                             disabled={busy}
-                                            onClick={() => void exportRunXlsx(schedule.id, run.id)}
+                                            onClick={() => void exportRunFile("xlsx", schedule.id, run.id)}
                                           >
                                             Pobierz migawkę XLSX
+                                          </button>
+                                        )}
+                                        {onExportRunPdf && (
+                                          <button
+                                            type="button"
+                                            disabled={busy}
+                                            onClick={() => void exportRunFile("pdf", schedule.id, run.id)}
+                                          >
+                                            Pobierz migawkę PDF
                                           </button>
                                         )}
                                       </div>

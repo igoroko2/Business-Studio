@@ -3,6 +3,7 @@ import type { AggregateComparisonQuery, AggregateComparisonResult, AggregateQuer
 export type RuntimeHeaders = () => Record<string, string>;
 
 const XLSX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const PDF_MEDIA_TYPE = "application/pdf";
 
 async function responseError(response: Response): Promise<Error> {
   let detail = `Runtime API odpowiedziało ${response.status}.`;
@@ -119,15 +120,32 @@ export class RuntimeDataSource implements DataSource {
     entity: string,
     query: AggregateQuery,
     signal?: AbortSignal,
+  ): Promise<Blob> => this.exportAggregateFile(entity, query, "xlsx", signal);
+
+  /** Server-rendered PDF of the same bounded, permission-scoped grouped report as the XLSX export. */
+  exportAggregatePdf = async (
+    entity: string,
+    query: AggregateQuery,
+    signal?: AbortSignal,
+  ): Promise<Blob> => this.exportAggregateFile(entity, query, "pdf", signal);
+
+  private exportAggregateFile = async (
+    entity: string,
+    query: AggregateQuery,
+    format: "xlsx" | "pdf",
+    signal?: AbortSignal,
   ): Promise<Blob> => {
     const parameters = aggregateParameters(query);
+    // XLSX is the endpoint default; keep its URL unchanged and name only the PDF format.
+    if (format === "pdf") parameters.set("format", "pdf");
     const response = await this.fetcher(
       `/api/runtime/analytics/${encodeURIComponent(entity)}/export?${parameters.toString()}`,
       { credentials: "same-origin", headers: this.getHeaders(), signal },
     );
     if (!response.ok) throw await responseError(response);
-    if (!response.headers.get("Content-Type")?.toLowerCase().startsWith(XLSX_MEDIA_TYPE)) {
-      throw new Error("Runtime zwrócił nieprawidłowy plik XLSX.");
+    const mediaType = format === "pdf" ? PDF_MEDIA_TYPE : XLSX_MEDIA_TYPE;
+    if (response.headers.get("Content-Type")?.toLowerCase().split(";")[0]?.trim() !== mediaType) {
+      throw new Error(`Runtime zwrócił nieprawidłowy plik ${format.toUpperCase()}.`);
     }
     return response.blob();
   };

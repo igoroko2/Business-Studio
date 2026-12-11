@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { SampleDataSource } from "./data";
-import { RenderView, comboRows, snapCanvasDimension } from "./render";
+import { RenderView, comboRows, snapCanvasDimension, snapshotExportCallbacks } from "./render";
 import type { Entity, ViewNode } from "./blueprint";
 
 describe("layout rendered from Blueprint", () => {
@@ -1473,5 +1473,29 @@ describe("record write controls follow the active role", () => {
     const html = render(table, undefined);
     expect(html).toContain('aria-label="Edytuj rekord 1"');
     expect(html).toContain('aria-label="Usuń rekord 1"');
+  });
+});
+
+describe("snapshotExportCallbacks", () => {
+  const csv = () => undefined;
+  const xlsx = async () => undefined;
+  const pdf = async () => undefined;
+  const ctx = (canExport?: (entity: string) => boolean) => ({
+    canExportGroupedReport: canExport,
+    onExportReportScheduleRun: csv,
+    onExportReportScheduleRunXlsx: xlsx,
+    onExportReportScheduleRunPdf: pdf,
+  });
+
+  it("offers CSV, XLSX and PDF snapshot downloads only to a role that may export the report entity", () => {
+    expect(snapshotExportCallbacks(ctx((entity) => entity === "sale"), "sale"))
+      .toEqual({ onExportRun: csv, onExportRunXlsx: xlsx, onExportRunPdf: pdf });
+    expect(snapshotExportCallbacks(ctx((entity) => entity === "sale"), "task")).toEqual({});
+    expect(snapshotExportCallbacks(ctx(() => false), "sale")).toEqual({});
+  });
+
+  it("hides snapshot downloads when the export permission is unknown or the report has no entity", () => {
+    expect(snapshotExportCallbacks(ctx(), "sale")).toEqual({});
+    expect(snapshotExportCallbacks(ctx(() => true), "")).toEqual({});
   });
 });
