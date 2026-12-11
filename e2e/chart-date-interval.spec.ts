@@ -9,7 +9,7 @@ import {
 } from "./support";
 
 // Synthetic data only: invoices exist only in the isolated Live Preview database.
-// Expected buckets (sum of Kwota): quarters 2025-Q4 20, 2026-Q1 150, 2026-Q2 30;
+// Expected buckets (sum of Kwota): quarters "IV kw. 2025" 20, "I kw. 2026" 150, "II kw. 2026" 30;
 // years 2025 20, 2026 180.
 const PROJECT_NAME = "E2E wykres wg kwartałów";
 const ENTITY_OPTION = "Faktura · faktura";
@@ -102,9 +102,9 @@ test("chart: a date group field can be bucketed by quarter or year on the server
 
   await test.step("the area chart shows quarters and the line chart shows years", async () => {
     await expect(main.locator('[data-chart-kind="area"] .bs-chart-sr-only li')).toHaveText([
-      /^2025-Q4: 20(,00)?$/,
-      /^2026-Q1: 150(,00)?$/,
-      /^2026-Q2: 30(,00)?$/,
+      /^IV kw\. 2025: 20(,00)?$/,
+      /^I kw\. 2026: 150(,00)?$/,
+      /^II kw\. 2026: 30(,00)?$/,
     ]);
     await expect(main.locator('[data-chart-kind="line"] .bs-chart-sr-only li')).toHaveText([
       /^2025: 20(,00)?$/,

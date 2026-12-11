@@ -197,8 +197,9 @@ describe("layout rendered from Blueprint", () => {
       <RenderView root={root} ctx={{ data: { list: () => rows }, entities, mode: "builder" }} />,
     );
     const quarterly = render(chart({ group_interval: "quarter" }));
-    expect(quarterly).toContain("2026-Q1");
-    expect(quarterly).toContain("2026-Q2");
+    expect(quarterly).toContain("I kw. 2026");
+    expect(quarterly).toContain("II kw. 2026");
+    expect(quarterly).not.toContain("2026-Q1");
     expect(quarterly).not.toContain("2026-01-05");
     expect(render(chart({ group_interval: "day" }))).toContain("2026-01-05");
   });
