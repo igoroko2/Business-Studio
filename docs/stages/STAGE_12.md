@@ -240,12 +240,31 @@ Zmiana (`backend/studio/deployments.py`, `_record_recovery_health`):
 - wynik jest zapisywany po zapisaniu nieudanej operacji, więc nie jest starszy od niej i Builder pokazuje go wprost, a nie jako „Niepotwierdzone”;
 - jeśli zapis wyniku do rejestru się nie powiedzie, odpowiedź nadal niesie pierwotny błąd wdrożenia lub rollbacku. Stary wynik nie jest pokazywany jako aktualny: w katalogu danych powstaje znacznik `health-unconfirmed/<deployment_id>`, a `status()` zwraca `health: "unconfirmed"`, poprzedni wynik w `health_previous` i komunikat z prośbą o kontrolę zdrowia. Gdy nie da się zapisać nawet znacznika, stan jest trzymany w pamięci procesu. Jawna kontrola (`check_health`) albo udany zapis usuwa znacznik.
 
-Testy: `backend/tests/test_deployment_failure_health.py` (7 testów, atrapa Dockera i health checku): odzyskany i nieodzyskany Runtime po nieudanym wdrożeniu i rollbacku, błąd zapisu do rejestru pokazany jako `unconfirmed` z zachowaniem pierwotnego błędu, czyszczenie znacznika, wariant tylko w pamięci. Testy korzystają z fiksury `test_deployments`, więc w kontenerze uruchamianym jako root trzeba je wykonać jako zwykły użytkownik.
+Testy: `backend/tests/test_deployment_failure_health.py` (11 testów, w tym kolejność zapisu zdrowia i błędu, atrapa Dockera i health checku): odzyskany i nieodzyskany Runtime po nieudanym wdrożeniu i rollbacku, błąd zapisu do rejestru pokazany jako `unconfirmed` z zachowaniem pierwotnego błędu, czyszczenie znacznika, wariant tylko w pamięci. Testy korzystają z fiksury `test_deployments`, więc w kontenerze uruchamianym jako root trzeba je wykonać jako zwykły użytkownik.
 
 Ograniczenia:
 - stan w pamięci (gdy nie da się zapisać znacznika) znika po restarcie Studio; wtedy do czasu kolejnej kontroli widoczny jest zapisany wcześniej wynik;
-- przerwanie Studio w trakcie wdrożenia lub rollbacku (crash, restart) nie jest tu obsługiwane;
+- przerwanie Studio w trakcie wdrożenia lub rollbacku (crash, restart) obsługuje osobny mechanizm, opisany niżej (PR #232, #235);
 - nie było testu z prawdziwym Dockerem ani na Raspberry Pi.
+
+### Odzyskiwanie po przerwanym wdrożeniu lub rollbacku (PR #232, #235, częściowe)
+
+Stan przed zmianą: wdrożenie i rollback najpierw wstrzymują aktywny Runtime (wyłączają workflow i zatrzymują kontener), a dopiero potem uruchamiają kandydata. Jeśli proces Studio zatrzymał się w tym momencie, kandydat zostawał na zawsze w stanie `preparing`, aplikacja klienta była wyłączona, a plik prywatnych połączeń kandydata zostawał na dysku.
+
+Zmiana (`backend/studio/deployments.py`, `recover_interrupted_operations`; uruchamiane w tle przy starcie Studio w `backend/studio/app.py`). Dla każdego wdrożenia w stanie `preparing`:
+- usuwa znacznik aktywacji workflow kandydata i osobno zatrzymuje jego kontener (`stop`, bez `down -v`; wolumeny zostają). Błąd pierwszego kroku nie pomija drugiego;
+- usuwa plik `runtime-secrets/integrations-<id>.json` kandydata;
+- ponownie uruchamia aktywny Runtime (`up -d`, aktywacja workflow, health check);
+- dopiero potem zapisuje kandydata jako `failed`, a następnie wynik kontroli aktywnego Runtime. Jeśli Studio padnie w trakcie odzyskiwania, kandydat nadal jest `preparing` i następny start powtarza kroki (są idempotentne);
+- błędy trafiają do raportu i logu Studio; odzyskiwanie przechodzi do kolejnych wdrożeń.
+
+Testy: `backend/tests/test_deployment_interrupted_recovery.py` (8 testów, atrapa Dockera, przerwanie przez `BaseException`): przerwane wdrożenie i rollback, aktywny Runtime, który nie wrócił, błąd zatrzymania kandydata, błąd usunięcia znacznika przy dalszym zatrzymaniu kontenera, ponowne przerwanie w trakcie odzyskiwania, usunięcie pliku połączeń tylko kandydata, odzyskiwanie przy starcie aplikacji Studio. Testy korzystają z fiksury `test_deployments`, więc w kontenerze jako root trzeba je uruchomić jako zwykły użytkownik.
+
+Ograniczenia:
+- zakłada jeden proces Studio na katalog danych (stan `preparing` innego procesu zostałby uznany za przerwany);
+- wolumeny przerwanego kandydata zostają; ich usunięcie jest decyzją operatora;
+- wynik jest widoczny w logu Studio i w stanie zdrowia, Builder nie pokazuje osobnego komunikatu;
+- brak testu z prawdziwym Dockerem, na Raspberry Pi i ręcznego odbioru.
 
 Pozostałe prace Etapu 12:
 

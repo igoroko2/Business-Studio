@@ -143,6 +143,14 @@ usuwa kandydata i uruchamia poprzedni Runtime z jego bazą. `deployment-rollback
 zachowany projekt i jego punkt w czasie; baza nowszego projektu także zostaje zachowana.
 Nieobsługiwane zmiany schematu są odrzucane przez Runtime bez usuwania danych.
 
+Jeśli Studio zatrzyma się w trakcie wdrożenia lub rollbacku (restart, awaria zasilania),
+po ponownym starcie w tle kończy przerwaną operację. Kandydat jest zatrzymywany bez
+usuwania wolumenów, jego plik połączeń jest usuwany, a dotychczasowy Runtime zostaje
+uruchomiony i sprawdzony. Dopiero wtedy kandydat jest oznaczany jako nieudany. Wynik
+widać w logu Studio i w stanie zdrowia wdrożenia. Wolumeny przerwanego kandydata usuń
+ręcznie, jeśli nie są potrzebne. Mechanizm zakłada jeden proces Studio na
+`BUSINESS_STUDIO_DATA_ROOT`.
+
 Ręczny backup:
 
 - `POST /api/deployment/apps/{id}/backups` tworzy zweryfikowaną kopię aktywnej bazy.
