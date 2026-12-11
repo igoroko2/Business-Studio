@@ -888,6 +888,52 @@ class RecordStore:
             result["total"] = _safe_analytics_value(total_value)
         return result
 
+    def aggregate_pair(
+        self,
+        entity_name: str,
+        principal: RuntimePrincipal,
+        scope: Scope,
+        *,
+        left: tuple[str, str | None],
+        right: tuple[str, str | None],
+        filters: list[AnalyticsFilter] | None = None,
+    ) -> tuple[int | str, int | str]:
+        """Two ungrouped aggregates of one entity from a single SQL statement.
+
+        Both values come from the same statement, hence the same database
+        snapshot, so a computed metric never mixes values from different moments.
+        """
+        entity = self._entity(entity_name)
+        fields = {field.name: field for field in entity.fields}
+        table = self.metadata.tables[entity_name]
+        conditions = _analytics_filter_conditions(
+            entity, table, principal, scope, filters or []
+        )
+        expressions = []
+        for aggregate, value_field in (left, right):
+            if aggregate not in {"count", "sum", "avg", "min", "max"}:
+                raise RecordValidationError("Wybrano niedozwoloną agregację.")
+            if aggregate == "count":
+                expressions.append(func.count(table.c.id))
+                continue
+            value_definition = fields.get(value_field or "")
+            if value_definition is None or value_definition.type not in _ANALYTICS_NUMERIC_TYPES:
+                raise RecordValidationError("Agregacja liczbowa wymaga liczbowego pola encji.")
+            expressions.append(
+                {"sum": func.sum, "avg": func.avg, "min": func.min, "max": func.max}[aggregate](
+                    table.c[value_definition.name]
+                )
+            )
+        statement = select(
+            expressions[0].label("left_value"), expressions[1].label("right_value")
+        ).select_from(table)
+        if conditions:
+            statement = statement.where(*conditions)
+        with self.engine.connect() as connection:
+            with _analytics_query_scope(connection):
+                row = connection.execute(statement).one()
+        return _safe_analytics_value(row[0]), _safe_analytics_value(row[1])
+
     def aggregate_comparison(
         self,
         entity_name: str,
