@@ -200,6 +200,9 @@ export function createRuntimeAuthApi(
       { method: "DELETE", headers: csrfHeaders(readCookieHeader()) },
     ),
     listSecurityEvents: () => request<RuntimeSecurityEvent[]>("/api/runtime/auth/security-events?limit=100"),
+    listRecordAudit: (offset = 0) => request<RuntimeRecordAuditPage>(
+      `/api/runtime/auth/record-audit?limit=50&offset=${offset}`,
+    ),
     async logout(): Promise<void> {
       const response = await fetcher("/api/runtime/auth/logout", {
         method: "POST",
@@ -266,4 +269,23 @@ export interface RuntimeSecurityEvent {
   event: string;
   target_id: string | null;
   occurred_at: string;
+}
+
+export interface RuntimeRecordAuditEvent {
+  id: number;
+  entity_name: string;
+  record_id: number;
+  event: "created" | "updated" | "deleted";
+  actor_user_id: string | null;
+  actor_display_name: string | null;
+  actor_email: string | null;
+  actor_role: string;
+  occurred_at: string;
+  changed_fields: string[];
+  snapshot_complete: boolean;
+}
+
+export interface RuntimeRecordAuditPage {
+  events: RuntimeRecordAuditEvent[];
+  has_more: boolean;
 }

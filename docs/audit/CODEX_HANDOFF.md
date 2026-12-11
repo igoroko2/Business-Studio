@@ -77,6 +77,11 @@ unieważnianie legacy tokenów i podgląd zdarzeń bezpieczeństwa. Testy API ob
 zaproszeń. PR #157 dodaje testy wygasania na PostgreSQL i możliwość rotacji legacy tokenu bez
 edycji rejestru wdrożenia.
 
+Bieżący przyrost SEC-02 dodaje admin-only widok zbiorczej historii CRUD, z paginacją oraz
+filtrowaniem po aktorze, encji i rodzaju operacji. Zwraca metadane i zmienione pola bez
+wartości rekordów; szczegóły pozostają w istniejącej historii per rekord, chronionej przez
+uprawnienie READ i zakres `own`.
+
 Nie przypisuj automatycznie historycznych rekordów ze wspólnego `user_id` do konkretnej
 osoby. Tożsamość faktycznego twórcy nie jest odtwarzalna z dawnego tokenu; migracja wymaga
 reguły właściciela danych i testu zachowania dostępu. Inwentaryzacja starych integracji,

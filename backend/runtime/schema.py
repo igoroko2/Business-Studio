@@ -79,6 +79,19 @@ def _record_audit_table(metadata: MetaData) -> Table:
         table.c.occurred_at,
         table.c.id,
     )
+    Index("ix_business_studio_record_audit_timeline", table.c.occurred_at, table.c.id)
+    Index(
+        "ix_business_studio_record_audit_entity_timeline",
+        table.c.entity_name,
+        table.c.occurred_at,
+        table.c.id,
+    )
+    Index(
+        "ix_business_studio_record_audit_actor",
+        table.c.actor_user_id,
+        table.c.occurred_at,
+        table.c.id,
+    )
     return table
 
 
@@ -293,9 +306,7 @@ def plan_schema(connection: Connection, blueprint: Blueprint) -> SchemaPlan:
                 f"{table.name}.{column}: dodanie relacji do {target_table}.{target_column} "
                 "wymaga jawnej migracji"
             )
-        enum_columns = {
-            column.name for column in table.columns if isinstance(column.type, SqlEnum)
-        }
+        enum_columns = {column.name for column in table.columns if isinstance(column.type, SqlEnum)}
         expected_checks = {
             _check_constraint_signature(
                 constraint.sqltext.compile(
@@ -377,6 +388,9 @@ def apply_schema(engine: Engine, blueprint: Blueprint) -> SchemaPlan:
     metadata = build_metadata(blueprint)
     with engine.begin() as connection:
         RECORD_AUDIT_TABLE.create(connection, checkfirst=True)
+        # Audit indexes must also be applied to installations where the table already exists.
+        for index in sorted(RECORD_AUDIT_TABLE.indexes, key=lambda item: str(item.name)):
+            index.create(connection, checkfirst=True)
         ledger = _migration_table(MetaData())
         ledger.create(connection, checkfirst=True)
         plan = plan_schema(connection, blueprint)
