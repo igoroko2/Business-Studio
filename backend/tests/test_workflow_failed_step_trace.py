@@ -12,6 +12,7 @@ import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.pool import StaticPool
 
+import runtime.workflows as workflows_module
 from core.blueprint import (
     Blueprint,
     BlueprintMeta,
@@ -153,3 +154,31 @@ def test_successful_run_has_no_failed_entry(engine):
     )
 
     assert run["steps"] == [{"type": "set_variable", "name": "label", "status": "success"}]
+
+
+def test_timeout_before_step_starts_does_not_mark_it_failed(engine, monkeypatch):
+    blueprint = _blueprint([{"type": "set_variable", "name": "label", "value": "x"}])
+    apply_schema(engine, blueprint)
+    monkeypatch.setattr(workflows_module, "MAX_WORKFLOW_RUNTIME_SECONDS", -1)
+
+    [run] = WorkflowExecutor(blueprint, engine).dispatch(
+        "manual", None, None, ADMIN, workflow_id="manual_flow"
+    )
+
+    assert run["status"] == "failed"
+    assert run["steps"] == []
+    assert _stored_steps(engine) == []
+
+
+def test_step_limit_does_not_mark_rejected_step_failed(engine, monkeypatch):
+    blueprint = _blueprint([{"type": "set_variable", "name": "label", "value": "x"}])
+    apply_schema(engine, blueprint)
+    monkeypatch.setattr(workflows_module, "MAX_EXECUTED_STEPS", 0)
+
+    [run] = WorkflowExecutor(blueprint, engine).dispatch(
+        "manual", None, None, ADMIN, workflow_id="manual_flow"
+    )
+
+    assert run["status"] == "failed"
+    assert run["steps"] == []
+    assert _stored_steps(engine) == []

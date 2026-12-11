@@ -632,12 +632,16 @@ class WorkflowExecutor:
         if depth > MAX_BRANCH_DEPTH:
             raise WorkflowExecutionError("Przekroczono limit zagnieżdżenia gałęzi.")
         for step in steps:
-            count[1] = step
+            # A step should be attributed as failed only after its admission
+            # checks pass. Timeouts and the execution limit can reject a step
+            # before any part of it has started.
+            count[1] = None
             if time.monotonic() > deadline:
                 raise TimeoutError("Workflow przekroczył limit czasu wykonania.")
-            count[0] += 1
-            if count[0] > MAX_EXECUTED_STEPS:
+            if count[0] >= MAX_EXECUTED_STEPS:
                 raise WorkflowExecutionError("Przekroczono limit kroków workflow.")
+            count[0] += 1
+            count[1] = step
             effect_key = (
                 f"{idempotency_prefix}:{count[0]}" if idempotency_prefix is not None else None
             )
