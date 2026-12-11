@@ -236,6 +236,9 @@ Helper ustawia właściciela `10001:10001` i tryb `0750` zarówno dla katalogu d
 (`/var/lib/business-studio`), jak i `previews`. Nie zmienia rekurencyjnie właścicieli
 istniejących plików. Domyślna ścieżka jest celowo stała; opcjonalny argument helpera służy
 testom i dopuszcza wyłącznie `/var/lib/business-studio` albo katalog pod `/tmp`.
+Uruchamiaj helper również przed aktualizacją Compose; ponowne uruchomienie przywraca
+właściciela i tryb samych katalogów, jeśli zostały zmienione, bez przepisywania właścicieli
+plików z danymi.
 
 Sprawdź usługę oraz dostęp Buildera do bazy projektów:
 

@@ -38,7 +38,9 @@ esac
   exit 2
 }
 
-install -d -o 10001 -g 10001 -m 0750 -- "$data_root" "$data_root/previews"
+install -d -- "$data_root" "$data_root/previews"
+chown -- 10001:10001 "$data_root" "$data_root/previews"
+chmod 0750 -- "$data_root" "$data_root/previews"
 for directory in "$data_root" "$data_root/previews"; do
   ownership="$(stat -c '%u:%g:%a' -- "$directory")"
   [[ "$ownership" == 10001:10001:750 ]] || {
