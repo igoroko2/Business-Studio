@@ -15,7 +15,19 @@ from typing import Any, Literal, Protocol
 
 import regex as timeout_regex
 from pydantic import Field, ValidationError
-from sqlalchemy import String, case, cast, delete, func, insert, or_, select, update
+from sqlalchemy import (
+    Integer,
+    String,
+    case,
+    cast,
+    delete,
+    func,
+    insert,
+    literal_column,
+    or_,
+    select,
+    update,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.exc import OperationalError
@@ -164,6 +176,26 @@ _ANALYTICS_GROUP_TYPES = frozenset(
     }
 )
 _ANALYTICS_NUMERIC_TYPES = frozenset({FieldType.INTEGER, FieldType.DECIMAL})
+ANALYTICS_GROUP_INTERVALS = ("day", "month", "quarter", "year")
+
+
+def _date_bucket(column: Any, interval: str, dialect_name: str) -> Any:
+    """Return a sortable text bucket (``2026``, ``2026-Q1``, ``2026-03``) for a DATE column.
+
+    Formats are fixed constants rendered inline, so GROUP BY and SELECT use the same
+    expression on PostgreSQL; no caller text reaches SQL.
+    """
+    if dialect_name == "postgresql":
+        pattern = {"month": "'YYYY-MM'", "quarter": "'YYYY-\"Q\"Q'", "year": "'YYYY'"}[interval]
+        return func.to_char(column, literal_column(pattern))
+    year = func.strftime(literal_column("'%Y'"), column)
+    if interval == "year":
+        return year
+    if interval == "month":
+        return func.strftime(literal_column("'%Y-%m'"), column)
+    month = cast(func.strftime(literal_column("'%m'"), column), Integer)
+    quarter = (month + 2) // 3
+    return year.op("||")(literal_column("'-Q'")).op("||")(cast(quarter, String))
 
 
 def _analytics_filter_conditions(
@@ -732,6 +764,7 @@ class RecordStore:
         include_total: bool = False,
         limit: int = 50,
         filters: list[AnalyticsFilter] | None = None,
+        group_interval: str = "day",
     ) -> dict[str, Any]:
         """Return a bounded aggregate without loading source records into the app.
 
@@ -743,6 +776,8 @@ class RecordStore:
             raise RecordValidationError("Wybrano niedozwoloną agregację.")
         if sort_by not in {"group", "value"} or sort_direction not in {"asc", "desc"}:
             raise RecordValidationError("Wybrano nieprawidłowe sortowanie raportu.")
+        if group_interval not in ANALYTICS_GROUP_INTERVALS:
+            raise RecordValidationError("Wybrano nieprawidłowy przedział grupowania dat.")
         if type(include_total) is not bool:
             raise RecordValidationError("Ustawienie podsumowania raportu jest nieprawidłowe.")
         if type(limit) is not int or not 1 <= limit <= MAX_ANALYTICS_GROUPS:
@@ -780,6 +815,16 @@ class RecordStore:
             if group_definition is None or group_definition.type not in _ANALYTICS_GROUP_TYPES:
                 raise RecordValidationError("Grupowanie zawiera niedozwolone pole encji.")
             group_column = table.c[group_definition.name]
+            if group_interval != "day":
+                if group_definition.type != FieldType.DATE:
+                    raise RecordValidationError(
+                        "Przedział grupowania dotyczy tylko pola daty."
+                    )
+                group_column = _date_bucket(
+                    group_column, group_interval, self.engine.dialect.name
+                )
+        elif group_interval != "day":
+            raise RecordValidationError("Przedział grupowania wymaga pola grupowania.")
         if series_field is not None:
             series_definition = fields.get(series_field)
             if (
