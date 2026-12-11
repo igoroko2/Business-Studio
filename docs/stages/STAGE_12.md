@@ -123,7 +123,14 @@ Weryfikacja lokalna (Linux, Python 3.13, SQLite, dane syntetyczne): nowy plik i 
 
 Ograniczenia: analiza statyczna nie jest dowodem formalnym dla wszystkich konstrukcji (np.
 odwołań wstecznych i asercji), a tryb zgodności obejmuje wyłącznie pola danych `pattern`.
-Inne mechanizmy dopasowania regex muszą być audytowane osobno.
+Przegląd źródeł z 2026-12-11 objął jawne wywołania regex w `backend`: konfigurowalny wzorzec
+Blueprintu jest jedynym wzorcem użytkownika dopasowywanym do wartości rekordu; nowe wzorce
+pozostają walidowane, a Runtime stosuje limit 50 ms także dla wzorców ze starszych Blueprintów.
+Pozostałe znalezione wywołania korzystają ze stałych wzorców walidacji/parsowania, nie
+z konfiguracji użytkownika. Część ścieżek ogranicza długość wejścia, ale nie stwierdzono
+jednego globalnego limitu dla wszystkich tekstów obsługiwanych przez te wywołania. To przegląd
+statyczny kodu, nie formalny dowód bezpieczeństwa wszystkich wzorców i danych; wymaga zielonego
+CI oraz dalszego audytu przy nowych ścieżkach regex.
 
 Weryfikacja rozszerzenia zgodności (Windows, Python 3.15.2, dane syntetyczne): zestaw Runtime,
 ReDoS i separacji API — **166 passed**. Pełny backend — **659 passed, 32 skipped, 1 failed**;
