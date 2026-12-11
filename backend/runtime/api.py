@@ -732,6 +732,7 @@ def create_runtime_router(
         include_total: bool = Query(default=False),
         limit: int = Query(default=50, ge=1, le=MAX_ANALYTICS_GROUPS),
         filter_values: Annotated[list[str] | None, Query(alias="filter")] = None,
+        group_interval: Literal["day", "month", "quarter", "year"] = Query(default="day"),
     ) -> dict[str, Any]:
         _entity_or_404(blueprint, entity)
         scope = _scope(blueprint, active, entity, Action.READ)
@@ -750,6 +751,7 @@ def create_runtime_router(
                 include_total=include_total,
                 limit=limit,
                 filters=filters,
+                group_interval=group_interval,
             )
             response.headers["Cache-Control"] = "no-store"
             return {
@@ -757,6 +759,7 @@ def create_runtime_router(
                 "aggregate": aggregate_name,
                 "value_field": value_field,
                 "group_by": group_by,
+                "group_interval": group_interval,
                 "series_field": series_field,
                 "sort_by": sort_by,
                 "sort_direction": sort_direction,
