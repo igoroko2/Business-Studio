@@ -229,3 +229,50 @@ def test_recovery_removes_connection_secrets_of_the_interrupted_candidate(deploy
     assert datetime.fromisoformat(active["health_checked_at"]) >= datetime.fromisoformat(
         failed["last_update"]
     )
+
+
+def test_failed_marker_removal_still_stops_the_candidate(deployment_manager):
+    manager, document, private_key, payload, _commands = deployment_manager
+    _app_id, first, candidate = _first_and_crashed_second(manager, document, private_key, payload)
+
+    commands: list = []
+    restarted = _restarted(manager, commands)
+    original = restarted._command_runner
+
+    def runner(args, *, cwd, timeout):
+        original(args, cwd=cwd, timeout=timeout)
+        if _project(args) == candidate["project_name"] and "rm" in args:
+            raise RuntimeError("synthetic exec failure")
+
+    restarted._command_runner = runner
+    (result,) = restarted.recover_interrupted_operations()
+
+    assert result["candidate_deactivated"] is False
+    assert any("wyłączyć workflow" in error for error in result["errors"])
+    assert result["candidate_stopped"] is True
+    assert _ran(commands, candidate["project_name"], "stop", candidate["service_name"])
+    assert _ran(commands, first["project_name"], "up", "-d", first["service_name"])
+
+
+def test_recovery_interrupted_again_is_repeated_on_next_startup(deployment_manager):
+    manager, document, private_key, payload, _commands = deployment_manager
+    app_id, first, candidate = _first_and_crashed_second(manager, document, private_key, payload)
+
+    restarted = _restarted(manager, [])
+    # Studio stops again while restarting the active Runtime.
+    _crash_when(
+        restarted,
+        lambda args: _project(args) == first["project_name"] and "up" in args,
+    )
+    with pytest.raises(_ProcessStopped):
+        restarted.recover_interrupted_operations()
+    (still_pending,) = restarted.store.interrupted_deployments()
+    assert still_pending["deployment_id"] == candidate["deployment_id"]
+
+    commands: list = []
+    again = _restarted(manager, commands)
+    (result,) = again.recover_interrupted_operations()
+    assert result["errors"] == []
+    assert _ran(commands, first["project_name"], "up", "-d", first["service_name"])
+    assert again.store.get_deployment(candidate["deployment_id"])["status"] == "failed"
+    assert again.store.active_deployment(app_id)["health"] == "healthy"

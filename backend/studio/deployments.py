@@ -1812,11 +1812,37 @@ class DeploymentManager:
             active["project_name"] == candidate["project_name"]
         )
         if not shares_project:
+            # Remove the activation marker and stop the container as separate steps, so
+            # that a failed marker removal still stops the candidate's workflows.
+            deactivated = True
             try:
-                self._deactivate_runtime(candidate)
+                self._runtime_exec(candidate, "rm", "-f", candidate["activation_marker"])
+            except Exception as error:
+                deactivated = False
+                result["errors"].append(
+                    f"Nie udało się wyłączyć workflow przerwanego Runtime: {error}"
+                )
+            try:
+                self._command_runner(
+                    [
+                        "docker",
+                        "compose",
+                        "--env-file",
+                        candidate["env_path"],
+                        "-p",
+                        candidate["project_name"],
+                        "-f",
+                        candidate["compose_path"],
+                        "stop",
+                        candidate["service_name"],
+                    ],
+                    cwd=self.repository_root,
+                    timeout=120,
+                )
                 result["candidate_stopped"] = True
             except Exception as error:
                 result["errors"].append(f"Nie udało się zatrzymać przerwanego Runtime: {error}")
+            result["candidate_deactivated"] = deactivated
         secrets_file = (
             self.root / "apps" / app_id / "runtime-secrets"
             / f"integrations-{candidate['deployment_id']}.json"
@@ -1827,13 +1853,10 @@ class DeploymentManager:
             result["errors"].append(
                 f"Nie udało się usunąć prywatnego pliku połączeń: {error.strerror or error}"
             )
-        checked_at = _now()
-        candidate.update(
-            status="failed", health="failed", last_update=checked_at, health_checked_at=checked_at
-        )
-        self.store.save_deployment(candidate)
+        # The candidate stays ``preparing`` until the active Runtime has been restarted:
+        # if Studio stops again before that, the next startup repeats this recovery.
+        recovery_error: Exception | None = None
         if active is not None:
-            recovery_error: Exception | None = None
             try:
                 self._command_runner(
                     [
@@ -1858,6 +1881,13 @@ class DeploymentManager:
             except Exception as error:
                 recovery_error = error
                 result["errors"].append(f"Nie udało się przywrócić aktywnego Runtime: {error}")
+        failed_at = _now()
+        candidate.update(
+            status="failed", health="failed", last_update=failed_at, health_checked_at=failed_at
+        )
+        self.store.save_deployment(candidate)
+        if active is not None:
+            # Recorded after the failure so the result is not older than it.
             self._record_recovery_health(active, recovery_error)
             result["active_health"] = active["health"]
         if result["errors"]:
