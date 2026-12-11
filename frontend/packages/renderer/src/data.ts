@@ -390,6 +390,23 @@ export function dateIntervalKey(value: unknown, interval: DateGroupInterval): st
   }
 }
 
+const POLISH_MONTHS = ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"];
+const ROMAN_QUARTERS = ["I", "II", "III", "IV"];
+
+/** Polish display label for a bucket key: "2026-03" → "mar 2026", "2026-Q1" → "I kw. 2026". */
+export function formatDateIntervalKey(key: string, interval: DateGroupInterval): string {
+  if (interval === "month") {
+    const match = /^(\d{4})-(\d{2})$/.exec(key);
+    const month = match ? POLISH_MONTHS[Number(match[2]) - 1] : undefined;
+    return match && month ? `${month} ${match[1]}` : key;
+  }
+  if (interval === "quarter") {
+    const match = /^(\d{4})-Q([1-4])$/.exec(key);
+    return match ? `${ROMAN_QUARTERS[Number(match[2]) - 1]} kw. ${match[1]}` : key;
+  }
+  return key;
+}
+
 /** Builder preview: replace a date field with its interval bucket before local grouping. */
 export function bucketRecordsByDateInterval(
   records: DataRecord[],

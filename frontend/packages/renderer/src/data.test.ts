@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Entity } from "./blueprint";
-import { aggregate, bucketRecordsByDateInterval, buildRelationLookupRequests, dateIntervalKey, filterAnalyticsRecords, formatMetricValue, formatScaledDecimal, groupAggregate, groupStackedAggregate, groupSum, hasSupportedGlobalSelectFilterOptions, isGlobalRelationFilterValue, isFormulaOperator, isGlobalSelectFilterOption, localFormulaValue, nextTableSort, normalizeFormulaScale, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, SampleDataSource, tableFilterConfig, withGlobalDateRange, withGlobalSelectFilter, type FormulaQuery } from "./data";
+import { aggregate, bucketRecordsByDateInterval, formatDateIntervalKey, buildRelationLookupRequests, dateIntervalKey, filterAnalyticsRecords, formatMetricValue, formatScaledDecimal, groupAggregate, groupStackedAggregate, groupSum, hasSupportedGlobalSelectFilterOptions, isGlobalRelationFilterValue, isFormulaOperator, isGlobalSelectFilterOption, localFormulaValue, nextTableSort, normalizeFormulaScale, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, SampleDataSource, tableFilterConfig, withGlobalDateRange, withGlobalSelectFilter, type FormulaQuery } from "./data";
 
 const entities: Entity[] = [
   {
@@ -477,6 +477,17 @@ describe("date interval grouping", () => {
     expect(dateIntervalKey("2026-12-31", "year")).toBe("2026");
     expect(dateIntervalKey("bad", "month")).toBeUndefined();
     expect(dateIntervalKey(null, "month")).toBeUndefined();
+  });
+
+  it("labels interval buckets in Polish and leaves unknown keys unchanged", () => {
+    expect(formatDateIntervalKey("2026-03", "month")).toBe("mar 2026");
+    expect(formatDateIntervalKey("2026-10", "month")).toBe("paź 2026");
+    expect(formatDateIntervalKey("2026-Q1", "quarter")).toBe("I kw. 2026");
+    expect(formatDateIntervalKey("2026-Q4", "quarter")).toBe("IV kw. 2026");
+    expect(formatDateIntervalKey("2026", "year")).toBe("2026");
+    expect(formatDateIntervalKey("2026-03-14", "day")).toBe("2026-03-14");
+    expect(formatDateIntervalKey("—", "month")).toBe("—");
+    expect(formatDateIntervalKey("2026-13", "month")).toBe("2026-13");
   });
 
   it("buckets local preview records before grouping", () => {

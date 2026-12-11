@@ -9,7 +9,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 import type { Entity, EntityField, ResponsiveLayout, ViewNode, Workflow, WorkflowOutputValue, WorkflowParameter, WorkflowRecordCollectionValue } from "./blueprint";
-import { aggregate, bucketRecordsByDateInterval, buildRelationLookupRequests, isDateGroupInterval, formatScaledDecimal, isFormulaOperator, localFormulaValue, normalizeFormulaScale, filterAnalyticsRecords, formatMetricValue, groupAggregate, groupStackedAggregate, hasSupportedGlobalSelectFilterOptions, isGlobalSelectFilterValue, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, tableFilterConfig, withGlobalDateRange, withGlobalSelectFilter, type Aggregate, type AggregateComparisonQuery, type AggregateComparisonResult, type AggregateGroup, type AggregateQuery, type AggregateResult, type AnalyticsFilter, type FormulaQuery, type FormulaResult, type DataPage, type DataRecord, type DataSource, type GlobalDateRange, type GlobalSelectFilterDefinition, type MetricFormatOptions, type RecordHistoryPage } from "./data";
+import { aggregate, bucketRecordsByDateInterval, formatDateIntervalKey, buildRelationLookupRequests, isDateGroupInterval, formatScaledDecimal, isFormulaOperator, localFormulaValue, normalizeFormulaScale, filterAnalyticsRecords, formatMetricValue, groupAggregate, groupStackedAggregate, hasSupportedGlobalSelectFilterOptions, isGlobalSelectFilterValue, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, tableFilterConfig, withGlobalDateRange, withGlobalSelectFilter, type Aggregate, type AggregateComparisonQuery, type AggregateComparisonResult, type AggregateGroup, type AggregateQuery, type AggregateResult, type AnalyticsFilter, type FormulaQuery, type FormulaResult, type DataPage, type DataRecord, type DataSource, type GlobalDateRange, type GlobalSelectFilterDefinition, type MetricFormatOptions, type RecordHistoryPage } from "./data";
 import { formRelationWorkflowDefaultCandidates, initialFormFieldValue, mergeUntouchedFormValues, resolveFormWorkflowDefaults, resolveFormWorkflowRelationDefaults, resolveWorkflowFormInputs, type WorkflowInputBindings } from "./formBindings";
 import { normalizeReportScheduleSnapshot } from "./reportScheduleSnapshot";
 
@@ -2431,17 +2431,21 @@ function ChartView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
       ? groupStackedAggregate(sourceRecords, groupBy, seriesField, aggregateKind, valueField)
       : groupAggregate(sourceRecords, groupBy, aggregateKind, valueField)
     : [];
-  const groups = kind === "funnel"
+  // Interval buckets keep their sortable keys ("2026-Q1") until here, then get Polish labels.
+  const labelGroups = <T extends { key: string }>(items: T[]): T[] => groupInterval
+    ? items.map((item) => ({ ...item, key: formatDateIntervalKey(item.key, groupInterval) }))
+    : items;
+  const groups = labelGroups(kind === "funnel"
     ? [...groupedValues].sort((left, right) => right.value - left.value || left.key.localeCompare(right.key, "pl-PL", { numeric: true }))
-    : groupedValues;
-  const lineGroups: ChartGroup[] = kind !== "combo" || !groupBy
+    : groupedValues);
+  const lineGroups: ChartGroup[] = labelGroups(kind !== "combo" || !groupBy
     ? []
     : serverBacked
       ? remoteLine?.status === "loaded"
         ? remoteLine.result.groups.map((group) => ({ key: group.key, value: Number(group.value), displayValue: group.value }))
             .filter((group) => Number.isFinite(group.value))
         : []
-      : groupAggregate(sourceRecords, groupBy, lineAggregate, lineValueField);
+      : groupAggregate(sourceRecords, groupBy, lineAggregate, lineValueField));
   const lineFormatOptions: MetricFormatOptions = lineAggregate === "count" ? { ...formatOptions, currency: undefined } : formatOptions;
   const metricLabel = (aggregateName: Aggregate, field: string | undefined) =>
     `${REPORT_AGGREGATE_LABELS[aggregateName]}${aggregateName !== "count" && field ? `: ${fieldLabel(ctx, entity, field)}` : ""}`;
