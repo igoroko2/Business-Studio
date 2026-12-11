@@ -57,6 +57,11 @@ def test_studio_compose_mounts_data_root_for_the_container_user() -> None:
     service = compose["services"]["studio"]
 
     assert service["user"] == STUDIO_UID_GID
+    assert service["read_only"] is True
+    assert service["cap_drop"] == ["ALL"]
+    assert service["security_opt"] == ["no-new-privileges:true"]
+    assert service["tmpfs"] == ["/tmp:rw,noexec,nosuid,nodev,size=64m"]
+    assert "mem_limit" not in service  # SEC-06: no limits without measurements
     assert "/var/lib/business-studio:/var/lib/business-studio" in service["volumes"]
     assert service["environment"]["BUSINESS_STUDIO_DATA_ROOT"] == "/var/lib/business-studio"
     assert service["environment"]["BUSINESS_STUDIO_PREVIEW_ROOT"] == (
@@ -107,6 +112,18 @@ def test_fresh_studio_data_root_can_create_and_reopen_project() -> None:
             if STUDIO_PLATFORM not in {"linux/amd64", "linux/arm64"}:
                 pytest.fail(f"Nieobsługiwana platforma Studio Docker: {STUDIO_PLATFORM}")
             run_command.extend(["--platform", STUDIO_PLATFORM])
+        # Run with the same least-privilege options as deploy/studio/compose.yaml.
+        compose_service = yaml.safe_load(
+            (REPOSITORY / "deploy" / "studio" / "compose.yaml").read_text(encoding="utf-8")
+        )["services"]["studio"]
+        if compose_service.get("read_only"):
+            run_command.append("--read-only")
+        for mount in compose_service.get("tmpfs", []):
+            run_command.extend(["--tmpfs", mount])
+        for capability in compose_service.get("cap_drop", []):
+            run_command.extend(["--cap-drop", capability])
+        for option in compose_service.get("security_opt", []):
+            run_command.extend(["--security-opt", option])
         run_command.extend(
             [
                 "--network",
@@ -154,6 +171,18 @@ def test_fresh_studio_data_root_can_create_and_reopen_project() -> None:
         status, reopened = _request(f"/api/projects/{project_id}")
         assert status == 200
         assert reopened["blueprint"]["meta"]["name"] == blueprint["meta"]["name"]
+        host_config = json.loads(
+            subprocess.run(
+                ["docker", "inspect", container_name],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            ).stdout
+        )[0]["HostConfig"]
+        assert host_config["ReadonlyRootfs"] is True
+        assert host_config["CapDrop"] == ["ALL"]
+        assert "no-new-privileges:true" in host_config["SecurityOpt"]
 
         subprocess.run(
             ["docker", "restart", "--time", "3", container_name],

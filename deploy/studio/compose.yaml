@@ -7,6 +7,20 @@ services:
     network_mode: host
     user: "10001:10001"
     restart: unless-stopped
+    # SEC-06: najmniejsze uprawnienia. Studio działa jako nie-root, pisze wyłącznie do
+    # woluminu danych i /tmp. Bez limitów pamięci: nie zostały zmierzone.
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     env_file:
       - .env
     environment:
