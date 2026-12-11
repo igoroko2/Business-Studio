@@ -342,26 +342,27 @@ function ModuleCatalogPanelState({
     if (!activeProject || !onInstall) return;
     const key = `${entry.manifest.id}@${entry.manifest.version}`;
     const configuration: ModuleInstallConfiguration = {};
-    for (const reference of selectedPlan.install_order) {
-      const dependency = modules.find(
-        ({ manifest }) => manifest.id === reference.id && manifest.version === reference.version,
-      )?.manifest;
-      if (!dependency) continue;
-      const values: Record<string, string | number | boolean | null> = {};
-      for (const [name, field] of Object.entries(dependency.configuration)) {
-        const raw = configurationDraft[dependency.id]?.[name];
-        if (raw === undefined) continue;
-        if (raw === "" && !field.required) continue;
-        if (field.type === "boolean") values[name] = raw === "true";
-        else if (field.type === "integer" || field.type === "decimal") {
-          values[name] = raw === "" ? null : Number(raw);
-        } else values[name] = raw;
-      }
-      if (Object.keys(values).length) configuration[dependency.id] = values;
-    }
-    setInstallBusy(key);
     setInstallError(null);
     setInstallMessage(null);
+    try {
+      for (const reference of selectedPlan.install_order) {
+        const dependency = modules.find(
+          ({ manifest }) => manifest.id === reference.id && manifest.version === reference.version,
+        )?.manifest;
+        if (!dependency) continue;
+        // Same checks as "Zapisz konfigurację": a missing required setting or a non-number
+        // is reported with the field label before anything is sent to the server.
+        const values = parseConfigurationDraft(dependency, configurationDraft[dependency.id] ?? {});
+        if (Object.keys(values).length) configuration[dependency.id] = values;
+      }
+    } catch (reason) {
+      setInstallError({
+        key,
+        message: reason instanceof Error ? reason.message : "Nie udało się dodać modułu.",
+      });
+      return;
+    }
+    setInstallBusy(key);
     try {
       const installed = await onInstall(entry.manifest.id, entry.manifest.version, configuration);
       setInstallMessage({
