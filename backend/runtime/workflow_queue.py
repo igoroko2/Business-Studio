@@ -451,6 +451,16 @@ class WorkflowJobQueue:
             )
         return result.rowcount == 1
 
+    def holds_lease(self, job_id: int, worker_id: str) -> bool:
+        """Whether ``worker_id`` still owns the running job (no other worker took it)."""
+        with self.engine.connect() as connection:
+            owner = connection.execute(
+                select(_jobs.c.lease_owner).where(
+                    _jobs.c.id == job_id, _jobs.c.status == "running"
+                )
+            ).scalar_one_or_none()
+        return owner == worker_id
+
     def complete(self, job_id: int, worker_id: str, *, now: datetime | None = None) -> bool:
         current = now or datetime.now(UTC)
         if current.tzinfo is None:
