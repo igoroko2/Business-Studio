@@ -97,6 +97,7 @@ test("workflow outputs update untouched form fields and preserve manual edits", 
     await outputs.getByRole("button", { name: "+ Dodaj wynik", exact: true }).click();
     await outputs.getByLabel("Etykieta").nth(2).fill("Firma z workflow");
     await expect(outputs.getByLabel("Zmienna wyniku 3")).toHaveValue(COMPANY_ID_OUTPUT);
+    await outputs.getByLabel("Typ wyniku 3").selectOption("number");
     await expectSaved(page);
   });
 
