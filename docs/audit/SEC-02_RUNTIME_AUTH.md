@@ -51,9 +51,24 @@ Sesja konta ustawia `RuntimePrincipal.user_id` na UUID użytkownika. Dla nowych 
 `created_by` otrzymuje ten UUID, a zakres `own` filtruje po nim.
 
 Stary token roli nadal tworzy principal ze starym `user_id`. Użytkownicy korzystający z
-tego tokenu nadal współdzielą jego tożsamość. Nie przypisujemy automatycznie istniejących
-rekordów do nowych kont: wymagałoby to reguł właściciela danych i mogłoby zmienić dostęp
-do danych klienta. Potrzebna jest jawna decyzja i test migracji przed zamknięciem SEC-02.
+tego tokenu nadal współdzielą jego tożsamość. Przyjmujemy zachowawczą politykę dla danych
+historycznych: nie zmieniamy istniejącego `created_by` i nie przypisujemy rekordów
+administratorowi, pierwszemu kontu ani wszystkim osobom o tej samej roli. Nowe konto z
+zakresem `own` nie widzi rekordów starej tożsamości; administrator z zakresem `all` nadal
+może je odczytać i poddać przeglądowi. W czasie migracyjnego okna token legacy zachowuje
+dotychczasową tożsamość; jego wygaśnięcie nie usuwa ani nie przepisuje danych.
+
+Nie ma obecnie narzędzia do przenoszenia historycznych rekordów. Jeśli klient potrzebuje
+przypisać część z nich do użytkowników, właściciel biznesowy musi dostarczyć jawne mapowanie
+rekord po rekordzie. Przyszłe narzędzie migracyjne musi najpierw wykonać podgląd, wymagać
+kopii zapasowej, zapisywać aktora i poprzedniego właściciela w audycie, działać
+transakcyjnie oraz mieć test rollbacku. Nie wolno wyprowadzać właściciela z samej dawnej roli
+ani wykonywać bezpośrednich, nieudokumentowanych zmian SQL.
+
+Test regresyjny `test_legacy_own_records_are_preserved_but_not_assigned_to_new_users`
+potwierdza zachowanie starego identyfikatora, brak widoczności dla nowego konta `own`
+i dostęp administratora. To polityka bez automatycznej migracji, nie dowód, że historyczne
+rekordy zostały przypisane do konkretnych osób.
 
 ## Przepływ pierwszego uruchomienia
 
@@ -108,11 +123,10 @@ zrzutów ekranu z linkiem. Odpowiedzi endpointów auth nie powinny być buforowa
 
 ## Kryteria zamknięcia SEC-02
 
-SEC-02 można zamknąć dopiero po odbiorze UI użytkownika, decyzji i przetestowaniu
-migracji właścicieli starych rekordów, potwierdzeniu rotacji/wygaśnięcia/unieważniania,
+SEC-02 można zamknąć dopiero po odbiorze UI użytkownika, potwierdzeniu zachowawczej
+polityki danych historycznych (oraz wykonaniu jawnej migracji, jeżeli wymaga jej klient),
+potwierdzeniu rotacji/wygaśnięcia/unieważniania,
 sprawdzeniu pełnego audytu aktorów i działania na PostgreSQL, a także przeprowadzeniu
 testowego rollout/rollback/odzyskiwania konta na izolowanym środowisku. Historycznych
 rekordów `own` nie wolno automatycznie przypisywać administratorowi ani pierwszemu
-użytkownikowi: przed migracją właściciel biznesowy musi wskazać regułę, a migracja musi
-zachować oryginalne wartości i mieć test odtworzenia. Przegląd kodu i zielone testy API
-same nie spełniają tych kryteriów.
+użytkownikowi. Przegląd kodu i zielone testy API same nie spełniają tych kryteriów.
