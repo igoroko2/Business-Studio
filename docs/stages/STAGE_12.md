@@ -176,6 +176,25 @@ Weryfikacja lokalna (Linux, Python 3.13, `age` z Ubuntu): nowy plik **11 passed*
 
 Ograniczenia: brak wysyłki poza serwer, retencji i harmonogramu; właściciel i grupa plików nie są odtwarzane; pliki inne niż SQLite zmieniane w trakcie kopii mogą być w stanie pośrednim; odzyskanie klucza `age` pozostaje procedurą operatora.
 
+### Odtwarzanie i odzyskanie klucza (PR #211, częściowe)
+
+Zmiana (`tools/data_root_backup`, procedura w `deploy/README.md`):
+- `restore` zapisuje do katalogu tymczasowego obok celu, synchronizuje każdy plik i katalog (od najgłębszych) i dopiero kompletny katalog przenosi pod docelową nazwę jednym `rename`. Błąd przed przeniesieniem usuwa katalog tymczasowy, a cel zostaje nietknięty, więc odtworzenie można powtórzyć.
+- Po przeniesieniu synchronizowany jest katalog nadrzędny celu i każdy utworzony katalog nadrzędny. Błąd na tym etapie zgłasza `RestorePublishedNotDurable` i nie usuwa odtworzonych danych.
+- `create` synchronizuje archiwum, manifest i katalog kopii. Jawny manifest zapisuje klucz publiczny odbiorcy (`recipient`) i ścieżki kluczy prywatnych `age` z katalogu danych (`age_identities_in_backup`).
+- `create` odmawia, gdy klucz prywatny pasujący do `--recipient` leży w kopiowanym katalogu danych. Brak `age-keygen` przy obecnym kluczu w katalogu danych przerywa kopię (fail closed).
+- `verify`/`restore` wskazują wymagany klucz publiczny przed odszyfrowaniem. Nowe polecenie `check-key` służy do ćwiczenia odzyskania klucza.
+
+Testy: `backend/tests/test_data_root_backup.py` (prawdziwe `age`, dane syntetyczne): przerwane odtworzenie z błędem zapisu i ponowienie, kolejność synchronizacji katalogów przed publikacją, synchronizacja utworzonych katalogów nadrzędnych, błąd synchronizacji po publikacji, odmowa bez `age-keygen`, `recipient` i błąd złego klucza, `check-key`, odmowa klucza w katalogu danych, klucz PostgreSQL odtworzony z trybem `0600`. Ćwiczenie DR (kopia → odtworzenie → podmiana → status i rollback wdrożenia) w `backend/tests/test_data_root_dr_drill.py`. Uzupełnienie w toku: PR #226 ustawia tryb pliku przed końcowym `fsync`.
+
+Ograniczenia:
+- brak wysyłki kopii poza serwer, retencji i harmonogramu;
+- `age` nie uwierzytelnia autora kopii; integralność wobec podmiany zależy od zaufanego miejsca przechowywania;
+- wykrywanie kluczy w katalogu danych obejmuje tylko pliki z `AGE-SECRET-KEY-1` w pierwszych 64 KiB; klucz zaszyfrowany hasłem nie zostanie rozpoznany;
+- archiwum jest odszyfrowywane w pamięci;
+- właściciel i grupa plików nie są odtwarzane;
+- brak ćwiczenia DR na prawdziwej instalacji, na Raspberry Pi i ręcznego odbioru.
+
 ## 12.x — utwardzenie generowanego Compose (SEC-06, częściowe)
 
 Stan przed zmianą: generowany Compose nie ograniczał kontenerów (brak `read_only`, `cap_drop`, `no-new-privileges`, limitów pamięci i PID, rotacji logów). Dodatkowo wpisy montowania plików konfiguracji miały postać `"ścieżka":/config/plik:ro`, która nie jest poprawnym YAML-em (PyYAML jej nie parsuje); żaden test nie uruchamiał wygenerowanego Compose w Dockerze, więc nie było to sprawdzane.
