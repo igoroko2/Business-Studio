@@ -12,11 +12,24 @@ class PermissionDenied(PermissionError):
 
 
 @dataclass(frozen=True)
+class RuntimePermissionOverride:
+    """An account-specific permission decision layered over its Blueprint role."""
+
+    resource_type: str
+    resource_name: str
+    action: str
+    effect: str
+    scope: str | None = None
+
+
+@dataclass(frozen=True)
 class RuntimePrincipal:
     """Identity supplied by the host application's authentication layer."""
 
     role: str
     user_id: str | None
+    permission_overrides: tuple[RuntimePermissionOverride, ...] = ()
+    account_backed: bool = False
 
 
 def get_role(blueprint: Blueprint, principal: RuntimePrincipal) -> Role:
@@ -36,6 +49,27 @@ def authorize(
     role = get_role(blueprint, principal)
     if role.admin:
         return Scope.ALL
+
+    override = next(
+        (
+            item
+            for item in principal.permission_overrides
+            if item.resource_type == "entity"
+            and item.resource_name == entity
+            and item.action == action.value
+        ),
+        None,
+    )
+    if override is not None:
+        if override.effect == "deny":
+            raise PermissionDenied(
+                f"Brak indywidualnego uprawnienia {action.value} dla encji {entity!r}."
+            )
+        if override.effect == "allow" and override.scope in {Scope.ALL.value, Scope.OWN.value}:
+            return Scope(override.scope)
+        # Invalid persisted rules fail closed; API validation and DB constraints should
+        # prevent these, but authorization must remain safe if storage is corrupted.
+        raise PermissionDenied(f"Nieprawidłowa indywidualna reguła dla encji {entity!r}.")
 
     matches = [
         permission
@@ -60,5 +94,19 @@ def assert_record_owner(
 
 def can_access_page(blueprint: Blueprint, principal: RuntimePrincipal, page_id: str) -> bool:
     role = get_role(blueprint, principal)
-    return role.admin or role.pages is None or page_id in role.pages
+    if role.admin:
+        return True
+    override = next(
+        (
+            item
+            for item in principal.permission_overrides
+            if item.resource_type == "page"
+            and item.resource_name == page_id
+            and item.action == "access"
+        ),
+        None,
+    )
+    if override is not None:
+        return override.effect == "allow"
+    return role.pages is None or page_id in role.pages
 

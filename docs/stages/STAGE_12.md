@@ -6,6 +6,21 @@ Te cztery przyrosty są scalone do main. #117 ogranicza powierzchnię API wdroż
 
 Ten plik zapisuje postęp prac częściowych. Nie oznacza odbioru Etapu 12 ani spełnienia kryteriów akceptacji z `MASTER_ROADMAP.md`. Pełny audyt bezpieczeństwa nie został zakończony.
 
+## SEC-02 — wyjątki uprawnień kont (rozszerzenie częściowe)
+
+Rozszerzenie Runtime dodaje admin-only edycję wyjątków per konto dla akcji encji i dostępu
+do stron. Reguły encji mogą jawnie zezwalać w zakresie `own`/`all` albo odmawiać dostępu;
+zmiany są walidowane względem Blueprintu, audytowane i unieważniają sesje użytkownika.
+Zmiana roli usuwa wyjątki. Trwałe workflow i zaplanowane raporty odczytują bieżącą rolę
+i wyjątki przed wykonaniem; odmowa autoryzacji nie uruchamia retry.
+
+Testy lokalne na Windows: `test_runtime_auth.py` oraz regresje workflow i harmonogramu
+raportów — 21 passed, 4 skipped. Lokalny venv nie ma zależności `regex` ani ReportLab; testy
+wykonano z tymczasowymi importowymi atrapami (nie obejmują dopasowań regex ani renderowania
+PDF). Testy PostgreSQL 16 i frontendowe checki oczekują na CI. To rozszerzenie nie zamyka
+SEC-02: pozostają odbiór UI, polityka danych historycznych, inwentaryzacja integracji
+legacy oraz izolowany rollout/rollback/odzyskiwanie konta.
+
 ## 12.x — oddzielenie API Buildera od aplikacji Runtime (częściowe)
 
 Problem: `create_app` rejestrowało API Studio bez względu na tryb. Wdrożony Runtime (`studio/deployed_runtime.py`) i proces Live Preview (`studio/preview_worker.py`) korzystają z tej samej fabryki, więc aplikacja klienta wystawiała trasy Buildera.

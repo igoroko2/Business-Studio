@@ -29,17 +29,19 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.pool import StaticPool
 
 from core.blueprint import (
+    Action,
     Blueprint,
     BlueprintMeta,
     Entity,
     EntityField,
     FieldType,
+    Permission,
     Role,
     Scope,
     Workflow,
     WorkflowTrigger,
 )
-from runtime.permissions import RuntimePrincipal
+from runtime.permissions import RuntimePermissionOverride, RuntimePrincipal
 from runtime.schema import apply_schema
 from runtime.workflows import WorkflowExecutor, _workflow_schedules
 
@@ -157,6 +159,69 @@ def test_crash_after_scheduling_does_not_lose_or_duplicate_the_run(blueprint, en
     assert _customers(second_worker) == ["Z harmonogramu"]
     assert len(provider.calls) == 1
     assert second_worker.run_next_job(now=due) is None
+
+
+def test_queued_workflow_rechecks_current_account_permissions(engine):
+    blueprint = Blueprint(
+        meta=BlueprintMeta(name="Current permission check"),
+        entities=[
+            Entity(
+                name="source",
+                label="Źródło",
+                fields=[EntityField(name="name", label="Nazwa", type=FieldType.TEXT)],
+            ),
+            Entity(
+                name="target",
+                label="Cel",
+                fields=[EntityField(name="name", label="Nazwa", type=FieldType.TEXT)],
+            ),
+        ],
+        roles=[
+            Role(
+                name="worker",
+                label="Pracownik",
+                permissions=[
+                    Permission(entity="source", actions=[Action.CREATE]),
+                    Permission(entity="target", actions=[Action.CREATE]),
+                ],
+            )
+        ],
+        workflows=[
+            Workflow(
+                id="create_target",
+                name="Utwórz cel",
+                trigger=WorkflowTrigger(event="record.created", entity="source"),
+                steps=[
+                    {"type": "create_record", "entity": "target", "values": {"name": "job"}}
+                ],
+            )
+        ],
+    )
+    apply_schema(engine, blueprint)
+    current_permission = RuntimePermissionOverride(
+        resource_type="entity",
+        resource_name="target",
+        action="create",
+        effect="deny",
+    )
+    executor = WorkflowExecutor(
+        blueprint,
+        engine,
+        principal_loader=lambda role, user_id: RuntimePrincipal(
+            role=role,
+            user_id=user_id,
+            permission_overrides=(current_permission,),
+        ),
+    )
+    executor.records.create(
+        "source", {"name": "event"}, RuntimePrincipal(role="worker", user_id="u-1")
+    )
+
+    result = executor.run_next_job()
+
+    assert result is not None and result["status"] == "failed"
+    assert result["runs"][0]["steps"][0]["status"] == "failed"
+    assert executor.records.list("target", ADMIN, Scope.ALL) == []
 
 
 def test_crash_inside_scheduler_transaction_keeps_the_slot_due(blueprint, engine, monkeypatch):

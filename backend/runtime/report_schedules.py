@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
 from uuid import uuid4
@@ -36,7 +37,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
 from core.blueprint import IDENTIFIER, Action, Blueprint, FieldType, Page, StrictModel, ViewNode
-from runtime.permissions import RuntimePrincipal, authorize, can_access_page
+from runtime.permissions import PermissionDenied, RuntimePrincipal, authorize, can_access_page
 from runtime.records import (
     MAX_ANALYTICS_GROUPS,
     AnalyticsFilter,
@@ -501,9 +502,15 @@ def _dialect_insert(connection: Any, table: Table) -> Any:
 class ReportScheduleManager:
     """Owns daily report schedules, durable run history, and bounded retries."""
 
-    def __init__(self, blueprint: Blueprint, engine: Engine) -> None:
+    def __init__(
+        self,
+        blueprint: Blueprint,
+        engine: Engine,
+        principal_loader: Callable[[str, str | None], RuntimePrincipal | None] | None = None,
+    ) -> None:
         self.blueprint = blueprint
         self.engine = engine
+        self.principal_loader = principal_loader
         self.store = RecordStore(blueprint, engine)
         self.worker_id = str(uuid4())
         self._last_prune: datetime | None = None
@@ -565,10 +572,9 @@ class ReportScheduleManager:
     def list(self, principal: RuntimePrincipal, *, is_admin: bool) -> list[dict[str, Any]]:
         statement = select(_schedules).order_by(_schedules.c.created_at.desc())
         if not is_admin:
-            statement = statement.where(
-                _schedules.c.owner_user_id == principal.user_id,
-                _schedules.c.owner_role == principal.role,
-            )
+            statement = statement.where(_schedules.c.owner_user_id == principal.user_id)
+            if not principal.account_backed:
+                statement = statement.where(_schedules.c.owner_role == principal.role)
         with self.engine.connect() as connection:
             rows = connection.execute(statement).mappings().all()
         return [dict(row) for row in rows]
@@ -649,9 +655,17 @@ class ReportScheduleManager:
             schedule = self.get(run["schedule_id"])
             if schedule is None or not schedule["enabled"]:
                 raise RecordValidationError("Harmonogram został wyłączony.")
-            principal = RuntimePrincipal(
-                role=schedule["owner_role"], user_id=schedule["owner_user_id"]
+            principal = (
+                self.principal_loader(schedule["owner_role"], schedule["owner_user_id"])
+                if self.principal_loader is not None
+                else RuntimePrincipal(
+                    role=schedule["owner_role"], user_id=schedule["owner_user_id"]
+                )
             )
+            if principal is None:
+                raise RecordValidationError(
+                    "Konto właściciela jest nieaktywne; wyłącz harmonogram."
+                )
             found = report_for_schedule(self.blueprint, schedule)
             page, report = found
             pinned_report_config = json.loads(schedule["report_config"])
@@ -679,7 +693,9 @@ class ReportScheduleManager:
             if len(encoded.encode("utf-8")) > REPORT_RUN_MAX_RESULT_BYTES:
                 raise RecordValidationError("Wynik raportu przekracza limit przechowywania 1 MiB.")
         except Exception as error:
-            retryable = isinstance(error, (SQLAlchemyError, TimeoutError, ConnectionError, OSError))
+            retryable = not isinstance(error, PermissionDenied) and isinstance(
+                error, (SQLAlchemyError, TimeoutError, ConnectionError, OSError)
+            )
             message = (
                 str(error)
                 if isinstance(error, RecordValidationError)
