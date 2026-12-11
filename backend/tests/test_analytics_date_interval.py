@@ -7,10 +7,12 @@ dostaje osobną grupę na każdy dzień i obcina dane po limicie grup. Dane są 
 
 from __future__ import annotations
 
+import io
 from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
+from openpyxl import load_workbook
 
 from core.blueprint import Action, EntityField, FieldType, Permission, Scope
 from runtime.api import RuntimeConfig
@@ -214,3 +216,48 @@ def test_store_rejects_date_interval_without_date_group(blueprint, engine, seede
         )
     with pytest.raises(RecordValidationError):
         store.aggregate("customer", owner, Scope.OWN, group_interval="'; DROP TABLE x; --")
+
+
+def test_xlsx_export_groups_by_date_interval_in_caller_scope(
+    blueprint, engine, seeded  # noqa: F811
+):
+    owner, _admin = seeded
+    response = _client(blueprint, engine, owner).get(
+        f"{URL}/export",
+        params=[
+            ("aggregate", "sum"),
+            ("value_field", "revenue"),
+            ("group_by", "signed_on"),
+            ("group_interval", "quarter"),
+            ("filter", '{"field": "signed_on", "operator": "gte", "value": "2025-01-01"}'),
+            ("include_total", "true"),
+        ],
+    )
+    assert response.status_code == 200, response.text
+    sheet = load_workbook(io.BytesIO(response.content), read_only=True)["Raport"]
+    rows = [tuple(cell for cell in row) for row in sheet.iter_rows(values_only=True)]
+    assert rows[0] == ("Podpisano (kwartał)", "Suma")
+    body = [(key, Decimal(str(value))) for key, value in rows[1:-1]]
+    assert body == [
+        ("2025-Q1", Decimal("35.5")),
+        ("2025-Q2", Decimal("100")),
+        ("2025-Q4", Decimal("1")),
+        ("2026-Q1", Decimal("7")),
+    ]
+    assert rows[-1][0] == "Ogółem"
+    assert Decimal(str(rows[-1][1])) == Decimal("143.5")
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"group_by": "segment", "group_interval": "month"},
+        {"group_by": "signed_on", "group_interval": "week"},
+    ],
+)
+def test_xlsx_export_rejects_invalid_date_interval(
+    blueprint, engine, seeded, params  # noqa: F811
+):
+    owner, _admin = seeded
+    response = _client(blueprint, engine, owner).get(f"{URL}/export", params=params)
+    assert response.status_code == 422

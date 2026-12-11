@@ -152,6 +152,8 @@ export interface DataSource {
   queryAggregate?(entity: string, query: AggregateQuery, signal?: AbortSignal): Promise<AggregateResult>;
   /** Runtime compares adjacent periods using the same READ/own-scoped analytics contract. */
   queryComparison?(entity: string, query: AggregateComparisonQuery, signal?: AbortSignal): Promise<AggregateComparisonResult>;
+  /** Runtime combines two aggregates of one entity on the server (one SQL snapshot). */
+  queryFormula?(entity: string, query: FormulaQuery, signal?: AbortSignal): Promise<FormulaResult>;
   /** Resolve a bounded set of related records through the same permission-scoped Runtime API. */
   resolveRecords?(entity: string, ids: Array<number | string>, signal?: AbortSignal): Promise<DataRecord[]>;
 }
@@ -442,6 +444,92 @@ export interface AggregateComparisonResult {
   previous: number | string;
   change: number | string;
   change_percent: number | string | null;
+}
+
+export type FormulaOperator = "add" | "subtract" | "multiply" | "divide" | "percent";
+
+export const FORMULA_OPERATORS: readonly FormulaOperator[] = ["add", "subtract", "multiply", "divide", "percent"];
+export const FORMULA_MAX_SCALE = 10;
+
+export interface FormulaOperand {
+  aggregate: Aggregate;
+  field?: string;
+}
+
+/** Mirrors GET /api/runtime/analytics/{entity}/formula: enum operators and Blueprint fields only. */
+export interface FormulaQuery {
+  operator: FormulaOperator;
+  left: FormulaOperand;
+  right: FormulaOperand;
+  scale: number;
+  filters?: AnalyticsFilter[];
+}
+
+export interface FormulaResult {
+  /** Decimal text, or null when the result is undefined (e.g. division by zero). */
+  value: string | null;
+  undefinedReason: "division_by_zero" | null;
+}
+
+export function isFormulaOperator(value: unknown): value is FormulaOperator {
+  return typeof value === "string" && (FORMULA_OPERATORS as readonly string[]).includes(value);
+}
+
+export function normalizeFormulaScale(value: unknown): number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= FORMULA_MAX_SCALE ? value : 2;
+}
+
+/**
+ * Builder preview of a computed metric over local sample records. Runtime never uses it:
+ * there the server computes both aggregates in one snapshot with exact decimals.
+ */
+export function localFormulaValue(records: DataRecord[], query: FormulaQuery): FormulaResult {
+  const left = aggregate(records, query.left.aggregate, query.left.field);
+  const right = aggregate(records, query.right.aggregate, query.right.field);
+  let result: number;
+  switch (query.operator) {
+    case "add": result = left + right; break;
+    case "subtract": result = left - right; break;
+    case "multiply": result = left * right; break;
+    case "divide":
+    case "percent":
+      if (right === 0) return { value: null, undefinedReason: "division_by_zero" };
+      result = query.operator === "percent" ? (left / right) * 100 : left / right;
+      break;
+  }
+  if (!Number.isFinite(result)) return { value: null, undefinedReason: null };
+  return { value: result.toFixed(normalizeFormulaScale(query.scale)), undefinedReason: null };
+}
+
+/**
+ * Formats a decimal string with exactly `scale` fraction digits (half-up), without
+ * passing through floating point, so a server result like "62.50" stays "62,50".
+ */
+export function formatScaledDecimal(
+  value: string,
+  scale: number,
+  locale: MetricFormatOptions["locale"] = "pl-PL",
+): string {
+  const match = /^([+-]?)(\d{1,128})(?:\.(\d{0,256}))?$/.exec(value.trim());
+  if (!match) return "—";
+  const digits = normalizeFormulaScale(scale);
+  const fractionText = match[3] ?? "";
+  let scaled = BigInt(`${match[2]}${fractionText.padEnd(digits, "0").slice(0, digits)}` || "0");
+  if ((fractionText[digits] ?? "0") >= "5") scaled += 1n;
+  const divisor = 10n ** BigInt(digits);
+  const integer = scaled / divisor;
+  const fraction = digits > 0 ? String(scaled % divisor).padStart(digits, "0") : "";
+  const negative = match[1] === "-" && scaled !== 0n;
+  let grouped: string;
+  let separator: string;
+  try {
+    grouped = new Intl.NumberFormat(locale, { useGrouping: true, maximumFractionDigits: 0 }).format(integer);
+    separator = new Intl.NumberFormat(locale).formatToParts(1.1).find((part) => part.type === "decimal")?.value ?? ",";
+  } catch {
+    grouped = integer.toString();
+    separator = ",";
+  }
+  return `${negative ? "-" : ""}${grouped}${fraction ? `${separator}${fraction}` : ""}`;
 }
 
 export interface MetricFormatOptions {

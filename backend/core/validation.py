@@ -1112,7 +1112,15 @@ class Validator:
                 elif entity is not None and aggregate in NUMERIC_AGGREGATES:
                     self._check_numeric_field(node, entity, "value_field", where)
 
+            if node.props.get("value_source") == "formula":
+                self._check_stat_formula(node, entity, where)
+
             if node.props.get("comparison_enabled") is True:
+                if node.props.get("value_source") == "formula":
+                    self._error(
+                        f"{where}.comparison_enabled",
+                        "Porównanie okresów nie jest dostępne dla metryki wyliczanej.",
+                    )
                 if node.props.get("value_source") == "workflow_output":
                     self._error(
                         f"{where}.comparison_enabled",
@@ -1265,6 +1273,32 @@ class Validator:
                     )
                 elif entity is not None and aggregate in NUMERIC_AGGREGATES:
                     self._check_numeric_field(node, entity, "value_field", where)
+
+    def _check_stat_formula(self, node: ViewNode, entity: Entity | None, where: str) -> None:
+        """A computed stat combines two aggregates of one entity (Runtime formula API)."""
+        if entity is None:
+            self._error(where, "Metryka wyliczana wymaga wskazania encji.")
+            return
+        for side, label in (("left", "lewego"), ("right", "prawego")):
+            aggregate = node.props.get(
+                f"formula_{side}_aggregate", "sum" if side == "left" else "count"
+            )
+            field_prop = f"formula_{side}_field"
+            if aggregate == "count":
+                continue
+            if not node.props.get(field_prop):
+                self._error(
+                    f"{where}.{field_prop}",
+                    f"Agregat {aggregate!r} {label} argumentu wymaga pola liczbowego.",
+                )
+            else:
+                self._check_numeric_field(node, entity, field_prop, where)
+        scale = node.props.get("formula_scale", 2)
+        if isinstance(scale, bool) or not isinstance(scale, int) or not 0 <= scale <= 10:
+            self._error(
+                f"{where}.formula_scale",
+                "Liczba miejsc po przecinku musi być liczbą całkowitą od 0 do 10.",
+            )
 
     def _check_numeric_field(
         self, node: ViewNode, entity: Entity, prop_name: str, where: str

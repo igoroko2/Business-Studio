@@ -381,6 +381,52 @@ describe("RuntimeDataSource.history", () => {
   });
 });
 
+describe("RuntimeDataSource.queryFormula", () => {
+  it("requests the typed formula with enum operands, scale and filters", async () => {
+    let requestedUrl = "";
+    const fetcher: typeof fetch = async (input) => {
+      requestedUrl = String(input);
+      return new Response(JSON.stringify({
+        value: "62.50", undefined_reason: null, operator: "divide", scale: 2,
+        left: { aggregate: "sum", value_field: "amount", value: "125.0000" },
+        right: { aggregate: "count", value_field: null, value: 2 },
+      }), { status: 200 });
+    };
+    const source = new RuntimeDataSource({}, () => ({ "X-Preview-Role": "owner" }), fetcher);
+
+    await expect(source.queryFormula("order", {
+      operator: "divide",
+      left: { aggregate: "sum", field: "amount" },
+      right: { aggregate: "count", field: "ignored" },
+      scale: 2,
+      filters: [{ field: "status", operator: "equals", value: "open" }],
+    })).resolves.toEqual({ value: "62.50", undefinedReason: null });
+
+    const url = new URL(requestedUrl, "http://localhost");
+    expect(url.pathname).toBe("/api/runtime/analytics/order/formula");
+    expect(url.searchParams.get("operator")).toBe("divide");
+    expect(url.searchParams.get("left_aggregate")).toBe("sum");
+    expect(url.searchParams.get("left_field")).toBe("amount");
+    expect(url.searchParams.get("right_aggregate")).toBe("count");
+    expect(url.searchParams.has("right_field")).toBe(false);
+    expect(url.searchParams.get("scale")).toBe("2");
+    expect(url.searchParams.getAll("filter")).toEqual([
+      JSON.stringify({ field: "status", operator: "equals", value: "open" }),
+    ]);
+  });
+
+  it("passes through a division by zero and rejects malformed values", async () => {
+    const respond = (body: unknown) => new RuntimeDataSource({}, () => ({}), async () => new Response(JSON.stringify(body), { status: 200 }));
+    const query = { operator: "divide" as const, left: { aggregate: "count" as const }, right: { aggregate: "count" as const }, scale: 2 };
+    await expect(respond({ value: null, undefined_reason: "division_by_zero" }).queryFormula("order", query))
+      .resolves.toEqual({ value: null, undefinedReason: "division_by_zero" });
+    await expect(respond({ value: "Infinity", undefined_reason: null }).queryFormula("order", query))
+      .rejects.toThrow("Runtime zwrócił nieprawidłowy wynik metryki wyliczanej.");
+    await expect(respond({ value: 12.5, undefined_reason: null }).queryFormula("order", query))
+      .rejects.toThrow("Runtime zwrócił nieprawidłowy wynik metryki wyliczanej.");
+  });
+});
+
 describe("RuntimeDataSource.queryAggregate date interval", () => {
   it("sends group_interval only for month, quarter or year buckets", async () => {
     const urls: URL[] = [];

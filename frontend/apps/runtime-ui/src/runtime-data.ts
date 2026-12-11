@@ -1,4 +1,4 @@
-import type { AggregateComparisonQuery, AggregateComparisonResult, AggregateQuery, AggregateResult, DataPage, DataRecord, DataSource, RecordHistoryPage, TableQuery } from "@business-studio/renderer";
+import type { AggregateComparisonQuery, AggregateComparisonResult, AggregateQuery, AggregateResult, DataPage, FormulaQuery, FormulaResult, DataRecord, DataSource, RecordHistoryPage, TableQuery } from "@business-studio/renderer";
 
 export type RuntimeHeaders = () => Record<string, string>;
 
@@ -156,6 +156,35 @@ export class RuntimeDataSource implements DataSource {
       throw new Error("Runtime zwrócił nieprawidłowy wynik porównania okresów.");
     }
     return result as AggregateComparisonResult;
+  };
+
+  queryFormula = async (
+    entity: string,
+    query: FormulaQuery,
+    signal?: AbortSignal,
+  ): Promise<FormulaResult> => {
+    const parameters = new URLSearchParams({
+      operator: query.operator,
+      left_aggregate: query.left.aggregate,
+      right_aggregate: query.right.aggregate,
+      scale: String(query.scale),
+    });
+    if (query.left.aggregate !== "count" && query.left.field) parameters.set("left_field", query.left.field);
+    if (query.right.aggregate !== "count" && query.right.field) parameters.set("right_field", query.right.field);
+    for (const filter of query.filters ?? []) parameters.append("filter", JSON.stringify(filter));
+    const response = await this.fetcher(
+      `/api/runtime/analytics/${encodeURIComponent(entity)}/formula?${parameters.toString()}`,
+      { credentials: "same-origin", headers: this.getHeaders(), signal },
+    );
+    if (!response.ok) throw await responseError(response);
+    const result = await response.json() as { value?: unknown; undefined_reason?: unknown };
+    const value = result.value;
+    const reason = result.undefined_reason ?? null;
+    if (!(value === null || (typeof value === "string" && /^-?\d{1,128}(?:\.\d{1,256})?$/.test(value))) ||
+        !(reason === null || reason === "division_by_zero")) {
+      throw new Error("Runtime zwrócił nieprawidłowy wynik metryki wyliczanej.");
+    }
+    return { value, undefinedReason: reason };
   };
 
   resolveRecords = async (entity: string, ids: Array<number | string>, signal?: AbortSignal): Promise<DataRecord[]> => {

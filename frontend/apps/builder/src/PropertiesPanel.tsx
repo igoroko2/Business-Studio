@@ -629,6 +629,12 @@ function PropEditor({
                 ? ({ number: "Liczba", currency: "Waluta" }[option] ?? option)
                 : name === "group_interval"
                   ? ({ day: "Dzień (dokładna data)", month: "Miesiąc", quarter: "Kwartał", year: "Rok" }[option] ?? option)
+                : name === "value_source" && node.type === "stat"
+                  ? ({ aggregate: "Agregat encji", workflow_output: "Wynik workflow", formula: "Formuła z dwóch agregatów" }[option] ?? option)
+                : name === "formula_operator"
+                  ? ({ add: "Dodawanie (A + B)", subtract: "Odejmowanie (A − B)", multiply: "Mnożenie (A × B)", divide: "Dzielenie (A ÷ B)", percent: "Procent (A ÷ B × 100)" }[option] ?? option)
+                : name === "formula_left_aggregate" || name === "formula_right_aggregate"
+                  ? ({ count: "Liczba rekordów", sum: "Suma", avg: "Średnia", min: "Minimum", max: "Maksimum" }[option] ?? option)
                 : (name === "aggregate" || name === "line_aggregate") && node.type === "chart"
                   ? ({ count: "Liczba rekordów", sum: "Suma", avg: "Średnia", min: "Minimum", max: "Maksimum" }[option] ?? option)
                 : name === "kind" && node.type === "chart"
@@ -812,12 +818,32 @@ function PropEditor({
                     : {}),
                 });
               } else if (node.type === "stat" && name === "value_source") {
+                const numericFields = componentFieldOptions(blueprint, node, ["integer", "decimal"]);
                 onChangeMany({
                   value_source: nextValue,
                   ...(nextValue === "workflow_output"
                     ? { analytics_filters: [], comparison_enabled: false, global_date_field: undefined, global_filter_id: undefined }
                     : {}),
+                  // A computed stat has no period comparison; start from sum(first numeric) ÷ count.
+                  ...(nextValue === "formula"
+                    ? {
+                        comparison_enabled: false,
+                        comparison_date_field: undefined,
+                        ...(!node.props?.formula_left_field && (node.props?.formula_left_aggregate ?? "sum") !== "count"
+                          ? { formula_left_field: numericFields[0]?.name }
+                          : {}),
+                      }
+                    : {}),
                 });
+              } else if (node.type === "stat" && (name === "formula_left_aggregate" || name === "formula_right_aggregate")) {
+                const fieldProp = name === "formula_left_aggregate" ? "formula_left_field" : "formula_right_field";
+                if (nextValue === "count") {
+                  onChangeMany({ [name]: nextValue, [fieldProp]: undefined });
+                } else {
+                  const numericFields = componentFieldOptions(blueprint, node, ["integer", "decimal"]);
+                  const currentField = numericFields.find((field) => field.name === node.props?.[fieldProp]);
+                  onChangeMany({ [name]: nextValue, ...(!currentField ? { [fieldProp]: numericFields[0]?.name } : {}) });
+                }
               } else if (node.type === "table" && name === "data_source") {
                 onChangeMany({
                   data_source: nextValue,
@@ -1392,9 +1418,16 @@ export function PropertiesPanel({
         node.type === "chart" && !workflowOutputBinding &&
         componentFieldOptions(blueprint, node).some((field) => field.name === node.props?.group_by && field.type === "date")
       )) &&
+      (!name.startsWith("formula_") || (
+        node.type === "stat" && node.props?.value_source === "formula" &&
+        (name !== "formula_left_field" || (node.props?.formula_left_aggregate ?? "sum") !== "count") &&
+        (name !== "formula_right_field" || (node.props?.formula_right_aggregate ?? "count") !== "count")
+      )) &&
+      !(node.type === "stat" && node.props?.value_source === "formula" && (name === "aggregate" || name === "value_field")) &&
       (!name.startsWith("comparison_") || (
         node.type === "stat" &&
         node.props?.value_source !== "workflow_output" &&
+        node.props?.value_source !== "formula" &&
         (name === "comparison_enabled" || node.props?.comparison_enabled === true)
       )) &&
       (name !== "content" || (

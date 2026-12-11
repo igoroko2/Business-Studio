@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Entity } from "./blueprint";
-import { aggregate, bucketRecordsByDateInterval, buildRelationLookupRequests, dateIntervalKey, filterAnalyticsRecords, formatMetricValue, groupAggregate, groupStackedAggregate, groupSum, hasSupportedGlobalSelectFilterOptions, isGlobalRelationFilterValue, isGlobalSelectFilterOption, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, SampleDataSource, tableFilterConfig, withGlobalDateRange, withGlobalSelectFilter } from "./data";
+import { aggregate, bucketRecordsByDateInterval, buildRelationLookupRequests, dateIntervalKey, filterAnalyticsRecords, formatMetricValue, formatScaledDecimal, groupAggregate, groupStackedAggregate, groupSum, hasSupportedGlobalSelectFilterOptions, isGlobalRelationFilterValue, isFormulaOperator, isGlobalSelectFilterOption, localFormulaValue, nextTableSort, normalizeFormulaScale, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, SampleDataSource, tableFilterConfig, withGlobalDateRange, withGlobalSelectFilter, type FormulaQuery } from "./data";
 
 const entities: Entity[] = [
   {
@@ -429,6 +429,41 @@ describe("precyzyjne formatowanie metryk", () => {
     expect(formatMetricValue("12345.6", { currency: "EUR", fixedFractionForNonInteger: true, locale: "en-GB" }))
       .toBe("12,345.60\u00a0EUR");
     expect(formatMetricValue("12345", { currency: "USD" })).toBe("12\u00a0345\u00a0USD");
+  });
+});
+
+describe("computed metric helpers", () => {
+  it("formats a server decimal with exactly the configured scale, half-up, without floats", () => {
+    expect(formatScaledDecimal("62.5", 2)).toBe("62,50");
+    expect(formatScaledDecimal("1234567.005", 2)).toBe("1\u00a0234\u00a0567,01");
+    expect(formatScaledDecimal("-0.004", 2)).toBe("0,00");
+    expect(formatScaledDecimal("12345678901234567890.123456789", 6, "en-US")).toBe("12,345,678,901,234,567,890.123457");
+    expect(formatScaledDecimal("7", 0)).toBe("7");
+    expect(formatScaledDecimal("abc", 2)).toBe("—");
+  });
+
+  it("previews every operator locally and refuses a zero divisor", () => {
+    const records = [{ id: 1, amount: 30 }, { id: 2, amount: 10 }];
+    const query = (operator: FormulaQuery["operator"]): FormulaQuery => ({
+      operator,
+      left: { aggregate: "sum", field: "amount" },
+      right: { aggregate: "count" },
+      scale: 2,
+    });
+    expect(localFormulaValue(records, query("add"))).toEqual({ value: "42.00", undefinedReason: null });
+    expect(localFormulaValue(records, query("subtract"))).toEqual({ value: "38.00", undefinedReason: null });
+    expect(localFormulaValue(records, query("multiply"))).toEqual({ value: "80.00", undefinedReason: null });
+    expect(localFormulaValue(records, query("divide"))).toEqual({ value: "20.00", undefinedReason: null });
+    expect(localFormulaValue(records, query("percent"))).toEqual({ value: "2000.00", undefinedReason: null });
+    expect(localFormulaValue([], query("divide"))).toEqual({ value: null, undefinedReason: "division_by_zero" });
+  });
+
+  it("accepts only the closed operator set and a 0-10 scale", () => {
+    expect(isFormulaOperator("percent")).toBe(true);
+    expect(isFormulaOperator("pow")).toBe(false);
+    expect(normalizeFormulaScale(10)).toBe(10);
+    expect(normalizeFormulaScale(11)).toBe(2);
+    expect(normalizeFormulaScale(1.5)).toBe(2);
   });
 });
 

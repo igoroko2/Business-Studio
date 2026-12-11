@@ -397,8 +397,17 @@ Ograniczenia kontenerów w generowanym Compose (SEC-06):
 CI (`runtime-image`) wykonuje prawdziwe wdrożenie wygenerowanym Compose na danych
 syntetycznych (`backend/tests/test_compose_hardening.py`, `BUSINESS_STUDIO_DOCKER_SMOKE=1`)
 i sprawdza ograniczenia przez `docker inspect`, odpowiedź API Runtime i zapis stanu
-licencji. Limit 768 MiB nie był mierzony na Raspberry Pi pod obciążeniem. Obrazy bazowe
-nadal nie są przypięte digestem.
+licencji. Limit 768 MiB nie był mierzony na Raspberry Pi pod obciążeniem.
+
+Obrazy bazowe są przypięte digestem indeksu wieloarchitekturowego (amd64 i arm64):
+`node:22-bookworm-slim` i `python:3.12-slim` w obu Dockerfile oraz `postgres:16` w
+generowanym Compose (`POSTGRES_IMAGE` w `backend/studio/deployments.py`) i w teście
+ARM64 (`build-multiarch.yml`). Test `backend/tests/test_image_pinning.py` pilnuje, by
+żaden `FROM` ani obraz bazy nie wrócił do pływającego tagu. Poprawki bezpieczeństwa
+obrazów nie przychodzą już automatycznie: aktualizacja to świadoma zmiana tagu i digestu
+w tych miejscach naraz, np. po `docker buildx imagetools inspect postgres:16`, a potem
+zielone CI (`runtime-image`, `backend-postgres`, ARM64 smoke). Istniejące wdrożenia
+dostają nowy obraz bazy dopiero przy kolejnym wdrożeniu.
 
 ## Budowa na ARM64 (Raspberry Pi 5)
 

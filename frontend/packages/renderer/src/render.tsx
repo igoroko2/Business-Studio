@@ -9,7 +9,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 import type { Entity, EntityField, ResponsiveLayout, ViewNode, Workflow, WorkflowOutputValue, WorkflowParameter, WorkflowRecordCollectionValue } from "./blueprint";
-import { aggregate, bucketRecordsByDateInterval, buildRelationLookupRequests, isDateGroupInterval, filterAnalyticsRecords, formatMetricValue, groupAggregate, groupStackedAggregate, hasSupportedGlobalSelectFilterOptions, isGlobalSelectFilterValue, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, tableFilterConfig, withGlobalDateRange, withGlobalSelectFilter, type Aggregate, type AggregateComparisonQuery, type AggregateComparisonResult, type AggregateGroup, type AggregateQuery, type AggregateResult, type AnalyticsFilter, type DataPage, type DataRecord, type DataSource, type GlobalDateRange, type GlobalSelectFilterDefinition, type MetricFormatOptions, type RecordHistoryPage } from "./data";
+import { aggregate, bucketRecordsByDateInterval, buildRelationLookupRequests, isDateGroupInterval, formatScaledDecimal, isFormulaOperator, localFormulaValue, normalizeFormulaScale, filterAnalyticsRecords, formatMetricValue, groupAggregate, groupStackedAggregate, hasSupportedGlobalSelectFilterOptions, isGlobalSelectFilterValue, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, tableFilterConfig, withGlobalDateRange, withGlobalSelectFilter, type Aggregate, type AggregateComparisonQuery, type AggregateComparisonResult, type AggregateGroup, type AggregateQuery, type AggregateResult, type AnalyticsFilter, type FormulaQuery, type FormulaResult, type DataPage, type DataRecord, type DataSource, type GlobalDateRange, type GlobalSelectFilterDefinition, type MetricFormatOptions, type RecordHistoryPage } from "./data";
 import { formRelationWorkflowDefaultCandidates, initialFormFieldValue, mergeUntouchedFormValues, resolveFormWorkflowDefaults, resolveFormWorkflowRelationDefaults, resolveWorkflowFormInputs, type WorkflowInputBindings } from "./formBindings";
 import { normalizeReportScheduleSnapshot } from "./reportScheduleSnapshot";
 
@@ -1726,6 +1726,63 @@ function useRuntimeComparison(
   return state?.key === queryKey ? state : undefined;
 }
 
+type FormulaLoadState =
+  | { key: string; status: "loading" }
+  | { key: string; status: "loaded"; result: FormulaResult }
+  | { key: string; status: "error"; message: string };
+
+function useRuntimeFormula(
+  ctx: RenderContext,
+  entity: string,
+  query: FormulaQuery,
+  enabled: boolean,
+): FormulaLoadState | undefined {
+  const queryKey = enabled && ctx.mode === "runtime" && ctx.data.queryFormula && entity
+    ? JSON.stringify({ entity, ...query })
+    : "";
+  const [state, setState] = useState<FormulaLoadState>();
+
+  useEffect(() => {
+    const request = ctx.data.queryFormula;
+    if (!queryKey || !request) {
+      setState(undefined);
+      return;
+    }
+    const controller = new AbortController();
+    setState({ key: queryKey, status: "loading" });
+    void request(entity, query, controller.signal).then((result) => {
+      if (!controller.signal.aborted) setState({ key: queryKey, status: "loaded", result });
+    }).catch((reason: unknown) => {
+      if (!controller.signal.aborted) {
+        setState({
+          key: queryKey,
+          status: "error",
+          message: reason instanceof Error ? reason.message : "Nie udało się obliczyć metryki.",
+        });
+      }
+    });
+    return () => controller.abort();
+    // queryKey captures every query value; the query object itself is rebuilt on each render.
+  }, [ctx.data, ctx.mode, entity, queryKey]);
+
+  return state?.key === queryKey ? state : undefined;
+}
+
+function formulaDisplay(result: FormulaResult | undefined, operator: string, scale: number, node: ViewNode): string {
+  if (!result || result.value === null) return "—";
+  const options = metricFormatOptions(node);
+  const text = formatScaledDecimal(result.value, scale, options.locale);
+  if (text === "—") return text;
+  if (operator === "percent") return `${text}%`;
+  return options.currency ? `${text}\u00a0${options.currency}` : text;
+}
+
+function formulaUndefinedMessage(result: FormulaResult | undefined): string | undefined {
+  if (result?.undefinedReason === "division_by_zero") return "Nie można obliczyć: dzielnik wynosi zero.";
+  if (result && result.value === null) return "Nie można obliczyć wartości dla tych danych.";
+  return undefined;
+}
+
 function StatView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactNode {
   const entity = prop(node, "entity", "");
   const valueFormat = metricFormatOptions(node);
@@ -1758,11 +1815,28 @@ function StatView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
   const comparisonDateField = prop(node, "comparison_date_field", "");
   const comparisonWindowDays = prop(node, "comparison_window_days", 30);
   const comparisonTimezone = prop(node, "comparison_timezone", "UTC");
+  const isFormula = valueSource === "formula";
+  const formulaOperator = isFormulaOperator(node.props?.formula_operator) ? node.props.formula_operator : "divide";
+  const formulaScale = normalizeFormulaScale(node.props?.formula_scale);
+  const formulaQuery: FormulaQuery = {
+    operator: formulaOperator,
+    left: {
+      aggregate: prop<Aggregate>(node, "formula_left_aggregate", "sum"),
+      field: prop<string | undefined>(node, "formula_left_field", undefined),
+    },
+    right: {
+      aggregate: prop<Aggregate>(node, "formula_right_aggregate", "count"),
+      field: prop<string | undefined>(node, "formula_right_field", undefined),
+    },
+    scale: formulaScale,
+    filters: effectiveFilters,
+  };
+  const formula = useRuntimeFormula(ctx, entity, formulaQuery, isFormula);
   const remote = useRuntimeAggregate(
     ctx,
     entity,
     { aggregate: kind, valueField, filters: effectiveFilters },
-    valueSource !== "workflow_output" && !comparisonEnabled,
+    valueSource !== "workflow_output" && !isFormula && !comparisonEnabled,
   );
   const comparison = useRuntimeComparison(
     ctx,
@@ -1775,8 +1849,44 @@ function StatView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): ReactN
       timezone: comparisonTimezone,
       filters: effectiveFilters,
     },
-    valueSource !== "workflow_output" && comparisonEnabled,
+    valueSource !== "workflow_output" && !isFormula && comparisonEnabled,
   );
+  if (isFormula) {
+    const label = prop(node, "label", entityLabel(ctx, entity));
+    if (ctx.mode === "runtime" && ctx.data.queryFormula) {
+      const result = formula?.status === "loaded" ? formula.result : undefined;
+      const status = formula?.status === "error"
+        ? formula.message
+        : formula?.status === "loaded"
+          ? formulaUndefinedMessage(result)
+          : "Ładowanie metryki…";
+      return (
+        <div className="bs-stat bs-stat-formula">
+          <div className="bs-stat-value">{formulaDisplay(result, formulaOperator, formulaScale, node)}</div>
+          <div className="bs-stat-label">{label}</div>
+          {status && <small role={formula?.status === "error" ? "alert" : "status"}>{status}</small>}
+        </div>
+      );
+    }
+    if (ctx.mode === "runtime") {
+      return (
+        <div className="bs-stat bs-stat-formula">
+          <div className="bs-stat-value">—</div>
+          <div className="bs-stat-label">{label}</div>
+          <small role="status">Runtime nie obsługuje metryk wyliczanych.</small>
+        </div>
+      );
+    }
+    const result = localFormulaValue(filterAnalyticsRecords(ctx.data.list(entity), effectiveFilters), formulaQuery);
+    const message = formulaUndefinedMessage(result);
+    return (
+      <div className="bs-stat bs-stat-formula">
+        <div className="bs-stat-value">{formulaDisplay(result, formulaOperator, formulaScale, node)}</div>
+        <div className="bs-stat-label">{label}</div>
+        {message && <small role="status">{message}</small>}
+      </div>
+    );
+  }
   if (valueSource === "workflow_output") {
     const workflowId = node.props?.workflow_id;
     const outputName = node.props?.workflow_output;
