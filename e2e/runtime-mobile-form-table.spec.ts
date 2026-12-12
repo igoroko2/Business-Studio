@@ -19,7 +19,30 @@ async function expectInsideViewport(locator: Locator, width: number): Promise<vo
 async function expectNoPageHorizontalOverflow(page: Page, width: number): Promise<void> {
   await expect.poll(() => page.evaluate(() => {
     const root = document.documentElement;
-    return root.scrollWidth <= root.clientWidth + 1;
+    if (root.scrollWidth <= root.clientWidth + 1) return true;
+    const offenders = Array.from(document.querySelectorAll<HTMLElement>("body *"))
+      .map((element) => {
+        const rect = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        return {
+          tag: element.tagName,
+          className: typeof element.className === "string" ? element.className : "",
+          id: element.id,
+          left: Math.round(rect.left),
+          right: Math.round(rect.right),
+          width: Math.round(rect.width),
+          scrollWidth: element.scrollWidth,
+          clientWidth: element.clientWidth,
+          overflowX: style.overflowX,
+        };
+      })
+      .filter((element) => element.right > root.clientWidth + 1 || element.left < -1)
+      .slice(0, 12);
+    return JSON.stringify({
+      viewport: root.clientWidth,
+      documentWidth: root.scrollWidth,
+      offenders,
+    });
   })).toBe(true);
   expect(await page.evaluate(() => document.documentElement.clientWidth)).toBe(width);
 }
