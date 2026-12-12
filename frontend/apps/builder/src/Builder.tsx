@@ -1441,6 +1441,7 @@ export function Builder({ initial }: { initial?: Blueprint }) {
                   selectedId: state.selectedId ?? undefined,
                   selectedIds: state.selectedIds,
                   snapToGrid: preferences.snapToGrid,
+                  resizeBreakpoint: preferences.viewport === "desktop" ? undefined : preferences.viewport,
                   onSelect: (id, additive) => { if (!isNodeLocked(id)) dispatch({ type: "select", nodeId: id, additive }); },
                   canDropComponent: (parentId) => {
                     const target = findNode(page.root, parentId);
@@ -1454,12 +1455,22 @@ export function Builder({ initial }: { initial?: Blueprint }) {
                       dispatch({ type: "addComponent", componentType, parentId });
                     }
                   },
-                  onResizeNode: (nodeId, widthPercent, minHeight) => {
+                  onResizeNode: (nodeId, dimensions) => {
                     if (isNodeLocked(nodeId)) return;
+                    const viewport = preferences.viewport;
+                    if (viewport === "desktop") {
+                      dispatch({ type: "setProps", nodeId, values: dimensions });
+                      return;
+                    }
+                    const node = findNode(page.root, nodeId);
+                    if (!node) return;
                     dispatch({
-                      type: "setProps",
+                      type: "setResponsive",
                       nodeId,
-                      values: { width_percent: widthPercent, min_height: minHeight },
+                      responsive: {
+                        ...node.responsive,
+                        [viewport]: { ...node.responsive?.[viewport], ...dimensions },
+                      },
                     });
                   },
                     }}
