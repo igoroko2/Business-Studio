@@ -35,7 +35,7 @@ test("relation picker supports CRUD, search, pagination, keyboard use, and enfor
   await expect(page.getByLabel("Nazwa aplikacji")).toHaveValue(PROJECT_NAME);
   await expectSaved(page);
 
-  await test.step("set the preview role to own-only company access and hide its companies page", async () => {
+  await test.step("set the preview role to contact-only access and hide its companies page", async () => {
     await openTool(page, "Uprawnienia");
     const roles = page.getByRole("region", { name: "Role i uprawnienia" });
     const viewer = await roleCardByLabel(roles, VIEWER_LABEL);
@@ -44,8 +44,8 @@ test("relation picker supports CRUD, search, pagination, keyboard use, and enfor
 
     const company = viewer.getByRole("region", { name: `Uprawnienia danych: ${VIEWER_LABEL}` })
       .getByRole("group", { name: "Firma", exact: true });
-    await expect(company.getByRole("checkbox", { name: "Odczyt" })).toBeChecked();
-    await company.getByLabel("Zakres rekordów").selectOption("own");
+    await company.getByRole("checkbox", { name: "Odczyt" }).uncheck();
+    await expect(company.getByRole("checkbox", { name: "Odczyt" })).not.toBeChecked();
     await expectSaved(page);
 
     await page.reload();
@@ -53,7 +53,7 @@ test("relation picker supports CRUD, search, pagination, keyboard use, and enfor
     await openTool(page, "Uprawnienia");
     const savedViewer = await roleCardByLabel(page.getByRole("region", { name: "Role i uprawnienia" }), VIEWER_LABEL);
     await expect(savedViewer.getByRole("region", { name: `Uprawnienia danych: ${VIEWER_LABEL}` })
-      .getByRole("group", { name: "Firma", exact: true }).getByLabel("Zakres rekordów")).toHaveValue("own");
+      .getByRole("group", { name: "Firma", exact: true }).getByRole("checkbox", { name: "Odczyt" })).not.toBeChecked();
     await openTool(page, "Builder");
   });
 
@@ -135,9 +135,11 @@ test("relation picker supports CRUD, search, pagination, keyboard use, and enfor
     await expect(contactRow.getByRole("cell", { name: companies[0]!, exact: true })).toBeVisible();
   });
 
-  await test.step("the own-scoped preview role cannot enumerate or select another user's companies", async () => {
-    const ownHeaders = { ...adminHeaders, "X-Preview-Role": VIEWER_ROLE };
-    const deniedList = await request.get(runtimeOrigin + "/api/runtime/crm_company?limit=25&offset=0", { headers: ownHeaders });
+  await test.step("the role without company READ permission cannot enumerate or select company records", async () => {
+    // Preview roles share one synthetic user_id. The backend suite separately checks
+    // own-scope isolation with distinct principals; this E2E verifies denied READ.
+    const deniedHeaders = { ...adminHeaders, "X-Preview-Role": VIEWER_ROLE };
+    const deniedList = await request.get(runtimeOrigin + "/api/runtime/crm_company?limit=25&offset=0", { headers: deniedHeaders });
     expect(deniedList.status()).toBe(403);
     expect(await deniedList.text()).not.toContain(COMPANY_PREFIX);
 
