@@ -107,6 +107,21 @@ BUSINESS_STUDIO_REST_ORIGIN_ALLOWLIST={"vendor.crm@1.2.3":"https://api.vendor.ex
 
 Origin nie może zawierać ścieżki, query, poświadczeń ani wildcardów. Konektor odrzuca
 adresy prywatne/loopback/link-local i DNS, w którym choć jedna odpowiedź nie jest publiczna.
+Formy IPv6 zawierające adres IPv4 (`::ffff:a.b.c.d`, NAT64 `64:ff9b::/96`, przestarzałe
+`::a.b.c.d`, 6to4) są oceniane także po tym adresie IPv4, a multicast jest zawsze blokowany.
+
+Usługę self-hosted w sieci prywatnej (#257) dopuszcza wyłącznie jawny wpis z dokładnymi
+adresami IP tej usługi (do 16, bez zakresów CIDR):
+
+```dotenv
+BUSINESS_STUDIO_REST_ORIGIN_ALLOWLIST={"vendor.crm@1.2.3":{"origin":"https://crm.firma.lan:8443","private_addresses":["10.0.0.5"]}}
+```
+
+Zatwierdzenie dotyczy tylko tego originu: inna integracja nie dostanie się pod ten adres,
+a nazwa hosta rozwiązana do innego adresu prywatnego jest nadal odrzucana. Loopback,
+link-local (w tym metadane chmury `169.254.169.254`), multicast i adresy nieokreślone
+nie mogą zostać zatwierdzone. Dla prywatnego adresu IP jako originu podaj go także w
+`private_addresses`.
 Po sprawdzeniu DNS łączy się z przypiętym adresem IP, a TLS nadal weryfikuje nazwę hosta.
 Nie używa proxy ze zmiennych środowiska, nie podąża za przekierowaniami, ogranicza timeout,
 żądania/minutę i wielkość request/response, i nie ponawia automatycznie operacji.
