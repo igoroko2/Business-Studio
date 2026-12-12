@@ -74,6 +74,8 @@ export function getEntityBindingDefaults(nodeType: string, entity: Entity): Reco
         analytics_filters: [],
         global_date_field: undefined,
         global_filter_id: undefined,
+        global_text_field: undefined,
+        global_number_field: undefined,
       };
     case "stat":
       return {
@@ -128,6 +130,8 @@ export function clearedEntityBindings(nodeType: ViewNode["type"]): Record<string
         analytics_filters: [],
         global_date_field: undefined,
         global_filter_id: undefined,
+        global_text_field: undefined,
+        global_number_field: undefined,
       });
       break;
     case "stat":

@@ -11,6 +11,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSPr
 import type { Entity, EntityField, ResponsiveLayout, ViewNode, Workflow, WorkflowOutputValue, WorkflowParameter, WorkflowRecordCollectionValue } from "./blueprint";
 import { aggregate, GLOBAL_BOOLEAN_FILTER_OPTIONS, globalSelectFilterValueLabel, bucketRecordsByDateInterval, formatDateIntervalKey, buildRelationLookupRequests, isDateGroupInterval, formatScaledDecimal, isFormulaOperator, localFormulaValue, normalizeFormulaScale, filterAnalyticsRecords, formatMetricValue, groupAggregate, groupStackedAggregate, hasSupportedGlobalSelectFilterOptions, isGlobalSelectFilterValue, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, tableFilterConfig, withGlobalDateRange, withGlobalSelectFilter, type Aggregate, type AggregateComparisonQuery, type AggregateComparisonResult, type AggregateGroup, type AggregateQuery, type AggregateResult, type AnalyticsFilter, type FormulaQuery, type FormulaResult, type DataPage, type DataRecord, type DataSource, type GlobalDateRange, type GlobalSelectFilterDefinition, type MetricFormatOptions, type RecordHistoryPage } from "./data";
 import { formRelationWorkflowDefaultCandidates, initialFormFieldValue, mergeUntouchedFormValues, resolveFormWorkflowDefaults, resolveFormWorkflowRelationDefaults, resolveWorkflowFormInputs, type WorkflowInputBindings } from "./formBindings";
+import { EMPTY_REPORT_READER_VALUES, REPORT_NUMBER_FILTER_TYPES, REPORT_TEXT_FILTER_MAX_LENGTH, REPORT_TEXT_FILTER_TYPES, reportReaderField, reportReaderFilters, reportReaderSummary, type ReportReaderValues } from "./reportReaderFilters";
 import { normalizeReportScheduleSnapshot } from "./reportScheduleSnapshot";
 
 const EMPTY_COLUMNS: string[] = [];
@@ -139,6 +140,9 @@ export interface ReportSchedule {
   created_at: string;
   global_select_filter_value?: string | null;
   global_date_period?: ReportDatePeriod | null;
+  global_text_value?: string;
+  global_number_min?: string | null;
+  global_number_max?: string | null;
 }
 
 export interface ReportScheduleRun {
@@ -161,6 +165,9 @@ export interface CreateReportScheduleInput {
   timezone: string;
   global_select_value?: string | null;
   global_date_period?: ReportDatePeriod | null;
+  global_text_value?: string;
+  global_number_min?: string;
+  global_number_max?: string;
 }
 
 function prop<T>(node: ViewNode, name: string, fallback: T): T {
@@ -2557,20 +2564,38 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
   const filters = prop<AnalyticsFilter[]>(node, "analytics_filters", EMPTY_ANALYTICS_FILTERS);
   const globalDateField = prop<string | undefined>(node, "global_date_field", undefined);
   const globalFilterId = prop<string | undefined>(node, "global_filter_id", undefined);
+  const globalTextField = prop<string | undefined>(node, "global_text_field", undefined);
+  const globalNumberField = prop<string | undefined>(node, "global_number_field", undefined);
+  const entityFields = ctx.entities.find((item) => item.name === entity)?.fields;
+  const readerTextField = reportReaderField(entityFields, globalTextField, REPORT_TEXT_FILTER_TYPES);
+  const readerNumberField = reportReaderField(entityFields, globalNumberField, REPORT_NUMBER_FILTER_TYPES);
+  const [readerValues, setReaderValues] = useState<ReportReaderValues>(EMPTY_REPORT_READER_VALUES);
+  const readerResult = useMemo(
+    () => reportReaderFilters(readerTextField, readerNumberField, readerValues),
+    [readerTextField, readerNumberField, readerValues],
+  );
   const globalSelectDefinitions = ctx.globalSelectFilters ?? EMPTY_GLOBAL_SELECT_FILTERS;
   const globalSelectDefinition = globalSelectDefinitions.find((item) => item.id === globalFilterId);
   const globalSelectValue = globalSelectDefinition
     ? ctx.globalSelectValues?.[globalSelectFilterStateKey(globalSelectDefinition)]
     : undefined;
   const effectiveFilters = useMemo(
-    () => withGlobalSelectFilter(
-      withGlobalDateRange(filters, globalDateField, ctx.globalDateRange),
-      entity,
-      globalFilterId,
-      globalSelectValue,
-      globalSelectDefinitions,
-    ),
-    [filters, entity, globalDateField, globalFilterId, globalSelectValue, globalSelectDefinitions, ctx.globalDateRange?.start, ctx.globalDateRange?.end],
+    () => [
+      ...withGlobalSelectFilter(
+        withGlobalDateRange(filters, globalDateField, ctx.globalDateRange),
+        entity,
+        globalFilterId,
+        globalSelectValue,
+        globalSelectDefinitions,
+      ),
+      ...readerResult.filters,
+    ],
+    [filters, entity, globalDateField, globalFilterId, globalSelectValue, globalSelectDefinitions, ctx.globalDateRange?.start, ctx.globalDateRange?.end, readerResult.filters],
+  );
+  const readerTextLabel = readerTextField ? fieldLabel(ctx, entity, readerTextField.name) : undefined;
+  const readerNumberLabel = readerNumberField ? fieldLabel(ctx, entity, readerNumberField.name) : undefined;
+  const readerFiltersInvalid = Boolean(
+    (globalTextField && !readerTextField) || (globalNumberField && !readerNumberField),
   );
   const remote = useRuntimeAggregate(
     ctx,
@@ -2645,6 +2670,58 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
   return (
     <section className="bs-report" aria-label={title || "Raport grupowany"} aria-busy={serverBacked && remote?.status === "loading"}>
       {title && <h3>{title}</h3>}
+      {(readerTextField || readerNumberField) && (
+        <fieldset className="bs-report-reader-filters" aria-label={`Filtry raportu ${title || "grupowanego"}`}>
+          <legend>Filtry raportu</legend>
+          {readerTextField && (
+            <label>
+              <span>{readerTextLabel}: zawiera</span>
+              <input
+                type="search"
+                maxLength={REPORT_TEXT_FILTER_MAX_LENGTH}
+                aria-label={`${readerTextLabel}: zawiera`}
+                value={readerValues.text}
+                onChange={(event) => setReaderValues((current) => ({ ...current, text: event.target.value }))}
+              />
+            </label>
+          )}
+          {readerNumberField && (
+            <>
+              <label>
+                <span>{readerNumberLabel}: od</span>
+                <input
+                  type="number"
+                  step={readerNumberField.type === "integer" ? 1 : "any"}
+                  aria-label={`${readerNumberLabel}: od`}
+                  value={readerValues.min}
+                  onChange={(event) => setReaderValues((current) => ({ ...current, min: event.target.value }))}
+                />
+              </label>
+              <label>
+                <span>{readerNumberLabel}: do</span>
+                <input
+                  type="number"
+                  step={readerNumberField.type === "integer" ? 1 : "any"}
+                  aria-label={`${readerNumberLabel}: do`}
+                  value={readerValues.max}
+                  onChange={(event) => setReaderValues((current) => ({ ...current, max: event.target.value }))}
+                />
+              </label>
+            </>
+          )}
+          <button
+            type="button"
+            disabled={!readerValues.text && !readerValues.min && !readerValues.max}
+            onClick={() => setReaderValues(EMPTY_REPORT_READER_VALUES)}
+          >Wyczyść filtry</button>
+          {readerResult.error
+            ? <small role="alert">{readerResult.error} Filtry nie zostały zastosowane.</small>
+            : <small>Tekst jest wyszukiwany bez rozróżniania wielkości liter; granice zakresu są włączone, a jedną z nich można zostawić pustą.</small>}
+        </fieldset>
+      )}
+      {readerFiltersInvalid && (
+        <p className="bs-error" role="alert">Pole filtra raportu nie istnieje albo ma nieobsługiwany typ. Popraw powiązanie w Builderze.</p>
+      )}
       {ctx.mode === "runtime" && ctx.reportSchedulePageId && ctx.onListReportSchedules &&
         ctx.onCreateReportSchedule && ctx.onListReportScheduleRuns && ctx.onDisableReportSchedule && (
           <ReportSchedulePanel
@@ -2653,8 +2730,13 @@ function ReportView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): Reac
             unsupportedFilters={Boolean(
               (globalDateField && !ctx.entities.find((item) => item.name === entity)?.fields.some(
                 (field) => field.name === globalDateField && field.type === "date",
-              )) || (globalFilterId && !globalSelectDefinition),
+              )) || (globalFilterId && !globalSelectDefinition) || readerFiltersInvalid,
             )}
+            readerFilters={readerTextField || readerNumberField ? {
+              summary: reportReaderSummary(readerTextLabel, readerNumberLabel, readerResult.applied),
+              applied: readerResult.applied,
+              invalid: Boolean(readerResult.error),
+            } : undefined}
             globalDateFieldLabel={globalDateField ? fieldLabel(ctx, entity, globalDateField) : undefined}
             globalSelectFilterLabel={globalSelectDefinition ? fieldLabel(ctx, entity, globalSelectDefinition.field) : undefined}
             selectedGlobalFilterValue={globalSelectDefinition ? globalSelectValue : undefined}
@@ -2773,6 +2855,7 @@ function ReportSchedulePanel({
   globalSelectFilterLabel,
   selectedGlobalFilterValue,
   formatGlobalFilterValue = (value: string) => value,
+  readerFilters,
   onList,
   onCreate,
   onListRuns,
@@ -2792,6 +2875,8 @@ function ReportSchedulePanel({
   selectedGlobalFilterValue?: string;
   /** Reader label of a filter value, e.g. "Tak" for a yes/no filter. */
   formatGlobalFilterValue?: (value: string) => string;
+  /** #261: reader text/number filters; the values typed now are pinned to a new schedule. */
+  readerFilters?: { summary: string; applied: { text?: string; min?: string; max?: string }; invalid: boolean };
   onList: () => Promise<ReportSchedule[]>;
   onCreate: (input: CreateReportScheduleInput) => Promise<ReportSchedule>;
   onListRuns: (scheduleId: string) => Promise<ReportScheduleRun[]>;
@@ -2866,6 +2951,9 @@ function ReportSchedulePanel({
         timezone: timezone.trim(),
         global_select_value: globalSelectFilterLabel ? selectedGlobalFilterValue ?? null : null,
         global_date_period: globalDateFieldLabel ? globalDatePeriod : null,
+        ...(readerFilters?.applied.text !== undefined ? { global_text_value: readerFilters.applied.text } : {}),
+        ...(readerFilters?.applied.min !== undefined ? { global_number_min: readerFilters.applied.min } : {}),
+        ...(readerFilters?.applied.max !== undefined ? { global_number_max: readerFilters.applied.max } : {}),
       });
       setMessage("Harmonogram został dodany.");
       await refresh();
@@ -2929,6 +3017,13 @@ function ReportSchedulePanel({
                   Zapiszemy bieżący filtr „{globalSelectFilterLabel}”: {selectedGlobalFilterValue === undefined ? "Wszystkie" : formatGlobalFilterValue(selectedGlobalFilterValue)}.
                 </p>
               )}
+              {readerFilters && (
+                <p className="bs-report-schedule-note" role="status">
+                  {readerFilters.invalid
+                    ? "Popraw filtry raportu, aby zapisać harmonogram."
+                    : `Zapiszemy bieżące filtry raportu: ${readerFilters.summary || "brak (wszystkie rekordy)"}.`}
+                </p>
+              )}
               <form className="bs-report-schedule-form" onSubmit={(event) => void create(event)}>
                 <label>
                   <span>Codziennie o</span>
@@ -2948,7 +3043,7 @@ function ReportSchedulePanel({
                     </select>
                   </label>
                 )}
-                <button type="submit" disabled={busy || !dailyTime || !timezone.trim()}>Dodaj harmonogram</button>
+                <button type="submit" disabled={busy || !dailyTime || !timezone.trim() || Boolean(readerFilters?.invalid)}>Dodaj harmonogram</button>
               </form>
             </>
           )}
@@ -2966,6 +3061,15 @@ function ReportSchedulePanel({
                       {` · codziennie ${schedule.daily_time} (${schedule.timezone})`}
                       {schedule.global_select_filter_value !== undefined && (
                         <small> Filtr: {schedule.global_select_filter_value == null ? "Wszystkie" : formatGlobalFilterValue(schedule.global_select_filter_value)}</small>
+                      )}
+                      {schedule.global_text_value !== undefined && (
+                        <small> Tekst: „{schedule.global_text_value}”</small>
+                      )}
+                      {(schedule.global_number_min != null || schedule.global_number_max != null) && (
+                        <small> Zakres: {[
+                          schedule.global_number_min != null ? `od ${schedule.global_number_min}` : "",
+                          schedule.global_number_max != null ? `do ${schedule.global_number_max}` : "",
+                        ].filter(Boolean).join(" ")}</small>
                       )}
                       {schedule.global_date_period && (
                         <small> Okres: {REPORT_DATE_PERIOD_OPTIONS.find((option) => option.value === schedule.global_date_period)?.label ?? schedule.global_date_period}</small>

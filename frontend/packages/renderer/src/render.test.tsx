@@ -402,6 +402,38 @@ describe("layout rendered from Blueprint", () => {
     expect(html).not.toContain("Drukuj / Zapisz jako PDF");
   });
 
+  it("renders reader text and number filters only for declared fields of a supported type (#261)", () => {
+    const entity: Entity = {
+      name: "orders",
+      label: "Zamówienia",
+      fields: [
+        { name: "customer", label: "Klient", type: "text" },
+        { name: "amount", label: "Wartość", type: "decimal" },
+        { name: "status", label: "Status", type: "enum", options: ["open", "closed"] },
+      ],
+    };
+    const render = (props: Record<string, unknown>) => renderToStaticMarkup(
+      <RenderView
+        root={{ id: "orders-report", type: "report", props: { title: "Raport", entity: "orders", group_by: "status", ...props }, children: [] }}
+        ctx={{ data: { list: () => [] }, entities: [entity], mode: "builder" }}
+      />,
+    );
+
+    const html = render({ global_text_field: "customer", global_number_field: "amount" });
+    expect(html).toContain('aria-label="Filtry raportu Raport"');
+    expect(html).toContain('aria-label="Klient: zawiera"');
+    expect(html).toContain('maxLength="200"');
+    expect(html).toContain('aria-label="Wartość: od"');
+    expect(html).toContain('aria-label="Wartość: do"');
+    expect(html).toContain('step="any"');
+    expect(render({})).not.toContain("Filtry raportu");
+
+    // A field of the wrong type is not offered to the reader and is reported.
+    const wrong = render({ global_number_field: "customer" });
+    expect(wrong).not.toContain("Filtry raportu");
+    expect(wrong).toContain("Pole filtra raportu nie istnieje albo ma nieobsługiwany typ.");
+  });
+
   it("shows report schedule controls only in Runtime", () => {
     const root: ViewNode = {
       id: "daily-report",
