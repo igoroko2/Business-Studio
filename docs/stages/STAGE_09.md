@@ -1,6 +1,6 @@
 # Etap 9 — Business Modules & Template Library
 
-**Status (2026-12-11, `main` po PR #277; aktualizacja modułu z tego PR #243):** kod podetapów 9.1–9.8 jest w `main` (PR #53–#61, #125, #159, #236). Headless E2E pokrywa utworzenie projektu z szablonu CRM, cykl życia modułu z izolacją stanu między projektami (#207), konfigurację modułu (#231) i aktualizację modułu bez niejawnych zmian (#243), obie na syntetycznych manifestach testowych, oraz wdrożenie projektu z szablonu w symulacji Deployment Managera (#244, bez kontenera). Etap 9 **nie jest ukończony**: brak ręcznego odbioru, E2E aktualizacji samego `business.crm` i testu wdrożenia projektu z szablonu na prawdziwym kontenerze. Moduł CRM nadal nie ma pól konfiguracji (#255). Sekcje poniżej są zapisem historycznym z chwili ich sporządzenia.
+**Status (2026-12-12, `main` po PR #284; konfiguracja CRM z tego PR #255):** kod podetapów 9.1–9.8 jest w `main` (PR #53–#61, #125, #159, #236). Headless E2E pokrywa utworzenie projektu z szablonu CRM, cykl życia modułu z izolacją stanu między projektami (#207), konfigurację modułu (#231) i aktualizację modułu bez niejawnych zmian (#243) na syntetycznych manifestach testowych, konfigurację CRM 1.4.0 z aktualizacją z 1.3.0 i wpływem w Live Preview (#255) oraz wdrożenie projektu z szablonu w symulacji Deployment Managera (#244, bez kontenera). Etap 9 **nie jest ukończony**: brak ręcznego odbioru i testu wdrożenia projektu z szablonu na prawdziwym kontenerze. Sekcje poniżej są zapisem historycznym z chwili ich sporządzenia.
 
 ## Stan kryteriów końcowych (po PR #209; konfiguracja #231 i rola Administrator #236 dopisane później)
 
@@ -9,14 +9,14 @@ Sprawdzono przez GitHub API, że wszystkie wymienione PR-y są scalone do `main`
 | Kryterium | Kod w `main` | Testy automatyczne | Odbiór ręczny |
 | --- | --- | --- | --- |
 | Wyszukanie modułów, wersje, zakres zmian, bezpieczna instalacja | katalog, plan instalacji, transakcyjna instalacja do szkicu (9.1–9.3) | backend i Vitest; E2E: dodanie CRM v1.3.0 do projektu, plan instalacji i aktywacji (#207); konfiguracja modułu przy instalacji i po niej (#231, sekcja 9.9) | Niewykonany |
-| Moduły przypięte do wersji, kompatybilne z Runtime, aktualizacja bez niejawnych zmian | piny wersji w manifestach, cykl życia modułów (9.7) | backend i Vitest; E2E aktualizacji w Builderze na syntetycznych manifestach testowych (#243): addytywna aktualizacja zachowuje zmiany projektu, niezgodna konfiguracja niczego nie zmienia. Brak E2E aktualizacji samego `business.crm` | Niewykonany |
-| CRM jako rzeczywisty, przetestowany moduł referencyjny | `business.crm` 1.0.0–1.3.0 (9.4, 9.8) | backend z prawdziwym workerem Preview; E2E szablonu CRM w Preview (#159) i stron CRM po ponownej aktywacji (#207) | Niewykonany |
+| Moduły przypięte do wersji, kompatybilne z Runtime, aktualizacja bez niejawnych zmian | piny wersji w manifestach, cykl życia modułów (9.7) | backend i Vitest; E2E aktualizacji w Builderze na syntetycznych manifestach testowych (#243): addytywna aktualizacja zachowuje zmiany projektu, niezgodna konfiguracja niczego nie zmienia; E2E aktualizacji `business.crm` 1.3.0 → 1.4.0 z własnym polem klienta (#255, sekcja 9.11) | Niewykonany |
+| CRM jako rzeczywisty, przetestowany moduł referencyjny | `business.crm` 1.0.0–1.4.0 (9.4, 9.8; ustawienia 1.4.0 z #255) | backend z prawdziwym workerem Preview; E2E szablonu CRM w Preview (#159), stron CRM po ponownej aktywacji (#207) oraz konfiguracji CRM z wpływem na pulpit w Live Preview (#255) | Niewykonany |
 | Szablony i import/eksport bez danych klientów, sekretów i licencji | ścisłe manifesty szablonów i pakietów (9.5–9.6) | backend i Vitest | Niewykonany |
 | Projekt z szablonu działa w Live Preview i da się go wdrożyć | szablony w oknie „Nowy projekt” (#159), rola Administrator w projekcie z szablonu (#236) | E2E Preview (#159); E2E publikacji, wdrożenia testowego, kontroli zdrowia i rollbacku projektu z szablonu w symulacji Deployment Managera (#244). Brak testu z prawdziwym kontenerem Runtime | Niewykonany |
 | Dezaktywacja modułu i izolacja stanu między projektami (zadanie z kolejki) | dezaktywacja w Runtime (#60), odświeżanie panelu Moduły przy zmianie projektu (#59) | E2E: wyłączenie modułu ukrywa jego strony w Preview, nowy projekt bez przeładowania nie dziedziczy stanu modułów ani modelu, powrót do projektu A zachowuje stan, ponowna aktywacja (#207) | Niewykonany |
 
 Otwarte ograniczenia:
-- Konfiguracja modułu: mechanizm jest sprawdzony w E2E na syntetycznym manifeście testowym (sekcja 9.9). Manifesty `business.crm` nadal mają puste `configuration`; rzeczywiste pola konfiguracji CRM to #255.
+- Konfiguracja modułu: mechanizm jest sprawdzony w E2E na syntetycznym manifeście testowym (sekcja 9.9) i na CRM 1.4.0 (sekcja 9.11). Wersje CRM 1.0.0–1.3.0 nie mają ustawień; szablon „CRM dla firmy usługowej” nadal przypina 1.0.0.
 - Brak testu na fizycznym Raspberry Pi i ręcznego odbioru Buildera i Runtime Preview.
 
 ## Kolejność prac
@@ -250,6 +250,29 @@ Test `e2e/module-upgrade.spec.ts` (headless, dane syntetyczne) przechodzi przez 
 - Po zastosowaniu zapisana rewizja ma pin 1.1.0, pola `title`, `status`, `priority`, nową stronę, zachowaną etykietę i nazwę strony. Konfiguracja drugiego modułu jest bez zmian. Stan zostaje taki sam po przeładowaniu Buildera.
 - Mutacje backendu wykryte przez test (sprawdzone lokalnie i cofnięte): pominięcie kontroli zgodności konfiguracji oraz niezachowanie zmienionej etykiety pola.
 - Poza zakresem: aktualizacja samego `business.crm` przez UI, aktualizacja przypięta do wydania lub wdrożenia, ręczny odbiór.
+
+## 9.11 — konfiguracja modułu CRM (#255)
+
+`business.crm` 1.4.0 (`backend/studio/module_manifests/business-crm-v1.4.0.json`) to 1.3.0 z trzema ustawieniami bez sekretów. Każde ustawienie zmienia zwykłą właściwość Blueprintu na pulpicie CRM przez `configuration_bindings`:
+
+| Ustawienie | Typ i walidacja | Domyślnie | Wpływ |
+| --- | --- | --- | --- |
+| Nagłówek pulpitu CRM (`dashboard_title`) | tekst, wymagany, do 120 znaków | „Pulpit CRM” | nagłówek strony `crm_dashboard` (nazwa w menu bez zmian) |
+| Waluta wartości szans (`pipeline_currency`) | PLN, EUR, USD, GBP | PLN | `currency_code` wskaźnika „Łączna wartość szans”; 1.4.0 ustawia mu format walutowy |
+| Format liczb na pulpicie (`number_locale`) | pl-PL, en-GB, en-US | pl-PL | `number_locale` tego wskaźnika |
+
+- Ustawienia wybrano tak, żeby każde dało się zmierzyć. Pozostałe właściwości CRM, które można by powiązać (np. rozmiar strony tabel), należą do grupy Dane, a ta nie może być celem powiązania konfiguracji.
+- Aktualizacja z 1.3.0 jest addytywna: pin dostaje wartości domyślne, a własne pola klienta zostają. Jeśli klient zmienił stronę pulpitu, strona zostaje zachowana w całości, więc ustawienia na nią nie wpływają.
+- Poprawka Buildera: wyczyszczenie wymaganego ustawienia, które ma wartość domyślną, było po cichu zapisywane jako powrót do wartości domyślnej. Teraz jest odrzucane z komunikatem, a ustawienie, którego nie ruszono, nadal przyjmuje wartość domyślną.
+- Testy:
+  - backend `test_crm_module.py`: instalacja 1.4.0 z ustawieniami materializuje właściwości, a złe wartości (waluta lub format spoza listy, za długi albo nietekstowy nagłówek, nieznane pole) nie zmieniają rewizji;
+  - Vitest dla `installConfiguration`;
+  - E2E `e2e/crm-module-configuration.spec.ts`: instalacja 1.3.0, własne pole „Segment klienta”, aktualizacja do 1.4.0, pusty nagłówek odrzucony bez nowej rewizji, zapis „Pulpit serwisu (syntetyczny)”/EUR/en-GB, wartości po przeładowaniu, drugi projekt z wartościami domyślnymi bez pola klienta z projektu A, a w Live Preview nagłówek i wartość szansy jako „1,234.50 EUR”.
+  - Kontrola mutacyjna wykryła brak powiązania waluty w manifeście i cofnięcie poprawki Buildera.
+- Ograniczenia:
+  - zachowanie ustawień przy kolejnej aktualizacji CRM sprawdza mechanizm z #243 na manifestach syntetycznych, bo nowszej wersji CRM jeszcze nie ma;
+  - szablon CRM przypina 1.0.0, więc projekt z szablonu dostaje ustawienia dopiero po aktualizacji;
+  - brak ręcznego odbioru.
 
 ## Rola Administrator w projekcie z szablonu (#236)
 

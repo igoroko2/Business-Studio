@@ -17,7 +17,7 @@ from studio.projects import ProjectStore
 ROOT = Path(__file__).resolve().parents[2]
 PREVIEW_KEY = "crm-module-preview-test-key-at-least-thirty-two-characters"
 CRM_ID = "business.crm"
-CRM_VERSION = "1.3.0"
+CRM_VERSION = "1.4.0"
 
 
 def _draft_blueprint() -> dict:
@@ -86,6 +86,7 @@ def test_bundled_crm_module_is_discoverable_and_installable_into_preview(tmp_pat
             "1.1.0",
             "1.2.0",
             "1.3.0",
+            "1.4.0",
         }
         crm_entry = next(item for item in crm_entries if item["manifest"]["version"] == CRM_VERSION)
         assert crm_entry["installable"] is True
@@ -111,7 +112,12 @@ def test_bundled_crm_module_is_discoverable_and_installable_into_preview(tmp_pat
                 "version": CRM_VERSION,
                 "manifest_sha256": expected_fingerprint,
                     "enabled": True,
-                "configuration": {},
+                # 1.4.0 settings are pinned with their defaults at install.
+                "configuration": {
+                    "dashboard_title": "Pulpit CRM",
+                    "pipeline_currency": "PLN",
+                    "number_locale": "pl-PL",
+                },
                 "contributions": {
                     "entities": [
                         "crm_company",
@@ -440,3 +446,57 @@ def test_bundled_crm_module_is_discoverable_and_installable_into_preview(tmp_pat
         manager.close()
 
     assert not list((tmp_path / "previews").glob("preview-*"))
+
+
+def _crm_dashboard_props(blueprint: dict) -> tuple[dict, dict]:
+    page = next(item for item in blueprint["pages"] if item["id"] == "crm_dashboard")
+    stats = next(item for item in page["root"]["children"] if item["id"] == "crm_dashboard_stats")
+    pipeline = next(item for item in stats["children"] if item["id"] == "crm_stat_pipeline_value")
+    return page["root"]["props"], pipeline["props"]
+
+
+def test_crm_settings_materialize_on_the_dashboard_and_reject_invalid_values(tmp_path):
+    """#255: CRM 1.4.0 settings change ordinary Blueprint props; bad values change nothing."""
+    project_store = ProjectStore(tmp_path / "projects.sqlite3")
+    with TestClient(create_app(project_store=project_store, serve_builder_ui=False)) as client:
+        project = client.post("/api/projects", json={"blueprint": _draft_blueprint()}).json()
+        project_id = project["project"]["id"]
+        revision = project["project"]["revision"]
+        for bad in (
+            {"pipeline_currency": "JPY"},
+            {"number_locale": "de-DE"},
+            {"dashboard_title": "x" * 121},
+            {"dashboard_title": 7},
+            {"unknown": "x"},
+        ):
+            refused = client.post(
+                f"/api/projects/{project_id}/modules/{CRM_ID}/install",
+                json={
+                    "version": "1.4.0",
+                    "expected_revision": revision,
+                    "configuration": {CRM_ID: bad},
+                },
+            )
+            assert refused.status_code in {400, 409, 422}, (bad, refused.text)
+        assert client.get(f"/api/projects/{project_id}").json()["project"]["revision"] == revision
+
+        installed = client.post(
+            f"/api/projects/{project_id}/modules/{CRM_ID}/install",
+            json={
+                "version": "1.4.0",
+                "expected_revision": revision,
+                "configuration": {
+                    CRM_ID: {
+                        "dashboard_title": "Pulpit serwisu",
+                        "pipeline_currency": "EUR",
+                        "number_locale": "en-GB",
+                    }
+                },
+            },
+        )
+        assert installed.status_code == 200, installed.text
+        root_props, pipeline_props = _crm_dashboard_props(installed.json()["blueprint"])
+        assert root_props["title"] == "Pulpit serwisu"
+        assert pipeline_props["number_format"] == "currency"
+        assert pipeline_props["currency_code"] == "EUR"
+        assert pipeline_props["number_locale"] == "en-GB"
