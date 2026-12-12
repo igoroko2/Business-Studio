@@ -29,6 +29,28 @@ type DataTransferFormat = "csv" | "json" | "xlsx";
 
 const XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
+function importIdempotencyStorageKey(entity: string, role: string, digest: string): string {
+  return `business-studio:import:${window.location.pathname}:${entity}:${role}:${digest}`;
+}
+
+function getOrCreateImportIdempotencyKey(storageKey: string): string {
+  try {
+    const existing = window.sessionStorage.getItem(storageKey);
+    if (existing) return existing;
+  } catch {
+    // Session storage can be disabled; the in-memory key still protects this dialog session.
+  }
+  const bytes = new Uint8Array(16);
+  window.crypto.getRandomValues(bytes);
+  const key = Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("");
+  try {
+    window.sessionStorage.setItem(storageKey, key);
+  } catch {
+    // Never persist the uploaded file or make import depend on browser storage.
+  }
+  return key;
+}
+
 function contentTypeForFormat(format: DataTransferFormat): string {
   if (format === "xlsx") return XLSX_CONTENT_TYPE;
   return format === "json" ? "application/json" : "text/csv";
@@ -86,6 +108,7 @@ export function DataTransferDialog({
   const [columns, setColumns] = useState<string[]>([]);
   const [mapping, setMapping] = useState<Record<string, string>>({});
   const [preview, setPreview] = useState<ImportPreview | null>(null);
+  const [idempotencyKey, setIdempotencyKey] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [triggerWorkflows, setTriggerWorkflows] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -106,6 +129,7 @@ export function DataTransferDialog({
     setColumns([]);
     setMapping({});
     setPreview(null);
+    setIdempotencyKey(null);
     setConfirmed(false);
     setTriggerWorkflows(false);
     setError(null);
@@ -200,7 +224,11 @@ export function DataTransferDialog({
         },
       );
       if (!response.ok) throw await responseError(response);
-      setPreview(await response.json() as ImportPreview);
+      const nextPreview = await response.json() as ImportPreview;
+      setPreview(nextPreview);
+      setIdempotencyKey(getOrCreateImportIdempotencyKey(
+        importIdempotencyStorageKey(entity.name, role.name, nextPreview.digest),
+      ));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
@@ -209,7 +237,7 @@ export function DataTransferDialog({
   }
 
   async function commitImport() {
-    if (!entity || !preview || !confirmed || preview.invalid_rows > 0) return;
+    if (!entity || !preview || !idempotencyKey || !confirmed || preview.invalid_rows > 0) return;
     setBusy(true);
     setError(null);
     try {
@@ -221,7 +249,11 @@ export function DataTransferDialog({
         {
           method: "POST",
           credentials: "same-origin",
-          headers: { ...getHeaders(), "Content-Type": contentTypeForFormat(format) },
+          headers: {
+            ...getHeaders(),
+            "Content-Type": contentTypeForFormat(format),
+            "Idempotency-Key": idempotencyKey,
+          },
           body: fileContent,
         },
       );
@@ -230,6 +262,14 @@ export function DataTransferDialog({
         created: number;
         workflow_runs: { failed: number };
       };
+      try {
+        window.sessionStorage.removeItem(
+          importIdempotencyStorageKey(entity.name, role.name, preview.digest),
+        );
+      } catch {
+        // Storage is optional; the operation has already completed successfully.
+      }
+      setIdempotencyKey(null);
       onImported(result.created, result.workflow_runs.failed);
       onClose();
     } catch (reason) {
@@ -262,6 +302,7 @@ export function DataTransferDialog({
                   const nextEntity = allowedEntities.find((item) => item.name === event.target.value);
                   setEntityName(event.target.value);
                   setPreview(null);
+                  setIdempotencyKey(null);
                   setConfirmed(false);
                   if (nextEntity && columns.length) setMapping(defaultImportMapping(columns, nextEntity));
                 }}
@@ -322,6 +363,7 @@ export function DataTransferDialog({
                             onChange={(event) => {
                               setMapping((current) => ({ ...current, [column]: event.target.value }));
                               setPreview(null);
+                              setIdempotencyKey(null);
                               setConfirmed(false);
                             }}
                           >
