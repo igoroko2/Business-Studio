@@ -168,7 +168,9 @@ def create_template_packages_router(
             query_confirm = request.query_params.get("confirm_review")
             if query_category is not None or query_confirm is not None:
                 if query_category is None or query_confirm != "true":
-                    raise ValueError("Przed zapisaniem potwierdź przegląd pakietu i wybierz kategorię.")
+                    raise ValueError(
+                        "Przed zapisaniem potwierdź przegląd pakietu i wybierz kategorię."
+                    )
                 raw = {
                     "package": raw,
                     "category": query_category,
@@ -217,11 +219,17 @@ def create_template_packages_router(
             blueprint = validate_template_package(package, module_registry)
             document = blueprint.model_dump(mode="json")
             document["meta"]["name"] = request.project_name.strip()
-            created = projects.create(document, f"Utworzenie projektu z katalogu szablonów {template_id}")
+            created = projects.create(
+                document, f"Utworzenie projektu z katalogu szablonów {template_id}"
+            )
         except (ValueError, RecursionError) as error:
-            raise HTTPException(status_code=409, detail="Zapisany szablon nie jest już kompatybilny.") from error
+            raise HTTPException(
+                status_code=409, detail="Zapisany szablon nie jest już kompatybilny."
+            ) from error
         except InvalidProjectBlueprint as error:
-            raise HTTPException(status_code=422, detail="Blueprint szablonu nie jest poprawny.") from error
+            raise HTTPException(
+                status_code=422, detail="Blueprint szablonu nie jest poprawny."
+            ) from error
         return {
             **created,
             "template": {"catalog_id": template_id, "format_version": package.format_version},
