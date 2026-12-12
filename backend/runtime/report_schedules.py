@@ -840,7 +840,20 @@ class ReportScheduleManager:
             if row is None:
                 return None
             schedule = dict(row)
-            self.check_recipient_groups(recipient_groups, schedule["owner_role"])
+            # Deliveries run as the owner's current account, so edits are judged by
+            # the same role (an account's role can change after the schedule exists).
+            owner = (
+                self.principal_loader(schedule["owner_role"], schedule["owner_user_id"])
+                if self.principal_loader is not None
+                else RuntimePrincipal(
+                    role=schedule["owner_role"], user_id=schedule["owner_user_id"]
+                )
+            )
+            if owner is None and recipient_groups:
+                # Removing recipients is always allowed; adding needs an active owner.
+                raise RecipientNotAllowed("Konto właściciela harmonogramu jest nieaktywne.")
+            if owner is not None:
+                self.check_recipient_groups(recipient_groups, owner.role)
             pinned = json.loads(schedule["report_config"])
             previous = schedule_recipient_groups(schedule)
             if recipient_groups:

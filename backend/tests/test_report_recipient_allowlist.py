@@ -324,3 +324,38 @@ def test_workflow_cannot_mail_the_snapshot_elsewhere(engine, starttls_sink, tls_
     result = setup.executor.run_next_job()
     assert result["status"] == "failed"
     assert state.envelopes == []
+
+
+def test_recipient_edits_use_the_owners_current_role(engine, starttls_sink, tls_files):
+    endpoint, _state = starttls_sink
+    setup = _Setup(engine, endpoint, tls_files)
+    setup.complete_run()
+    schedule_id = setup.reports.delivery_audit()[-1]["schedule_id"]
+    allowlist = ReportRecipientAllowlist.from_document(
+        {
+            "version": 1,
+            "groups": [
+                _document()["groups"][0],
+                {
+                    "id": "admins",
+                    "label": "Administracja",
+                    "addresses": ["admin@example.test"],
+                    "roles": ["admin"],
+                },
+            ],
+        },
+        setup.blueprint,
+    )
+    setup.reports.recipient_allowlist = allowlist
+    # The owner's account is now an administrator; edits follow the execution role.
+    setup.reports.principal_loader = lambda _role, user_id: RuntimePrincipal(
+        role="admin", user_id=user_id
+    )
+    assert setup.reports.set_recipient_groups(schedule_id, ["admins"], actor=ADMIN)
+    with pytest.raises(RecipientNotAllowed):
+        setup.reports.set_recipient_groups(schedule_id, [GROUP], actor=ADMIN)
+    setup.reports.principal_loader = lambda _role, _user_id: None  # deactivated account
+    with pytest.raises(RecipientNotAllowed):
+        setup.reports.set_recipient_groups(schedule_id, ["admins"], actor=ADMIN)
+    cleared = setup.reports.set_recipient_groups(schedule_id, [], actor=ADMIN)
+    assert cleared is not None and "scheduled_recipient_groups" not in cleared["report_config"]
