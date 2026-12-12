@@ -159,6 +159,17 @@ export function workflowTriggerReferences(trigger: WorkflowTrigger, entities: En
   if (trigger.event === "manual" || trigger.event === "webhook") {
     references.push(...(trigger.parameters ?? []).map((parameter) => `trigger.params.${parameter.name}`));
   }
+  if (trigger.event === "report.completed") {
+    references.push(
+      "trigger.params.report_title",
+      "trigger.params.report_text",
+      "trigger.params.run_id",
+      "trigger.params.scheduled_for",
+      "trigger.params.generated_at",
+      "trigger.params.recipient",
+      "trigger.params.recipient_group",
+    );
+  }
   if (trigger.event.startsWith("record.") && trigger.entity) {
     references.push("trigger.entity", "trigger.record.id");
     const entity = entities.find((candidate) => candidate.name === trigger.entity);
