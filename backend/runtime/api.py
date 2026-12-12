@@ -1544,7 +1544,9 @@ def create_runtime_router(
                 detail="Uprawnienie own wymaga identyfikatora użytkownika.",
             )
         if not re.fullmatch(r"[A-Za-z0-9._~-]{1,128}", idempotency_key):
-            raise HTTPException(status_code=422, detail="Klucz idempotencji ma nieprawidłowy format.")
+            raise HTTPException(
+                status_code=422, detail="Klucz idempotencji ma nieprawidłowy format."
+            )
         receipt = lookup_import_workflow_status(
             config.engine,
             principal_hash=hash_principal(active),

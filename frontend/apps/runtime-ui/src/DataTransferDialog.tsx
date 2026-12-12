@@ -307,7 +307,9 @@ export function DataTransferDialog({
       onImported(result.created, status, jobs);
 
       if (status === "pending") {
-        setSuccess("Import zapisany. Workflow są w trwałej kolejce i zostaną sprawdzone automatycznie.");
+        setSuccess(
+          "Import zapisany. Workflow są w trwałej kolejce i zostaną sprawdzone automatycznie.",
+        );
         setPendingWorkflow({
           entityName: entity.name,
           key: idempotencyKey,
@@ -359,6 +361,7 @@ export function DataTransferDialog({
           },
         );
         if (!response.ok) throw await responseError(response);
+        setError(null);
         const receipt = await response.json() as {
           workflow_status: ImportWorkflowStatus;
           workflow_jobs: ImportWorkflowJobs;
@@ -383,7 +386,11 @@ export function DataTransferDialog({
                 ? "Import zapisany; workflow zakończyły się po odzyskaniu z kolejki."
                 : "Import zapisany; wszystkie workflow zakończyły się poprawnie.",
           );
-          onImportedRef.current(pendingWorkflow.created, receipt.workflow_status, receipt.workflow_jobs);
+          onImportedRef.current(
+            pendingWorkflow.created,
+            receipt.workflow_status,
+            receipt.workflow_jobs,
+          );
           return;
         }
       } catch (reason) {

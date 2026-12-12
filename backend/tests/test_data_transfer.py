@@ -43,8 +43,8 @@ from runtime.data_transfer import (
 from runtime.permissions import RuntimePrincipal
 from runtime.records import RecordStore
 from runtime.schema import RECORD_AUDIT_TABLE, apply_schema
-from studio.app import create_app
 from runtime.workflows import WorkflowExecutor
+from studio.app import create_app
 
 
 @pytest.fixture
