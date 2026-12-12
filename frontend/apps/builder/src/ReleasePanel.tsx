@@ -21,6 +21,13 @@ import {
 } from "./releases";
 import type { ProjectSummary } from "./projects";
 
+function releaseStatusLabel(version: ReleaseVersion): string {
+  if (version.change_type === "rollback") {
+    return version.status === "published" ? "Rollback opublikowany" : "Szkic rollbacku";
+  }
+  return version.status === "published" ? "Opublikowane" : "Szkic";
+}
+
 interface ReleasePanelProps {
   project: ProjectSummary | null;
   blueprint: Blueprint;
@@ -316,9 +323,7 @@ export function ReleasePanel({
                       <div className="bs-release-version-title">
                         <strong>v{version.app_version}</strong>
                         <span className={`bs-release-status is-${version.status}`}>
-                          {version.status === "published"
-                            ? version.change_type === "rollback" ? "Rollback opublikowany" : "Opublikowane"
-                            : version.change_type === "rollback" ? "Szkic rollbacku" : "Szkic"}
+                          {releaseStatusLabel(version)}
                         </span>
                       </div>
                       <p>Blueprint {version.blueprint_version} · {version.change_note || "Bez opisu zmian"}</p>
