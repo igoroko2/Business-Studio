@@ -14,7 +14,8 @@ Wyzwalacze:
   lokalna (`daily_time`) z jawną strefą IANA (`timezone`). Harmonogram wskazuje
   jawne `run_as_role`; operacje nadal sprawdzają uprawnienia tej roli.
 - `report.completed` (#242) — po zakończonym przebiegu harmonogramu raportu
-  wskazanego w `report_id`. Działa jako właściciel harmonogramu (bez `run_as_role`).
+  wskazanego parą `page_id` + `report_id` (id węzła jest unikalne tylko w obrębie
+  strony). Działa jako właściciel harmonogramu (bez `run_as_role`).
   Przed wykonaniem Runtime ponownie sprawdza dostęp właściciela do strony raportu i
   READ encji. `trigger.params` zawiera wyłącznie wartości z zapisanej migawki:
   `report_title`, `report_text` (tekst do 32 000 znaków), `run_id`, `scheduled_for`,

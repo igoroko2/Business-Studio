@@ -8,6 +8,7 @@ message goes to the local synthetic sink from test_smtp_integrations.
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import json
 import logging
@@ -15,6 +16,7 @@ import os
 from collections.abc import Iterator
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 from sqlalchemy.pool import StaticPool
@@ -37,11 +39,19 @@ from core.blueprint import (
 from core.integrations import IntegrationRegistry
 from core.loader import load_document
 from core.validation import errors
+from runtime.api import RuntimeConfig
+from runtime.auth import RuntimeAuthManager
 from runtime.permissions import RuntimePrincipal
-from runtime.records import RecordStore
-from runtime.report_schedules import ReportScheduleManager, report_query_config
+from runtime.records import MAX_ANALYTICS_GROUPS, RecordStore
+from runtime.report_schedules import (
+    REPORT_TEXT_MAX_CHARS,
+    ReportScheduleManager,
+    report_query_config,
+    report_snapshot_text,
+)
 from runtime.schema import apply_schema
-from runtime.workflows import WorkflowExecutor
+from runtime.workflows import WorkflowExecutionError, WorkflowExecutor
+from studio.app import create_app
 from tests import test_smtp_integrations as smtp_tests
 from tests.test_smtp_integrations import (
     CREDENTIALS,
@@ -56,6 +66,7 @@ tls_files = smtp_tests.tls_files
 
 OWNER = RuntimePrincipal(role="analyst", user_id="u-analyst")
 RECIPIENT = "zarzad@example.test"
+ARCHIVE_RECIPIENT = "archiwum@example.test"
 
 
 @pytest.fixture
@@ -74,8 +85,35 @@ def engine(request: pytest.FixtureRequest) -> Iterator[Engine]:
         database.dispose()
 
 
-def _blueprint(registry: IntegrationRegistry) -> Blueprint:
+def _mail_workflow(
+    registry: IntegrationRegistry, workflow_id: str, page_id: str, recipient: str
+) -> Workflow:
     manifest = smtp_manifest()
+    return Workflow(
+        id=workflow_id,
+        name=f"Wyślij raport ({page_id})",
+        trigger=WorkflowTrigger(
+            event="report.completed", page_id=page_id, report_id="deals-report"
+        ),
+        steps=[
+            {
+                "type": "integration_call",
+                "integration": manifest.id,
+                "integration_version": manifest.version,
+                "integration_sha256": registry.fingerprint(manifest),
+                "action": "send_message",
+                "connection_name": "office",
+                "payload": {
+                    "recipient": recipient,
+                    "subject": {"ref": "trigger.params.report_title"},
+                    "text_body": {"ref": "trigger.params.report_text"},
+                },
+            }
+        ],
+    )
+
+
+def _blueprint(registry: IntegrationRegistry) -> Blueprint:
     return Blueprint(
         meta=BlueprintMeta(name="Raporty e-mail"),
         entities=[
@@ -124,29 +162,34 @@ def _blueprint(registry: IntegrationRegistry) -> Blueprint:
                         )
                     ],
                 ),
-            )
+            ),
+            # Node ids are unique only per page: the same report id on another page
+            # has its own delivery workflow and recipient.
+            Page(
+                id="archive",
+                title="Archiwum",
+                path="/archiwum",
+                root=ViewNode(
+                    id="root",
+                    type="container",
+                    children=[
+                        ViewNode(
+                            id="deals-report",
+                            type="report",
+                            props={
+                                "title": "Archiwum szans",
+                                "entity": "deal",
+                                "group_by": "stage",
+                                "aggregate": "count",
+                            },
+                        )
+                    ],
+                ),
+            ),
         ],
         workflows=[
-            Workflow(
-                id="mail_deals_report",
-                name="Wyślij raport szans",
-                trigger=WorkflowTrigger(event="report.completed", report_id="deals-report"),
-                steps=[
-                    {
-                        "type": "integration_call",
-                        "integration": manifest.id,
-                        "integration_version": manifest.version,
-                        "integration_sha256": registry.fingerprint(manifest),
-                        "action": "send_message",
-                        "connection_name": "office",
-                        "payload": {
-                            "recipient": RECIPIENT,
-                            "subject": {"ref": "trigger.params.report_title"},
-                            "text_body": {"ref": "trigger.params.report_text"},
-                        },
-                    }
-                ],
-            )
+            _mail_workflow(registry, "mail_deals_report", "dashboard", RECIPIENT),
+            _mail_workflow(registry, "mail_archive_report", "archive", ARCHIVE_RECIPIENT),
         ],
     )
 
@@ -212,6 +255,8 @@ def test_completed_run_mails_the_stored_snapshot_once(
     assert run["status"] == "completed"
     [job] = setup.jobs()
     assert job["event"] == "report.completed" and job["status"] == "pending"
+    # Only the workflow pinned to the run's page; the same report id elsewhere is not it.
+    assert job["workflow_ids"] == ["mail_deals_report"]
 
     # New records after the run must not change the delivered snapshot.
     RecordStore(setup.blueprint, engine).create(
@@ -229,6 +274,7 @@ def test_completed_run_mails_the_stored_snapshot_once(
     with engine.begin() as connection:
         again = setup.executor.enqueue_report_completed(
             connection,
+            page_id="dashboard",
             report_id="deals-report",
             run_id=run["run_id"],
             principal=OWNER,
@@ -285,6 +331,7 @@ def test_owner_without_read_or_failed_run_sends_nothing(engine, starttls_sink, t
     with engine.begin() as connection:
         setup.executor.enqueue_report_completed(
             connection,
+            page_id="dashboard",
             report_id="deals-report",
             run_id=999,
             principal=RuntimePrincipal(role="reader", user_id="u-reader"),
@@ -315,6 +362,11 @@ def test_report_completed_trigger_contract():
     trigger["report_id"] = "missing-report"
     assert any("istniejący raport" in item for item in _messages(document))
     trigger["report_id"] = "deals-report"
+    del trigger["page_id"]
+    assert any("istniejący raport" in item for item in _messages(document))
+    trigger["page_id"] = "archive_old"
+    assert any("istniejący raport" in item for item in _messages(document))
+    trigger["page_id"] = "dashboard"
 
     document["workflows"][0]["run_as_role"] = "admin"
     assert any("run_as_role" in item for item in _messages(document))
@@ -337,4 +389,66 @@ def test_report_completed_trigger_contract():
             "steps": [{"type": "set_variable", "name": "x", "value": 1}],
         }
     )
-    assert any("report_id jest dozwolone tylko" in item for item in _messages(document))
+    assert any("report_id są dozwolone tylko" in item for item in _messages(document))
+
+
+def test_report_completed_job_requires_its_workflow_list(engine, starttls_sink, tls_files):
+    endpoint, _state = starttls_sink
+    setup = _Setup(engine, endpoint, tls_files)
+    with pytest.raises(WorkflowExecutionError):
+        setup.executor.dispatch("report.completed", "deals-report", None, OWNER)
+
+
+def test_snapshot_text_names_series_and_truncation():
+    snapshot = {
+        "title": "Kwartały",
+        "generated_at": "2026-12-11T08:00:00+00:00",
+        "group_label": "Kwartał",
+        "series_label": "Etap",
+        "aggregate_label": "Liczba rekordów",
+        "groups": [
+            {"key": "2026-Q4", "series_key": "nowa", "value": 2},
+            {"key": "2026-Q4", "series_key": "wygrana", "value": 5},
+        ],
+        "truncated": True,
+    }
+    text = report_snapshot_text(snapshot)
+    assert "- 2026-Q4 / nowa: 2" in text and "- 2026-Q4 / wygrana: 5" in text
+    assert f"pokazano pierwsze {MAX_ANALYTICS_GROUPS}" in text
+
+    long_snapshot = {**snapshot, "groups": [{"key": "x" * 500, "value": 1}] * 200}
+    long_text = report_snapshot_text(long_snapshot)
+    assert len(long_text) <= REPORT_TEXT_MAX_CHARS
+    assert long_text.endswith(f"pokazano pierwsze {MAX_ANALYTICS_GROUPS}.")
+
+    complete = report_snapshot_text({**snapshot, "series_label": None, "truncated": False})
+    assert "pokazano pierwsze" not in complete
+
+
+def test_background_scheduler_acts_as_the_current_account(engine, monkeypatch):
+    """The Studio app's background jobs reload the owner like the Runtime router does.
+
+    Without the loader a deactivated or demoted owner's stored role would still be
+    used to build and e-mail a snapshot.
+    """
+    captured: dict = {}
+
+    async def capture_scheduler(executor, _license, _activation, report_scheduler):
+        captured["executor"] = executor
+        captured["reports"] = report_scheduler
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr("studio.app._workflow_scheduler_loop", capture_scheduler)
+    blueprint = _blueprint(IntegrationRegistry(manifests=[smtp_manifest()]))
+    auth = RuntimeAuthManager(engine, blueprint, [], secure_cookies=False)
+    config = RuntimeConfig(
+        blueprint=blueprint,
+        engine=engine,
+        principal_dependency=auth.principal_from_request,
+        auth_manager=auth,
+    )
+    with TestClient(create_app(config, serve_builder_ui=False, include_builder_api=False)):
+        pass
+    assert captured["executor"].principal_loader == auth.principal_for_execution
+    assert captured["reports"].principal_loader == auth.principal_for_execution
+    assert captured["reports"].workflow_enqueuer is captured["executor"]

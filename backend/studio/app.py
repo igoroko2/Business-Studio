@@ -158,16 +158,27 @@ def create_app(
         )
         has_reports = runtime is not None and blueprint_has_reports(runtime.effective_blueprint)
         if runtime is not None and (has_workflows or has_reports):
+            # Background jobs and report runs act as the current account (deactivation,
+            # role changes), exactly like the Runtime router's instances.
+            principal_loader = (
+                runtime.auth_manager.principal_for_execution
+                if runtime.auth_manager is not None
+                else None
+            )
             executor = WorkflowExecutor(
                 runtime.effective_blueprint,
                 runtime.engine,
                 runtime.integrations,
                 runtime.integration_actions,
                 runtime.integration_registry or integration_registry,
+                principal_loader=principal_loader,
             )
             report_scheduler = (
                 ReportScheduleManager(
-                    runtime.effective_blueprint, runtime.engine, workflow_enqueuer=executor
+                    runtime.effective_blueprint,
+                    runtime.engine,
+                    principal_loader=principal_loader,
+                    workflow_enqueuer=executor,
                 )
                 if has_reports
                 else None

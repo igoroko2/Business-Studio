@@ -290,7 +290,9 @@ class WorkflowTrigger(StrictModel):
     entity: str | None = Field(default=None, pattern=IDENTIFIER)
     webhook_id: str | None = Field(default=None, pattern=IDENTIFIER)
     # report.completed: the report component (ViewNode id) whose scheduled run finished.
-    # 63 characters, the width of the durable job's entity column.
+    # 63 characters, the width of the durable job's entity column. Node ids are unique
+    # only within a page, so page_id is required next to it.
+    page_id: str | None = Field(default=None, pattern=IDENTIFIER)
     report_id: str | None = Field(default=None, min_length=1, max_length=63)
     interval_seconds: int | None = Field(default=None, ge=60, le=86_400)
     daily_time: str | None = Field(default=None, pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$")
