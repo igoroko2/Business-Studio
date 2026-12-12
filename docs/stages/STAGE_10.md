@@ -110,7 +110,7 @@ PR #72 z gałęzi `codex/stage-10-xlsx-transfer` został scalony do `main` (merg
 
 Testy transferu XLSX: backend **14 passed**, Runtime UI **5 passed**, TypeScript Runtime UI, Ruff i `pip check` zaliczone. Odbiór UI pozostaje niewykonany.
 
-Importy nie mają trwałego rejestru ani gwarancji idempotencji między osobnymi żądaniami; ponowny import może utworzyć kolejny rekord, jeśli model nie ma ograniczenia unikalności.
+PR #295 dodaje idempotencję żądań zatwierdzenia importu CSV, XLSX i JSON przez opcjonalny nagłówek `Idempotency-Key`; Runtime UI tworzy losowy klucz dla podglądu i przechowuje go w `sessionStorage`, aby ponowić identyczne żądanie po utracie odpowiedzi. Runtime wiąże klucz z tożsamością, skrótem pliku, formatem, encją, mapowaniem i opcją uruchamiania workflow. Powtórzenie zwraca zapisany wynik bez ponownego tworzenia rekordów ani wpisów audytowych; użycie tego samego klucza dla innego żądania zwraca HTTP 409. Rejestr przechowuje skróty i małe potwierdzenie wyniku, nie plik ani treść rekordów; mieści najwyżej 10 000 wpisów przez 30 dni, a przy zapełnieniu nowe importy z kluczem otrzymują HTTP 503. Rekordy, audyt i potwierdzenie są zatwierdzane w jednej transakcji. Workflow są uruchamiane po zatwierdzeniu danych; ponowienie ich nie powiela, ale awaria po zatwierdzeniu danych i przed zapisaniem wyniku workflow pozostawia status `pending` do odzyskania osobnym mechanizmem trwałej kolejki. Klucz pozostaje opcjonalny dla starszych klientów API.
 
 ## 10.8 — harmonogram kalendarzowy
 
