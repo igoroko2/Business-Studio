@@ -795,7 +795,7 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
               : "Brak rekordów."
         : "Brak rekordów.";
   return (
-    <div className="bs-table-wrap">
+    <div className="bs-table-wrap bs-table-view">
       {searchable && (
         <label className="bs-table-search">
           <span>Szukaj w tabeli</span>
