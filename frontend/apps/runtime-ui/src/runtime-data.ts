@@ -1,4 +1,4 @@
-import type { AggregateComparisonQuery, AggregateComparisonResult, AggregateQuery, AggregateResult, DataPage, FormulaQuery, FormulaResult, DataRecord, DataSource, RecordHistoryPage, TableQuery } from "@business-studio/renderer";
+import type { AggregateComparisonQuery, AggregateComparisonResult, AggregateQuery, AggregateResult, DataPage, FormulaQuery, FormulaResult, DataRecord, DataSource, RecordHistoryPage, RecordTimelineDefinition, RecordTimelinePage, TableQuery } from "@business-studio/renderer";
 
 export type RuntimeHeaders = () => Record<string, string>;
 
@@ -218,6 +218,29 @@ export class RuntimeDataSource implements DataSource {
     const records = await response.json() as DataRecord[];
     if (!Array.isArray(records)) throw new Error("Runtime zwrócił nieprawidłową listę rekordów.");
     return records;
+  };
+
+  timeline = async (
+    definition: RecordTimelineDefinition,
+    recordId: DataRecord["id"],
+    cursor: string | null,
+    signal?: AbortSignal,
+  ): Promise<RecordTimelinePage> => {
+    const parameters = new URLSearchParams({
+      related_entity: definition.relatedEntity,
+      relation_field: definition.relationField,
+    });
+    if (cursor) parameters.set("cursor", cursor);
+    const path = `/api/runtime/${encodeURIComponent(definition.entity)}/${encodeURIComponent(String(recordId))}/timeline`;
+    const response = await this.fetcher(`${path}?${parameters.toString()}`, {
+      credentials: "same-origin", headers: this.getHeaders(), signal,
+    });
+    if (!response.ok) throw await responseError(response);
+    const page = await response.json() as RecordTimelinePage;
+    if (!Array.isArray(page.entries) || !(page.next_cursor === null || typeof page.next_cursor === "string")) {
+      throw new Error("Runtime zwrócił nieprawidłową oś czasu.");
+    }
+    return page;
   };
 
   history = async (

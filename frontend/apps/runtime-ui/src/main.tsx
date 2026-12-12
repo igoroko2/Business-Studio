@@ -7,6 +7,7 @@ import {
   type DataRecord,
   type GroupedReportActionData,
   type Page,
+  type RecordTimelineDefinition,
   type Role,
   type WorkflowOutputValue,
 } from "@business-studio/renderer";
@@ -47,6 +48,14 @@ interface RuntimeLicenseStatus {
   read_only?: boolean;
   message?: string | null;
 }
+
+const CRM_CONTACT_TIMELINE: RecordTimelineDefinition = {
+  entity: "crm_contact",
+  relatedEntity: "crm_activity",
+  relationField: "contact_id",
+  label: "Oś czasu kontaktu",
+  relatedLabel: "Aktywność",
+};
 
 const previewToken = new URLSearchParams(window.location.hash.slice(1)).get("token");
 const runtimeAuthHash = parseRuntimeAuthHash(window.location.hash);
@@ -353,6 +362,10 @@ function RuntimeApp({
   }
   if (!runtime) return null;
   const theme = runtime.blueprint.theme;
+  const crmEnabled = runtime.blueprint.modules?.some((module) => module.id === "business.crm" && module.enabled !== false);
+  const crmActivity = runtime.blueprint.entities.find((entity) => entity.name === CRM_CONTACT_TIMELINE.relatedEntity);
+  const contactRelation = crmActivity?.fields.some((field) => field.name === CRM_CONTACT_TIMELINE.relationField
+    && field.type === "relation" && field.target === CRM_CONTACT_TIMELINE.entity);
   const printContext: ReportPrintContext = { appName: runtime.blueprint.meta.name, logoText: theme?.logo_text };
 
   return (
@@ -441,6 +454,7 @@ function RuntimeApp({
                 onUpdate: updateRecord,
                 onDelete: deleteRecord,
                 onHistory: data.history,
+                recordTimeline: crmEnabled && contactRelation ? CRM_CONTACT_TIMELINE : undefined,
                 onAction: runManualWorkflow,
                 canExportGroupedReport: (entityName) => {
                   const entity = runtime.blueprint.entities.find((item) => item.name === entityName);

@@ -8,11 +8,13 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
+import { RecordTimeline } from "./RecordTimeline";
 import type { Entity, EntityField, ResponsiveLayout, ViewNode, Workflow, WorkflowOutputValue, WorkflowParameter, WorkflowRecordCollectionValue } from "./blueprint";
 import { aggregate, GLOBAL_BOOLEAN_FILTER_OPTIONS, globalSelectFilterValueLabel, bucketRecordsByDateInterval, formatDateIntervalKey, buildRelationLookupRequests, isDateGroupInterval, formatScaledDecimal, isFormulaOperator, localFormulaValue, normalizeFormulaScale, filterAnalyticsRecords, formatMetricValue, groupAggregate, groupStackedAggregate, hasSupportedGlobalSelectFilterOptions, isGlobalSelectFilterValue, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, tableFilterConfig, withGlobalDateRange, withGlobalSelectFilter, type Aggregate, type AggregateComparisonQuery, type AggregateComparisonResult, type AggregateGroup, type AggregateQuery, type AggregateResult, type AnalyticsFilter, type FormulaQuery, type FormulaResult, type DataPage, type DataRecord, type DataSource, type GlobalDateRange, type GlobalSelectFilterDefinition, type MetricFormatOptions, type RecordHistoryPage } from "./data";
 import { formRelationWorkflowDefaultCandidates, initialFormFieldValue, mergeUntouchedFormValues, resolveFormWorkflowDefaults, resolveFormWorkflowRelationDefaults, resolveWorkflowFormInputs, type WorkflowInputBindings } from "./formBindings";
 import { EMPTY_REPORT_READER_VALUES, REPORT_NUMBER_FILTER_TYPES, REPORT_TEXT_FILTER_MAX_LENGTH, REPORT_TEXT_FILTER_TYPES, reportReaderField, reportReaderFilters, reportReaderSummary, type ReportReaderValues } from "./reportReaderFilters";
 import { normalizeReportScheduleSnapshot } from "./reportScheduleSnapshot";
+import { historyEventLabel, type RecordTimelineDefinition } from "./data";
 
 const EMPTY_COLUMNS: string[] = [];
 const EMPTY_RECORDS: DataRecord[] = [];
@@ -49,6 +51,7 @@ export interface RenderContext {
   onUpdate?: (entity: string, recordId: number | string, values: Record<string, unknown>) => void | Promise<void>;
   onDelete?: (entity: string, recordId: number | string) => void | Promise<void>;
   onHistory?: (entity: string, recordId: number | string, limit: number, offset: number, signal?: AbortSignal) => Promise<RecordHistoryPage>;
+  recordTimeline?: RecordTimelineDefinition;
   selectedId?: string;
   selectedIds?: string[];
   snapToGrid?: boolean;
@@ -512,6 +515,7 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   const [sortOverride, setSortOverride] = useState<{ field: string; order: "asc" | "desc" } | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [historyRecord, setHistoryRecord] = useState<DataRecord | null>(null);
+  const [timelineId, setTimelineId] = useState<DataRecord["id"] | null>(null);
   const [historyPage, setHistoryPage] = useState<RecordHistoryPage | null>(null);
   const [historyOffset, setHistoryOffset] = useState(0);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -548,6 +552,11 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   const relationFilterTarget = typeof relationFilterField?.target === "string"
     ? relationFilterField.target
     : undefined;
+  const loadTimeline = ctx.mode === "runtime" && !workflowOutputSource ? ctx.data.timeline : undefined;
+  const timeline = loadTimeline ? ctx.recordTimeline : undefined;
+  const timelineForRow = timeline?.entity === entity;
+  const timelineForFilter = timeline?.relatedEntity === entity
+    && timeline.entity === relationFilterTarget && timeline.relationField === relationFilterField?.name;
   const sampleRelationLabels = useMemo(() => {
     const labelsBySourceField = new Map<string, Map<string, string>>();
     for (const source of ctx.entities) {
@@ -676,7 +685,8 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
   const rows = queryPage ? (serverPage?.records ?? EMPTY_RECORDS) : filtered.slice(activePage * pageSize, (activePage + 1) * pageSize);
   const onUpdate = canWrite(ctx, entity, "update") ? ctx.onUpdate : undefined;
   const onDelete = canWrite(ctx, entity, "delete") ? ctx.onDelete : undefined;
-  const hasRowActions = !workflowOutputSource && ctx.mode === "runtime" && Boolean(onUpdate || onDelete || ctx.onHistory);
+  const hasRowActions = !workflowOutputSource && ctx.mode === "runtime"
+    && Boolean(onUpdate || onDelete || ctx.onHistory || timelineForRow);
   const relationColumns = columns.filter((column) =>
     entityDefinition?.fields.some((field) => field.name === column && field.type === "relation"),
   );
@@ -816,10 +826,17 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
             emptyLabel={filterRequired ? "Wybierz rekord" : "Wszystkie rekordy"}
             onChange={(value) => {
               setRelationFilterValue(String(value ?? ""));
+              setTimelineId(null);
               setPage(0);
               setEditingId(null);
             }}
           />
+          {timelineForFilter && relationFilterValue && (
+            <button type="button" onClick={() => {
+              setHistoryRecord(null);
+              setTimelineId(relationFilterValue);
+            }}>Pokaż oś czasu kontaktu</button>
+          )}
         </div>
       )}
       {serverError && <p className="bs-error" role="alert">{serverError}</p>}
@@ -872,8 +889,13 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
                       onEdit={onUpdate && entityDefinition ? () => setEditingId(String(row.id)) : undefined}
                       onDelete={onDelete ? () => onDelete(entity, row.id) : undefined}
                       onHistory={ctx.onHistory ? () => {
+                        setTimelineId(null);
                         setHistoryOffset(0);
                         setHistoryRecord(row);
+                      } : undefined}
+                      onTimeline={timelineForRow ? () => {
+                        setHistoryRecord(null);
+                        setTimelineId(row.id);
                       } : undefined}
                     />
                   </td>
@@ -894,6 +916,16 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
           <span>Strona {activePage + 1} z {pageCount}</span>
           <button type="button" disabled={activePage + 1 === pageCount} onClick={() => { setEditingId(null); setPage(activePage + 1); }}>Następna</button>
         </nav>
+      )}
+      {timeline && loadTimeline && timelineId !== null && (timelineForRow || timelineForFilter) && (
+        <RecordTimeline
+          key={timelineId}
+          headingId={`record-timeline-${node.id}`}
+          definition={timeline}
+          recordId={timelineId}
+          loadTimeline={loadTimeline}
+          onClose={() => setTimelineId(null)}
+        />
       )}
       {historyRecord && ctx.onHistory && (
         <section className="bs-record-history" aria-labelledby={`record-history-${node.id}`}>
@@ -981,13 +1013,6 @@ function tableCellValue(
     return Array.isArray(value) ? value.filter((tag): tag is string => typeof tag === "string").join(", ") : "";
   }
   return String(value ?? "");
-}
-
-function historyEventLabel(event: string): string {
-  if (event === "created") return "Utworzono rekord";
-  if (event === "updated") return "Zmieniono rekord";
-  if (event === "deleted") return "Usunięto rekord";
-  return "Zdarzenie rekordu";
 }
 
 function formatHistoryValue(value: unknown): string {
@@ -1104,11 +1129,13 @@ function RuntimeTableActions({
   onEdit,
   onDelete,
   onHistory,
+  onTimeline,
 }: {
   record: DataRecord;
   onEdit?: () => void;
   onDelete?: () => void | Promise<void>;
   onHistory?: () => void;
+  onTimeline?: () => void;
 }): ReactNode {
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -1135,6 +1162,9 @@ function RuntimeTableActions({
       )}
       {onHistory && (
         <button type="button" aria-label={`Historia rekordu ${record.id}`} onClick={onHistory}>Historia</button>
+      )}
+      {onTimeline && (
+        <button type="button" aria-label={`Oś czasu rekordu ${record.id}`} onClick={onTimeline}>Oś czasu</button>
       )}
       {onDelete && (confirming ? (
         <span className="bs-table-delete-confirm">

@@ -3,7 +3,7 @@
 ## Wersja i instalacja
 
 - Identyfikator: `business.crm`.
-- Wersje manifestu: `1.0.0`, `1.1.0`, `1.2.0` i `1.3.0`; zgodność minimalna: Runtime `0.2.0`.
+- Manifesty CRM są dostępne w wersjach od `1.0.0` do `1.4.0`. Minimalna wersja Runtime to `0.2.0`.
 - Manifesty są przechowywane jako osobne, niezmienne pliki w `backend/studio/module_manifests/`; wersja `1.0.0` jest w `business-crm.json`, nowsze wersje mają nazwę zawierającą numer wersji.
 - Wersja `1.2.0` dodaje opcjonalne, typowane listy tagów do firm, kontaktów, aktywności i szans sprzedaży. Aktualizacja dodaje wyłącznie nullable kolumny JSON, zachowuje dotychczasowe rekordy i nie usuwa wkładów ani konfiguracji.
 - Wersja `1.3.0` dodaje na stronie kontaktów tabelę aktywności kontaktu. Użytkownik wybiera kontakt, a Runtime pobiera wyłącznie powiązane aktywności i sortuje je malejąco po terminie (`due_at`). Filtr jest wymagany: przed wyborem kontaktu tabela nie pokazuje żadnych aktywności.
@@ -17,7 +17,7 @@
 - Aktywności: zadania, telefony, e-maile, spotkania i notatki z terminem oraz relacją do firmy i opcjonalnego kontaktu.
 - Szanse sprzedaży: etap, wartość, prawdopodobieństwo, planowana data zamknięcia oraz relacje z firmą i kontaktem.
 - Pięć stron Runtime: pulpit, firmy, kontakty, aktywności/zadania i szanse sprzedaży. Strony zawierają działające tabele, wyszukiwanie i formularze zapisu; Runtime umożliwia edycję i usuwanie zgodnie z uprawnieniami.
-- Strona kontaktów zawiera oś aktywności opartą na `crm_activity`, z wyszukiwaniem, paginacją i wyborem kontaktu. Uprawnienia do odczytu encji nadal sprawdza backend Runtime.
+- Akcja „Oś czasu” w tabeli kontaktów otwiera wspólną historię zmian i aktywności. W wersjach modułu z tabelą aktywności kontaktu oś można też otworzyć po wybraniu kontaktu w filtrze. Tabela aktywności nadal pokazuje terminy, statusy i szczegóły.
 - Role deklaratywne: `crm_manager` ma CRUD, `crm_sales` może odczytywać/tworzyć/edytować, a `crm_viewer` ma tylko odczyt. API backendowe egzekwuje uprawnienia.
 - Pola własne dodaje się do encji CRM w Modelu danych Buildera, a potem wybiera jako kolumny tabel i pola formularza. Zmiany trafiają do Blueprintu i kontrolowanego planu migracji Runtime; nie ma odrębnego typu pola własnego CRM. Test Live Preview pokrywa pole `industry_segment` od ponownego odczytu szkicu po utworzenie i odczyt rekordu.
 - Relacje oraz ograniczenia unikalności i wartości są sprawdzane przez Runtime i bazę danych.
@@ -25,14 +25,15 @@
 
 ## Bezpieczeństwo i zakres danych
 
-Wszystkie rekordy tego modułu używają zakresu `all` w granicach przypisanej roli. Nie ma jeszcze pełnego modelu indywidualnych kont, mapowania użytkownik–rola ani przydzielania rekordów do właściciela. Zakres `own` i indywidualna identyfikacja użytkowników pozostają nierozwiązane w SEC-02. Nie wystawiać tego modułu produkcyjnie do czasu wdrożenia i weryfikacji docelowego modelu tożsamości oraz uprawnień.
+Role w dostarczonym manifeście używają zakresu `all` dla dozwolonych akcji. Runtime obsługuje indywidualne konta i egzekwuje zakres `own` zgodnie z uprawnieniami wdrożenia. Odbiór SEC-02 jest warunkiem wdrożenia produkcyjnego.
 
-`crm_activity` przechowuje aktywności wprowadzone przez użytkownika, niezależnie od historii zmian rekordów. Runtime udostępnia bazową historię CRUD per rekord z akcji „Historia” tabeli: zdarzenie, zmienione pola, migawki przed/po (jeśli mieszczą się w limicie), czas, rolę i bieżący `RuntimePrincipal.user_id`. Historia respektuje uprawnienie odczytu encji oraz `own`. Panel wyświetla obecnie najwyżej pierwsze 5020 wpisów danej historii. Nie jest to jeszcze audyt konkretnej osoby ani dziennik odporny na manipulację: ograniczenie SEC-02 pozostaje otwarte. Builder nie pokazuje rewizji Blueprintu razem z historią danych.
+`crm_activity` przechowuje aktywności wprowadzone przez użytkownika. Wspólna oś wyświetla je według czasu utworzenia razem ze zdarzeniami CRUD kontaktu, od najnowszego wpisu. Każda strona pokazuje do 20 spośród 5020 najnowszych wpisów. Aktywność pokazuje temat, a wpis historii pokazuje typ zdarzenia i czas. Zakres podsumowania wyklucza identyfikatory aktorów, migawki i wartości pól kontaktu.
+
+Runtime sprawdza `READ` i `own` oddzielnie dla kontaktu i aktywności. Usunięcie kontaktu odpina aktywności. Zdarzenia ostatniego kontaktu o danym ID pozostają dostępne przez API zgodnie z uprawnieniami. Jeśli SQLite ponownie przydzieli to samo ID, oś zaczyna historię od utworzenia nowego kontaktu. Szczegóły wartości przed i po zmianie są dostępne z akcji „Historia” dla uprawnionych użytkowników. Pełny odbiór tożsamości i audytu pozostaje w zakresie SEC-02.
 
 ## Ograniczenia i brakujące funkcje
 
 - osobny, zarządzany katalog/słownik tagów — obecnie listy tagów są wartościami wpisywanymi w rekordach;
-- połączenie osi aktywności z historią audytową zmian rekordu kontaktu. Historia CRUD pozostaje dostępna osobno z akcji „Historia” tabeli; oś na stronie kontaktów pokazuje wyłącznie wpisy `crm_activity`, sortowane po `due_at`;
 - import/eksport CSV, XLSX i JSON;
 - przypisanie opiekuna do rekordu i zakres danych `own`;
 - powiadomienia i trwałe przypomnienia. Termin aktywności jest zapisany, ale moduł nie wysyła alertu;
@@ -43,5 +44,7 @@ Te ograniczenia wynikają z obecnych kontraktów Blueprint/Runtime. Manifest nie
 ## Weryfikacja
 
 `backend/tests/test_crm_module.py` instaluje manifest do szkicu, dodaje własne pole CRM, zapisuje i ponownie odczytuje Blueprint, uruchamia odizolowany proces Live Preview i wykonuje CRUD wyłącznie na syntetycznych rekordach. Sprawdza też wyszukiwanie, filtrowanie aktywności po kontakcie, kolejność terminów, ograniczenia relacji, unikalność/zakresy, role, bezpośrednią trasę strony i sprzątanie instancji Preview. Testy renderera sprawdzają, że wymagany filtr relacji nie pokazuje nieprzefiltrowanych wyników przed wyborem.
+
+Testy API w `backend/tests/test_runtime.py` sprawdzają zakres obu źródeł, usunięcie kontaktu i stabilne stronicowanie. E2E `e2e/crm-template.spec.ts` dodaje aktywność i edytuje kontakt w Live Preview, następnie sprawdza kolejność i brak powtórzeń między stronami osi.
 
 Ręcznego odbioru wizualnego nie wykonano, ponieważ użytkownik zastrzegł samodzielną obsługę przeglądarki.

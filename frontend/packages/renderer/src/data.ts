@@ -71,6 +71,34 @@ export interface RecordHistoryPage {
   total: number;
 }
 
+export function historyEventLabel(event: string): string {
+  if (event === "created") return "Utworzono rekord";
+  if (event === "updated") return "Zmieniono rekord";
+  if (event === "deleted") return "Usunięto rekord";
+  return "Zdarzenie rekordu";
+}
+
+export interface RecordTimelineDefinition {
+  entity: string;
+  relatedEntity: string;
+  relationField: string;
+  label: string;
+  relatedLabel: string;
+}
+
+export type RecordTimelineEntry = {
+  id: number;
+  occurred_at: string;
+} & (
+  | { source: "history"; event: RecordHistoryEntry["event"]; label: null }
+  | { source: "related"; event: null; label: string | null }
+);
+
+export interface RecordTimelinePage {
+  entries: RecordTimelineEntry[];
+  next_cursor: string | null;
+}
+
 export interface RelationLookupRequest {
   targetEntity: string;
   displayField: string;
@@ -156,6 +184,13 @@ export interface DataSource {
   queryFormula?(entity: string, query: FormulaQuery, signal?: AbortSignal): Promise<FormulaResult>;
   /** Resolve a bounded set of related records through the same permission-scoped Runtime API. */
   resolveRecords?(entity: string, ids: Array<number | string>, signal?: AbortSignal): Promise<DataRecord[]>;
+  /** Runtime combines a record's audit events with one declared relation. */
+  timeline?(
+    definition: RecordTimelineDefinition,
+    recordId: DataRecord["id"],
+    cursor: string | null,
+    signal?: AbortSignal,
+  ): Promise<RecordTimelinePage>;
 }
 
 /** Localne filtrowanie i sortowanie bez SQL ani wykonywania kodu z Blueprintu. */
