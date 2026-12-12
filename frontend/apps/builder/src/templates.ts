@@ -30,6 +30,36 @@ export interface ProjectTemplateCatalog {
   templates: ProjectTemplateEntry[];
 }
 
+export interface ImportedTemplateCatalogEntry {
+  id: string;
+  name: string;
+  category: string;
+  version: string;
+  format_version: number;
+  created_at: string;
+  description: string;
+  compatible: boolean;
+  unavailable_reason: string | null;
+  module_versions: Array<{ id: string; version: string }>;
+  entity_count: number;
+  page_count: number;
+  role_count: number;
+  workflow_count: number;
+  changes_data: false;
+}
+
+export interface ImportedTemplateCatalog {
+  templates: ImportedTemplateCatalogEntry[];
+}
+
+export interface ProjectFromImportedTemplate extends SavedProject {
+  project: ProjectSummary;
+  blueprint: Blueprint;
+  template: { catalog_id: string; format_version: number };
+}
+
+export const TEMPLATE_CATALOG_CATEGORIES = ["CRM", "Sprzedaż", "Serwis", "Magazyn", "Projekty", "Inne"] as const;
+
 export interface ProjectTemplatePlan {
   template_id: string;
   template_version: string;
@@ -127,6 +157,48 @@ export function exportProjectTemplate(
       method: "POST",
       body: JSON.stringify({ name, description, confirm_review: true }),
     },
+  );
+}
+
+export function fetchImportedTemplates(signal?: AbortSignal): Promise<ImportedTemplateCatalog> {
+  return request<ImportedTemplateCatalog>("/api/template-catalog/imported", { signal });
+}
+
+export function saveImportedTemplate(
+  templatePackage: PortableTemplatePackage,
+  category: string,
+): Promise<ImportedTemplateCatalogEntry> {
+  return request<ImportedTemplateCatalogEntry>("/api/template-catalog/imported", {
+    method: "POST",
+    body: JSON.stringify({ package: templatePackage, category, confirm_review: true }),
+  });
+}
+
+
+export function saveImportedTemplateFile(
+  packageJson: string,
+  category: string,
+): Promise<ImportedTemplateCatalogEntry> {
+  const params = new URLSearchParams({ category, confirm_review: "true" });
+  return request<ImportedTemplateCatalogEntry>(`/api/template-catalog/imported?${params}`, {
+    method: "POST",
+    body: packageJson,
+  });
+}
+export function createProjectFromImportedTemplate(
+  templateId: string,
+  projectName: string,
+): Promise<ProjectFromImportedTemplate> {
+  return request<ProjectFromImportedTemplate>(
+    `/api/template-catalog/imported/${encodeURIComponent(templateId)}/projects`,
+    { method: "POST", body: JSON.stringify({ project_name: projectName }) },
+  );
+}
+
+export function deleteImportedTemplate(templateId: string): Promise<void> {
+  return request<void>(
+    `/api/template-catalog/imported/${encodeURIComponent(templateId)}`,
+    { method: "DELETE" },
   );
 }
 

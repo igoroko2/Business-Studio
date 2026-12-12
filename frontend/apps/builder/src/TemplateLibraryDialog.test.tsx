@@ -48,6 +48,7 @@ describe("TemplateLibraryDialog", () => {
         initialPlan={plan}
         onClose={() => undefined}
         onCreate={async () => undefined}
+        onCreateImported={async () => undefined}
       />,
     );
 
@@ -77,6 +78,7 @@ describe("TemplateLibraryDialog", () => {
         initialCatalog={unavailableCatalog}
         onClose={() => undefined}
         onCreate={async () => undefined}
+        onCreateImported={async () => undefined}
       />,
     );
 
@@ -178,4 +180,87 @@ describe("template API client", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it("uses the persistent imported-template catalog endpoints", async () => {
+    const entry = {
+      id: "catalog-1",
+      name: "CRM testowy",
+      category: "CRM",
+      version: "Pakiet v1",
+      format_version: 1,
+      created_at: "2026-12-12T10:00:00Z",
+      description: "",
+      compatible: true,
+      unavailable_reason: null,
+      module_versions: [],
+      entity_count: 0,
+      page_count: 0,
+      role_count: 0,
+      workflow_count: 0,
+      changes_data: false as const,
+    };
+    const catalog = { templates: [entry] };
+    const imported = {
+      project: {
+        id: "project-from-catalog",
+        name: "CRM kopia",
+        created_at: "2026-12-12T10:00:00Z",
+        updated_at: "2026-12-12T10:00:00Z",
+        revision: 1,
+        archived_at: null,
+      },
+      blueprint: {} as never,
+      template: { catalog_id: "catalog-1", format_version: 1 },
+    };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify(catalog), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(entry), { status: 201 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(entry), { status: 201 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(imported), { status: 201 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const {
+        createProjectFromImportedTemplate,
+        deleteImportedTemplate,
+        fetchImportedTemplates,
+        saveImportedTemplate,
+        saveImportedTemplateFile,
+      } = await import("./templates");
+      await expect(fetchImportedTemplates()).resolves.toEqual(catalog);
+      const templatePackage = {
+        format: "business-studio.template" as const,
+        format_version: 1 as const,
+        name: "CRM testowy",
+        description: "",
+        blueprint: {} as never,
+      };
+      await expect(saveImportedTemplate(templatePackage, "CRM")).resolves.toEqual(entry);
+      expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/template-catalog/imported", expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ package: templatePackage, category: "CRM", confirm_review: true }),
+      }));
+      const rawPackageJson = '{"format":"business-studio.template","name":"CRM","name":"CRM"}';
+      await expect(saveImportedTemplateFile(rawPackageJson, "CRM")).resolves.toEqual(entry);
+      expect(fetchMock).toHaveBeenNthCalledWith(3, "/api/template-catalog/imported?category=CRM&confirm_review=true", expect.objectContaining({
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: rawPackageJson,
+      }));
+      await expect(createProjectFromImportedTemplate("catalog-1", "CRM kopia")).resolves.toMatchObject({
+        project: { id: "project-from-catalog" },
+      });
+      expect(fetchMock).toHaveBeenNthCalledWith(4, "/api/template-catalog/imported/catalog-1/projects", expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ project_name: "CRM kopia" }),
+      }));
+      await expect(deleteImportedTemplate("catalog-1")).resolves.toBeNull();
+      expect(fetchMock).toHaveBeenNthCalledWith(5, "/api/template-catalog/imported/catalog-1", expect.objectContaining({
+        method: "DELETE",
+      }));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
 });

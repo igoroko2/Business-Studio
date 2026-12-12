@@ -19,7 +19,11 @@ from core.template_packages import (
     validate_template_package,
 )
 from studio.app import create_app
-from studio.projects import ProjectStore
+from studio.projects import (
+    MAX_IMPORTED_TEMPLATE_COUNT,
+    ImportedTemplateCatalogFull,
+    ProjectStore,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 MODULE_ROOT = ROOT / "backend" / "studio" / "module_manifests"
@@ -387,3 +391,113 @@ def test_import_rejects_package_over_limit_even_when_request_envelope_fits(tmp_p
         )
         assert response.status_code == 413
         assert store.list() == []
+
+
+def test_imported_template_catalog_survives_store_reopen_and_delete_keeps_created_project(tmp_path):
+    database = tmp_path / "projects.sqlite3"
+    store = ProjectStore(database)
+    package = crm_package_document()
+
+    with TestClient(create_app(project_store=store, serve_builder_ui=False)) as client:
+        saved = client.post(
+            "/api/template-catalog/imported",
+            json={"package": package, "category": "CRM", "confirm_review": True},
+        )
+        assert saved.status_code == 201, saved.text
+        metadata = saved.json()
+        assert metadata["name"] == "CRM"
+        assert metadata["category"] == "CRM"
+        assert metadata["version"] == "Pakiet v1"
+        assert metadata["compatible"] is True
+        assert metadata["changes_data"] is False
+        assert "package_json" not in metadata
+        template_id = metadata["id"]
+
+    # A new store instance simulates Builder/Studio restart while retaining the configured DB.
+    restarted_app = create_app(project_store=ProjectStore(database), serve_builder_ui=False)
+    with TestClient(restarted_app) as restarted:
+        listing = restarted.get("/api/template-catalog/imported")
+        assert listing.status_code == 200
+        assert listing.json()["templates"] == [metadata]
+
+        created = restarted.post(
+            f"/api/template-catalog/imported/{template_id}/projects",
+            json={"project_name": "CRM z katalogu"},
+        )
+        assert created.status_code == 201, created.text
+        project_id = created.json()["project"]["id"]
+        assert created.json()["project"]["name"] == "CRM z katalogu"
+        assert created.json()["blueprint"]["meta"]["name"] == "CRM z katalogu"
+        assert created.json()["template"] == {"catalog_id": template_id, "format_version": 1}
+
+        deleted = restarted.delete(f"/api/template-catalog/imported/{template_id}")
+        assert deleted.status_code == 204
+        assert restarted.get("/api/template-catalog/imported").json()["templates"] == []
+
+        still_exists = restarted.get(f"/api/projects/{project_id}")
+        assert still_exists.status_code == 200
+        assert still_exists.json()["project"]["name"] == "CRM z katalogu"
+
+
+@pytest.mark.parametrize(
+    ("unsafe_props", "sensitive_value"),
+    [
+        ({"caption": "client@example.invalid"}, "client@example.invalid"),
+        (
+            {"record_rows": [{"company": "synthetic-record-placeholder"}]},
+            "synthetic-record-placeholder",
+        ),
+        ({"license_key": "synthetic-license-placeholder"}, "synthetic-license-placeholder"),
+    ],
+)
+def test_imported_template_catalog_refuses_unreviewed_or_unsafe_packages(
+    tmp_path, unsafe_props, sensitive_value
+):
+    store = ProjectStore(tmp_path / "projects.sqlite3")
+    unsafe = crm_package_document()
+    unsafe["blueprint"]["pages"][0]["root"]["props"].update(unsafe_props)
+
+    with TestClient(create_app(project_store=store, serve_builder_ui=False)) as client:
+        unreviewed = client.post(
+            "/api/template-catalog/imported",
+            json={"package": crm_package_document(), "category": "CRM", "confirm_review": False},
+        )
+        assert unreviewed.status_code == 422
+
+        unsafe_response = client.post(
+            "/api/template-catalog/imported",
+            json={"package": unsafe, "category": "CRM", "confirm_review": True},
+        )
+        assert unsafe_response.status_code == 422
+        assert sensitive_value not in unsafe_response.text
+        assert client.get("/api/template-catalog/imported").json()["templates"] == []
+
+
+def test_imported_template_catalog_is_bounded(tmp_path):
+    store = ProjectStore(tmp_path / "projects.sqlite3")
+    package = crm_package_document()
+    for _ in range(MAX_IMPORTED_TEMPLATE_COUNT):
+        store.add_imported_template(name="CRM", category="CRM", package=package)
+    with pytest.raises(ImportedTemplateCatalogFull, match="limit liczby szablonów"):
+        store.add_imported_template(name="CRM", category="CRM", package=package)
+
+
+def test_catalog_import_rejects_duplicate_json_keys(tmp_path):
+    store = ProjectStore(tmp_path / "projects.sqlite3")
+    package = crm_package_document()
+    package_text = json.dumps(package, ensure_ascii=False, separators=(",", ":"))
+    duplicate_package_text = package_text.replace(
+        '{"format":',
+        '{"name":"Podrobiona nazwa","format":',
+        1,
+    )
+    assert duplicate_package_text != package_text
+
+    with TestClient(create_app(project_store=store, serve_builder_ui=False)) as client:
+        response = client.post(
+            "/api/template-catalog/imported?category=CRM&confirm_review=true",
+            content=duplicate_package_text,
+            headers={"Content-Type": "application/json"},
+        )
+        assert response.status_code == 422
+        assert client.get("/api/template-catalog/imported").json()["templates"] == []
