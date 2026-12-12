@@ -123,3 +123,7 @@ export function clearImportIdempotencyRequest(
     // Storage is optional; the operation has already completed successfully.
   }
 }
+
+export function canSubmitImport(invalidRows: number, recoveredRequest: boolean): boolean {
+  return invalidRows === 0 || (invalidRows > 0 && recoveredRequest);
+}

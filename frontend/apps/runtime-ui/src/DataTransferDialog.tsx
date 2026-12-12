@@ -9,6 +9,7 @@ import {
   transferCapabilities,
 } from "./data-transfer";
 import {
+  canSubmitImport,
   clearImportIdempotencyRequest,
   importIdempotencyStorageKey,
   loadImportIdempotencyRequest,
@@ -236,7 +237,7 @@ export function DataTransferDialog({
       !preview ||
       !idempotencyKey ||
       !confirmed ||
-      (preview.invalid_rows > 0 && !idempotencyRecovered)
+      !canSubmitImport(preview.invalid_rows, idempotencyRecovered)
     ) return;
     setBusy(true);
     setError(null);
@@ -467,7 +468,7 @@ export function DataTransferDialog({
                     <button
                       type="button"
                       className="bs-transfer-primary"
-                      disabled={busy || !confirmed || (preview.invalid_rows > 0 && !idempotencyRecovered)}
+                      disabled={busy || !confirmed || !canSubmitImport(preview.invalid_rows, idempotencyRecovered)}
                       onClick={() => void commitImport()}
                     >
                       {busy

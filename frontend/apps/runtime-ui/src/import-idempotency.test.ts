@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  canSubmitImport,
   clearImportIdempotencyRequest,
   importIdempotencyStorageKey,
   loadImportIdempotencyRequest,
@@ -27,6 +28,12 @@ class MemoryStorage implements ImportIdempotencyStorage {
 const mapping = { name: "name", email: "email", ignored: "" };
 
 describe("Runtime import idempotency storage", () => {
+  it("only bypasses duplicate-preview blocking for a recovered request key", () => {
+    expect(canSubmitImport(0, false)).toBe(true);
+    expect(canSubmitImport(2, false)).toBe(false);
+    expect(canSubmitImport(2, true)).toBe(true);
+  });
+
   it("recovers the same request key and workflow choice after reopening", () => {
     const storage = new MemoryStorage();
     const storageKey = importIdempotencyStorageKey("/runtime", "customer", "admin", "digest", mapping);
