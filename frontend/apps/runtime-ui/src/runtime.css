@@ -158,6 +158,8 @@ button:disabled { opacity: .6; cursor: default; }
 .bs-table-sort { display: inline-flex; align-items: center; gap: 4px; padding: 0; color: inherit; background: transparent; border: 0; font: inherit; font-weight: 600; cursor: pointer; }
 .bs-table-sort:focus-visible { outline: 2px solid var(--app-primary, #4f46e5); outline-offset: 3px; border-radius: 2px; }
 .bs-table-wrap { min-width: 0; overflow-x: auto; }
+.bs-table-wrap.bs-table-view { overflow-x: visible; }
+.bs-table-scroll { width: 100%; min-width: 0; max-width: 100%; overflow-x: auto; }
 .bs-report-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-bottom: 8px; }
 .bs-report-actions button { min-height: 32px; padding: 5px 10px; color: var(--app-text, #172033); background: var(--app-surface, #fff); border: 1px solid var(--app-border, #cbd5e1); border-radius: var(--app-radius, 8px); font: inherit; cursor: pointer; }
 .bs-report-actions button:focus-visible { outline: 2px solid var(--app-primary, #4f46e5); outline-offset: 2px; }
@@ -317,9 +319,9 @@ button:disabled { opacity: .6; cursor: default; }
   .runtime-auth-card { padding: 22px; }
   .runtime-header { align-items: flex-start; flex-wrap: wrap; gap: 8px; }
   .runtime-session-user { display: none; }
-  .runtime-layout { grid-template-columns: 1fr; }
-  .runtime-nav { border-right: 0; border-bottom: 1px solid #dbe3ee; }
-  .runtime-layout:not([data-navigation="top"]) .runtime-nav > ul { flex-direction: row; overflow-x: auto; }
+  .runtime-layout { grid-template-columns: minmax(0, 1fr); }
+  .runtime-nav { min-width: 0; border-right: 0; border-bottom: 1px solid #dbe3ee; }
+  .runtime-layout:not([data-navigation="top"]) .runtime-nav > ul { width: 100%; min-width: 0; max-width: 100%; flex-direction: row; overflow-x: auto; }
   .runtime-layout:not([data-navigation="top"]) .runtime-nav li > ul { top: 100%; left: 0; z-index: 20; min-width: 180px; margin: 0; padding: 7px; background: var(--app-surface, #fff); border: 1px solid var(--app-border, #dbe3ee); border-radius: var(--app-radius, 8px); box-shadow: 0 8px 20px rgb(15 23 42 / 14%); }
   .runtime-layout:not([data-navigation="top"]) .runtime-nav li:hover > ul,
   .runtime-layout:not([data-navigation="top"]) .runtime-nav li:focus-within > ul { display: flex; }
