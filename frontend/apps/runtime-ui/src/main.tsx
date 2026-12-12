@@ -21,6 +21,7 @@ import { RuntimeDataSource } from "./runtime-data";
 import { DataTransferDialog } from "./DataTransferDialog";
 import { RuntimeAuthGate } from "./RuntimeAuthGate";
 import { RuntimeAccountPanel } from "./RuntimeAccountPanel";
+import { RuntimeWorkflowMonitor } from "./RuntimeWorkflowMonitor";
 import { transferCapabilities } from "./data-transfer";
 import { createRuntimeAuthApi, csrfHeaders, parseRuntimeAuthHash, type RuntimeAuthUser } from "./runtime-auth";
 import {
@@ -183,6 +184,7 @@ function RuntimeApp({
   const [license, setLicense] = useState<RuntimeLicenseStatus | null>(null);
   const [dataTransferOpen, setDataTransferOpen] = useState(false);
   const [accountPanelOpen, setAccountPanelOpen] = useState(false);
+  const [workflowMonitorOpen, setWorkflowMonitorOpen] = useState(false);
 
   const load = useCallback(async (requestedRole = previewRole) => {
     setLoading(true);
@@ -256,6 +258,8 @@ function RuntimeApp({
   const page = runtime?.blueprint.pages.find((item) => item.id === pageId);
   const navigationTree = useMemo(() => buildNavigationTree(runtime?.blueprint.pages ?? []), [runtime?.blueprint.pages]);
   const activeRole: Role | undefined = runtime?.blueprint.roles.find((item) => item.name === previewRole);
+  const canViewWorkflowJobs = Boolean(user && !previewToken
+    && runtime?.blueprint.roles.some((role) => role.name === user.role && role.admin));
   const canTransferData = activeRole && runtime?.blueprint.entities.some((entity) => {
     const access = transferCapabilities(activeRole, entity);
     return access.canExport || access.canImport;
@@ -397,6 +401,9 @@ function RuntimeApp({
         {user && <span className="runtime-session-user">{user.display_name} · {user.role}</span>}
         <div className="runtime-header-actions">
           {user && !previewToken && <button type="button" onClick={() => setAccountPanelOpen(true)}>Konto i dostęp</button>}
+          {canViewWorkflowJobs && (
+            <button type="button" onClick={() => setWorkflowMonitorOpen(true)}>Kolejka workflow</button>
+          )}
           {canTransferData && (
             <button type="button" onClick={() => setDataTransferOpen(true)}>
               Import / eksport
@@ -533,6 +540,9 @@ function RuntimeApp({
           onClose={() => setAccountPanelOpen(false)}
           onSessionRevoked={onSessionRevoked ?? (() => undefined)}
         />
+      )}
+      {workflowMonitorOpen && canViewWorkflowJobs && (
+        <RuntimeWorkflowMonitor onClose={() => setWorkflowMonitorOpen(false)} />
       )}
     </div>
   );

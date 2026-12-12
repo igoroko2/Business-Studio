@@ -62,6 +62,21 @@ button:disabled { opacity: .6; cursor: default; }
 .runtime-auth-success { padding: 10px 12px; color: #166534; background: #dcfce7; border: 1px solid #bbf7d0; border-radius: 7px; }
 .runtime-dialog-backdrop { position: fixed; z-index: 1000; inset: 0; display: grid; place-items: center; padding: 18px; background: rgb(15 23 42 / 52%); }
 .runtime-dialog { width: min(760px, 100%); max-height: min(90vh, 900px); overflow: auto; padding: 22px; color: var(--app-text, #172033); background: var(--app-surface, #fff); border: 1px solid var(--app-border, #dbe3ee); border-radius: var(--app-radius, 10px); box-shadow: 0 24px 70px rgb(15 23 42 / 25%); }
+.runtime-workflow-monitor { width: min(1080px, calc(100% - 24px)); }
+.runtime-workflow-monitor::backdrop { background: rgb(15 23 42 / 52%); }
+.runtime-workflow-monitor[open] { display: grid; gap: 16px; }
+.runtime-queue-header, .runtime-queue-filters, .runtime-queue-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.runtime-queue-header { justify-content: space-between; }
+.runtime-queue-header h2, .runtime-workflow-monitor > p { margin: 0; }
+.runtime-queue-filters { align-items: end; gap: 12px; }
+.runtime-queue-filter-field { display: grid; gap: 5px; }
+.runtime-queue-filters label { display: grid; gap: 5px; font-size: 13px; font-weight: 600; }
+.runtime-queue-filters input, .runtime-queue-filters select { min-width: 0; min-height: 36px; padding: 6px 9px; color: var(--app-text, #172033); background: var(--app-surface, #fff); border: 1px solid var(--app-border, #cbd5e1); border-radius: var(--app-radius, 7px); }
+.runtime-queue-table { min-width: 760px; }
+.runtime-queue-table td, .runtime-queue-table th { vertical-align: top; overflow-wrap: anywhere; }
+.runtime-queue-table td:last-child { width: 30%; }
+.runtime-queue-detail { display: block; margin-top: 4px; font-size: 12px; color: var(--app-muted, #64748b); }
+.runtime-queue-actions button:focus-visible, .runtime-queue-filters input:focus-visible, .runtime-queue-filters select:focus-visible { outline: 2px solid var(--app-primary, #4f46e5); outline-offset: 2px; }
 .bs-transfer-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 16px; }
 .bs-transfer-header h2, .bs-transfer-header p, .bs-transfer-section h3, .bs-transfer-section p { margin: 0 0 8px; }
 .bs-transfer-header p, .bs-transfer-section > p, .bs-transfer-filename { color: var(--app-muted, #64748b); font-size: 13px; }

@@ -578,6 +578,7 @@ def create_runtime_router(
 
     @router.get("/workflows/jobs")
     def workflow_jobs(
+        response: Response,
         active: RuntimePrincipal = principal,
         limit: int = Query(default=50, ge=1, le=100),
         cursor: str | None = Query(default=None, max_length=32),
@@ -614,6 +615,7 @@ def create_runtime_router(
             created_after=created_after,
             created_before=created_before,
         )
+        response.headers["Cache-Control"] = "no-store"
         return {
             "items": [
                 {**job, "last_error": _redact_workflow_job_error(job["last_error"])}

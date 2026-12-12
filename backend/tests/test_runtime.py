@@ -2984,6 +2984,7 @@ def test_admin_workflow_job_list_uses_filtered_keyset_pagination(blueprint, engi
     )
     first = client.get("/api/runtime/workflows/jobs?limit=2")
     assert first.status_code == 200
+    assert first.headers["Cache-Control"] == "no-store"
     first_page = first.json()
     assert [item["id"] for item in first_page["items"]] == job_ids[-2:][::-1]
     assert first_page["next_cursor"]

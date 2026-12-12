@@ -1,6 +1,6 @@
 # Etap 10 — Integrations Hub & Automation
 
-**Aktualny status (2026-12-12, `main` po PR #311):** Etap 10 pozostaje w toku. Kolejka trwała, REST, webhooki i SMTP są zaimplementowane; ENG-04 ma lease/retry/idempotency i ochronę przed automatycznym powtórzeniem nieznanego skutku, a importowe workflow odzyskuje dispatch po awarii (#310). Nie ma gwarancji exactly-once dla zewnętrznych providerów. Otwarta jest weryfikacja operacyjna/operatora zależna od SEC-02 oraz zadania #264 (UI tylko do odczytu kolejki, API paginowane przez #300) i #265 (wizualna konfiguracja akcji integracji). Brak ręcznego odbioru całego etapu i testu integracji na Pi. Pozostałe historyczne dzienniki poniżej zawierają statusy sprzed późniejszych PR-ów; źródła bieżącej kolejki to [`PROJECT_STATUS.md`](../PROJECT_STATUS.md) i tracker #229.
+Etap 10 pozostaje w toku. Runtime obsługuje trwałą kolejkę, REST, webhooki i SMTP. ENG-04 zapewnia dzierżawy, ponowienia, idempotencję i ochronę przed automatycznym powtórzeniem wywołania o nieznanym skutku. Zakres idempotencji zależy od możliwości dostawcy. Importowe workflow odzyskują zlecenia po awarii (#310). Do wykonania pozostaje wizualna konfiguracja akcji (#265), audyt operatora ponowienia (#321) oraz ręczny odbiór (#319). Odbiór tożsamości i pracy na urządzeniu pozostaje w SEC-02 oraz w scenariuszach ręcznych. Bieżącą kolejkę śledzi tracker #229.
 
 ## 10.1 — trwała kolejka workflow
 
@@ -13,11 +13,17 @@
 - Zapisy Runtime korzystają z klucza idempotencji związanego z jobem, workflow i krokiem; utworzone zdarzenia są outboxem tej samej transakcji. Zewnętrzny provider musi honorować przekazany klucz; Runtime nie gwarantuje exactly-once poza własną bazą.
 - Limit wykonania workflow wynosi 300 sekund i jest sprawdzany przed każdym krokiem. Hostowy provider musi egzekwować otrzymany timeout, bo Runtime nie może bezpiecznie przerwać dowolnego synchronicznego callable Pythona.
 - Payload jest przechowywany do wznowienia pracy i czyszczony po sukcesie. Terminalne joby są usuwane po 30 dniach lub po przekroczeniu 10 000 wierszy; aktywne joby nie są usuwane.
-- Admin API umożliwia stronicowany odczyt jobów (#256, #300) oraz jednorazowe ponowienie terminalnego `failed` zadania dla bieżącego Blueprintu. Builder nie ma jeszcze admin-only widoku tej kolejki (#264).
+- Admin API umożliwia stronicowany odczyt zadań (#256, #300) oraz jednorazowe ponowienie zadania z końcowym statusem `failed` dla bieżącego Blueprintu.
 
 PR #63 scala kolejkę do `main`. GitHub CI run #189 i PostgreSQL run #84 zaliczone. Poprawka `claim_workflow_effect` używa `RETURNING`; trzy lokalne testy regresyjne, Ruff i diff check zaliczone. Pełny lokalny backend suite po poprawce nie został ukończony.
 
-Ograniczenia: brak UI monitorowania kolejki. Retry API nie rejestruje oddzielnego audytu operatora; pełna tożsamość użytkownika zależy od SEC-02. Nie wykonano testów na fizycznym Raspberry Pi.
+### Podgląd kolejki we wdrożonym Runtime (#264)
+
+Administrator otwiera „Kolejkę workflow” w nagłówku Runtime. Widok tylko do odczytu pokazuje status, czasy, liczbę prób i zredagowany ostatni błąd. Filtr czasu utworzenia korzysta z lokalnej strefy przeglądarki. Runtime pobiera do 20 zadań na stronę i korzysta z kursora API.
+
+Zadanie z nieznanym skutkiem integracji ma osobny komunikat. Stan `0 wywołań o nieznanym skutku` oznacza brak takiego znacznika w kolejce. Uprawnienie administratora jest egzekwowane przez API przy każdym odczycie.
+
+Playwright w `e2e/runtime-workflow-monitor.spec.ts` sprawdza widok w odizolowanym Runtime z sesjami administratora i czytelnika. Scenariusz pokrywa filtrowanie, obie strony paginacji, błąd ładowania i redakcję komunikatu kolejki. Ręczny odbiór pozostaje w #319.
 
 ### 10.1a — weryfikacja awarii i odzyskiwania (ENG-04, częściowe)
 
