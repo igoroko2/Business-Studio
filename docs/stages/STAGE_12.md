@@ -191,7 +191,11 @@ Weryfikacja lokalna (Linux, Python 3.13, `age` z Ubuntu): nowy plik **11 passed*
 
 Weryfikacja bieżących zmian lokalnie (Windows, Python 3.15.2; bez `age`/`age-keygen`): `backend/tests/test_data_root_backup.py` — **9 passed, 18 skipped** (testy wymagające prawdziwego `age`); Ruff (`check` i `format --check`) oraz `git diff --check` — zaliczone. GitHub Actions CI #693: pełny backend **1013 passed, 46 skipped**; fixture CI wymaga zainstalowanego `age`, więc testy szyfrowania i pełnego round-trip nie są pomijane. PostgreSQL integration #588 oraz joby frontend, E2E, runtime-image i security-scan — zaliczone.
 
-Ograniczenia: brak wysyłki poza serwer, retencji i harmonogramu; właściciel i grupa plików nie są odtwarzane; kontrola nie jest blokadą współdzieloną z procesami zapisującymi i nie gwarantuje transakcyjności operacji obejmujących wiele niezależnych plików — dla takiego snapshotu należy wstrzymać zapisy; odzyskanie klucza `age` pozostaje procedurą operatora.
+Weryfikacja uzupełnienia metadanych (Windows, Python 3.15.2): `backend/tests/test_data_root_backup.py` — **24 passed, 23 skipped**. Pominięte są testy wymagające `age`/`age-keygen`, testy POSIX na Windows i jeden test wymagający `/proc`; dlatego wymagany jest wynik CI na Linuxie z `age`. Ruff check, format check, `compileall` i `git diff --check` (z uwzględnieniem CRLF repozytorium) — zaliczone. Wystąpiło jedno ostrzeżenie deprecacyjne OpenTelemetry.
+
+Uzupełnienie odtwarzania metadanych (w przygotowaniu): format manifestu v2 zapisuje tryby oraz UID/GID katalogu głównego, katalogów i plików. `restore` sprawdza każdą parę UID:GID względem jawnej allowlisty; domyślnie akceptuje tylko bieżącą parę procesu. Odrzuca specjalne bity uprawnień, niebezpieczne ścieżki i metadane spoza zakresu. Manifest v1 pozostaje obsługiwany, ale nie zawiera właścicieli. Na Windows manifest zapisuje wartości metadanych jako `null` i narzędzie nie deklaruje odtwarzania POSIX UID/GID ani trybów. Szczegóły procedury i `--allow-owner` są w `deploy/README.md`.
+
+Ograniczenia: brak wysyłki poza serwer, retencji i harmonogramu; kontrola nie jest blokadą współdzieloną z procesami zapisującymi i nie gwarantuje transakcyjności operacji obejmujących wiele niezależnych plików — dla takiego snapshotu należy wstrzymać zapisy; odzyskanie klucza `age` pozostaje procedurą operatora. Metadane v2 wymagają jeszcze wyniku CI na Linuxie oraz testu operacyjnego poza środowiskiem developerskim.
 
 ### Odtwarzanie i odzyskanie klucza (PR #211, częściowe)
 
@@ -209,7 +213,7 @@ Ograniczenia:
 - `age` nie uwierzytelnia autora kopii; integralność wobec podmiany zależy od zaufanego miejsca przechowywania;
 - wykrywanie kluczy w katalogu danych obejmuje tylko pliki z `AGE-SECRET-KEY-1` w pierwszych 64 KiB; klucz zaszyfrowany hasłem nie zostanie rozpoznany;
 - archiwum jest odszyfrowywane w pamięci;
-- właściciel i grupa plików nie są odtwarzane;
+- w formacie v1 właściciel i grupa plików nie są dostępne; format v2 odtwarza je wyłącznie po walidacji jawnej allowlisty UID:GID;
 - brak ćwiczenia DR na prawdziwej instalacji, na Raspberry Pi i ręcznego odbioru.
 
 ## 12.x — utwardzenie generowanego Compose (SEC-06, częściowe)
