@@ -152,6 +152,7 @@ def test_release_versions_are_immutable_and_rollback_creates_new_draft(
 
     first = manager.store.get_version(app_id, 1)
     assert first["status"] == "published"
+    assert first["source_version"] is None
     assert first["published_at"]
     assert first["blueprint"]["blueprint_version"] == 1
     assert first["blueprint"]["app_version"] == "0.1.0"
@@ -182,9 +183,33 @@ def test_release_versions_are_immutable_and_rollback_creates_new_draft(
 
     assert rolled_back["status"] == "draft"
     assert rolled_back["change_type"] == "rollback"
+    assert rolled_back["source_version"] == 1
     assert rolled_back["blueprint"]["blueprint_version"] == 3
     assert rolled_back["blueprint"]["app_version"] == "0.1.2"
     assert [item["version"] for item in manager.store.list_versions(app_id)] == [3, 2, 1]
+
+
+def test_rollback_source_must_be_published_and_belong_to_the_same_app(deployment_manager):
+    manager, document, _private_key, _payload, _commands = deployment_manager
+    source = manager.create_app(document, "Source app")
+    source_app_id = source["app_id"]
+    manager.publish(source_app_id, 1)
+    source_v2 = manager.create_version(source_app_id, document, "Published source v2")
+    manager.publish(source_app_id, source_v2["version"])
+
+    other = manager.create_app(document, "Other app")
+    other_app_id = other["app_id"]
+
+    with pytest.raises(DeploymentError, match="opublikowanej wersji źródłowej"):
+        manager.store.add_version(
+            other_app_id, document, "Cross-app rollback", "rollback", source_version=2
+        )
+    with pytest.raises(DeploymentError, match="opublikowanej wersji źródłowej"):
+        manager.store.add_version(
+            other_app_id, document, "Draft rollback", "rollback", source_version=1
+        )
+    with pytest.raises(DeploymentError, match="musi wskazywać"):
+        manager.store.add_version(other_app_id, document, "Missing source", "rollback")
 
 
 def test_release_creation_rejects_unregistered_pinned_integration(deployment_manager):
@@ -702,6 +727,81 @@ def test_release_store_adds_project_link_to_existing_registry(tmp_path):
 
     with pytest.raises(DeploymentError, match="już przypisany"):
         store.create_app("duplicate-app", "Duplicate", "install-3", "project-1")
+
+
+def test_deployment_api_returns_rollback_source_version(deployment_manager):
+    manager, document, _private_key, _payload, _commands = deployment_manager
+    client = TestClient(create_app(deployment_manager=manager))
+    headers = {"X-Deployment-Key": manager.access_key}
+
+    created = client.post(
+        "/api/deployment/apps",
+        headers=headers,
+        json={"blueprint": document, "change_note": "Initial", "project_id": "project-rollback"},
+    )
+    assert created.status_code == 201
+    app_id = created.json()["app_id"]
+
+    published = client.post(f"/api/deployment/apps/{app_id}/versions/1/publish", headers=headers)
+    assert published.status_code == 200
+    rollback = client.post(
+        f"/api/deployment/apps/{app_id}/rollback/1?note=Restore+v1",
+        headers=headers,
+    )
+    assert rollback.status_code == 201
+    assert rollback.json()["source_version"] == 1
+
+    listed = client.get(f"/api/deployment/apps/{app_id}/versions", headers=headers)
+    assert listed.status_code == 200
+    assert listed.json()[0]["source_version"] == 1
+    assert listed.json()[1]["source_version"] is None
+    assert "blueprint" not in listed.json()[0]
+
+
+def test_release_store_migrates_legacy_rollback_with_unknown_source(tmp_path):
+    database = tmp_path / "legacy-releases.sqlite3"
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            "CREATE TABLE release_apps ("
+            "app_id TEXT PRIMARY KEY, name TEXT NOT NULL, "
+            "installation_id TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL)"
+        )
+        connection.execute(
+            "INSERT INTO release_apps VALUES (?, ?, ?, ?)",
+            ("legacy-app", "Legacy", "install-legacy", "2025-01-01T00:00:00+00:00"),
+        )
+        connection.execute(
+            "CREATE TABLE release_versions ("
+            "app_id TEXT NOT NULL REFERENCES release_apps(app_id), "
+            "version INTEGER NOT NULL, blueprint_version INTEGER NOT NULL, "
+            "app_version TEXT NOT NULL, status TEXT NOT NULL, change_type TEXT NOT NULL, "
+            "change_note TEXT NOT NULL, component_versions_json TEXT NOT NULL, "
+            "blueprint_json TEXT NOT NULL, sha256 TEXT NOT NULL, created_at TEXT NOT NULL, "
+            "published_at TEXT, PRIMARY KEY(app_id, version))"
+        )
+        connection.execute(
+            "INSERT INTO release_versions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                "legacy-app",
+                1,
+                1,
+                "0.1.0",
+                "draft",
+                "rollback",
+                "Rollback do wersji 1",
+                "[]",
+                "{}",
+                "a" * 64,
+                "2025-01-01T00:01:00+00:00",
+                None,
+            ),
+        )
+
+    store = ReleaseStore(database)
+    old_rollback = store.get_version("legacy-app", 1)
+    assert old_rollback is not None
+    assert old_rollback["change_type"] == "rollback"
+    assert old_rollback["source_version"] is None
 
 
 def test_deployment_api_requires_management_key(deployment_manager):
