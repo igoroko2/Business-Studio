@@ -19,7 +19,9 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from core.blueprint import Blueprint
 
-PROJECT_STORE_SCHEMA_VERSION = 1
+PROJECT_STORE_SCHEMA_VERSION = 2
+MAX_IMPORTED_TEMPLATE_COUNT = 50
+MAX_IMPORTED_TEMPLATE_CATALOG_BYTES = 16 * 1024 * 1024
 
 
 def _now() -> str:
@@ -32,6 +34,10 @@ def _canonical(document: dict[str, Any]) -> str:
 
 class ProjectError(RuntimeError):
     """Base exception for Builder project storage."""
+
+
+class ImportedTemplateCatalogFull(ProjectError):
+    """The persisted imported-template catalog reached its explicit size limit."""
 
 
 class ProjectNotFound(ProjectError):
@@ -160,6 +166,17 @@ class ProjectStore:
                     );
                     CREATE INDEX IF NOT EXISTS idx_studio_projects_updated
                         ON studio_projects(archived_at, updated_at DESC);
+                    CREATE TABLE IF NOT EXISTS studio_imported_templates (
+                        template_id TEXT PRIMARY KEY,
+                        name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 120),
+                        category TEXT NOT NULL CHECK(length(category) BETWEEN 1 AND 64),
+                        format_version INTEGER NOT NULL CHECK(format_version = 1),
+                        package_json TEXT NOT NULL,
+                        package_sha256 TEXT NOT NULL,
+                        created_at TEXT NOT NULL
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_studio_imported_templates_category
+                        ON studio_imported_templates(category, name COLLATE NOCASE);
                     """
                 )
                 connection.execute(f"PRAGMA user_version={PROJECT_STORE_SCHEMA_VERSION}")
@@ -416,6 +433,84 @@ class ProjectStore:
             ).fetchone()
         assert row is not None
         return self._detail(row)
+
+    @staticmethod
+    def _imported_template(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
+        return {
+            "id": row["template_id"],
+            "name": row["name"],
+            "category": row["category"],
+            "format_version": int(row["format_version"]),
+            "package_json": row["package_json"],
+            "package_sha256": row["package_sha256"],
+            "created_at": row["created_at"],
+        }
+
+    def add_imported_template(
+        self,
+        *,
+        name: str,
+        category: str,
+        package: dict[str, Any],
+    ) -> dict[str, Any]:
+        encoded = _canonical(package)
+        encoded_bytes = len(encoded.encode("utf-8"))
+        if encoded_bytes > 2 * 1024 * 1024:
+            raise ValueError("Pakiet szablonu przekracza limit 2 MiB.")
+        template_id = str(uuid.uuid4())
+        timestamp = _now()
+        digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+        with self._write_lock, self._session() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT COUNT(*) AS count, "
+                "COALESCE(SUM(length(CAST(package_json AS BLOB))), 0) AS size "
+                "FROM studio_imported_templates"
+            ).fetchone()
+            count, total_size = int(row["count"]), int(row["size"])
+            if (
+                count >= MAX_IMPORTED_TEMPLATE_COUNT
+                or total_size + encoded_bytes > MAX_IMPORTED_TEMPLATE_CATALOG_BYTES
+            ):
+                raise ImportedTemplateCatalogFull(
+                    "Katalog osiągnął limit liczby szablonów lub zajmowanego miejsca."
+                )
+            connection.execute(
+                "INSERT INTO studio_imported_templates "
+                "(template_id, name, category, format_version, package_json, package_sha256, created_at) "
+                "VALUES (?, ?, ?, 1, ?, ?, ?)",
+                (template_id, name, category, encoded, digest, timestamp),
+            )
+            stored = connection.execute(
+                "SELECT * FROM studio_imported_templates WHERE template_id=?",
+                (template_id,),
+            ).fetchone()
+        assert stored is not None
+        return self._imported_template(stored)
+
+    def imported_templates(self) -> list[dict[str, Any]]:
+        with self._session() as connection:
+            rows = connection.execute(
+                "SELECT * FROM studio_imported_templates "
+                "ORDER BY created_at DESC, name COLLATE NOCASE, template_id"
+            ).fetchall()
+        return [self._imported_template(row) for row in rows]
+
+    def imported_template(self, template_id: str) -> dict[str, Any] | None:
+        with self._session() as connection:
+            row = connection.execute(
+                "SELECT * FROM studio_imported_templates WHERE template_id=?",
+                (template_id,),
+            ).fetchone()
+        return self._imported_template(row) if row is not None else None
+
+    def delete_imported_template(self, template_id: str) -> bool:
+        with self._write_lock, self._session() as connection:
+            cursor = connection.execute(
+                "DELETE FROM studio_imported_templates WHERE template_id=?",
+                (template_id,),
+            )
+        return cursor.rowcount > 0
 
     def set_archived(self, project_id: str, archived: bool) -> dict[str, Any]:
         timestamp = _now()
