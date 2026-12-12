@@ -737,7 +737,7 @@ def test_import_workflow_unknown_external_effect_is_not_replayed(blueprint, engi
     assert committed.status_code == 200, committed.text
     assert committed.json()["workflow_status"] == "pending"
 
-    now = datetime.now(UTC).replace(microsecond=0)
+    now = datetime.now(UTC) + timedelta(seconds=1)
     first_worker = WorkflowExecutor(blueprint, engine, integrations={"notify": provider})
     with pytest.raises(_ImportedWorkerCrash):
         first_worker.run_next_job(now=now)
