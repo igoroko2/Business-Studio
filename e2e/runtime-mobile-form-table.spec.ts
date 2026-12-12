@@ -85,6 +85,7 @@ test("CRM Runtime form and table work on phone and tablet widths", async ({ page
   const runtimeUrl = new URL(previewUrl);
   runtimeUrl.searchParams.set("role", "crm_manager");
 
+  let createdContactCount = 0;
   for (const viewport of [
     { name: "telefon", width: 390, height: 844 },
     { name: "tablet", width: 768, height: 1024 },
@@ -132,8 +133,9 @@ test("CRM Runtime form and table work on phone and tablet widths", async ({ page
       await nameInput.fill(createdName);
       await submit.click();
       await expect(main.getByRole("status").filter({ hasText: "Rekord został zapisany." })).toBeVisible();
+      createdContactCount += 1;
       // The table is sorted by record ID, so the newly created record belongs on page 2.
-      await expect(main.getByRole("status").filter({ hasText: "z 26 rekordów" })).toBeVisible();
+      await expect(main.getByRole("status").filter({ hasText: `z ${SEEDED_CONTACT_COUNT + createdContactCount} rekordów` })).toBeVisible();
       await expectNoPageHorizontalOverflow(runtime, viewport.width);
 
       const pagination = main.getByRole("navigation", { name: "Stronicowanie tabeli" });
