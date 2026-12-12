@@ -97,6 +97,13 @@ test("imported templates persist across Builder reload and deleting a catalog en
   const projects = (await projectsResponse.json() as { projects: { id: string; name: string }[] }).projects;
   const createdProject = projects.find((project) => project.name === NEW_PROJECT);
   expect(createdProject).toBeDefined();
+  const originalProject = projects.find((project) => project.name === BASE_PROJECT);
+  expect(originalProject).toBeDefined();
+  const originalProjectResponse = await request.get(
+    `/api/projects/${encodeURIComponent(originalProject!.id)}`,
+  );
+  expect(originalProjectResponse.status()).toBe(200);
+  expect((await originalProjectResponse.json() as { project: { name: string } }).project.name).toBe(BASE_PROJECT);
 
   await page.getByRole("button", { name: "Utwórz nowy projekt" }).click();
   await page.getByRole("dialog", { name: "Nowy projekt" }).getByRole("button", { name: "Utwórz z szablonu" }).click();
