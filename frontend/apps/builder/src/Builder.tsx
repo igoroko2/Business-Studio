@@ -31,6 +31,7 @@ import { TemplateLibraryDialog } from "./TemplateLibraryDialog";
 import { TemplateExportDialog } from "./TemplateExportDialog";
 import { TemplateImportDialog } from "./TemplateImportDialog";
 import {
+  createProjectFromImportedTemplate,
   createProjectFromTemplate,
   createProjectFromTemplatePackage,
   exportProjectTemplate as exportProjectTemplatePackage,
@@ -530,6 +531,30 @@ export function Builder({ initial }: { initial?: Blueprint }) {
     try {
       await saveActiveProjectBeforeLeaving();
       const created = await createProjectFromTemplate(templateId, version, projectName);
+      revisionsRef.current.set(created.project.id, created.project.revision);
+      activeProjectRef.current = created.project;
+      setProjects((current) => [
+        created.project,
+        ...current.filter((project) => project.id !== created.project.id),
+      ]);
+      setActiveProject(created.project);
+      setBaselineEntities(created.blueprint.entities);
+      dispatch({ type: "load", blueprint: created.blueprint });
+      setSaveError(null);
+      setSaveStatus("saved");
+      setShowTemplateLibrary(false);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      setWorkspaceError(message);
+      throw new Error(message);
+    }
+  }
+
+  async function submitCreateImportedTemplate(templateId: string, projectName: string) {
+    setWorkspaceError(null);
+    try {
+      await saveActiveProjectBeforeLeaving();
+      const created = await createProjectFromImportedTemplate(templateId, projectName);
       revisionsRef.current.set(created.project.id, created.project.revision);
       activeProjectRef.current = created.project;
       setProjects((current) => [
@@ -1100,6 +1125,7 @@ export function Builder({ initial }: { initial?: Blueprint }) {
           <TemplateLibraryDialog
             onClose={() => setShowTemplateLibrary(false)}
             onCreate={submitCreateTemplate}
+            onCreateImported={submitCreateImportedTemplate}
           />
         )}
         {showTemplateImport && (
@@ -1566,6 +1592,7 @@ export function Builder({ initial }: { initial?: Blueprint }) {
         <TemplateLibraryDialog
           onClose={() => setShowTemplateLibrary(false)}
           onCreate={submitCreateTemplate}
+          onCreateImported={submitCreateImportedTemplate}
         />
       )}
       {showProjectHistory && historyProject && (
