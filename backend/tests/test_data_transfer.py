@@ -8,11 +8,12 @@ import json
 import os
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 from openpyxl import Workbook, load_workbook
-from sqlalchemy import create_engine, event, func, select
+from sqlalchemy import create_engine, event, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.pool import StaticPool
 
@@ -26,6 +27,8 @@ from core.blueprint import (
     Permission,
     Role,
     Scope,
+    Workflow,
+    WorkflowTrigger,
 )
 from runtime.api import RuntimeConfig
 from runtime.data_transfer import (
@@ -41,6 +44,7 @@ from runtime.permissions import RuntimePrincipal
 from runtime.records import RecordStore
 from runtime.schema import RECORD_AUDIT_TABLE, apply_schema
 from studio.app import create_app
+from runtime.workflows import WorkflowExecutor
 
 
 @pytest.fixture
@@ -503,9 +507,67 @@ def test_import_idempotency_failure_before_transaction_does_not_consume_key(blue
     assert len(client.get("/api/runtime/customer").json()) == 1
 
 
-def test_import_idempotency_rolls_back_rows_and_receipt_on_mid_transaction_failure(
+def _blueprint_with_import_workflow(blueprint, *, external=False):
+    step = (
+        {
+            "type": "integration_call",
+            "integration": "notify",
+            "payload": {"name": {"ref": "trigger.record.name"}},
+        }
+        if external
+        else {"type": "set_variable", "name": "import_seen", "value": True}
+    )
+    workflow = Workflow(
+        id="customer_created",
+        name="Customer created",
+        trigger=WorkflowTrigger(event="record.created", entity="customer"),
+        steps=[step],
+    )
+    return blueprint.model_copy(update={"workflows": [workflow]})
+
+
+def _workflow_job_rows(engine):
+    with engine.connect() as connection:
+        return connection.execute(
+            text(
+                "SELECT id, status, event, idempotency_key "
+                "FROM business_studio_workflow_jobs ORDER BY id"
+            )
+        ).mappings().all()
+
+
+def _import_workflow_status(client, key):
+    return client.get(
+        "/api/runtime/customer/import/status",
+        headers={"Idempotency-Key": key},
+    )
+
+
+def test_import_workflows_require_an_idempotency_key(blueprint, engine):
+    blueprint = _blueprint_with_import_workflow(blueprint)
+    client = _client(blueprint, engine, RuntimePrincipal(role="admin", user_id="admin-1"))
+    content = b"name,email\\nAlice,alice@example.com\\n"
+    preview = _preview_import(client, content)
+    assert preview.status_code == 200
+    response = client.post(
+        "/api/runtime/customer/import/commit",
+        params={
+            **_import_params(),
+            "expected_digest": preview.json()["digest"],
+            "trigger_workflows": "true",
+        },
+        content=content,
+        headers={"Content-Type": "text/csv"},
+    )
+    assert response.status_code == 422
+    assert client.get("/api/runtime/customer").json() == []
+    assert _workflow_job_rows(engine) == []
+
+
+def test_import_idempotency_rolls_back_rows_receipt_and_outbox_on_mid_transaction_failure(
     blueprint, engine, monkeypatch
 ):
+    blueprint = _blueprint_with_import_workflow(blueprint)
     client = _client(
         blueprint,
         engine,
@@ -524,51 +586,144 @@ def test_import_idempotency_rolls_back_rows_and_receipt_on_mid_transaction_failu
         return original_write_audit(connection, **kwargs)
 
     monkeypatch.setattr(RecordStore, "_write_audit", staticmethod(fail_on_second_record))
-    failed = _commit_import(client, content, preview.json()["digest"], key)
+    failed = _commit_import(
+        client, content, preview.json()["digest"], key, trigger_workflows=True
+    )
     assert failed.status_code == 500
     assert client.get("/api/runtime/customer").json() == []
     assert _audit_count(engine) == 0
+    assert _workflow_job_rows(engine) == []
 
     monkeypatch.setattr(RecordStore, "_write_audit", staticmethod(original_write_audit))
-    retried = _commit_import(client, content, preview.json()["digest"], key)
+    retried = _commit_import(
+        client, content, preview.json()["digest"], key, trigger_workflows=True
+    )
     assert retried.status_code == 200, retried.text
     assert len(client.get("/api/runtime/customer").json()) == 2
     assert _audit_count(engine) == 2
+    assert len(_workflow_job_rows(engine)) == 2
 
 
-def test_import_idempotency_replay_after_commit_response_failure_does_not_repeat(
-    blueprint, engine, monkeypatch
+def test_import_workflow_outbox_survives_restart_and_tracks_terminal_status(
+    blueprint, engine
 ):
-    client = _client(
+    blueprint = _blueprint_with_import_workflow(blueprint)
+    admin = RuntimePrincipal(role="admin", user_id="admin-1")
+    client = _client(blueprint, engine, admin)
+    content = b"name,email\nAlice,alice@example.com\nBob,bob@example.com\n"
+    preview = _preview_import(client, content)
+    assert preview.status_code == 200
+    key = "import-outbox-recovery-key-0001"
+
+    committed = _commit_import(
+        client, content, preview.json()["digest"], key, trigger_workflows=True
+    )
+    assert committed.status_code == 200, committed.text
+    assert committed.json()["workflow_status"] == "pending"
+    assert committed.json()["workflow_jobs"] == {
+        "pending": 2, "running": 0, "completed": 0, "failed": 0
+    }
+    jobs = _workflow_job_rows(engine)
+    assert len(jobs) == 2
+    assert all(row["status"] == "pending" for row in jobs)
+    assert all(row["event"] == "record.created" for row in jobs)
+    assert all(row["idempotency_key"] for row in jobs)
+
+    # Replaying the committed receipt must not insert records, audit rows, or jobs.
+    replay = _commit_import(
+        client, content, preview.json()["digest"], key, trigger_workflows=True
+    )
+    assert replay.status_code == 200, replay.text
+    assert replay.headers.get("Idempotency-Replayed") == "true"
+    assert replay.json() == committed.json()
+    assert len(_workflow_job_rows(engine)) == 2
+    assert len(client.get("/api/runtime/customer").json()) == 2
+    assert _audit_count(engine) == 2
+
+    # No worker ran between commit and this new executor: a restart can recover both jobs.
+    first_worker = WorkflowExecutor(blueprint, engine)
+    first = first_worker.run_next_job()
+    assert first is not None and first["status"] == "completed"
+    partial = _import_workflow_status(client, key)
+    assert partial.headers["Cache-Control"] == "no-store"
+    assert partial.status_code == 200
+    assert partial.json()["workflow_status"] == "pending"
+    assert partial.json()["workflow_jobs"] == {
+        "pending": 1, "running": 0, "completed": 1, "failed": 0
+    }
+
+    restarted_worker = WorkflowExecutor(blueprint, engine)
+    second = restarted_worker.run_next_job()
+    assert second is not None and second["status"] == "completed"
+    final = _import_workflow_status(client, key)
+    assert final.status_code == 200
+    assert final.json()["workflow_status"] == "completed"
+    assert final.json()["workflow_jobs"] == {
+        "pending": 0, "running": 0, "completed": 2, "failed": 0
+    }
+    assert len(client.get("/api/runtime/customer").json()) == 2
+    assert _audit_count(engine) == 2
+
+    other = _client(
+        blueprint, engine, RuntimePrincipal(role="admin", user_id="different-admin")
+    )
+    assert _import_workflow_status(other, key).status_code == 404
+
+
+class _ImportedWorkerCrash(BaseException):
+    """Simulated process death after a provider accepted an imported event."""
+
+
+class _ImportedExternalProvider:
+    workflow_retry_safe = False
+
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, payload, principal, *, idempotency_key, timeout_seconds):
+        self.calls.append(idempotency_key)
+        raise _ImportedWorkerCrash("synthetic worker termination")
+
+
+def test_import_workflow_unknown_external_effect_is_not_replayed(blueprint, engine):
+    blueprint = _blueprint_with_import_workflow(blueprint, external=True)
+    admin = RuntimePrincipal(role="admin", user_id="admin-1")
+    apply_schema(engine, blueprint)
+    provider = _ImportedExternalProvider()
+    config = RuntimeConfig(
         blueprint,
         engine,
-        RuntimePrincipal(role="admin", user_id="admin-1"),
-        raise_server_exceptions=False,
+        principal_dependency=lambda: admin,
+        integrations={"notify": provider},
+        migrate_on_startup=False,
     )
+    client = TestClient(create_app(config), raise_server_exceptions=False)
     content = b"name,email\nAlice,alice@example.com\n"
     preview = _preview_import(client, content)
     assert preview.status_code == 200
-    key = "import-after-commit-key-0001"
-
-    def fail_after_records_commit(*_args, **_kwargs):
-        raise RuntimeError("synthetic response finalization failure")
-
-    monkeypatch.setattr("runtime.api.complete_import_workflows", fail_after_records_commit)
-    failed_response = _commit_import(
+    key = "import-unknown-effect-key-0001"
+    committed = _commit_import(
         client, content, preview.json()["digest"], key, trigger_workflows=True
     )
-    assert failed_response.status_code == 500
-    assert len(client.get("/api/runtime/customer").json()) == 1
-    assert _audit_count(engine) == 1
+    assert committed.status_code == 200, committed.text
+    assert committed.json()["workflow_status"] == "pending"
 
-    monkeypatch.undo()
-    replay = _commit_import(client, content, preview.json()["digest"], key, trigger_workflows=True)
-    assert replay.status_code == 200, replay.text
-    assert replay.headers.get("Idempotency-Replayed") == "true"
-    assert replay.json()["created"] == 1
-    assert replay.json()["workflow_status"] == "pending"
-    assert len(client.get("/api/runtime/customer").json()) == 1
-    assert _audit_count(engine) == 1
+    now = datetime.now(UTC).replace(microsecond=0)
+    first_worker = WorkflowExecutor(blueprint, engine, integrations={"notify": provider})
+    with pytest.raises(_ImportedWorkerCrash):
+        first_worker.run_next_job(now=now)
+    assert len(provider.calls) == 1
+
+    restarted_worker = WorkflowExecutor(blueprint, engine, integrations={"notify": provider})
+    recovered = restarted_worker.run_next_job(
+        now=now + timedelta(seconds=restarted_worker.queue.lease_seconds + 1)
+    )
+    assert recovered is not None and recovered["status"] == "failed"
+    assert len(provider.calls) == 1
+    status = _import_workflow_status(client, key)
+    assert status.status_code == 200
+    assert status.json()["workflow_status"] == "failed"
+    assert status.json()["workflow_jobs"]["failed"] == 1
 
 
 def test_import_idempotency_concurrent_postgres_replay_creates_records_once(blueprint, engine):

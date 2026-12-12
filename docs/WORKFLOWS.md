@@ -111,6 +111,28 @@ i pochodzi z bieżącego Blueprintu. Ponowienie resetuje licznik prób i ustawia
 job jako natychmiast dostępny; nieudany retry wraca do standardowej polityki
 backoffu. Żądanie dla innego statusu lub Blueprintu zwraca konflikt.
 
+## Importy uruchamiające workflow
+
+Import z opcją uruchomienia workflow wymaga nagłówka `Idempotency-Key`. Runtime
+zapisuje rekordy, wpis audytu, potwierdzenie importu i joby `record.created`
+w jednej transakcji bazy danych. Awaria przed zatwierdzeniem wycofuje cały
+zestaw; po zatwierdzeniu trwała kolejka odzyskuje joby po restarcie i nie tworzy
+ich ponownie przy powtórzeniu tego samego żądania.
+
+Odpowiedź importu zawiera status `pending`, `completed`, `recovered` albo
+`failed` oraz liczniki jobów. Dla aktywnego importu klient może odczytywać
+status przez `GET /api/runtime/{entity}/import/status`, przekazując ten sam
+klucz w nagłówku `Idempotency-Key`. Endpoint wymaga uprawnienia CREATE do
+encji, ogranicza wynik do bieżącej tożsamości i encji oraz ustawia
+`Cache-Control: no-store`. Potwierdzenia importu i powiązania z jobami są
+przechowywane przez maksymalnie 30 dni. Limity rejestru powodują bezpieczne
+odrzucenie nowego importu przed zatwierdzeniem danych.
+
+Workflow jest wykonywany przez zwykłą trwałą kolejkę Runtime. Dla zewnętrznych
+efektów nadal obowiązuje zasada bezpiecznego ponawiania opisana wyżej:
+nieznany wynik nie jest automatycznie odtwarzany, a import może pozostać ze
+statusem `failed` do czasu sprawdzenia historii kolejki przez administratora.
+
 `integration_call` przyjmuje identyfikator integracji i dane wejściowe. Nie
 przyjmuje URL, sekretu ani nagłówków z Blueprintu. Host przekazuje mapę
 dozwolonych providerów przez `RuntimeConfig.integrations`; dzięki temu aplikacja

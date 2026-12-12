@@ -45,6 +45,7 @@ from core.validation import errors, validate
 from runtime.import_idempotency import (
     IMPORT_IDEMPOTENCY_GUARD_TABLE,
     IMPORT_IDEMPOTENCY_TABLE,
+    IMPORT_WORKFLOW_JOBS_TABLE,
 )
 
 MIGRATION_TABLE = "business_studio_schema_migrations"
@@ -439,6 +440,7 @@ def apply_schema(
         ledger.create(connection, checkfirst=True)
         IMPORT_IDEMPOTENCY_TABLE.create(connection, checkfirst=True)
         IMPORT_IDEMPOTENCY_GUARD_TABLE.create(connection, checkfirst=True)
+        IMPORT_WORKFLOW_JOBS_TABLE.create(connection, checkfirst=True)
         guard_present = connection.execute(
             select(IMPORT_IDEMPOTENCY_GUARD_TABLE.c.id).where(
                 IMPORT_IDEMPOTENCY_GUARD_TABLE.c.id == 1

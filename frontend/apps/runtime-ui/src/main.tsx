@@ -492,14 +492,19 @@ function RuntimeApp({
           readOnly={license?.read_only ?? false}
           getHeaders={() => requestHeaders(previewRole)}
           onClose={() => setDataTransferOpen(false)}
-          onImported={(created, failedWorkflows, workflowPending) => {
-            setDataTransferOpen(false);
+          onImported={(created, workflowStatus, workflowJobs) => {
+            const failedJobs = workflowJobs?.failed ?? 0;
+            const pendingJobs = (workflowJobs?.pending ?? 0) + (workflowJobs?.running ?? 0);
             setNotice(
-              workflowPending
-                ? `Import zapisany (${created} rekordów), ale status workflow jest niepotwierdzony. Sprawdź historię workflow przed ponawianiem operacji zewnętrznych.`
-                : failedWorkflows > 0
-                  ? `Dodano ${created} rekordów; ${failedWorkflows} workflow zakończyło się błędem.`
-                  : `Dodano ${created} rekordów.`,
+              workflowStatus === "pending"
+                ? `Import zapisany (${created} rekordów); ${pendingJobs} zadań workflow oczekuje lub jest w trakcie.`
+                : workflowStatus === "failed"
+                  ? `Import zapisany (${created} rekordów); ${failedJobs} zadań workflow zakończyło się błędem. Sprawdź historię przed ręcznym ponowieniem.`
+                  : workflowStatus === "recovered"
+                    ? `Import zapisany (${created} rekordów); workflow zakończyły się poprawnie po odzyskaniu z kolejki.`
+                    : workflowStatus === "completed" && (workflowJobs?.completed ?? 0) > 0
+                      ? `Import zapisany (${created} rekordów); workflow zakończyły się poprawnie.`
+                      : `Dodano ${created} rekordów.`,
             );
             void load(previewRole);
           }}
