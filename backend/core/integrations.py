@@ -717,4 +717,3 @@ class IntegrationRegistry:
         for workflow in blueprint.workflows:
             walk(workflow.steps, f"workflows.{workflow.id}.steps")
         return problems
-
