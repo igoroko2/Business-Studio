@@ -316,7 +316,9 @@ export function ReleasePanel({
                       <div className="bs-release-version-title">
                         <strong>v{version.app_version}</strong>
                         <span className={`bs-release-status is-${version.status}`}>
-                          {version.status === "published" ? "Opublikowane" : "Szkic"}
+                          {version.status === "published"
+                            ? version.change_type === "rollback" ? "Rollback opublikowany" : "Opublikowane"
+                            : version.change_type === "rollback" ? "Szkic rollbacku" : "Szkic"}
                         </span>
                       </div>
                       <p>Blueprint {version.blueprint_version} · {version.change_note || "Bez opisu zmian"}</p>
