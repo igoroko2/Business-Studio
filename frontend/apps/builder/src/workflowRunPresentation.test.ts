@@ -15,6 +15,7 @@ describe("workflow run presentation", () => {
     expect(workflowRunStatusLabel("failed")).toBe("Zakończono błędem");
     expect(workflowRunStatusLabel("pending")).toBe("Oczekuje");
     expect(workflowRunEventLabel("record.created")).toBe("Utworzenie rekordu");
+    expect(workflowRunEventLabel("report.completed")).toBe("Zakończenie harmonogramu raportu");
     expect(workflowStepLabel("update_record")).toBe("Zmień rekord");
     expect(workflowStepStatusLabel("success")).toBe("zakończono");
   });
