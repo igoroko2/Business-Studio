@@ -13,6 +13,15 @@ Wyzwalacze:
 - `scheduled` — cykliczny interwał od 60 do 86 400 sekund albo codzienna godzina
   lokalna (`daily_time`) z jawną strefą IANA (`timezone`). Harmonogram wskazuje
   jawne `run_as_role`; operacje nadal sprawdzają uprawnienia tej roli.
+- `report.completed` (#242) — po zakończonym przebiegu harmonogramu raportu
+  wskazanego w `report_id`. Działa jako właściciel harmonogramu (bez `run_as_role`).
+  Przed wykonaniem Runtime ponownie sprawdza dostęp właściciela do strony raportu i
+  READ encji. `trigger.params` zawiera wyłącznie wartości z zapisanej migawki:
+  `report_title`, `report_text` (tekst do 32 000 znaków), `run_id`, `scheduled_for`,
+  `generated_at`. Zadanie jest kolejkowane w transakcji, która zapisuje wynik
+  przebiegu, z kluczem `report-run:<id>`, więc jeden przebieg daje jedno zadanie.
+  Typowe użycie: krok `integration_call` z akcją SMTP i adresatem zapisanym w
+  Blueprincie.
 
 Kroki:
 

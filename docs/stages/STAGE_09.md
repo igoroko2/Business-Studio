@@ -1,6 +1,6 @@
 # Etap 9 — Business Modules & Template Library
 
-**Status (2026-12-11, `main` po PR #236):** kod podetapów 9.1–9.8 jest w `main` (PR #53–#61, #125, #159, #236). Headless E2E pokrywa utworzenie projektu z szablonu CRM, cykl życia modułu z izolacją stanu między projektami (#207) oraz konfigurację modułu na syntetycznym manifeście testowym (#231). Etap 9 **nie jest ukończony**: brak ręcznego odbioru, E2E aktualizacji modułu i testu wdrożenia projektu z szablonu na prawdziwym kontenerze. Wdrożenie takiego projektu jest pokryte E2E tylko w symulacji Deployment Managera (#244), która nie uruchamia kontenera. Moduł CRM nadal nie ma pól konfiguracji (#255). Sekcje poniżej są zapisem historycznym z chwili ich sporządzenia.
+**Status (2026-12-11, `main` po PR #277; aktualizacja modułu z tego PR #243):** kod podetapów 9.1–9.8 jest w `main` (PR #53–#61, #125, #159, #236). Headless E2E pokrywa utworzenie projektu z szablonu CRM, cykl życia modułu z izolacją stanu między projektami (#207), konfigurację modułu (#231) i aktualizację modułu bez niejawnych zmian (#243), obie na syntetycznych manifestach testowych, oraz wdrożenie projektu z szablonu w symulacji Deployment Managera (#244, bez kontenera). Etap 9 **nie jest ukończony**: brak ręcznego odbioru, E2E aktualizacji samego `business.crm` i testu wdrożenia projektu z szablonu na prawdziwym kontenerze. Moduł CRM nadal nie ma pól konfiguracji (#255). Sekcje poniżej są zapisem historycznym z chwili ich sporządzenia.
 
 ## Stan kryteriów końcowych (po PR #209; konfiguracja #231 i rola Administrator #236 dopisane później)
 
@@ -9,7 +9,7 @@ Sprawdzono przez GitHub API, że wszystkie wymienione PR-y są scalone do `main`
 | Kryterium | Kod w `main` | Testy automatyczne | Odbiór ręczny |
 | --- | --- | --- | --- |
 | Wyszukanie modułów, wersje, zakres zmian, bezpieczna instalacja | katalog, plan instalacji, transakcyjna instalacja do szkicu (9.1–9.3) | backend i Vitest; E2E: dodanie CRM v1.3.0 do projektu, plan instalacji i aktywacji (#207); konfiguracja modułu przy instalacji i po niej (#231, sekcja 9.9) | Niewykonany |
-| Moduły przypięte do wersji, kompatybilne z Runtime, aktualizacja bez niejawnych zmian | piny wersji w manifestach, cykl życia modułów (9.7) | backend i Vitest. Brak E2E aktualizacji modułu do nowszej wersji | Niewykonany |
+| Moduły przypięte do wersji, kompatybilne z Runtime, aktualizacja bez niejawnych zmian | piny wersji w manifestach, cykl życia modułów (9.7) | backend i Vitest; E2E aktualizacji w Builderze na syntetycznych manifestach testowych (#243): addytywna aktualizacja zachowuje zmiany projektu, niezgodna konfiguracja niczego nie zmienia. Brak E2E aktualizacji samego `business.crm` | Niewykonany |
 | CRM jako rzeczywisty, przetestowany moduł referencyjny | `business.crm` 1.0.0–1.3.0 (9.4, 9.8) | backend z prawdziwym workerem Preview; E2E szablonu CRM w Preview (#159) i stron CRM po ponownej aktywacji (#207) | Niewykonany |
 | Szablony i import/eksport bez danych klientów, sekretów i licencji | ścisłe manifesty szablonów i pakietów (9.5–9.6) | backend i Vitest | Niewykonany |
 | Projekt z szablonu działa w Live Preview i da się go wdrożyć | szablony w oknie „Nowy projekt” (#159), rola Administrator w projekcie z szablonu (#236) | E2E Preview (#159); E2E publikacji, wdrożenia testowego, kontroli zdrowia i rollbacku projektu z szablonu w symulacji Deployment Managera (#244). Brak testu z prawdziwym kontenerem Runtime | Niewykonany |
@@ -239,6 +239,17 @@ Test `e2e/module-configuration.spec.ts` (headless, dane syntetyczne) przechodzi 
 - Poprawna zmiana zapisuje nową rewizję.
 - Drugi projekt, utworzony bez przeładowania, nie widzi ustawień pierwszego i ma pustą listę modułów. Powrót do pierwszego projektu zachowuje jego konfigurację.
 - Poprawka w Builderze: przy instalacji brak wymaganego ustawienia albo niepoprawna liczba jest zgłaszana z etykietą pola („Uzupełnij wymagane ustawienie: Nazwa działu.”), tak jak przy „Zapisz konfigurację”, zanim cokolwiek trafi do serwera. Wcześniej serwer zwracał komunikat z nazwą techniczną (`company_label`).
+
+## 9.10 — aktualizacja modułu w Builderze: E2E (#243)
+
+Test `e2e/module-upgrade.spec.ts` (headless, dane syntetyczne) przechodzi przez panel Moduły i zapis projektu. Zapisany Blueprint sprawdza przez API projektu, tylko do odczytu.
+- Manifesty testowe w `e2e/fixtures/modules/` serwuje wyłącznie aplikacja E2E: `e2e.upgradable` 1.0.0 → 1.1.0 (nowe pole `priority` i nowa strona `e2e_ticket_board`) oraz `e2e.upgrade-conflict` 1.0.0 → 1.1.0 (węższy zakres ustawienia „Limit notatek”). Katalog produkcyjny i manifest CRM są bez zmian.
+- Przed aktualizacją projekt dostaje własne zmiany: etykietę pola `title` w Danych i nazwę strony `e2e_tickets` w menu.
+- Aktualizacja `e2e.upgrade-conflict` przy zapisanym limicie 80 (poza nowym zakresem 1–50) jest odrzucona komunikatem serwera. Plan się nie pokazuje, a zapisany projekt jest identyczny jak przed próbą.
+- Plan aktualizacji `e2e.upgradable` wymienia nową stronę i pole oraz zachowane dostosowania (strona `e2e_tickets`, etykieta pola `title`). Do jawnego potwierdzenia zakresu przycisk „Zastosuj aktualizację” jest nieaktywny i nic się nie zapisuje.
+- Po zastosowaniu zapisana rewizja ma pin 1.1.0, pola `title`, `status`, `priority`, nową stronę, zachowaną etykietę i nazwę strony. Konfiguracja drugiego modułu jest bez zmian. Stan zostaje taki sam po przeładowaniu Buildera.
+- Mutacje backendu wykryte przez test (sprawdzone lokalnie i cofnięte): pominięcie kontroli zgodności konfiguracji oraz niezachowanie zmienionej etykiety pola.
+- Poza zakresem: aktualizacja samego `business.crm` przez UI, aktualizacja przypięta do wydania lub wdrożenia, ręczny odbiór.
 
 ## Rola Administrator w projekcie z szablonu (#236)
 

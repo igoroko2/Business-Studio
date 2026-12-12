@@ -285,9 +285,13 @@ class WorkflowTrigger(StrictModel):
         "record.created",
         "record.updated",
         "record.deleted",
+        "report.completed",
     ]
     entity: str | None = Field(default=None, pattern=IDENTIFIER)
     webhook_id: str | None = Field(default=None, pattern=IDENTIFIER)
+    # report.completed: the report component (ViewNode id) whose scheduled run finished.
+    # 63 characters, the width of the durable job's entity column.
+    report_id: str | None = Field(default=None, min_length=1, max_length=63)
     interval_seconds: int | None = Field(default=None, ge=60, le=86_400)
     daily_time: str | None = Field(default=None, pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$")
     timezone: str | None = Field(default=None, min_length=1, max_length=64)
@@ -303,6 +307,16 @@ class WorkflowValueReference(StrictModel):
 
 
 WorkflowValue = str | int | float | bool | None | WorkflowValueReference
+
+# Values a completed scheduled report run passes to a report.completed workflow
+# (trigger.params.*). They come from the stored snapshot, never from a new query.
+REPORT_COMPLETED_PARAMETERS = (
+    "report_title",
+    "report_text",
+    "run_id",
+    "scheduled_for",
+    "generated_at",
+)
 
 
 class WorkflowCondition(StrictModel):
