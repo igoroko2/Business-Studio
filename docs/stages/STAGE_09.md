@@ -1,6 +1,6 @@
 # Etap 9 — Business Modules & Template Library
 
-**Status (2026-12-12, `main` po PR #284; konfiguracja CRM z tego PR #255):** kod podetapów 9.1–9.8 jest w `main` (PR #53–#61, #125, #159, #236). Headless E2E pokrywa utworzenie projektu z szablonu CRM, cykl życia modułu z izolacją stanu między projektami (#207), konfigurację modułu (#231) i aktualizację modułu bez niejawnych zmian (#243) na syntetycznych manifestach testowych, konfigurację CRM 1.4.0 z aktualizacją z 1.3.0 i wpływem w Live Preview (#255) oraz wdrożenie projektu z szablonu w symulacji Deployment Managera (#244, bez kontenera). Etap 9 **nie jest ukończony**: brak ręcznego odbioru i testu wdrożenia projektu z szablonu na prawdziwym kontenerze. Sekcje poniżej są zapisem historycznym z chwili ich sporządzenia.
+**Status (2026-12-12, `main` po PR #289; round-trip szablonu z tego PR #245):** kod podetapów 9.1–9.8 jest w `main` (PR #53–#61, #125, #159, #236). Headless E2E pokrywa utworzenie projektu z szablonu CRM, cykl życia modułu z izolacją stanu między projektami (#207), konfigurację modułu (#231) i aktualizację modułu bez niejawnych zmian (#243) na syntetycznych manifestach testowych, konfigurację CRM 1.4.0 z aktualizacją z 1.3.0 i wpływem w Live Preview (#255), eksport i import szablonu przez Builder (#245) oraz wdrożenie projektu z szablonu w symulacji Deployment Managera (#244, bez kontenera). Etap 9 **nie jest ukończony**: brak ręcznego odbioru i testu wdrożenia projektu z szablonu na prawdziwym kontenerze. Sekcje poniżej są zapisem historycznym z chwili ich sporządzenia.
 
 ## Stan kryteriów końcowych (po PR #209; konfiguracja #231 i rola Administrator #236 dopisane później)
 
@@ -11,7 +11,7 @@ Sprawdzono przez GitHub API, że wszystkie wymienione PR-y są scalone do `main`
 | Wyszukanie modułów, wersje, zakres zmian, bezpieczna instalacja | katalog, plan instalacji, transakcyjna instalacja do szkicu (9.1–9.3) | backend i Vitest; E2E: dodanie CRM v1.3.0 do projektu, plan instalacji i aktywacji (#207); konfiguracja modułu przy instalacji i po niej (#231, sekcja 9.9) | Niewykonany |
 | Moduły przypięte do wersji, kompatybilne z Runtime, aktualizacja bez niejawnych zmian | piny wersji w manifestach, cykl życia modułów (9.7) | backend i Vitest; E2E aktualizacji w Builderze na syntetycznych manifestach testowych (#243): addytywna aktualizacja zachowuje zmiany projektu, niezgodna konfiguracja niczego nie zmienia; E2E aktualizacji `business.crm` 1.3.0 → 1.4.0 z własnym polem klienta (#255, sekcja 9.11) | Niewykonany |
 | CRM jako rzeczywisty, przetestowany moduł referencyjny | `business.crm` 1.0.0–1.4.0 (9.4, 9.8; ustawienia 1.4.0 z #255) | backend z prawdziwym workerem Preview; E2E szablonu CRM w Preview (#159), stron CRM po ponownej aktywacji (#207) oraz konfiguracji CRM z wpływem na pulpit w Live Preview (#255) | Niewykonany |
-| Szablony i import/eksport bez danych klientów, sekretów i licencji | ścisłe manifesty szablonów i pakietów (9.5–9.6) | backend i Vitest | Niewykonany |
+| Szablony i import/eksport bez danych klientów, sekretów i licencji | ścisłe manifesty szablonów i pakietów (9.5–9.6) | backend i Vitest; E2E eksportu do pliku i importu jako nowy szkic, z odrzuceniem sekretu, pliku uszkodzonego i pakietu zmienionego po eksporcie (#245, sekcja 9.12) | Niewykonany |
 | Projekt z szablonu działa w Live Preview i da się go wdrożyć | szablony w oknie „Nowy projekt” (#159), rola Administrator w projekcie z szablonu (#236) | E2E Preview (#159); E2E publikacji, wdrożenia testowego, kontroli zdrowia i rollbacku projektu z szablonu w symulacji Deployment Managera (#244). Brak testu z prawdziwym kontenerem Runtime | Niewykonany |
 | Dezaktywacja modułu i izolacja stanu między projektami (zadanie z kolejki) | dezaktywacja w Runtime (#60), odświeżanie panelu Moduły przy zmianie projektu (#59) | E2E: wyłączenie modułu ukrywa jego strony w Preview, nowy projekt bez przeładowania nie dziedziczy stanu modułów ani modelu, powrót do projektu A zachowuje stan, ponowna aktywacja (#207) | Niewykonany |
 
@@ -272,6 +272,22 @@ Test `e2e/module-upgrade.spec.ts` (headless, dane syntetyczne) przechodzi przez 
 - Ograniczenia:
   - zachowanie ustawień przy kolejnej aktualizacji CRM sprawdza mechanizm z #243 na manifestach syntetycznych, bo nowszej wersji CRM jeszcze nie ma;
   - szablon CRM przypina 1.0.0, więc projekt z szablonu dostaje ustawienia dopiero po aktualizacji;
+  - brak ręcznego odbioru.
+
+## 9.12 — eksport i import szablonu przez Builder: E2E (#245)
+
+Test `e2e/template-roundtrip.spec.ts` (headless) używa projektu syntetycznego, rekordu w Live Preview i fikcyjnych markerów sekretów. Zapisane projekty sprawdza przez API projektu, tylko do odczytu.
+- Fikcyjny token (`sk-…`, nie prawdziwy klucz) w nazwie strony blokuje „Zapisz jako szablon” komunikatem o sekrecie, a pakietu nie da się pobrać.
+- „Sprawdź i przygotuj” wymaga potwierdzenia przeglądu. Lista usuniętych wartości pokazuje nazwę marki (`theme.logo_text`) i wartość domyślną pola.
+- Pobrany plik nie zawiera wartości domyślnej, nazwy marki, rekordu z Live Preview, jego e-maila, tokenu ani nazwy projektu źródłowego.
+- Okno importu odrzuca uszkodzony JSON i plik obcego formatu, zanim cokolwiek trafi do serwera.
+- Pakiet zmieniony po eksporcie (dodana marka albo wartość domyślna pola) przechodzi w serwerze ponowną walidację i jest odrzucany. Nie powstaje żaden projekt.
+- Poprawny plik po potwierdzeniu pochodzenia tworzy nowy szkic o innym identyfikatorze, bez wartości domyślnych i marki, z tymi samymi stronami. Projekt otwiera się ponownie po przeładowaniu.
+- Projekt źródłowy (rewizja i Blueprint) jest identyczny przed i po wszystkich próbach importu.
+- Kontrola mutacyjna wykryła import akceptujący markę i eksport niewycinający wartości domyślnych.
+- Ograniczenia:
+  - import tylko przez okno „Nowy projekt”; trwały katalog zaimportowanych szablonów to #262;
+  - wykrywanie danych osobowych jest heurystyczne;
   - brak ręcznego odbioru.
 
 ## Rola Administrator w projekcie z szablonu (#236)
