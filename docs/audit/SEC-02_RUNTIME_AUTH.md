@@ -1,5 +1,7 @@
 # SEC-02 — konta i sesje Runtime (implementacja; odbiór pozostaje otwarty)
 
+> **Uwaga o aktualności:** opis implementacji poniżej jest historycznym dziennikiem zmian zaczynającym się od PR #148. Nie jest samodzielnym ani aktualnym statusem SEC-02. Stan zweryfikowany do PR #271, pozostałe kryteria oraz produkcyjny bloker są podsumowane w [`PROJECT_STATUS.md`](../PROJECT_STATUS.md) i [`CODEX_HANDOFF.md`](CODEX_HANDOFF.md); sprawdź świeży `main` przed podejmowaniem decyzji.
+
 ## Status
 
 Backendowy fundament został scalony do `main` w PR #148 (merge commit
@@ -16,7 +18,7 @@ PR #157 dodaje administracyjną rotację i jednorazowe 90-dniowe wygaśnięcie t
 PR #160 zachowuje historyczne `created_by` bez automatycznego przypisania do nowej osoby;
 PR #161 chroni dane i unieważnienia tokenów podczas rollbacku; PR #162 ogranicza
 współbieżne kosztowne weryfikacje haseł. PR #166 dodał zbiorczy, tylko do odczytu widok
-historii operacji CRUD opisany w `SEC-02_RECORD_AUDIT_UI.md`. Bieżące rozszerzenie SEC-02
+historii operacji CRUD opisany w `SEC-02_RECORD_AUDIT_UI.md`. Ówczesne rozszerzenie SEC-02
 dodaje jawne wyjątki uprawnień dla kont, zarządzane przez administratora.
 
 ## Co obejmuje przyrost

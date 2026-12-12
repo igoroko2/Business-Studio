@@ -1,11 +1,13 @@
 # Status Business Studio
 
-## Stan bieżący — po PR #292 (2026-12-12)
+## Stan bieżący — po PR #311 (2026-12-12)
 
-- **Bieżący `main`:** `41a8935` (scalenie PR #292, sprawdzone przez GitHub API 2026-12-12). PR-y do #292 włącznie są scalone. Otwarte PR-y #293–#295 nie są jeszcze częścią `main`; ich bieżący status i checki są w GitHubie oraz trackerze #229. PR #205 (provider SMTP) trafił najpierw do gałęzi stosu `codex/eng-04-external-effect-in-flight`; kod wszedł do `main` przez #223, a poprawki przez #225.
-- **Żaden etap 8–15 nie jest formalnie ukończony.** Testy automatyczne (pytest, Vitest, headless Playwright) nie zastępują ręcznego odbioru UI ani testu na fizycznym Raspberry Pi 5. Nie wykonano wdrożenia produkcyjnego. Igor wykonał pierwsze ręczne kontrole Studio na fizycznym Pi (sekcja „Ręczne wyniki z fizycznego Raspberry Pi” niżej); nie obejmują one wdrożenia, rollbacku ani pełnego Live Preview na ARM64.
-- **SEC-02 nadal blokuje produkcję** (szczegóły w tabeli Etapu 12 i w `docs/audit/FINDINGS_REGISTER.md`).
-- **Etapy 8–15 są zatwierdzone do realizacji** (decyzja Igora). Osobna zgoda jest potrzebna tylko dla produkcji, prawdziwych danych, operacji destrukcyjnych, nowych kosztów i dużych decyzji architektonicznych.
+- **Bieżący `main`:** `5a3ac17bf74b770fb410d1de61c15051636bb9f1`, merge PR #311. Lokalny `main` został zsynchronizowany z `origin/main` i był czysty przed tą aktualizacją. Migawka GitHub z 2026-12-12 nie wykazała otwartych PR-ów; stan należy ponownie sprawdzić przed rozpoczęciem pracy, bo ten plik jest migawką, nie źródłem bieżącego stanu Git.
+- **Najnowszy PR #311:** odtwarzanie metadanych `DATA_ROOT` z allowlistą. Dla head `47356a29043cec80a5e2623b4a4b9ad58a194818` GitHub Actions CI #760 i PostgreSQL integration #655 zakończyły się sukcesem. Backend: 1065 passed, 51 skipped; E2E: 45 passed; frontend, runtime-image i security-scan zaliczone. Nie wykonano fizycznego testu Pi ani operacyjnego ćwiczenia odtworzenia poza testami CI.
+- **Żaden etap 8–15 nie jest formalnie ukończony.** Testy automatyczne nie zastępują ręcznego odbioru ani testów operacyjnych. Użytkownik potwierdził na fizycznym Pi podstawowe uruchomienie Buildera, projekty, autosave, przełączanie projektów, CRM z szablonu, zapis kontaktów, działanie przycisków i trwałość po restarcie kontenera. Nie potwierdzono restartu hosta, odtworzenia backupu ani wdrożenia/rollbacku na celu testowym. Ocena wizualna frontendu jest odłożona na koniec na prośbę Igora.
+- **SEC-02 nadal blokuje wdrożenie produkcyjne** do czasu przeglądu migracji historycznego `own`, inwentaryzacji integracji legacy i odbioru izolowanych scenariuszy rollout/rollback/odzyskiwania. Kod częściowy jest w `main` przez PR-y do #271; nie traktować go jako zamkniętego.
+- **Etapy 8–15 są zatwierdzone do realizacji.** Nie wymagaj osobnego zatwierdzenia etapu ani drobnej decyzji technicznej. Zgody Igora wymagają: produkcja, prawdziwe dane klientów, ryzykowne operacje destrukcyjne lub nieodwracalne migracje, dodatkowe koszty, przekazanie poufnych danych na zewnątrz i duże decyzje architektoniczne.
+- **Źródło prawdy dla kolejki:** otwarte issues repozytorium oraz tracker [#229](https://github.com/igoroko2/Business-Studio/issues/229). Migawka z 2026-12-12 wykazała otwarte zadania #253, #254, #263, #264, #265, #269 i #270 oraz brak otwartych PR-ów. Sprawdź ich aktualny status w GitHub przed działaniem; nie uznawaj zamkniętego issue ani scalonego PR za odbiór całego etapu.
 
 ### Status etapów
 
@@ -17,12 +19,14 @@ Legenda kolumn:
 
 | Etap | Kod w `main` | Testy automatyczne | Odbiór ręczny | Sprzęt | Status |
 | --- | --- | --- | --- | --- | --- |
-| 8 — Builder i UI/UX | Strony i menu, Canvas, Inspector, bindingi formularzy i relacji z workflow (#154, #171, #184), Workflow Designer z historią i błędami (#174–#175), role, motyw i układ responsywny, walidacja przed publikacją, wydania oraz UI wdrożenia testowego i rollbacku (#142–#143, #206, #215, #220) | E2E wcześniejszych scenariuszy Buildera/mini-CRM (#120–#220); #291 sprawdza bindingi wyników workflow w formularzach, ponowne uruchomienia bez nadpisywania ręcznej edycji i reset, a #292 zapis/ponowne otwarcie wizualnych bindingów tabel i wykresów oraz wyniki Runtime Preview | Częściowy (Igor, fizyczny Pi): Builder, tworzenie projektu, autosave, przełączanie projektów | Helper katalogu danych 8.7 i instrukcja (#151, #152); od #272 helper naprawia istniejące katalogi do `10001:10001` i `0750`; smoke ARM64 QEMU (#168). Na Pi: `/healthz`, `/api/projects` HTTP 200, szkic przetrwał restart kontenera; ponowne sprawdzenie trybów po #272 niezgłoszone | W toku. Do zrobienia: ręczny odbiór kryteriów 1–8, sprawdzenie trybów po #272, wdrożenie i rollback na celu testowym; ocena wizualna odłożona na koniec |
-| 9 — Moduły i szablony | Rejestr manifestów, instalacja, CRM referencyjny, szablony, import/eksport i cykl życia modułów (#53–#61, #125, #159, #236); CRM ma domyślną rolę Administrator w nowych projektach z szablonu (#236) | E2E CRM i modułu (#159, #207, #233, #236); konfiguracja/izolacja modułu (#276), aktualizacja bez niejawnych zmian (#280), import/eksport szablonów (#290), rzeczywista konfiguracja modułu CRM `business.crm` (#289). PR #294 dodaje E2E wdrożenia szablonu w rzeczywistym Runtime | Częściowy (Igor, fizyczny Pi): projekt z szablonu CRM pokazał Administratora; dodanie i zapis kontaktu oraz przyciski działały | Ten sam test ręczny na fizycznym Pi | W toku. Ręczny odbiór konfiguracji i aktualizacji modułu niepotwierdzony; PR #294 czeka na merge i odbiór |
-| 10 — Integracje i automatyzacja | Trwała kolejka workflow, REST, webhooki, harmonogramy i SMTP. Niezawodność ENG-04: atomowy outbox, lease/retry, idempotencja efektów i ochrona przed spóźnionym workerem (#155, #163, #174, #177, #179, #181, #203, #222–#225). REST connector chroni przed SSRF (#288), akcje egzekwują `required_permissions` (#283), webhooki przychodzące mają rotację sekretów (#286), a dostarczanie migawek raportów przez workflow ma allowlistę odbiorców (#282, #284, #287). SMTP ma wspólny deadline, retry dla 4xx przed dostarczeniem i ograniczenie IPv6 (#274, #279) | Backend, SQLite i PostgreSQL 16; testy z lokalnym sinkiem TLS, bez prawdziwych providerów | Niewykonany | — | W toku. Brak gwarancji exactly-once u zewnętrznych providerów i pełnego audytu operatora (SEC-02). Otwarte: import idempotentny (#248, PR #295), webhook wychodzący (#250), pełniejszy odczyt kolejki (#256 — obecny admin endpoint ma limit i redakcję, brakuje kursora oraz filtrów), odzyskiwanie dispatchu importu (#296) |
-| 11 — BI i raporty | Agregacje serwerowe, porównania, wykresy, metryki, zakresy czasu, filtry globalne, raporty CSV/XLSX/PDF i harmonogramy z migawkami (#137, #147, #185, #187, #189–#201, #208; ADR-0008). Dostarczanie migawek przez workflow z ograniczeniem odbiorców (#242, #282, #284, #287); filtry tekstowe i zakresu liczb (#240, #261, #278, #285) | E2E dotychczasowych scenariuszy (#156–#209); CI dla dostarczania raportów, filtrów i eksportu (#282, #285, #287) | Niewykonany | Brak pomiaru wydajności na Pi | W toku. Brakuje ograniczonego cache analitycznego (#249), szablonów raportów (#270) i wyboru triggera `report.completed` w Designerze (#281) |
-| 12 — Hardening, bezpieczeństwo, operacje | Separacja API Runtime, bramki i limity, SEC-03/05/06, backup PostgreSQL/DR DATA_ROOT, atomowe odtwarzanie, Compose/digesty, uprawnienia, `/healthz`, odzyskiwanie wdrożeń i rollbacków, poprawka istniejących uprawnień DATA_ROOT (#117–#272); test rzeczywistego BackupManagera na PostgreSQL 16 jest obowiązkowy w CI (#273) | Backend, PostgreSQL 16, smoke Docker i ARM64 przez QEMU, auth E2E (#170); BackupManager PostgreSQL 16 (#273) | Niewykonany | Brak | W toku. **SEC-02 częściowe i blokuje produkcję:** konta, sesje i wyjątki per konto są w kodzie (#148–#271), ale pozostają inwentaryzacja tokenów legacy, polityka danych historycznych, ręczny odbiór i ćwiczenie rollout/rollback |
-| 13–15 — Pilot, Client Management Center, dojrzałość | Lista zadań i kryteriów w `STAGE_13.md`–`STAGE_15.md` (#219); rozpoczęto 13.1 | E2E pierwszego wycinka pilotażu z szablonu CRM (#233); reszta nie rozpoczęta | — | — | Zatwierdzone do realizacji; start zależy od spełnienia zależności technicznych z Etapów 8–12 (m.in. SEC-02 przed pracą z prawdziwymi użytkownikami) |
+| 8 — Builder i UI/UX | Strony/menu, Canvas, Inspector, bindingi workflow/formularzy/tabel/wykresów (#291–#292), motyw/role/responsywność, publikacja oraz Deployment Manager | E2E mini-CRM, workflow, tabel/wykresów, klawiatury (#204, #291–#292, #304) i układu mobilnego CRM (#305) | Częściowy: Igor potwierdził podstawowy Builder, autosave, przełączanie projektów, CRM z szablonu i zapis kontaktu | Pi: `/healthz` i `/api/projects` = 200, zmiany po restarcie kontenera; po #272 niepotwierdzone tryby 0750; brak testu host reboot, pełnego Live Preview i deployment/rollback | W toku. Pełny odbiór 8.15 i test bezpiecznego wdrożenia/rollbacku pozostają. Ocena wizualna odłożona na koniec zgodnie z decyzją Igora |
+| 9 — Moduły i szablony | Rejestr, CRM, katalog importowanych szablonów (#308), instalacja, konfiguracja i aktualizacja modułów, import/eksport; CRM Administrator domyślny w projekcie z szablonu | E2E relacji (#293), wdrożenia CRM w rzeczywistym Runtime (#294), konfiguracji i aktualizacji modułu (#276, #280), importu/eksportu i katalogu (#290, #308) | Częściowy na Pi: CRM z szablonu, Administrator, kontakt i przyciski | Brak testu modułów/aktualizacji na Pi | W toku. Otwarte #263: oś CRM łącząca aktywności z historią CRUD; odbiór ręczny konfiguracji/aktualizacji i deploymentu nadal niewykonany |
+| 10 — Integracje i automatyzacja | Trwała kolejka, REST/webhooki/SMTP, import idempotentny (#295), webhook wychodzący (#299), paginacja odczytu kolejki (#300), odzyskiwanie dispatchu importu (#310), raport workflow i zabezpieczenia SSRF/sekretów | Backend SQLite/PostgreSQL 16, lokalne sinki; nie są dowodem testu z prawdziwym providerem | Niewykonany | Brak testu integracji/Live Preview na Pi | W toku. Otwarte #264: UI tylko do odczytu kolejki; #265: wizualna konfiguracja akcji integracji. Brak exactly-once u providerów i audytu operatora zależnego od SEC-02 |
+| 11 — BI i raporty | Agregacje/cache (#301), metryki, wykresy, globalne filtry, CSV/XLSX/PDF, harmonogramy, migawki z ograniczoną dostawą, trigger Designer `report.completed` (#309) | Testy backend, Vitest, E2E i PostgreSQL zależnie od funkcji; wiele scenariuszy automatycznych, brak pełnego testu użytkowego | Niewykonany | Brak pomiaru wydajności na Pi | **W toku, nie zamykać:** otwarte #269 (UI odbiorców harmonogramu) i #270 (pierwsze szablony CRM/sprzedaż). Dodatkowo brak pełnego odbioru, pomiaru Pi i ponownego audytu wszystkich kryteriów Etapu 11 |
+| 12 — Hardening, bezpieczeństwo, operacje | SEC-03/05/06, BackupManager PostgreSQL, DR `DATA_ROOT`, atomowe odtwarzanie, Compose/digesty, prawa katalogów (#272), metadane odtwarzania z allowlistą (#311) | Backend, PostgreSQL 16, Docker, QEMU ARM64 i auth E2E; #311 CI #760 i PostgreSQL #655 zielone | Niewykonany jako pełny audyt bezpieczeństwa/DR | Brak ćwiczenia restore/rollout na Pi | W toku. **SEC-02 blokuje produkcję**; #253 retencja lokalnych kopii, #254 opt-in harmonogram po retencji; pozostają inwentaryzacja tokenów legacy, decyzja o danych historycznych i operacyjne próby rollout/rollback/restore |
+| 13 — Pilot | Syntetyczny wycinek CRM z szablonu (#233) i E2E | Automatyczny wycinek, bez pełnego pilotażu/UAT | Nie wykonano | Nie wykonano | Nie rozpoczęto pilotażu jako całości; brak modułów/procesów z pełnego zakresu i zależności z etapów 8–12 |
+| 14 — Client Management Center | Lista kryteriów w `STAGE_14.md`; brak implementacji | Brak | — | — | Nie rozpoczęto; zależy od pilotażu i stabilnego deployment/licensing |
+| 15 — Dojrzałość produktu | Lista kryteriów w `STAGE_15.md`; istnieją audyty 1–7 i rejestr długu | Audyty częściowe; brak końcowego audytu 1–14 | — | — | Nie rozpoczęto jako etap; można wcześniej wykonywać potrzebne dokumentowanie/release tasks, bez deklarowania dojrzałości produktu |
 
 ### Ręczne wyniki z fizycznego Raspberry Pi (Igor, 2026-12-11)
 
@@ -35,7 +39,38 @@ Legenda kolumn:
 - Uprawnienia: właścicielem obu katalogów jest `10001:10001`, ale w chwili sprawdzenia (przed #272) `/var/lib/business-studio` miał tryb `0700`, a `previews` `0755`, podczas gdy instrukcja opisuje `0750` dla obu. Usługi odpowiadały poprawnie. Issue #239 zamknął PR #272 (helper naprawia istniejące katalogi); na Pi nie sprawdzono ponownie trybów po #272.
 - Niepotwierdzone: rzeczywiste wdrożenie i rollback przez Deployment Manager na bezpiecznym celu testowym. Ocena wizualna frontendu jest celowo odłożona na koniec i nie jest bieżącym blokerem.
 
-### PR-y scalone po #272 (2026-12-12)
+### Najnowsze PR-y scalone po #292 (sprawdzone 2026-12-12)
+
+- #293 — E2E dostępu i paginacji selektora relacji;
+- #294 — uruchomienie szablonu CRM w rzeczywistym Runtime;
+- #295 — idempotentny Runtime import;
+- #297 — synchronizacja statusu do #292 (od tego czasu przestarzała);
+- #298 — spójność snapshotu `DATA_ROOT`;
+- #299 — bezpieczne webhooki wychodzące (#250);
+- #300 — paginowany monitoring jobów workflow (#256);
+- #301 — ograniczony cache analityczny (#249);
+- #303 — poprawne rozróżnianie szkicu rollbacku (#307 zamknięty bez merge; poprawka w #303);
+- #304–#305 — E2E edycji Buildera klawiaturą oraz CRM na szerokości mobilnej;
+- #306 — zachowanie źródłowych wersji rollbacku;
+- #308 — trwały katalog importowanych szablonów;
+- #309 — wybór triggera `report.completed` w Workflow Designerze (#281);
+- #310 — odzyskiwanie workflow `record.created` po imporcie (#296);
+- #311 — bezpieczne odtwarzanie metadanych `DATA_ROOT` z allowlistą.
+
+PR #307 zamknięto bez merge; jego poprawka jest w #303. Numery issues #296, #302 i #307 nie oznaczają scalonych PR-ów. Aktualnie otwarte PR-y: brak (sprawdzone 2026-12-12). Otwarte issues są podsumowane niżej i w trackerze #229.
+
+### Kolejka zadań — sprawdzona w GitHub 2026-12-12
+
+- **Etap 8:** brakujący pełny odbiór i bezpieczny test deployment/rollback są ręcznymi krokami Igora; ocena wizualna jest celowo odłożona. Nie przypisuj agentowi zadania wymagającego fizycznego Pi ani wdrożenia bez autoryzacji.
+- **Etap 9 — pierwsze zadanie kodowe:** #263 — wspólna oś czasu aktywności CRM i historii CRUD.
+- **Etap 10:** #264 — admin-only UI kolejki workflow (API i paginacja są w #256/#300); #265 — wizualny wybór providera/wersji/akcji w Workflow Designerze.
+- **Etap 11:** #269 — wybór odbiorców zaplanowanych raportów w Runtime UI; #270 — pierwszy katalog szablonów raportów CRM/sprzedaż.
+- **Etap 12:** #253 — bezpieczna, jawnie uruchamiana retencja `DATA_ROOT`; po nim zależny harmonogram hosta #254. SEC-02 wymaga odrębnego planu, pozostaje blokerem produkcji.
+- #229 — tracker koordynacyjny, nie zadanie implementacyjne.
+- Po świeżym audycie utwórz brakujące issues dla potwierdzonych, wykonalnych prac etapów 8–15, po sprawdzeniu duplikatów. Następnie zawsze wybieraj najniższy etap z gotowym zadaniem; zadania późniejszego etapu nie wyprzedzają wcześniejszego, chyba że są zablokowane i zależności są jawne.
+- Nie traktuj PR-ów scalonych jako odbioru etapów. Ręczne kroki właściciela, wymagające Pi, danych/sekretów, produkcji lub decyzji architektonicznej, zapisuj osobno i nie pozoruj ich automatyzacją.
+
+### PR-y scalone po #272 (2026-12-12) — historyczny zakres
 
 - #273 — obowiązkowy test BackupManagera na PostgreSQL 16 w CI;
 - #274 i #279 — SMTP: wspólny timeout, retry 4xx przed dostarczeniem i zachowanie zakresu IPv6;
@@ -69,7 +104,7 @@ Issues #258 i #259 zamknięto po scaleniu i weryfikacji PR-ów #291 i #292.
 - #234 — semantyka ponowień SMTP w wierszu ENG-04 rejestru ustaleń;
 - #236 — rola Administrator jako pierwsza i domyślna w projekcie z szablonu (Etap 9);
 - #237 — dokumentacja odzyskiwania po przerwanym wdrożeniu (Etap 12);
-- #271 — SEC-02: wyjątki uprawnień per konto (Codex; SEC-02 pozostaje otwarte);
+- #271 — SEC-02: wyjątki uprawnień per konto (scalone; SEC-02 pozostaje otwarte);
 - #272 — naprawa uprawnień istniejącego katalogu danych (Etap 8.7, issue #239).
 
 ### PR-y scalone po #209 (2026-12-11)

@@ -1,6 +1,6 @@
 # Etap 8 — Professional Builder & UI/UX
 
-**Status po PR #209 (2026-12-11, `main` `ccc7939`):** automatyczne testy (headless E2E) obejmują obszary wszystkich ośmiu kryteriów akceptacji (tabela niżej), ale **pełny odbiór Etapu 8 pozostaje otwarty**, a kryteria końcowe nie są spełnione: nie wykonano ręcznego odbioru UI, wdrożenie testowe sprawdzono tylko w symulowanym Deployment Managerze, a fizycznego Raspberry Pi 5 nie testowano. Sekcje poniżej tabeli są zapisem historycznym z chwili ich sporządzenia.
+**Aktualny status (2026-12-12, `main` po PR #311):** Etap 8 pozostaje w toku. Automatyczne E2E pokrywają m.in. edycję i powiązania Blueprintu (#291–#292), obsługę klawiaturą (#304) i układ CRM na szerokości mobilnej (#305). Igor potwierdził na fizycznym Pi uruchomienie Buildera, tworzenie i przełączanie projektów z zachowaniem autosave, trwałość zmiany po restarcie kontenera oraz podstawowe działanie CRM z szablonu. Pełny odbiór 8.15, bezpieczne testowe wdrożenie/rollback i tryby katalogów po #272 nie są potwierdzone. Ocena wizualna frontendu została odłożona na koniec z decyzji Igora. Otwarte powiązane zadanie: #265 (wizualna konfiguracja akcji integracji). Szczegóły kolejki: [`PROJECT_STATUS.md`](../PROJECT_STATUS.md) i GitHub #229. Tabela i wpisy po niej zachowują historyczny stan z wcześniejszych PR-ów i nie są aktualną kolejką.
 
 ## Stan kryteriów akceptacji po PR #209
 
@@ -17,10 +17,11 @@ Sprawdzono przez GitHub API, że wszystkie wymienione PR-y są scalone do `main`
 | 7. Walidacja Blueprintu przed publikacją | „Sprawdź Blueprint” z unieważnianiem wyniku po zmianie | #135 | Niewykonany | — |
 | 8. Niezmienne wydanie, testowe wdrożenie, health check i rollback | wydania (#136), UI wdrożeń (#142), API Deployment Managera i tryb symulacji (#143), znacznik niepotwierdzonej kontroli zdrowia po nieudanej operacji (#206) | publikacja (#136); odmowa bez licencji (#142); wdrożenie, health i rollback w symulacji (#145); błędna licencja, nieudane wdrożenie i rollback z zachowaniem aktywnej wersji (#206) | Niewykonany | Symulacja nie uruchamia Runtime ani PostgreSQL. Prawdziwy deploy Dockera jest tylko w smoke CI (#146). Brak testu na Pi |
 
-Otwarte ograniczenia:
-- Role w Live Preview mają wspólny `user_id` (`preview-user`), więc zakresu `own` nie da się odróżnić między rolami w E2E podglądu. Pokrywają go testy backendu; pełny test wymaga SEC-02 (zarezerwowany dla Codex).
+### Historyczne ograniczenia (snapshot po PR #209; status PR-ów i agentów nie jest bieżący)
+
+- Role w Live Preview mają wspólny `user_id` (`preview-user`), więc zakresu `own` nie da się odróżnić między rolami w E2E podglądu. Pokrywają go testy backendu; pełny test wymaga ukończenia i odbioru SEC-02. Aktualny właściciel kolejki wynika z GitHub #229.
 - Jednorazowe linki logowania z odpowiedzi wdrożenia nie są pokazywane w UI (zakres SEC-02).
-- Backend: po nieudanym wdrożeniu lub rollbacku aktywne wdrożenie dostaje świeżą kontrolę zdrowia w otwartym PR #215 (Agent A). Do tego czasu UI pokazuje znacznik niepotwierdzonego stanu (#206).
+- Backend: po nieudanym wdrożeniu lub rollbacku aktywne wdrożenie powinno dostać świeżą kontrolę zdrowia; historyczna notatka wskazywała to jako PR #215. Sprawdź bieżący kod/issue przed wznowieniem tego tematu. Do tego czasu UI pokazywało znacznik niepotwierdzonego stanu (#206).
 - Wymagany odbiór ręczny: kryteria 1–8 klikane przez człowieka oraz kryterium 8 na fizycznym Raspberry Pi 5 z prawdziwym Dockerem.
 
 ## 1. Cel i granice
@@ -426,7 +427,7 @@ Wymaga ręcznego odbioru (nie wykonano): przejście całego App Shell klawiatur�
 - Runtime UI ustawia tę funkcję wyłącznie w Live Preview (`X-Preview-Role`). Wdrożona aplikacja nie zna tu roli z tokenu, więc nie ukrywa kontrolek i decyzję podejmuje API. To podpowiedź użyteczności, nie zabezpieczenie; zakres `own` nadal rozstrzyga API dla każdego rekordu.
 - Testy: 3 testy renderera (formularz bez `create`, tabela per akcja, brak informacji o roli), 2 testy `record-access.test.ts`; E2E `preview-roles.spec.ts` sprawdza ukryte kontrolki dla roli tylko do odczytu, a osobnym krokiem potwierdza, że API Preview nadal zwraca 403 dla utworzenia i usunięcia wysłanych jak przez Runtime UI.
 - Weryfikacja lokalna: `npm run test:e2e` — **2 passed**; `npm run typecheck` (pięć projektów), `npm test` — **362 passed** w 46 plikach, `npm run build`, `git diff --check` — zaliczone. Backend bez zmian.
-- Do decyzji (poza zakresem): we wdrożonej aplikacji `previewRole` przyjmuje pierwszą rolę Blueprintu także bez tokenu Preview, więc istniejący przycisk „Import / eksport” zależy od tej roli, a nie od roli użytkownika. Rozwiązanie wiąże się z SEC-02 (Codex).
+- Do decyzji (poza zakresem): we wdrożonej aplikacji `previewRole` przyjmuje pierwszą rolę Blueprintu także bez tokenu Preview, więc istniejący przycisk „Import / eksport” zależy od tej roli, a nie od roli użytkownika. Rozwiązanie wiąże się z SEC-02; sprawdź aktualną kolejkę i nie zakładaj stałego przypisania agenta.
 - Ręczny odbiór: wygląd komunikatu i zablokowanego formularza w Preview.
 
 ### 8.7 — walidacja Blueprintu przed publikacją (kryterium 7)
@@ -453,7 +454,7 @@ Wymaga ręcznego odbioru (nie wykonano): przejście całego App Shell klawiatur�
 
 ### 8.7 — UI wdrożeń testowych w „Wydaniach” (kryterium 8, część 1)
 
-- Decyzja Igora (2026-12-10): Builder dostaje UI wdrożenia, kontroli zdrowia i rollbacku. Mapa istniejącego i brakującego API Deployment Managera: `/mnt/project-files/specs/deployment-ui-api.md` (przekazana do Claude A: publiczny widok wdrożenia bez ścieżek serwera, jawny health check, decyzja o `POST /rollback/{v}`, tryb symulowany do E2E).
+- Historyczna decyzja Igora (2026-12-10): Builder dostaje UI wdrożenia, kontroli zdrowia i rollbacku. Mapa istniejącego i brakującego API Deployment Managera: `/mnt/project-files/specs/deployment-ui-api.md` (wcześniej przekazana agentowi; ten lokalny path może już nie istnieć).
 - Ten przyrost używa wyłącznie istniejącego API: sekcja „Wdrożenia testowe” pokazuje aktywne wdrożenie (wersja, status, kontrola zdrowia, adres), wybór opublikowanej wersji (domyślnie najnowszej) i „Wdróż testowo” z potwierdzeniem, historię wdrożeń i „Przywróć tę wersję” (`deployment-rollback/{v}`) raz na nieaktywną wersję inną niż aktywna. „Odśwież stan” ponownie czyta status, przy którym Deployment Manager sprawdza zdrowie aktywnego wdrożenia.
 - Klient zachowuje tylko pola publiczne wdrożenia; ścieżki `compose_path`, `env_path`, `backup_path` i podobne zwracane dziś przez API nie trafiają do stanu UI. Jednorazowe linki logowania z odpowiedzi wdrożenia nie są wyświetlane ani zapisywane (tokeny należą do zakresu SEC-02); UI podaje tylko nazwy ról, dla których zostały wydane. To wymaga decyzji przed pierwszym prawdziwym wdrożeniem testowym.
 - E2E `e2e/release-deploy.spec.ts` (prawdziwe Studio, syntetyczny klucz): bez publikacji nie ma czego wdrażać → po publikacji wersja jest do wyboru → potwierdzenie i anulowanie → potwierdzone wdrożenie trafia do API, które odmawia (brak magazynu zaufania licencji w środowisku testowym), komunikat `role="alert"` pozostaje, nie pojawia się żadne „aktywne” wdrożenie. Test wykrył dwa błędy poprawione w tym PR: stan wdrożeń nie był wczytywany po utworzeniu rejestru, a odświeżenie po nieudanym wdrożeniu kasowało komunikat błędu.
@@ -463,7 +464,7 @@ Wymaga ręcznego odbioru (nie wykonano): przejście całego App Shell klawiatur�
 
 ### 8.7 — wdrożenie, health check i rollback end-to-end w symulacji (kryterium 8, część 2)
 
-- Opiera się na API z PR #143 (Claude A): publiczny widok wdrożenia, `POST /apps/{id}/health-check`, tryb `BUSINESS_STUDIO_DEPLOY_SIMULATION` (bez Dockera, tylko loopback, licencja weryfikowana normalnie).
+- Opiera się na API z PR #143: publiczny widok wdrożenia, `POST /apps/{id}/health-check`, tryb `BUSINESS_STUDIO_DEPLOY_SIMULATION` (bez Dockera, tylko loopback, licencja weryfikowana normalnie).
 - UI: baner trybu symulacji, identyfikator instalacji (potrzebny do licencji), pole „Licencja (JSON)” wysyłane z wdrożeniem (puste = licencja zapisana dla aplikacji, błędny JSON zatrzymany po stronie UI), przycisk „Sprawdź zdrowie” (jawna kontrola) z czasem ostatniej kontroli, historia wdrożeń z aktywnym na górze.
 - E2E `e2e/release-deploy-simulated.spec.ts`: pierwsze wdrożenie bez licencji jest odrzucone → licencja podpisana testowym kluczem przebiegu → v0.1.0 aktywne i zdrowe → „Sprawdź zdrowie” → nowa wersja v0.1.1 wdrożona z zapisaną licencją → „Przywróć tę wersję” wraca do v0.1.0 → wymuszona nieudana kontrola (`DATA_ROOT/simulation/unhealthy`) daje „Niezdrowe”, a wdrożenie, które jej nie przejdzie, nie przełącza aktywnej wersji. Strona nie zawiera tokenów `runtime_token`.
 - Konfiguracja E2E: `e2e/playwright.config.ts` generuje na przebieg klucz Ed25519 i magazyn zaufania (`python -m tools.deploy_simulation init`) w katalogu tymczasowym i uruchamia Studio w symulacji. `e2e/release-deploy.spec.ts` sprawdza teraz odmowę „Najpierw aktywuj licencję tej instalacji.”.

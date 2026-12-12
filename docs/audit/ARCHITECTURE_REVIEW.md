@@ -1,5 +1,7 @@
 # AUDIT C - Silnik rdzenia: Blueprint, Runtime, Workflow (etapy 2, 4, 5)
 
+> **Przegląd bazowy, nie bieżący audyt:** ten dokument ocenia wcześniejszy kod etapów 2/4/5. Nie uwzględnia późniejszych wdrożeń Blueprintu, Workflow, SEC-02 ani etapów 8–15. Wskazane tu ryzyka są hipotezami do ponownej weryfikacji, a nie aktualną listą defektów. Aktualne dynamiczne ustalenia: [`FINDINGS_REGISTER.md`](FINDINGS_REGISTER.md); aktualny status: [`PROJECT_STATUS.md`](../PROJECT_STATUS.md). Sekcja „Obszary Codex” niżej jest historyczna.
+
 Ustalenia szczegółowe: `FINDINGS_REGISTER.md`.
 
 ## Ocena
@@ -16,4 +18,4 @@ Architektura jest spójna: Blueprint (Pydantic, `extra=forbid`) jest jedynym źr
 
 ## Obszary Codex
 
-Rozwijane przez Codex (etapy 8-15): Builder UI (8), moduły i szablony (9), integracje i automatyzacja (10), raportowanie (11), hardening i operacje (12). Ustalenia SEC-01, SEC-02, ENG-01, PERF-01-03 dotykają założeń tych etapów. Zgodnie z zasadami audytu nie przebudowuję ich, tylko przekazuję w `CODEX_HANDOFF.md` (do utworzenia po akceptacji rejestru).
+W chwili sporządzenia tego historycznego przeglądu etapy 8–12 były przypisane Codex, a handoff był planowany. Ten dokument i jego przydziały nie są bieżącą kolejką ani instrukcją dla aktywnego agenta.

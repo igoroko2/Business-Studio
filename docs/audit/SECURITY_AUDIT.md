@@ -1,5 +1,7 @@
 # AUDIT B - Bezpieczeństwo (etapy 1-7)
 
+> **Przegląd bazowy:** ten statyczny audyt powstał przed wieloma późniejszymi poprawkami i nie jest bieżącym potwierdzeniem bezpieczeństwa. Ustalenia wymagają weryfikacji w aktualnym kodzie; nie przenoś dawnych ocen do produkcyjnej decyzji. Bieżące ustalenia i status SEC-02: [`FINDINGS_REGISTER.md`](FINDINGS_REGISTER.md), [`PROJECT_STATUS.md`](../PROJECT_STATUS.md) i [`CODEX_HANDOFF.md`](CODEX_HANDOFF.md).
+
 Wszystkie ustalenia mają numery i dowody w `FINDINGS_REGISTER.md`. Ten dokument opisuje wnioski i to, co dobrze działa.
 
 ## Metoda i zakres

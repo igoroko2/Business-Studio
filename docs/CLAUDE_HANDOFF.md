@@ -1,8 +1,10 @@
-# Przekazanie do Claude — Business Studio
+# Archiwalny handoff Claude — Business Studio
 
-Stan bazowy tego dokumentu: `main` `60ed755f5a952b534b1ad4cc99389d66b7560d11` po PR #148, 2026-12-10. Przed każdym zadaniem pobierz jednak aktualny `origin/main`; nie zakładaj, że ten SHA nadal jest najnowszy.
+> **Archiwum, nie aktywna kolejka.** Nie wybieraj z dalszej części tego dokumentu zadania do implementacji; część zadań została wykonana, a pozostałe opisy są przestarzałe. Bieżące polecenia i status znajdują się w [`PROJECT_STATUS.md`](PROJECT_STATUS.md) oraz GitHub issue [#229](https://github.com/igoroko2/Business-Studio/issues/229). Przed pracą zawsze sprawdź świeży `origin/main`, otwarte PR-y i issues. Ten dokument zachowano wyłącznie jako historyczne wskazówki i decyzje z wcześniejszej serii.
 
-**Uwaga (2026-12-11, `main` po PR #224):** sekcje „Punkt bazowy” i „Gotowe, niezależne zadania” są historyczne. Zadania A (ENG-04) i B (E2E analityki) oraz zadania rezerwowe zostały wykonane w kolejnych PR-ach (m.in. #155, #156, #158, #159, #203, #222, #224). Aktualny stan: `docs/PROJECT_STATUS.md`. Etapy 8–15 są zatwierdzone do realizacji bez ogólnych bramek zgody; zgoda Igora jest potrzebna tylko dla produkcji, prawdziwych danych, operacji destrukcyjnych, kosztów i dużych decyzji architektonicznych. Zasady i procedura poniżej nadal obowiązują. Doświadczenie z #205: PR ustawiony na gałąź innego PR-a po jego scaleniu trafia do tej gałęzi, nie do `main`; po scaleniu bazy zmień bazę PR-a na `main` i sprawdź, czy zmiany są w `main`.
+Stan bazowy pierwotnego dokumentu: `main` `60ed755f5a952b534b1ad4cc99389d66b7560d11` po PR #148, 2026-12-10. Nie jest to bieżący SHA.
+
+**Historyczna notatka (2026-12-11, stan po PR #224):** pierwotne zadania A/B i zadania rezerwowe zostały wykonane w kolejnych PR-ach (m.in. #155, #156, #158, #159, #203, #222, #224). Pozostałe wskazówki i zasady poniżej były skierowane do wcześniejszej sesji Claude i nie są aktywną instrukcją. Bieżące zasady, status i kolejność prac są w `docs/PROJECT_STATUS.md` i GitHub #229. Doświadczenie z #205 pozostaje przydatną historyczną uwagą o bazie PR-a.
 
 ## Cel produktu i granice
 
@@ -12,7 +14,7 @@ Business Studio jest wewnętrzną platformą firmy do budowania i wdrażania nie
 - Używaj danych syntetycznych i izolowanych baz. Nie wdrażaj produkcyjnie i nie importuj danych klienta.
 - Nie scalaj PR-ów, nie force-pushuj i nie zmieniaj historii udostępnionej gałęzi. Igor scala ręcznie.
 - Nie używaj interaktywnej przeglądarki. Testy automatyczne headless są dozwolone; ręczny odbiór zostaw Igorowi.
-- SEC-02 — indywidualne konta, unikalny `user_id`, cykl życia sesji/tokenów, poprawne `own`, migracja właścicieli i audyt osoby — jest zarezerwowane dla Codex. Nie implementuj go ani nie obchodź.
+- Historyczny podział pracy rezerwował SEC-02 dla Codex. To nie jest bieżące przypisanie; SEC-02 pozostaje otwartym blokerem produkcji i jego aktualny właściciel/kolejność wynikają z `PROJECT_STATUS.md` oraz GitHub #229.
 - Nie deklaruj ukończenia etapu na podstawie istnienia pliku, endpointu, zielonego CI ani pojedynczego testu.
 - Nie dodawaj usług płatnych ani ciężkiej infrastruktury bez zgody.
 
@@ -39,7 +41,7 @@ Business Studio jest wewnętrzną platformą firmy do budowania i wdrażania nie
 
 **Brak bezpiecznej luki = brak PR.** Zwróć krótki raport z dowodami zamiast sztucznie tworzyć zmianę. Przy konflikcie z inną gałęzią, ryzyku utraty danych, nieodwracalnej migracji, nowym koszcie lub niejasnym zakresie zatrzymaj tylko zależne działanie i opisz blokadę.
 
-## Gotowe, niezależne zadania do przydzielenia po sprawdzeniu świeżego main
+## Historyczna lista zadań — nie używać jako bieżącej kolejki
 
 ### A — audyt niezawodności skutków workflow (ENG-04 / Etap 10)
 
@@ -54,7 +56,7 @@ Porównaj kryteria Etapu 11 z testami E2E/Runtime i aktualnym kodem po PR #147. 
 - Etap 8: przygotuj macierz kryteriów akceptacji do istniejącego E2E mini-CRM. Dodaj test tylko dla potwierdzonej, automatyzowalnej luki; ręczny odbiór UI, wdrożenia i fizycznego Raspberry Pi zostaw Igorowi.
 - Etap 9: ponownie audytuj aktualny moduł CRM, lifecycle i import/eksport szablonów względem roadmapy; nie wznawiaj starej gałęzi `stage-9-template-pin-integrity` bez dokładnego porównania z main i PR #125 oraz późniejszym kodem.
 - Etap 10: audyt rzeczywistej integracji i test sinków. E-mail Preview nie jest dowodem produkcyjnego SMTP; sprawdź SSRF, sekrety, retry i izolację zanim dodasz konektor.
-- Etap 12: poza zarezerwowanym SEC-02, znajdź kolejną konkretną lukę hardening/DR. Nie deklaruj pełnego odzyskiwania, dopóki procedura odtworzenia całego stanu wdrożenia i kluczy nie zostanie przetestowana.
+- Historyczna uwaga o Etapie 12: SEC-02 nie jest zarezerwowane dla konkretnego agenta; sprawdź aktywną kolejkę. Nie deklaruj pełnego odzyskiwania, dopóki procedura odtworzenia całego stanu wdrożenia i kluczy nie zostanie przetestowana.
 - Etapy 13–15: pilot na danych syntetycznych, centrum instalacji/klientów i dojrzałość produktu są przyszłym zakresem. Najpierw domknij zależności etapów 8–12; nie rozpoczynaj kilku dużych etapów naraz.
 
 ## Raport końcowy zadania

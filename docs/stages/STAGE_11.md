@@ -1,8 +1,12 @@
 # Etap 11 — Business Intelligence & Reporting
 
-## Stan na `main` po PR #209 (2026-12-11, `ccc7939`)
+## Aktualny status (2026-12-12, `main` po PR #311)
 
-Sprawdzono przez GitHub API, że wszystkie wymienione PR-y są scalone do `main`, z wyjątkiem jawnie oznaczonego #216. Kryteria Etapu 11 z `MASTER_ROADMAP.md` porównane z kodem i testami:
+Etap 11 jest **nadal w toku**. Serwerowe agregacje i cache są w `main` (#301), PDF po stronie serwera działa (#208), trigger `report.completed` jest dostępny w Workflow Designerze (#309), a dostarczanie migawek ma backendowy przepływ z allowlistą odbiorców (#242, #282, #284, #287). Pozostałe jawne zadania to #269 (konfiguracja odbiorców zaplanowanych raportów w Runtime UI) i #270 (pierwszy wersjonowany katalog szablonów CRM/sprzedaż). Dodatkowo pozostają niepełny odbiór użytkowy, pomiar wydajności na Pi i przegląd pełnych kryteriów akceptacji. Nie zamykaj etapu po scaleniu #269/#270 bez ponownego audytu wszystkich wymagań. Tabela i wpisy poniżej są snapshotem sprzed #301/#309; ich backlog nie jest bieżący.
+
+### Historyczny snapshot po PR #209
+
+Poniższa tabela porównywała kryteria Etapu 11 z kodem i testami w ówczesnym `main`:
 
 | Obszar | Kod w `main` | Testy automatyczne (E2E headless, chyba że zaznaczono inaczej) | Brak lub niepotwierdzone |
 | --- | --- | --- | --- |
@@ -12,7 +16,7 @@ Sprawdzono przez GitHub API, że wszystkie wymienione PR-y są scalone do `main`
 | Raporty | raport grupowany: dwa poziomy, sortowanie, suma, przedział miesiąc/kwartał/rok (#200) | miesiąc, CSV, XLSX i druk (#200); kwartał z drugim grupowaniem, sortowanie po wartości malejąco, kolejność w CSV (#209) | szablony raportów dziedzinowych (finanse, magazyn, projekty, serwis) |
 | Eksport | CSV, XLSX, druk z nagłówkiem, stopką i numeracją stron (#137); PDF po stronie serwera dla raportu i migawki (#208, reportlab, ADR-0008, smoke AMD64/ARM64 w obrazie) | CSV/XLSX (#156, #200, #209); PDF raportu i migawki z poziomu Runtime UI (#216, sekcja 11.6n) | logo w eksporcie |
 | Harmonogramy | dzienne harmonogramy z migawką zależną od uprawnień, historia, eksport i druk migawki, filtry enum/relacji/Tak/Nie i względne okresy; `lost_lease` (#185) | migawka z prawdziwego schedulera (#182), migawka raportu kwartalnego z serią i sortowaniem (#209) | dostarczanie migawek e-mailem przez workflow `report.completed` i istniejący provider SMTP (#242, sekcja „11.6 — dostarczanie migawek e-mailem”); brak UI wyzwalacza w Workflow Designerze i ręcznego odbioru |
-| Zakres `own` | agregaty, eksporty i migawki respektują `Scope.OWN` | tylko backend. Role w Live Preview mają wspólny `user_id` (`preview-user`), więc E2E nie odróżni rekordów różnych ról; pełny test wymaga SEC-02 (Codex) | E2E zakresu `own` |
+| Zakres `own` | agregaty, eksporty i migawki respektują `Scope.OWN` | tylko backend. Role w Live Preview mają wspólny `user_id` (`preview-user`), więc E2E nie odróżni rekordów różnych ról; pełny test wymaga ukończenia i odbioru SEC-02 | E2E zakresu `own` |
 | Wydajność | agregacje backendowe, limit czasu SQLite, opcjonalne indeksy z benchmarkiem | backend: identyczne wyniki i użycie indeksu w benchmarku (#114) | cache wyników; pomiar na Raspberry Pi |
 
 Odbiór użytkowy („użytkownik bez kodu tworzy dashboard, metryki, filtry, raport, eksport i harmonogram; wyniki zweryfikowane na znanych danych”) nie został wykonany ręcznie. Etap 11 pozostaje w toku.
@@ -546,7 +550,7 @@ Serwerowy generator PDF powstał w PR #208 (decyzja i weryfikacja zależności: 
 - Brak pomiaru czasu generowania na fizycznym Raspberry Pi.
 - Etap 11 pozostaje w toku.
 
-### 11.6 — dostarczanie migawek e-mailem (#242)
+### 11.6 — dostarczanie migawek e-mailem (#242, rozszerzenia #282/#284/#287/#309)
 
 - Po zakończonym przebiegu harmonogramu raportu Runtime kolejkuje workflow z wyzwalaczem `report.completed` wskazującym ten raport parą `page_id` + `report_id` (id węzła jest unikalne tylko w obrębie strony, więc raport o tym samym id na innej stronie ma własne workflow). Kolejkowanie odbywa się w tej samej transakcji, która zapisuje wynik przebiegu: jedno zadanie na zatwierdzony adres, z kluczem idempotencji `report-run:<id przebiegu>:<skrót adresu>`. Nieudany przebieg, przebieg bez READ, utrata dzierżawy albo harmonogram bez grup odbiorców nie kolejkują niczego.
 - Workflow dostaje w `trigger.params` tylko dane zapisanej migawki (`report_title`, `report_text`, `run_id`, `scheduled_for`, `generated_at`) oraz zatwierdzony adres (`recipient`, `recipient_group`). Bieżące rekordy nie są odpytywane ponownie.
@@ -587,7 +591,7 @@ Serwerowy generator PDF powstał w PR #208 (decyzja i weryfikacja zależności: 
   - cofnięcie grupy przed wysyłką i przy następnym przebiegu;
   - odmowę wysyłki na adres spoza harmonogramu.
 - Ograniczenia:
-  - Workflow Designer w Builderze nie oferuje jeszcze wyzwalacza `report.completed`, a Runtime UI nie ma jeszcze wyboru grup odbiorców; kontrakt UI jest w #281;
+  - historyczna notatka: brak triggera `report.completed` został rozwiązany przez #309; Runtime UI nadal nie ma konfiguracji odbiorców — otwarte #269;
   - plik `report-recipients.json` edytuje administrator na hoście; nie ma do tego UI, a zmiana wymaga restartu Runtime;
   - brak testu z prawdziwym serwerem SMTP i na Raspberry Pi;
   - treść to zwykły tekst, bez załącznika PDF/XLSX;

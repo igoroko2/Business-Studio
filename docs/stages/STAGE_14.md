@@ -1,6 +1,6 @@
 # Etap 14 — Client Management Center
 
-**Status (2026-12-11, `main` po PR #209):** nie rozpoczęto. Lista zadań i kryteriów na podstawie `docs/MASTER_ROADMAP.md`. Etapy 8–15 są zatwierdzone do realizacji (decyzja Igora, 2026-12-11), więc etap nie czeka na osobną zgodę na start. Zgoda Igora jest potrzebna tylko dla produkcji, prawdziwych danych, operacji destrukcyjnych, nowych kosztów i dużych decyzji architektonicznych. Start zależy od wyników pilotażu (Etap 13).
+**Aktualny status (2026-12-12, `main` po PR #311):** Etap 14 nie jest rozpoczęty; nie ma implementacji Client Management Center. Zakres w tym pliku pozostaje propozycją roadmapy zależną od wyników Etapu 13. Etapy 8–15 są zatwierdzone do realizacji, ale wdrożenie produkcyjne, dane klientów, nieodwracalne operacje, nowe koszty i duże decyzje architektoniczne nadal wymagają zgody Igora. Aktualny status projektu: [`PROJECT_STATUS.md`](../PROJECT_STATUS.md).
 
 Client Management Center to centralny panel firmy Igora, nie panel użytkowników klientów. Zasada nadrzędna: **awaria centrum nie może zatrzymać żadnej instalacji klienta**.
 

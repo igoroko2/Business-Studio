@@ -1,17 +1,17 @@
 # Etap 13 — Pilot Deployment & Real Business Validation
 
-**Status (2026-12-11):** rozpoczęto 13.1: pierwszy wycinek pilotażu w E2E (sekcja „Postęp 13.1”); reszta etapu nie rozpoczęta. Ten dokument to lista zadań i kryteriów przygotowana na podstawie `docs/MASTER_ROADMAP.md`. Etapy 8–15 są zatwierdzone do realizacji (decyzja Igora, 2026-12-11), więc etap nie czeka na osobną zgodę na start. Zgoda Igora jest potrzebna tylko dla produkcji, prawdziwych danych, operacji destrukcyjnych, nowych kosztów i dużych decyzji architektonicznych. Etap 13 rusza, gdy spełnione są zależności techniczne z tabeli niżej, bez dodatkowego potwierdzenia.
+**Aktualny status (2026-12-12, `main` po PR #311):** Etap 13 nie jest rozpoczęty jako pełny pilotaż. Jest jeden syntetyczny E2E wycinek (#233) i podstawowy ręczny odbiór Buildera/CRM na Pi, ale brak pełnego zakresu pilotażu, UAT ról, wdrożenia testowego i ćwiczenia odtworzenia. Etapy 8–15 są zatwierdzone; SEC-02 blokuje produkcję i użycie prawdziwych danych, lecz nie syntetyczne prace przygotowawcze. Nie traktuj tabeli zależności jako zgody na produkcję. Stan etapów 8–12: [`PROJECT_STATUS.md`](../PROJECT_STATUS.md); aktualne zadania: tracker #229.
 
 ## Zależności techniczne (stan na `main`)
 
 | Bramka | Stan na `main` | Źródło |
 | --- | --- | --- |
-| Etap 8: kryteria 1–8 z ręcznym odbiorem | E2E dla wszystkich kryteriów; brak odbioru ręcznego i testu Pi | `STAGE_08.md` |
-| Etap 9: moduły i szablony | CRM i szablon CRM działają w Preview; brak modułów magazynu, ofert i dokumentów | `STAGE_09.md` |
-| Etap 10: integracje i ENG-04 | trwała kolejka, REST, webhooki, skutki zewnętrzne o nieznanym wyniku (#203); e-mail: testowy sink Live Preview i provider SMTP w `main` (#223, kod z #205), wywoływany co najwyżej raz; uwagi z przeglądu otwarte w issue #213, brak testu z prawdziwym serwerem | `STAGE_10.md` |
-| Etap 11: raporty | raporty, eksport CSV/XLSX/PDF, harmonogramy; brak dostarczania raportów odbiorcom | `STAGE_11.md` |
-| Etap 12: SEC-02 | **blokuje** pracę z prawdziwymi użytkownikami i danymi; nie blokuje pilotażu na danych syntetycznych; zarezerwowany dla Codex | `STAGE_12.md`, `docs/audit/FINDINGS_REGISTER.md` |
-| Sprzęt | brak testu na fizycznym Raspberry Pi 5 | — |
+| Etap 8: Builder/Runtime akceptacja | Pi: Builder, projekty, autosave, przełączanie projektów i podstawowa trwałość po restarcie kontenera potwierdzone; pełny odbiór i wdrożenie/rollback niepotwierdzone | `STAGE_08.md` |
+| Etap 9: moduły i szablony | CRM 1.4, szablon w Runtime i katalog importu są w `main`; częściowy odbiór CRM na Pi; brak pełnego wdrożeniowego UAT | `STAGE_09.md` |
+| Etap 10: integracje i ENG-04 | trwała kolejka, REST, webhooki, SMTP, import idempotentny i odzyskiwanie dispatchu (#295/#299/#300/#310); brak gwarancji exactly-once i ręcznego odbioru integracji na Pi | `STAGE_10.md` |
+| Etap 11: raporty | backend dostawy migawek i Designer trigger istnieją (#242/#309); Runtime UI odbiorców #269 i katalog szablonów #270 pozostają otwarte | `STAGE_11.md` |
+| Etap 12: SEC-02 | **blokuje** pracę z prawdziwymi użytkownikami i danymi; nie blokuje pilotażu na danych syntetycznych; nadal wymaga realizacji i odbioru według bieżącej kolejki | `STAGE_12.md`, `docs/audit/FINDINGS_REGISTER.md` |
+| Sprzęt | Ręczne smoke testy Buildera/CRM i restartu kontenera wykonane przez Igora; brak host reboot, backup restore, pełnego Live Preview oraz wdrożenia/rollbacku na Pi | [`PROJECT_STATUS.md`](../PROJECT_STATUS.md) |
 
 ## Zakres pilotażu (dane wyłącznie syntetyczne)
 
@@ -21,9 +21,9 @@ CRM/ERP firmy usługowo-handlowej: klienci, kontakty, zlecenia, zadania, produkt
 
 Każdą lukę trzeba zaplanować jako zadanie platformy albo jawnie odnotować w raporcie pilotażu. Nie wolno jej obchodzić osobną aplikacją.
 
-- **Moduły:** katalog ma tylko `business.crm` (1.0.0–1.3.0). Brak modułów produktów i magazynu, ofert oraz zleceń serwisowych.
+- **Moduły (stan bazowy 2026-12-11; ponownie sprawdzić przed implementacją):** `business.crm` ma wersje do 1.4.0; brak kompletnych referencyjnych modułów produktów/magazynu, ofert oraz zleceń serwisowych.
 - **Dokumenty:** Blueprint nie ma typu pola dla plików lub załączników (`FieldType`: text, long_text, integer, decimal, boolean, date, datetime, email, phone, enum, relation, tags).
-- **Powiadomienia:** brak powiadomień w aplikacji. Jest e-mail przez integracje (Etap 10), ale nie ma dostarczania raportów odbiorcom.
+- **Powiadomienia:** brak ogólnego systemu powiadomień w aplikacji. Dostawa tekstowej migawki raportu przez workflow istnieje backendowo; konfiguracja odbiorców Runtime UI pozostaje w #269. Nie zakładaj załączników PDF/XLSX.
 - **Konfiguracja modułów:** manifesty CRM mają puste `configuration`.
 - **Konta użytkowników:** pełny UAT na sześciu rolach z rozróżnieniem `own` wymaga SEC-02.
 

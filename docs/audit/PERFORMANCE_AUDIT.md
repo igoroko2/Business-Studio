@@ -1,5 +1,7 @@
 # AUDIT D - Wydajność i zasoby (etapy 4-7)
 
+> **Przegląd bazowy:** to historyczna analiza statyczna bez pomiarów, sporządzona przed późniejszymi zmianami kolejki, indeksów i analityki. Jej hipotezy wymagają ponownego potwierdzenia na świeżym kodzie; wartości pomiarowych nie ma. Aktualny status i potwierdzone ograniczenia: [`PROJECT_STATUS.md`](../PROJECT_STATUS.md) oraz [`FINDINGS_REGISTER.md`](FINDINGS_REGISTER.md).
+
 **Uwaga:** to przegląd statyczny. Nie wykonano żadnych pomiarów, więc poniżej są ryzyka, a nie liczby. Pomiar na Raspberry Pi 5 (8 GB, NVMe) jest zadaniem otwartym.
 
 ## Ustalenia

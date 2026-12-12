@@ -1,5 +1,7 @@
 # Audyt ponowny Business Studio — etapy 1–7
 
+> **Punkt bazowy, nie pełny audyt bieżącego `main`:** wnioski poniżej dotyczą commita po PR #27 (2026-12-08). Kolejne PR-y zmieniły wiele z wymienionych obszarów. Nie używaj starych statystyk, list braków ani rekomendacji jako bieżących; sprawdź [`FINDINGS_REGISTER.md`](FINDINGS_REGISTER.md) i [`PROJECT_STATUS.md`](../PROJECT_STATUS.md), a przed zamknięciem findingu ponownie zbadaj kod/testy na świeżym `main`.
+
 **Data:** 2026-12-08
 **Zakres kodu:** main po scaleniu PR #27, commit 45327e6b397e6d773f8076d47be77b55fc888b64.
 **Zakres:** backend, Blueprint, Builder, Runtime UI, Live Preview, licencjonowanie, deployment, backup/restore, dokumentacja, testy i CI.

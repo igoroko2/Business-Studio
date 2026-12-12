@@ -1,5 +1,7 @@
 # AUDIT E - Jakość, niezawodność, CI (etapy 1-7)
 
+> **Przegląd bazowy:** notatki pochodzą z wcześniejszego audytu etapów 1–7 i nie uwzględniają wszystkich późniejszych PR-ów. Nie traktuj wskazanych błędów jako wciąż obecnych ani ich braku w nowszym kodzie jako naprawy. Sprawdź [`FINDINGS_REGISTER.md`](FINDINGS_REGISTER.md), [`PROJECT_STATUS.md`](../PROJECT_STATUS.md) i aktualne testy przed działaniem.
+
 Szczegóły: `FINDINGS_REGISTER.md`.
 
 ## Mocne strony
