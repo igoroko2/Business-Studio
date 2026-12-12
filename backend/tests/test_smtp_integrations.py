@@ -870,13 +870,13 @@ def test_slow_name_resolution_counts_against_the_deadline(
 
 
 def test_link_local_ipv6_resolution_keeps_the_interface_scope():
-    # Codex review of #274: the scope ID lives only in sockaddr[3]; dropping it makes
-    # connect() use scope 0. "lo" exists on every Linux CI runner.
+    # A numeric scope exercises the sockaddr round trip across Linux and Windows.
     from runtime.smtp_integrations import _resolve
 
-    [address] = _resolve("fe80::1%lo", 587, 2.0)
-    scope = socket.if_nametoindex("lo")
-    assert address == f"fe80::1%{scope}"
+    scope = 1
+    expected_address = f"fe80::1%{scope}"
+    [address] = _resolve(expected_address, 587, 2.0)
+    assert address == expected_address
     # The scoped string resolves back to the same interface for the connect attempt.
     assert socket.getaddrinfo(address, 587, type=socket.SOCK_STREAM)[0][4][3] == scope
     assert _resolve("127.0.0.1", 587, 2.0) == ["127.0.0.1"]
