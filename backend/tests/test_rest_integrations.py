@@ -897,4 +897,3 @@ def test_preview_worker_receives_test_secrets_in_private_file_and_cleans_them(tm
         assert not session.workdir.exists()
     finally:
         manager.close()
-
