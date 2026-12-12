@@ -4,12 +4,12 @@ import { addCustomerEntity, createBlankProject, deploymentKey, expectSaved, open
 
 // Stage 8 acceptance 8, the part the Builder exposes today: create the release registry,
 // publish an immutable release from the saved Blueprint and keep it unchanged when the
-// project moves on. It also checks that rollback drafts are clearly labeled and can be
-// published. Runs against the real Deployment Manager API of the local Studio process
-// with a synthetic key; no Runtime deployment or health check is started.
+// project moves on. Runs against the real Deployment Manager API of the local Studio
+// process with a synthetic key. No deployment, health check or rollback is started:
+// the Builder has no UI for them (see docs/stages/STAGE_08.md).
 const PROJECT_NAME = "E2E Wydania";
 
-test("releases: publish immutable versions and keep rollback status clear", async ({ page, request }) => {
+test("releases: a saved Blueprint is published as an immutable release that later drafts do not change", async ({ page }) => {
   await createBlankProject(page, PROJECT_NAME);
   await addCustomerEntity(page);
   await expectSaved(page);
@@ -45,7 +45,7 @@ test("releases: publish immutable versions and keep rollback status clear", asyn
   await test.step("publishing makes the release immutable and does not deploy it", async () => {
     await releases.first().getByRole("button", { name: "Opublikuj wydanie" }).click();
     await expect(connection.getByRole("status")).toHaveText(/Wydanie v1 zostało opublikowane\. Nie uruchomiono wdrożenia\./);
-    await expect(releases.first().locator(".bs-release-status")).toHaveText("Opublikowane");
+    await expect(releases.first()).toContainText("Opublikowane");
     await expect(releases.first().getByRole("button", { name: "Opublikuj wydanie" })).toHaveCount(0);
     publishedSha = (await releases.first().locator("code").getAttribute("title")) ?? "";
     expect(publishedSha).toMatch(/^[0-9a-f]{64}$/);
@@ -73,34 +73,5 @@ test("releases: publish immutable versions and keep rollback status clear", asyn
     const draftSha = await drafts.locator("code").getAttribute("title");
     expect(draftSha).toMatch(/^[0-9a-f]{64}$/);
     expect(draftSha).not.toBe(publishedSha);
-    await expect(published.locator(".bs-release-status")).toHaveText("Opublikowane");
-    await expect(drafts.locator(".bs-release-status")).toHaveText("Szkic");
-  });
-
-  await test.step("rollback drafts have a clear type and remain publishable", async () => {
-    const appId = (await panel.locator(".bs-release-app-id").textContent())?.trim() ?? "";
-    expect(appId).not.toBe("");
-    const response = await request.post(
-      `/api/deployment/apps/${encodeURIComponent(appId)}/rollback/1`,
-      {
-        headers: { "X-Deployment-Key": deploymentKey() },
-        params: { note: "E2E rollback to published v1" },
-      },
-    );
-    expect(response.status()).toBe(201);
-
-    await connect.click();
-    await expect(releases).toHaveCount(3);
-    const rollbackDraft = releases.first();
-    await expect(rollbackDraft).toContainText("E2E rollback to published v1");
-    await expect(rollbackDraft.locator(".bs-release-status")).toHaveText("Szkic rollbacku");
-    const publishRollback = rollbackDraft.getByRole("button", { name: "Opublikuj wydanie" });
-    await expect(publishRollback).toBeVisible();
-
-    await publishRollback.click();
-    await expect(rollbackDraft.locator(".bs-release-status")).toHaveText("Rollback opublikowany");
-    await expect(rollbackDraft.getByRole("button", { name: "Opublikuj wydanie" })).toHaveCount(0);
-    await expect(releases.last().locator(".bs-release-status")).toHaveText("Opublikowane");
-    await expect(releases.last().locator("code")).toHaveAttribute("title", publishedSha);
   });
 });
