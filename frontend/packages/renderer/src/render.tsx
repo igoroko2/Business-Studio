@@ -9,7 +9,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 import { RecordTimeline } from "./RecordTimeline";
-import type { Entity, EntityField, ResponsiveLayout, ViewNode, Workflow, WorkflowOutputValue, WorkflowParameter, WorkflowRecordCollectionValue } from "./blueprint";
+import type { Entity, EntityField, ResponsiveLayout, ResponsiveSettings, ViewNode, Workflow, WorkflowOutputValue, WorkflowParameter, WorkflowRecordCollectionValue } from "./blueprint";
 import { aggregate, GLOBAL_BOOLEAN_FILTER_OPTIONS, globalSelectFilterValueLabel, bucketRecordsByDateInterval, formatDateIntervalKey, buildRelationLookupRequests, isDateGroupInterval, formatScaledDecimal, isFormulaOperator, localFormulaValue, normalizeFormulaScale, filterAnalyticsRecords, formatMetricValue, groupAggregate, groupStackedAggregate, hasSupportedGlobalSelectFilterOptions, isGlobalSelectFilterValue, nextTableSort, queryTableRecords, relationLookupQuery, RELATION_LOOKUP_PAGE_SIZE, requiredRelationFilterIsMissing, tableFilterConfig, withGlobalDateRange, withGlobalSelectFilter, type Aggregate, type AggregateComparisonQuery, type AggregateComparisonResult, type AggregateGroup, type AggregateQuery, type AggregateResult, type AnalyticsFilter, type FormulaQuery, type FormulaResult, type DataPage, type DataRecord, type DataSource, type GlobalDateRange, type GlobalSelectFilterDefinition, type MetricFormatOptions, type RecordHistoryPage } from "./data";
 import { formRelationWorkflowDefaultCandidates, initialFormFieldValue, mergeUntouchedFormValues, resolveFormWorkflowDefaults, resolveFormWorkflowRelationDefaults, resolveWorkflowFormInputs, type WorkflowInputBindings } from "./formBindings";
 import { EMPTY_REPORT_READER_VALUES, REPORT_NUMBER_FILTER_TYPES, REPORT_TEXT_FILTER_MAX_LENGTH, REPORT_TEXT_FILTER_TYPES, reportReaderField, reportReaderFilters, reportReaderSummary, type ReportReaderValues } from "./reportReaderFilters";
@@ -23,6 +23,7 @@ const EMPTY_ANALYTICS_FILTERS: AnalyticsFilter[] = [];
 const EMPTY_GLOBAL_SELECT_FILTERS: GlobalSelectFilterDefinition[] = [];
 
 export type RecordWriteAction = "create" | "update" | "delete";
+type NodeDimensions = Pick<ResponsiveLayout, "width_percent" | "min_height">;
 
 function canWrite(ctx: RenderContext, entity: string, action: RecordWriteAction): boolean {
   return ctx.canWriteRecords?.(entity, action) ?? true;
@@ -55,10 +56,11 @@ export interface RenderContext {
   selectedId?: string;
   selectedIds?: string[];
   snapToGrid?: boolean;
+  resizeBreakpoint?: keyof ResponsiveSettings;
   onSelect?: (id: string, additive?: boolean) => void;
   canDropComponent?: (parentId: string) => boolean;
   onDropComponent?: (componentType: string, parentId: string) => void;
-  onResizeNode?: (nodeId: string, widthPercent: number, minHeight: number) => void;
+  onResizeNode?: (nodeId: string, dimensions: NodeDimensions) => void;
   onSubmit?: (entity: string, values: Record<string, unknown>) => void | Promise<void>;
   /**
    * Runtime hint from the active role: hide write controls the role cannot use. The API
@@ -3291,36 +3293,72 @@ interface ResizeStart {
   width: number;
   height: number;
   parentWidth: number;
+  scale: number;
   wrapper: HTMLElement;
   originalWidth: string;
   originalHeight: string;
 }
 
-function CanvasResizeHandle({ node, onResize, snapToGrid }: {
+function clearResizePreview({ wrapper, originalWidth, originalHeight }: ResizeStart) {
+  wrapper.style.width = originalWidth;
+  wrapper.style.minHeight = originalHeight;
+  wrapper.classList.remove("bs-resizing");
+}
+
+function CanvasResizeHandle({ node, onResize, snapToGrid, breakpoint }: {
   node: ViewNode;
-  onResize: RenderContext["onResizeNode"];
+  onResize: NonNullable<RenderContext["onResizeNode"]>;
   snapToGrid: boolean;
+  breakpoint?: keyof ResponsiveSettings;
 }) {
   const start = useRef<ResizeStart | null>(null);
+  const responsive = breakpoint ? node.responsive?.[breakpoint] : undefined;
+  const propWidth = responsive?.width_percent ?? node.props?.width_percent;
+  const propHeight = responsive?.min_height ?? node.props?.min_height;
 
-  function measure(drag: ResizeStart, clientX: number, clientY: number) {
+  useEffect(() => () => {
+    if (start.current) clearResizePreview(start.current);
+  }, []);
+
+  function readSize(wrapper: HTMLElement) {
+    const rect = wrapper.getBoundingClientRect();
+    const parentWidth = Math.max(1, wrapper.parentElement?.getBoundingClientRect().width ?? 1);
+    const layoutHeight = wrapper.offsetHeight;
     return {
-      width: snapCanvasDimension(drag.width + ((clientX - drag.startX) / drag.parentWidth) * 100, 5, 10, 100, snapToGrid),
-      height: snapCanvasDimension(drag.height + clientY - drag.startY, 8, 0, 2000, snapToGrid),
+      parentWidth,
+      width: typeof propWidth === "number" ? propWidth : (rect.width / parentWidth) * 100,
+      height: typeof propHeight === "number" ? propHeight : layoutHeight,
+      scale: rect.height > 0 && layoutHeight > 0 ? rect.height / layoutHeight : 1,
     };
+  }
+
+  function cancel(event: ReactPointerEvent<HTMLButtonElement>) {
+    const drag = start.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    start.current = null;
+    clearResizePreview(drag);
   }
 
   function update(event: ReactPointerEvent<HTMLButtonElement>, commit: boolean) {
     const drag = start.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
-    const dimensions = measure(drag, event.clientX, event.clientY);
-    drag.wrapper.style.width = `${dimensions.width}%`;
-    drag.wrapper.style.minHeight = `${dimensions.height}px`;
+    const dx = event.clientX - drag.startX;
+    const dy = event.clientY - drag.startY;
+    const width = dx === 0 ? drag.width
+      : snapCanvasDimension(drag.width + (dx / drag.parentWidth) * 100, 5, 10, 100, snapToGrid);
+    const height = dy === 0 ? drag.height
+      : snapCanvasDimension(drag.height + dy / drag.scale, 8, 0, 2000, snapToGrid);
+    const dimensions: NodeDimensions = {};
+    if (width !== drag.width) dimensions.width_percent = width;
+    if (height !== drag.height) dimensions.min_height = height;
+
     if (commit) {
-      drag.wrapper.classList.remove("bs-resizing");
-      start.current = null;
-      onResize?.(node.id, dimensions.width, dimensions.height);
+      cancel(event);
+      if (Object.keys(dimensions).length > 0) onResize(node.id, dimensions);
+      return;
     }
+    drag.wrapper.style.width = dimensions.width_percent === undefined ? drag.originalWidth : `${width}%`;
+    drag.wrapper.style.minHeight = dimensions.min_height === undefined ? drag.originalHeight : `${height}px`;
   }
 
   return (
@@ -3330,22 +3368,16 @@ function CanvasResizeHandle({ node, onResize, snapToGrid }: {
       aria-label={`Zmień rozmiar: ${node.id}`}
       title="Przeciągnij, aby zmienić szerokość i wysokość. Użyj strzałek klawiatury, aby zmieniać je krokami."
       onPointerDown={(event) => {
+        if (start.current || event.button !== 0) return;
         event.preventDefault();
         event.stopPropagation();
         const wrapper = event.currentTarget.parentElement;
-        const parent = wrapper?.parentElement;
-        if (!wrapper || !parent) return;
-        const wrapperRect = wrapper.getBoundingClientRect();
-        const parentWidth = Math.max(1, parent.getBoundingClientRect().width);
-        const propWidth = node.props?.width_percent;
-        const propHeight = node.props?.min_height;
+        if (!wrapper) return;
         start.current = {
           pointerId: event.pointerId,
           startX: event.clientX,
           startY: event.clientY,
-          width: typeof propWidth === "number" ? propWidth : (wrapperRect.width / parentWidth) * 100,
-          height: typeof propHeight === "number" ? propHeight : wrapperRect.height,
-          parentWidth,
+          ...readSize(wrapper),
           wrapper,
           originalWidth: wrapper.style.width,
           originalHeight: wrapper.style.minHeight,
@@ -3355,38 +3387,26 @@ function CanvasResizeHandle({ node, onResize, snapToGrid }: {
       }}
       onPointerMove={(event) => update(event, false)}
       onPointerUp={(event) => update(event, true)}
-      onPointerCancel={(event) => {
-        const drag = start.current;
-        if (!drag || drag.pointerId !== event.pointerId) return;
-        drag.wrapper.style.width = drag.originalWidth;
-        drag.wrapper.style.minHeight = drag.originalHeight;
-        drag.wrapper.classList.remove("bs-resizing");
-        start.current = null;
-      }}
+      onPointerCancel={cancel}
+      onLostPointerCapture={cancel}
       onClick={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
         if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
         event.preventDefault();
         event.stopPropagation();
         const wrapper = event.currentTarget.parentElement;
-        const parentWidth = Math.max(1, wrapper?.parentElement?.getBoundingClientRect().width ?? 1);
-        const rect = wrapper?.getBoundingClientRect();
-        const currentWidth = typeof node.props?.width_percent === "number"
-          ? node.props.width_percent
-          : ((rect?.width ?? parentWidth) / parentWidth) * 100;
-        const currentHeight = typeof node.props?.min_height === "number"
-          ? node.props.min_height
-          : rect?.height ?? 0;
+        if (!wrapper || start.current) return;
+        const { width, height } = readSize(wrapper);
         const horizontal = event.key === "ArrowLeft" || event.key === "ArrowRight";
-        const widthStep = snapToGrid ? 5 : 2;
-        const heightStep = snapToGrid ? 8 : 16;
-        const width = horizontal
-          ? snapCanvasDimension(currentWidth + (event.key === "ArrowRight" ? widthStep : -widthStep), widthStep, 10, 100, snapToGrid)
-          : currentWidth;
-        const height = !horizontal
-          ? snapCanvasDimension(currentHeight + (event.key === "ArrowDown" ? heightStep : -heightStep), heightStep, 0, 2000, snapToGrid)
-          : currentHeight;
-        onResize?.(node.id, width, height);
+        const step = horizontal ? (snapToGrid ? 5 : 2) : (snapToGrid ? 8 : 16);
+        const delta = event.key === "ArrowRight" || event.key === "ArrowDown" ? step : -step;
+        if (horizontal) {
+          const next = snapCanvasDimension(width + delta, step, 10, 100, snapToGrid);
+          if (next !== width) onResize(node.id, { width_percent: next });
+        } else {
+          const next = snapCanvasDimension(height + delta, step, 0, 2000, snapToGrid);
+          if (next !== height) onResize(node.id, { min_height: next });
+        }
       }}
     >
       <span aria-hidden="true" />
@@ -3452,7 +3472,13 @@ export function RenderNode({ node, ctx }: { node: ViewNode; ctx: RenderContext }
     >
       {inner}
       {ctx.selectedId === node.id && isContainer && ctx.onResizeNode && (
-        <CanvasResizeHandle node={node} onResize={ctx.onResizeNode} snapToGrid={ctx.snapToGrid !== false} />
+        <CanvasResizeHandle
+          key={ctx.resizeBreakpoint ?? "base"}
+          node={node}
+          onResize={ctx.onResizeNode}
+          snapToGrid={ctx.snapToGrid !== false}
+          breakpoint={ctx.resizeBreakpoint}
+        />
       )}
     </div>
   );

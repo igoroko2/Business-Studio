@@ -1,5 +1,12 @@
 /* Shared by Builder Canvas and Runtime so breakpoint rendering stays identical. */
 .bs-node {
+  /* Each node has its own dimensions. Missing overrides fall back to its own base size. */
+  --bs-width-base: initial;
+  --bs-height-base: initial;
+  --bs-width-tablet: initial;
+  --bs-height-tablet: initial;
+  --bs-width-mobile: initial;
+  --bs-height-mobile: initial;
   width: var(--bs-width-base, auto);
   min-height: var(--bs-height-base, auto);
 }
