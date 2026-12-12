@@ -8,7 +8,6 @@ const TEMPLATE_NAME = "CRM katalogu E2E";
 
 test("imported templates persist across Builder reload and deleting a catalog entry keeps created projects", async ({ page, request }) => {
   test.setTimeout(180_000);
-  await createBlankProject(page, BASE_PROJECT);
 
   const templatesResponse = await request.get("/api/templates");
   expect(templatesResponse.ok()).toBe(true);
@@ -36,6 +35,7 @@ test("imported templates persist across Builder reload and deleting a catalog en
   const exported = await exportResponse.json() as { package: unknown };
   const packageText = JSON.stringify(exported.package);
 
+  await createBlankProject(page, BASE_PROJECT);
   await page.getByRole("button", { name: "Utwórz nowy projekt" }).click();
   const projectDialog = page.getByRole("dialog", { name: "Nowy projekt" });
   await projectDialog.getByRole("button", { name: "Utwórz z szablonu" }).click();
