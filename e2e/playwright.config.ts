@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -19,6 +20,8 @@ process.env.BS_E2E_PREVIEW_KEY ??= `e2e-${Date.now()}-${Math.random().toString(3
 // Same for the Deployment Manager (releases only: the E2E never deploys). The manager
 // requires at least 32 characters.
 process.env.BS_E2E_DEPLOYMENT_KEY ??= `e2e-${Date.now()}-${Math.random().toString(36).slice(2)}-deployment-key`;
+process.env.BS_E2E_CONNECTIONS_KEY ??= `e2e-${Date.now()}-${Math.random().toString(36).slice(2)}-connections-key`;
+process.env.BS_E2E_CONNECTIONS_FERNET_KEY ??= `${randomBytes(32).toString("base64url").padEnd(44, "=")}`;
 process.env.BS_E2E_PREVIEW_ROOT = path.join(root, "previews");
 process.env.BS_E2E_DATA_ROOT = path.join(root, "data");
 // Deployments run in the Deployment Manager simulation (no Docker, loopback only). The
@@ -79,6 +82,8 @@ export default defineConfig({
       BUSINESS_STUDIO_PREVIEW_ROOT: process.env.BS_E2E_PREVIEW_ROOT,
       BUSINESS_STUDIO_PREVIEW_BIND_HOST: "127.0.0.1",
       BUSINESS_STUDIO_DEPLOYMENT_KEY: process.env.BS_E2E_DEPLOYMENT_KEY,
+      BUSINESS_STUDIO_CONNECTIONS_ACCESS_KEY: process.env.BS_E2E_CONNECTIONS_KEY,
+      BUSINESS_STUDIO_CONNECTIONS_FERNET_KEYS: process.env.BS_E2E_CONNECTIONS_FERNET_KEY,
       BUSINESS_STUDIO_DEPLOY_SIMULATION: "1",
       BUSINESS_STUDIO_LICENSE_TRUST_STORE: path.join(process.env.BS_E2E_SIMULATION_KEYS, "trust-store.json"),
     },
