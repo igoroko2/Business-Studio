@@ -445,7 +445,7 @@ def _audit_count(engine):
 
 def test_import_idempotency_replays_after_commit_without_duplicate_records(blueprint, engine):
     client = _client(blueprint, engine, RuntimePrincipal(role="admin", user_id="admin-1"))
-    content = b"name,email\\nAlice,alice@example.com\\nBob,bob@example.com\\n"
+    content = b"name,email\nAlice,alice@example.com\nBob,bob@example.com\n"
     preview = _preview_import(client, content)
     assert preview.status_code == 200, preview.text
 
@@ -462,7 +462,7 @@ def test_import_idempotency_replays_after_commit_without_duplicate_records(bluep
 
 def test_import_idempotency_rejects_changed_request_but_accepts_a_new_key(blueprint, engine):
     client = _client(blueprint, engine, RuntimePrincipal(role="admin", user_id="admin-1"))
-    first_content = b"name,email\\nAlice,alice@example.com\\n"
+    first_content = b"name,email\nAlice,alice@example.com\n"
     first_preview = _preview_import(client, first_content)
     assert first_preview.status_code == 200
     first = _commit_import(
@@ -470,7 +470,7 @@ def test_import_idempotency_rejects_changed_request_but_accepts_a_new_key(bluepr
     )
     assert first.status_code == 200, first.text
 
-    other_content = b"name,email\\nBob,bob@example.com\\n"
+    other_content = b"name,email\nBob,bob@example.com\n"
     other_preview = _preview_import(client, other_content)
     assert other_preview.status_code == 200
     conflict = _commit_import(
@@ -488,7 +488,7 @@ def test_import_idempotency_rejects_changed_request_but_accepts_a_new_key(bluepr
 
 def test_import_idempotency_failure_before_transaction_does_not_consume_key(blueprint, engine):
     client = _client(blueprint, engine, RuntimePrincipal(role="admin", user_id="admin-1"))
-    content = b"name,email\\nAlice,alice@example.com\\n"
+    content = b"name,email\nAlice,alice@example.com\n"
     preview = _preview_import(client, content)
     assert preview.status_code == 200
     key = "import-before-key-0001"
@@ -512,7 +512,7 @@ def test_import_idempotency_rolls_back_rows_and_receipt_on_mid_transaction_failu
         RuntimePrincipal(role="admin", user_id="admin-1"),
         raise_server_exceptions=False,
     )
-    content = b"name,email\\nAlice,alice@example.com\\nBob,bob@example.com\\n"
+    content = b"name,email\nAlice,alice@example.com\nBob,bob@example.com\n"
     preview = _preview_import(client, content)
     assert preview.status_code == 200
     key = "import-rollback-key-0001"
@@ -545,7 +545,7 @@ def test_import_idempotency_replay_after_commit_response_failure_does_not_repeat
         RuntimePrincipal(role="admin", user_id="admin-1"),
         raise_server_exceptions=False,
     )
-    content = b"name,email\\nAlice,alice@example.com\\n"
+    content = b"name,email\nAlice,alice@example.com\n"
     preview = _preview_import(client, content)
     assert preview.status_code == 200
     key = "import-after-commit-key-0001"
@@ -583,7 +583,7 @@ def test_import_idempotency_concurrent_postgres_replay_creates_records_once(blue
         migrate_on_startup=False,
     )
     client = TestClient(create_app(config))
-    content = b"name,email\\nAlice,alice@example.com\\n"
+    content = b"name,email\nAlice,alice@example.com\n"
     preview = _preview_import(client, content)
     assert preview.status_code == 200
     digest = preview.json()["digest"]
