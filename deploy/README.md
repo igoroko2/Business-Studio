@@ -513,11 +513,55 @@ Przykład zawartości (wygeneruj własny sekret, nie używaj przykładowego):
 
 Po zmianie pliku uruchom ponownie Runtime, aby wczytał konfigurację. Zachowaj jego
 uprawnienia i grupę; po zmianie GID trzeba ponownie wdrożyć aplikację, aby odświeżyć
-`group_add`. Rotację wykonaj przez wygenerowanie nowego sekretu, zmianę konfiguracji po
-obu stronach integracji w uzgodnionym krótkim oknie i restart Runtime. W razie wycieku
-natychmiast wymień sekret, zatrzymaj lub ogranicz endpoint i sprawdź audyt zewnętrznej
-usługi. Nie zapisuj sekretu w Git, Blueprint, zgłoszeniu ani logach. Aktualny mechanizm nie
-ma UI do zarządzania sekretami ani rotacji bez restartu.
+`group_add`. W razie wycieku natychmiast wymień sekret (bez okresu nakładania), zatrzymaj
+lub ogranicz endpoint i sprawdź audyt zewnętrznej usługi. Nie zapisuj sekretu w Git,
+Blueprint, zgłoszeniu ani logach. Mechanizm nie ma UI do zarządzania sekretami ani
+rotacji bez restartu.
+
+### Kontrolowana rotacja sekretu (#247)
+
+Do planowej rotacji służy wersjonowany format pliku (`format_version: 2`). Przez krótki,
+jawnie ograniczony czas Runtime przyjmuje podpis nowym albo poprzednim sekretem.
+Dotychczasowy format (mapa `webhook_id` → konfiguracja) nadal działa, ale nie przyjmuje pól
+rotacji.
+
+```json
+{
+  "format_version": 2,
+  "webhooks": {
+    "customer_created": {
+      "secret": "<nowy sekret, co najmniej 32 znaki>",
+      "previous_secret": "<dotychczasowy sekret>",
+      "previous_secret_expires_at": "2026-12-14T12:00:00+01:00",
+      "timestamp_tolerance_seconds": 300,
+      "rate_limit_per_minute": 120
+    }
+  }
+}
+```
+
+Zasady sprawdzane przy starcie Runtime (błąd zatrzymuje start, a komunikat nie zawiera
+wartości sekretów):
+
+- `previous_secret` i `previous_secret_expires_at` występują razem.
+- Termin ma strefę czasową i jest najwyżej 7 dni od momentu wczytania pliku.
+- Poprzedni sekret różni się od bieżącego.
+- Nieznana wersja formatu, nieznane pola i pola rotacji w starym formacie są odrzucane.
+- Plik nadal musi być zwykłym plikiem `0640` z prywatną grupą, bez dowiązań symbolicznych.
+
+Kolejność rotacji:
+
+1. Wygeneruj nowy sekret. W pliku ustaw go jako `secret`, a dotychczasowy przenieś do
+   `previous_secret` z terminem `previous_secret_expires_at` (np. za 24 godziny).
+2. Uruchom ponownie Runtime. Od tej chwili przyjmowane są podpisy oboma sekretami.
+3. Przełącz nadawcę webhooka na nowy sekret przed upływem terminu i sprawdź historię
+   dostarczeń (`GET /api/runtime/webhooks/<webhook_id>/deliveries`).
+4. Po terminie poprzedni sekret jest odrzucany (`401`) także bez restartu.
+5. Usuń `previous_secret` i `previous_secret_expires_at` z pliku i ponownie uruchom
+   Runtime, aby stary sekret nie leżał na dysku.
+
+Wycofanie rotacji przed terminem: przywróć stary sekret jako `secret`, usuń pola
+`previous_*` i uruchom ponownie Runtime.
 
 Endpoint przyjmuje wyłącznie `POST /api/runtime/webhooks/<webhook_id>` z
 `Content-Type: application/json`, nagłówkiem `Idempotency-Key` (1–128 znaków z zakresu
