@@ -7,6 +7,7 @@ const SHRINK_BY = 64;
 for (const { view, initialHeight, zoom } of [
   { view: "Desktop", initialHeight: 256, zoom: 1 },
   { view: "Telefon", initialHeight: 320, zoom: 0.8 },
+  { view: "Tablet", initialHeight: 256, zoom: 1 },
 ]) {
   test(`Canvas resizes a container before releasing the pointer (${view})`, async ({ page, request }) => {
     const created = await request.post("/api/projects", {
@@ -26,7 +27,7 @@ for (const { view, initialHeight, zoom } of [
               children: [{
                 id: "resize_container",
                 type: "container",
-                props: { layout: "flex", width_percent: 70, min_height: 256 },
+                props: { layout: "flex", direction: "row", width_percent: 70, min_height: 256 },
                 responsive: { mobile: { width_percent: 80, min_height: 320 } },
                 children: [{ id: "inner_button", type: "button", props: { text: "Przycisk testowy" } }],
               }],
@@ -50,6 +51,7 @@ for (const { view, initialHeight, zoom } of [
     const container = canvas.locator('[data-node-id="resize_container"]');
     await container.click({ position: { x: 4, y: 4 } });
     const handle = canvas.getByRole("button", { name: "Zmień rozmiar: resize_container" });
+    const layout = container.locator(":scope > .bs-node-children");
     const undo = page.getByRole("button", { name: "Cofnij", exact: true });
     const redo = page.getByRole("button", { name: "Ponów", exact: true });
     const height = () => container.evaluate((element) => element.getBoundingClientRect().height);
@@ -90,6 +92,7 @@ for (const { view, initialHeight, zoom } of [
     await page.mouse.up();
     await expect(container).not.toHaveClass(/bs-resizing/);
     await expect.poll(height).toBeCloseTo(shrunk, 0);
+    await expect(layout).toHaveCSS("flex-wrap", "wrap");
 
     const finalHeight = initialHeight - SHRINK_BY;
     await expect.poll(async () => {
@@ -104,7 +107,10 @@ for (const { view, initialHeight, zoom } of [
       revision: project.revision + 1,
       node: {
         props: { width_percent: 70, min_height: view === "Desktop" ? finalHeight : 256 },
-        responsive: { mobile: { width_percent: 80, min_height: view === "Telefon" ? finalHeight : 320 } },
+        responsive: {
+          mobile: { width_percent: 80, min_height: view === "Telefon" ? finalHeight : 320 },
+          ...(view === "Tablet" ? { tablet: { min_height: finalHeight } } : {}),
+        },
       },
     });
 

@@ -3244,8 +3244,10 @@ function containerStyle(node: ViewNode): CSSProperties {
   for (const viewport of ["tablet", "mobile"] as const) {
     const responsive = node.responsive?.[viewport];
     if (!responsive) continue;
-    set(`display-${viewport}`, responsive.layout);
-    set(`wrap-${viewport}`, responsive.layout === "flex" ? "wrap" : "nowrap");
+    if (responsive.layout) {
+      set(`display-${viewport}`, responsive.layout);
+      set(`wrap-${viewport}`, responsive.layout === "flex" ? "wrap" : "nowrap");
+    }
     set(`direction-${viewport}`, responsive.direction);
     set(`columns-${viewport}`, boundedResponsive(responsive.columns, 1, 12), "");
     set(`gap-${viewport}`, boundedResponsive(responsive.gap, 0, 64));
