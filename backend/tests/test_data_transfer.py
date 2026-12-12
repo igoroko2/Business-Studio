@@ -5,7 +5,9 @@ from __future__ import annotations
 import csv
 import io
 import json
+import os
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from fastapi.testclient import TestClient
@@ -77,7 +79,11 @@ def blueprint():
 
 
 @pytest.fixture
-def engine():
+def engine(request):
+    if os.environ.get("TEST_DATABASE_URL"):
+        yield request.getfixturevalue("postgres_engine")
+        return
+
     database = create_engine(
         "sqlite+pysqlite:///:memory:",
         future=True,
@@ -256,7 +262,7 @@ def test_xlsx_export_keeps_formula_like_text_as_data(blueprint):
     workbook.close()
 
 
-def _client(blueprint, engine, principal):
+def _client(blueprint, engine, principal, *, raise_server_exceptions=True):
     apply_schema(engine, blueprint)
     config = RuntimeConfig(
         blueprint,
@@ -264,7 +270,7 @@ def _client(blueprint, engine, principal):
         principal_dependency=lambda: principal,
         migrate_on_startup=False,
     )
-    return TestClient(create_app(config))
+    return TestClient(create_app(config), raise_server_exceptions=raise_server_exceptions)
 
 
 def test_import_preview_then_confirmed_commit_is_atomic_and_audited(blueprint, engine):
@@ -400,3 +406,197 @@ def test_xlsx_columns_import_and_export_endpoints(blueprint, engine):
     workbook = load_workbook(io.BytesIO(exported.content), read_only=True, data_only=True)
     assert list(workbook["Dane"].values)[1][:3] == (1, "Excel Client", "excel@example.com")
     workbook.close()
+
+
+def _import_params():
+    return {
+        "format": "csv",
+        "mapping": json.dumps({"name": "name", "email": "email"}),
+    }
+
+
+def _preview_import(client, content):
+    return client.post(
+        "/api/runtime/customer/import/preview",
+        params=_import_params(),
+        content=content,
+        headers={"Content-Type": "text/csv"},
+    )
+
+
+def _commit_import(client, content, digest, key, *, trigger_workflows=False):
+    params = {**_import_params(), "expected_digest": digest}
+    if trigger_workflows:
+        params["trigger_workflows"] = "true"
+    return client.post(
+        "/api/runtime/customer/import/commit",
+        params=params,
+        content=content,
+        headers={"Content-Type": "text/csv", "Idempotency-Key": key},
+    )
+
+
+def _audit_count(engine):
+    with engine.connect() as connection:
+        return connection.execute(
+            select(func.count()).select_from(RECORD_AUDIT_TABLE)
+        ).scalar_one()
+
+
+def test_import_idempotency_replays_after_commit_without_duplicate_records(blueprint, engine):
+    client = _client(blueprint, engine, RuntimePrincipal(role="admin", user_id="admin-1"))
+    content = b"name,email\\nAlice,alice@example.com\\nBob,bob@example.com\\n"
+    preview = _preview_import(client, content)
+    assert preview.status_code == 200, preview.text
+
+    first = _commit_import(client, content, preview.json()["digest"], "import-replay-key-0001")
+    assert first.status_code == 200, first.text
+    replay = _commit_import(client, content, preview.json()["digest"], "import-replay-key-0001")
+
+    assert replay.status_code == 200, replay.text
+    assert replay.headers.get("Idempotency-Replayed") == "true"
+    assert replay.json() == first.json()
+    assert [row["name"] for row in client.get("/api/runtime/customer").json()] == ["Alice", "Bob"]
+    assert _audit_count(engine) == 2
+
+
+def test_import_idempotency_rejects_changed_request_but_accepts_a_new_key(blueprint, engine):
+    client = _client(blueprint, engine, RuntimePrincipal(role="admin", user_id="admin-1"))
+    first_content = b"name,email\\nAlice,alice@example.com\\n"
+    first_preview = _preview_import(client, first_content)
+    assert first_preview.status_code == 200
+    first = _commit_import(
+        client, first_content, first_preview.json()["digest"], "import-change-key-0001"
+    )
+    assert first.status_code == 200, first.text
+
+    other_content = b"name,email\\nBob,bob@example.com\\n"
+    other_preview = _preview_import(client, other_content)
+    assert other_preview.status_code == 200
+    conflict = _commit_import(
+        client, other_content, other_preview.json()["digest"], "import-change-key-0001"
+    )
+    assert conflict.status_code == 409
+    assert len(client.get("/api/runtime/customer").json()) == 1
+
+    second = _commit_import(
+        client, other_content, other_preview.json()["digest"], "import-change-key-0002"
+    )
+    assert second.status_code == 200, second.text
+    assert len(client.get("/api/runtime/customer").json()) == 2
+
+
+def test_import_idempotency_failure_before_transaction_does_not_consume_key(blueprint, engine):
+    client = _client(blueprint, engine, RuntimePrincipal(role="admin", user_id="admin-1"))
+    content = b"name,email\\nAlice,alice@example.com\\n"
+    preview = _preview_import(client, content)
+    assert preview.status_code == 200
+    key = "import-before-key-0001"
+
+    invalid = _commit_import(client, content, "0" * 64, key)
+    assert invalid.status_code == 409
+    assert client.get("/api/runtime/customer").json() == []
+    assert _audit_count(engine) == 0
+
+    committed = _commit_import(client, content, preview.json()["digest"], key)
+    assert committed.status_code == 200, committed.text
+    assert len(client.get("/api/runtime/customer").json()) == 1
+
+
+def test_import_idempotency_rolls_back_rows_and_receipt_on_mid_transaction_failure(
+    blueprint, engine, monkeypatch
+):
+    client = _client(
+        blueprint,
+        engine,
+        RuntimePrincipal(role="admin", user_id="admin-1"),
+        raise_server_exceptions=False,
+    )
+    content = b"name,email\\nAlice,alice@example.com\\nBob,bob@example.com\\n"
+    preview = _preview_import(client, content)
+    assert preview.status_code == 200
+    key = "import-rollback-key-0001"
+    original_write_audit = RecordStore._write_audit
+
+    def fail_on_second_record(connection, **kwargs):
+        if kwargs["record_id"] == 2:
+            raise RuntimeError("synthetic transaction failure")
+        return original_write_audit(connection, **kwargs)
+
+    monkeypatch.setattr(RecordStore, "_write_audit", staticmethod(fail_on_second_record))
+    failed = _commit_import(client, content, preview.json()["digest"], key)
+    assert failed.status_code == 500
+    assert client.get("/api/runtime/customer").json() == []
+    assert _audit_count(engine) == 0
+
+    monkeypatch.setattr(RecordStore, "_write_audit", staticmethod(original_write_audit))
+    retried = _commit_import(client, content, preview.json()["digest"], key)
+    assert retried.status_code == 200, retried.text
+    assert len(client.get("/api/runtime/customer").json()) == 2
+    assert _audit_count(engine) == 2
+
+
+def test_import_idempotency_replay_after_commit_response_failure_does_not_repeat(
+    blueprint, engine, monkeypatch
+):
+    client = _client(
+        blueprint,
+        engine,
+        RuntimePrincipal(role="admin", user_id="admin-1"),
+        raise_server_exceptions=False,
+    )
+    content = b"name,email\\nAlice,alice@example.com\\n"
+    preview = _preview_import(client, content)
+    assert preview.status_code == 200
+    key = "import-after-commit-key-0001"
+
+    def fail_after_records_commit(*_args, **_kwargs):
+        raise RuntimeError("synthetic response finalization failure")
+
+    monkeypatch.setattr("runtime.api.complete_import_workflows", fail_after_records_commit)
+    failed_response = _commit_import(
+        client, content, preview.json()["digest"], key, trigger_workflows=True
+    )
+    assert failed_response.status_code == 500
+    assert len(client.get("/api/runtime/customer").json()) == 1
+    assert _audit_count(engine) == 1
+
+    monkeypatch.undo()
+    replay = _commit_import(client, content, preview.json()["digest"], key, trigger_workflows=True)
+    assert replay.status_code == 200, replay.text
+    assert replay.headers.get("Idempotency-Replayed") == "true"
+    assert replay.json()["created"] == 1
+    assert replay.json()["workflow_status"] == "pending"
+    assert len(client.get("/api/runtime/customer").json()) == 1
+    assert _audit_count(engine) == 1
+
+
+def test_import_idempotency_concurrent_postgres_replay_creates_records_once(blueprint, engine):
+    if engine.dialect.name != "postgresql":
+        pytest.skip("Concurrent idempotency lock is exercised by the PostgreSQL 16 CI job.")
+    principal = RuntimePrincipal(role="admin", user_id="admin-1")
+    apply_schema(engine, blueprint)
+    config = RuntimeConfig(
+        blueprint,
+        engine,
+        principal_dependency=lambda: principal,
+        migrate_on_startup=False,
+    )
+    client = TestClient(create_app(config))
+    content = b"name,email\\nAlice,alice@example.com\\n"
+    preview = _preview_import(client, content)
+    assert preview.status_code == 200
+    digest = preview.json()["digest"]
+    key = "import-concurrent-key-0001"
+
+    def commit():
+        with TestClient(create_app(config)) as concurrent_client:
+            return _commit_import(concurrent_client, content, digest, key)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(lambda _index: commit(), range(2)))
+
+    assert [item.status_code for item in responses] == [200, 200]
+    assert responses[0].json() == responses[1].json()
+    assert len(client.get("/api/runtime/customer").json()) == 1
+    assert _audit_count(engine) == 1
