@@ -66,7 +66,7 @@ def test_dependabot_watches_every_pinned_dockerfile():
     config = (ROOT / ".github/dependabot.yml").read_text(encoding="utf-8")
     assert "package-ecosystem: docker" in config
     for relative in DOCKERFILES:
-        directory = "/" + str(Path(relative).parent)
+        directory = "/" + Path(relative).parent.as_posix()
         assert f"- {directory}\n" in config, directory
     # One PR per image across all directories keeps shared images in sync.
     assert "group-by: dependency-name" in config

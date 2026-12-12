@@ -7,6 +7,7 @@ prawdziwych wdrożeń; licencje są podpisywane świeżym kluczem testowym.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import subprocess
 from pathlib import Path
@@ -282,7 +283,10 @@ def test_simulation_key_tool_cli(tmp_path, capsys):
     keys = tmp_path / "keys"
     assert simulation_keys.main(["init", str(keys)]) == 0
     created = json.loads(capsys.readouterr().out)
-    assert oct((keys / "signing-key.pem").stat().st_mode & 0o777) == "0o600"
+    signing_key = keys / "signing-key.pem"
+    assert signing_key.is_file()
+    if os.name == "posix":
+        assert signing_key.stat().st_mode & 0o777 == 0o600
     store = TrustStore.load(Path(created["trust_store"]))
     assert [key.key_id for key in store.keys] == ["bs-e2e-simulation"]
     assert (
