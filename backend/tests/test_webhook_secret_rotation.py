@@ -153,6 +153,13 @@ def test_original_format_is_still_accepted():
     assert configs[WEBHOOK_ID].secret.get_secret_value() == SECRET
     assert configs[WEBHOOK_ID].previous_secret is None
 
+    # A legacy webhook whose id happens to be "format_version" keeps working.
+    legacy = parse_inbound_webhook_configs(
+        {"format_version": {"secret": SECRET}, WEBHOOK_ID: {"secret": NEW_SECRET}}
+    )
+    assert legacy["format_version"].secret.get_secret_value() == SECRET
+    assert set(legacy) == {"format_version", WEBHOOK_ID}
+
 
 def _private(path) -> None:
     path.chmod(0o640)

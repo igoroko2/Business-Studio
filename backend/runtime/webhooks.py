@@ -139,7 +139,9 @@ def parse_inbound_webhook_configs(
     current = now or datetime.now(UTC)
     if not isinstance(parsed, dict):
         raise ValueError("Niepoprawny dokument konfiguracji.")
-    if "format_version" in parsed:
+    # A webhook may itself be called "format_version" in the original format; only a
+    # non-object value marks the versioned document.
+    if "format_version" in parsed and not isinstance(parsed["format_version"], dict):
         if set(parsed) != {"format_version", "webhooks"}:
             raise ValueError("Nieznane pola dokumentu konfiguracji.")
         version = parsed["format_version"]
