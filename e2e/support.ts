@@ -46,8 +46,14 @@ export async function expectSaved(page: Page): Promise<void> {
   await expect(page.getByRole("banner").getByRole("status").first()).toHaveText("Zapisano");
 }
 
-export async function openTool(page: Page, name: "Builder" | "Dane" | "Uprawnienia" | "Motyw" | "Wydania"): Promise<void> {
+export async function openTool(page: Page, name: "Builder" | "Dane" | "Workflow" | "Połączenia" | "Uprawnienia" | "Motyw" | "Wydania"): Promise<void> {
   await page.getByRole("navigation", { name: "Narzędzia projektu" }).getByRole("button", { name, exact: true }).click();
+}
+
+export function connectionsKey(): string {
+  const key = process.env.BS_E2E_CONNECTIONS_KEY;
+  if (!key) throw new Error("BS_E2E_CONNECTIONS_KEY is set by e2e/playwright.config.ts.");
+  return key;
 }
 
 // The Studio data root is shared by the run: on an empty root the start screen offers

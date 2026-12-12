@@ -12,6 +12,7 @@ const RUN_EVENT_LABELS: Record<string, string> = {
   "record.created": "Utworzenie rekordu",
   "record.updated": "Zmiana rekordu",
   "record.deleted": "Usunięcie rekordu",
+  "report.completed": "Zakończenie harmonogramu raportu",
 };
 
 const STEP_LABELS: Record<string, string> = {

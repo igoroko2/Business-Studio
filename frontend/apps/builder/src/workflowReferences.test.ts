@@ -29,6 +29,20 @@ describe("workflow reference options", () => {
       webhook_id: "customer_created",
       parameters: [{ name: "customer_name", label: "Nazwa klienta", type: "text" }],
     }, entities, [])).toEqual(["trigger.event", "trigger.params.customer_name"]);
+    expect(workflowReferencesForStep({
+      event: "report.completed",
+      page_id: "dashboard",
+      report_id: "monthly_sales",
+    }, entities, [])).toEqual([
+      "trigger.event",
+      "trigger.params.report_title",
+      "trigger.params.report_text",
+      "trigger.params.run_id",
+      "trigger.params.scheduled_for",
+      "trigger.params.generated_at",
+      "trigger.params.recipient",
+      "trigger.params.recipient_group",
+    ]);
   });
 
   it("offers variables guaranteed by earlier steps across conditional paths", () => {

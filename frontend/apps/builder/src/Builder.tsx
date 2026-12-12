@@ -1328,6 +1328,7 @@ export function Builder({ initial }: { initial?: Blueprint }) {
             <WorkflowPanel
               workflows={state.blueprint.workflows ?? []}
               entities={state.blueprint.entities}
+              pages={state.blueprint.pages}
               roles={state.blueprint.roles}
               previewId={preview?.id ?? null}
               previewKey={previewKey}

@@ -1,6 +1,7 @@
 import type {
   Entity,
   EntityField,
+  Page,
   Workflow,
   WorkflowCondition,
   WorkflowOutput,
@@ -30,6 +31,37 @@ import {
 } from "./workflowReferences";
 
 type Role = { name: string; label: string; admin?: boolean };
+
+type ScheduledReportTarget = {
+  pageId: string;
+  pageTitle: string;
+  reportId: string;
+  reportTitle: string;
+};
+
+function scheduledReportTargets(pages: Page[]): ScheduledReportTarget[] {
+  const targets: ScheduledReportTarget[] = [];
+  for (const page of pages) {
+    const visit = (node: Page["root"]) => {
+      if (node.type === "report") {
+        const title = node.props?.title;
+        targets.push({
+          pageId: page.id,
+          pageTitle: page.title,
+          reportId: node.id,
+          reportTitle: typeof title === "string" && title.trim() ? title : node.id,
+        });
+      }
+      node.children?.forEach(visit);
+    };
+    visit(page.root);
+  }
+  return targets;
+}
+
+function scheduledReportValue(target: Pick<ScheduledReportTarget, "pageId" | "reportId">): string {
+  return JSON.stringify([target.pageId, target.reportId]);
+}
 
 function WorkflowOutputsEditor({
   workflow,
@@ -221,6 +253,7 @@ function WorkflowOutputsEditor({
 export function WorkflowPanel({
   workflows,
   entities,
+  pages = [],
   roles,
   previewId,
   previewKey,
@@ -232,6 +265,7 @@ export function WorkflowPanel({
 }: {
   workflows: Workflow[];
   entities: Entity[];
+  pages?: Page[];
   roles: Role[];
   previewId: string | null;
   previewKey: string;
@@ -241,6 +275,7 @@ export function WorkflowPanel({
   integrationCatalog?: IntegrationManifest[];
   onChange: (workflows: Workflow[]) => void;
 }) {
+  const reportTargets = scheduledReportTargets(pages);
   const [runs, setRuns] = useState<WorkflowRun[]>([]);
   const [jobs, setJobs] = useState<WorkflowJob[]>([]);
   const [runBusy, setRunBusy] = useState(false);
@@ -423,30 +458,40 @@ export function WorkflowPanel({
             <label>
               Wyzwalacz
               <select
+                aria-label="Wyzwalacz"
                 value={workflow.trigger.event}
                 onChange={(event) => {
+                  const nextEvent = event.target.value as WorkflowTrigger["event"];
                   const trigger: WorkflowTrigger = {
-                    event: event.target.value as WorkflowTrigger["event"],
-                    ...(event.target.value.startsWith("record.")
+                    event: nextEvent,
+                    ...(nextEvent.startsWith("record.")
                       ? { entity: workflow.trigger.entity ?? entities[0]?.name ?? "" }
                       : {}),
-                    ...(event.target.value === "scheduled"
+                    ...(nextEvent === "scheduled"
                       ? { interval_seconds: workflow.trigger.interval_seconds ?? 3600 }
                       : {}),
-                    ...(event.target.value === "webhook"
+                    ...(nextEvent === "webhook"
                       ? { webhook_id: workflow.trigger.webhook_id ?? workflow.id }
                       : {}),
-                    ...(event.target.value === "manual" || event.target.value === "webhook"
+                    ...(nextEvent === "manual" || nextEvent === "webhook"
                       ? { parameters: workflow.trigger.parameters ?? [] }
+                      : {}),
+                    ...(nextEvent === "report.completed" && reportTargets[0]
+                      ? { page_id: reportTargets[0].pageId, report_id: reportTargets[0].reportId }
                       : {}),
                   };
                   update(index, {
                     trigger,
-                    run_as_role: event.target.value === "scheduled"
+                    run_as_role: nextEvent === "report.completed"
+                      ? undefined
+                      : nextEvent === "scheduled"
                       ? workflow.run_as_role ?? "admin"
-                      : event.target.value === "webhook"
+                      : nextEvent === "webhook"
                         ? workflow.run_as_role ?? roles.find((role) => !role.admin)?.name ?? ""
                         : null,
+                    ...(nextEvent === "report.completed"
+                      ? { condition: undefined, outputs: undefined }
+                      : {}),
                   });
                 }}
               >
@@ -456,6 +501,7 @@ export function WorkflowPanel({
                 <option value="record.created">Po utworzeniu rekordu</option>
                 <option value="record.updated">Po zmianie rekordu</option>
                 <option value="record.deleted">Po usunięciu rekordu</option>
+                <option value="report.completed">Po zakończeniu harmonogramu raportu</option>
               </select>
             </label>
             {workflow.trigger.event === "manual" && (
@@ -513,6 +559,42 @@ export function WorkflowPanel({
                   {entities.map((entity) => <option key={entity.name} value={entity.name}>{entity.label}</option>)}
                 </select>
               </label>
+            )}
+            {workflow.trigger.event === "report.completed" && (
+              <>
+                <label>
+                  Raport źródłowy
+                  <select
+                    aria-label="Raport źródłowy wyzwalacza"
+                    value={reportTargets.some((target) => target.pageId === workflow.trigger.page_id
+                      && target.reportId === workflow.trigger.report_id)
+                      ? scheduledReportValue({ pageId: workflow.trigger.page_id!, reportId: workflow.trigger.report_id! })
+                      : ""}
+                    disabled={reportTargets.length === 0}
+                    onChange={(event) => {
+                      const target = reportTargets.find((item) => scheduledReportValue(item) === event.target.value);
+                      if (target) {
+                        update(index, {
+                          trigger: { ...workflow.trigger, page_id: target.pageId, report_id: target.reportId },
+                        });
+                      }
+                    }}
+                  >
+                    <option value="">Wybierz raport</option>
+                    {reportTargets.map((target) => (
+                      <option key={scheduledReportValue(target)} value={scheduledReportValue(target)}>
+                        {target.pageTitle} · {target.reportTitle} ({target.reportId})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {reportTargets.length === 0 ? (
+                  <p className="bs-error" role="alert">Dodaj komponent Raport do strony projektu, aby użyć tego wyzwalacza.</p>
+                ) : !reportTargets.some((target) => target.pageId === workflow.trigger.page_id
+                  && target.reportId === workflow.trigger.report_id) ? (
+                  <p className="bs-error" role="alert">Wybierz istniejący raport źródłowy dla tego wyzwalacza.</p>
+                ) : null}
+              </>
             )}
             {workflow.trigger.event === "scheduled" && (
               <>
@@ -987,12 +1069,14 @@ function WorkflowValueEditor({
   label,
   value,
   field,
+  allowReference = false,
   references = [],
   onChange,
 }: {
   label: string;
   value: WorkflowValue | undefined;
   field?: EntityField;
+  allowReference?: boolean;
   references?: string[];
   onChange: (value: WorkflowValue | undefined) => void;
 }) {
@@ -1014,15 +1098,22 @@ function WorkflowValueEditor({
     <div className="bs-workflow-value">
       <label>
         {label}
-        {!field && (
+        {(!field || allowReference) && (
           <select aria-label={`${label} — typ wartości`} value={kind} onChange={(event) => {
             const next = event.target.value as typeof kind;
             setKind(next);
             if (next !== "reference") onChange(next === "boolean" ? false : next === "number" ? 0 : "");
           }}>
-            <option value="text">Tekst</option>
-            <option value="number">Liczba</option>
-            <option value="boolean">Tak/Nie</option>
+            {!field && <>
+              <option value="text">Tekst</option>
+              <option value="number">Liczba</option>
+              <option value="boolean">Tak/Nie</option>
+            </>}
+            {field && <option value={field.type === "boolean" ? "boolean"
+              : field.type === "integer" || field.type === "decimal" || field.type === "relation" ? "number" : "text"}>
+              {field.type === "boolean" ? "Tak/Nie"
+                : field.type === "integer" || field.type === "decimal" || field.type === "relation" ? "Liczba" : "Tekst"}
+            </option>}
             <option value="reference">Referencja danych</option>
           </select>
         )}
@@ -1698,6 +1789,7 @@ function WorkflowStepEditor({
               <WorkflowValueEditor
                 key={`${selectedManifest.id}:${selectedManifest.version}:${selectedAction.id}:${input.id}`}
                 label={`${input.label}${input.required ? " *" : ""}`}
+                allowReference
                 field={{
                   name: input.id,
                   label: input.label,
@@ -1770,6 +1862,7 @@ function workflowTriggerLabel(trigger: WorkflowTrigger, entities: Entity[]): str
       : `Harmonogram · co ${trigger.interval_seconds ?? 3600} s`;
   }
   if (trigger.event === "webhook") return `Webhook · ${trigger.webhook_id ?? "bez ID"}`;
+  if (trigger.event === "report.completed") return `Zakończenie raportu · ${trigger.report_id ?? "wybierz raport"}`;
   const eventLabel = trigger.event === "record.created" ? "Utworzenie rekordu"
     : trigger.event === "record.updated" ? "Zmiana rekordu" : "Usunięcie rekordu";
   const entity = entities.find((item) => item.name === trigger.entity);
