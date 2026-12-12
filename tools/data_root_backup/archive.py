@@ -6,10 +6,12 @@ integracji, stan licencji, snapshoty sekretów Runtime i sekrety webhooków.
 
 Zasady:
 
-- archiwum tar.gz powstaje w pamięci i trafia od razu na wejście ``age``; jawna kopia
+- archiwum tar.gz jest budowane strumieniowo prosto na wejście ``age``; jawna kopia
   sekretów nigdy nie jest zapisywana na dysk;
 - pliki SQLite są kopiowane przez API kopii SQLite (spójny stan także w trybie WAL),
   pliki ``-wal``/``-shm``/``-journal`` są pomijane;
+- inwentarz i metadane źródeł są sprawdzane przed i po snapshotach; wykryta zmiana
+  podczas backupu przerywa operację i nie publikuje archiwum;
 - domyślnie pomijane są ``apps/*/backups/`` (osobno szyfrowane kopie PostgreSQL);
 - wewnątrz archiwum leży ``MANIFEST.json`` z SHA-256 każdego pliku, a obok archiwum
   jawny manifest zawiera tylko SHA-256 i rozmiar całego zaszyfrowanego pliku;
@@ -32,6 +34,7 @@ import json
 import os
 import shutil
 import sqlite3
+import stat
 import subprocess
 import tarfile
 from collections.abc import Iterator
@@ -66,15 +69,171 @@ def default_data_root() -> Path:
     return Path(configured) if configured else Path.home() / ".business-studio"
 
 
-def _is_sqlite(path: Path) -> bool:
-    if path.suffix not in SQLITE_SUFFIXES:
+def _changed_source() -> BackupError:
+    return BackupError(
+        "Katalog danych zmienił się podczas tworzenia kopii; przerwano ją bez publikacji. "
+        "Ponów po zakończeniu zapisów albo zatrzymaj Studio na czas kopii."
+    )
+
+
+def _signature_from_stat(value: os.stat_result) -> tuple[int, ...]:
+    return (
+        value.st_dev,
+        value.st_ino,
+        value.st_mode,
+        value.st_size,
+        value.st_mtime_ns,
+        value.st_ctime_ns,
+    )
+
+
+def _matches_open_file(value: os.stat_result, expected: tuple[int, ...]) -> bool:
+    actual = _signature_from_stat(value)
+    # Windows exposes different ctime semantics for path stats and open handles.
+    # Path lstat-to-lstat comparisons still track it; handle checks use the stable
+    # identity, mode, size, and mtime fields shared by both APIs.
+    return actual[:5] == expected[:5] if os.name == "nt" else actual == expected
+
+
+def _source_signature(path: Path, *, missing_ok: bool = False) -> tuple[int, ...] | None:
+    try:
+        value = path.lstat()
+    except FileNotFoundError:
+        if missing_ok:
+            return None
+        raise _changed_source() from None
+    except OSError as error:
+        raise BackupError("Nie można sprawdzić pliku w katalogu danych.") from error
+    if not stat.S_ISREG(value.st_mode):
+        raise BackupError("Katalog danych zmienił się lub zawiera plik specjalny; przerwano kopię.")
+    return _signature_from_stat(value)
+
+
+def _source_inventory(
+    root: Path, *, include_db_backups: bool
+) -> tuple[list[tuple[str, Path]], dict[tuple[str, str], tuple[int, ...] | None]]:
+    files = list(iter_files(root, include_db_backups=include_db_backups))
+    signatures: dict[tuple[str, str], tuple[int, ...] | None] = {}
+    for relative, path in files:
+        signatures[(relative, "file")] = _source_signature(path)
+        if path.suffix.lower() in SQLITE_SUFFIXES:
+            for suffix in SKIPPED_SUFFIXES:
+                sidecar = Path(f"{path}{suffix}")
+                signatures[(relative, suffix)] = _source_signature(sidecar, missing_ok=True)
+    return files, signatures
+
+
+def _stable_signatures(
+    signatures: dict[tuple[str, str], tuple[int, ...] | None],
+) -> dict[tuple[str, str], tuple[int, ...] | None]:
+    # SQLite's -shm file is a transient shared-memory index. Opening a read-only
+    # connection may update it without changing database state. When a WAL-mode
+    # database has no active writer, SQLite may also create a zero-byte -wal on open;
+    # it contains no frames and is equivalent to an absent WAL.
+    stable = {}
+    for key, value in signatures.items():
+        if key[1] == "-shm":
+            continue
+        if key[1] == "-wal" and value is not None and value[3] == 0:
+            value = None
+        stable[key] = value
+    return stable
+
+
+def _assert_source_unchanged(
+    root: Path,
+    expected: dict[tuple[str, str], tuple[int, ...] | None],
+    *,
+    include_db_backups: bool,
+) -> None:
+    _files, current = _source_inventory(root, include_db_backups=include_db_backups)
+    if _stable_signatures(current) != _stable_signatures(expected):
+        raise _changed_source()
+
+
+def _read_source(path: Path, expected: tuple[int, ...], *, size: int = -1) -> bytes:
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    try:
+        descriptor = os.open(path, flags)
+    except OSError as error:
+        raise _changed_source() from error
+    try:
+        if not _matches_open_file(os.fstat(descriptor), expected):
+            raise _changed_source()
+        chunks: list[bytes] = []
+        remaining = size
+        while remaining != 0:
+            chunk_size = 1024 * 1024 if remaining < 0 else min(1024 * 1024, remaining)
+            chunk = os.read(descriptor, chunk_size)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            if remaining > 0:
+                remaining -= len(chunk)
+        if remaining > 0 or not _matches_open_file(os.fstat(descriptor), expected):
+            raise _changed_source()
+        if _source_signature(path) != expected:
+            raise _changed_source()
+        return b"".join(chunks)
+    except OSError as error:
+        raise _changed_source() from error
+    finally:
+        os.close(descriptor)
+
+
+class _HashingReader:
+    def __init__(self, stream: IO[bytes]) -> None:
+        self.stream = stream
+        self.digest = hashlib.sha256()
+        self.bytes_read = 0
+
+    def read(self, size: int = -1) -> bytes:
+        data = self.stream.read(size)
+        self.digest.update(data)
+        self.bytes_read += len(data)
+        return data
+
+
+def _add_source_file(
+    archive: tarfile.TarFile,
+    name: str,
+    path: Path,
+    expected: tuple[int, ...],
+) -> str:
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    try:
+        descriptor = os.open(path, flags)
+        with os.fdopen(descriptor, "rb") as stream:
+            if not _matches_open_file(os.fstat(stream.fileno()), expected):
+                raise _changed_source()
+            info = tarfile.TarInfo(name)
+            info.size = expected[3]
+            info.mode = expected[2] & 0o777
+            info.mtime = 0
+            info.uid = info.gid = 0
+            info.uname = info.gname = ""
+            reader = _HashingReader(stream)
+            archive.addfile(info, reader)
+            if reader.bytes_read != expected[3]:
+                raise _changed_source()
+            if (
+                not _matches_open_file(os.fstat(stream.fileno()), expected)
+                or _source_signature(path) != expected
+            ):
+                raise _changed_source()
+            return reader.digest.hexdigest()
+    except OSError as error:
+        raise _changed_source() from error
+
+
+def _is_sqlite(path: Path, expected: tuple[int, ...]) -> bool:
+    if path.suffix.lower() not in SQLITE_SUFFIXES:
         return False
-    with path.open("rb") as stream:
-        return stream.read(16) == b"SQLite format 3\x00"
+    return _read_source(path, expected, size=min(16, expected[3])) == b"SQLite format 3\x00"
 
 
 def _sqlite_snapshot(path: Path) -> bytes:
-    source = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=30)
+    source = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=30)
     target = sqlite3.connect(":memory:")
     try:
         source.backup(target)
@@ -89,6 +248,14 @@ def _sqlite_snapshot(path: Path) -> bytes:
     if snapshot[18:20] == b"\x02\x02":
         snapshot[18:20] = b"\x01\x01"
     return bytes(snapshot)
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def iter_files(root: Path, *, include_db_backups: bool = False) -> Iterator[tuple[str, Path]]:
@@ -145,22 +312,45 @@ def _add_bytes(archive: tarfile.TarFile, name: str, data: bytes, mode: int) -> N
 def write_archive(
     root: Path, stream: IO[bytes], *, include_db_backups: bool = False
 ) -> list[Member]:
-    """Zapisuje tar.gz katalogu danych do ``stream`` i zwraca listę plików."""
+    """Zapisuje stabilny tar.gz katalogu danych do ``stream`` i zwraca listę plików.
+
+    Operacja nie blokuje zapisów Studio. Dwa pomiary katalogu przed kopiowaniem i
+    kontrola po zrobieniu snapshotów wykrywają pliki dodane, usunięte lub zmienione
+    podczas backupu. SQLite jest snapshotowane przez API backupu; zmiana pliku bazy
+    albo jego WAL/SHM/journal w trakcie całej operacji również przerywa kopię.
+    """
     root = root.resolve()
     if not root.is_dir():
         raise BackupError(f"Nie znaleziono katalogu danych: {root}")
+    files, expected = _source_inventory(root, include_db_backups=include_db_backups)
+    current_files, current = _source_inventory(root, include_db_backups=include_db_backups)
+    if _stable_signatures(current) != _stable_signatures(expected):
+        raise _changed_source()
+    files = current_files
     members: list[Member] = []
     with tarfile.open(fileobj=stream, mode="w|gz") as archive:
-        for relative, path in iter_files(root, include_db_backups=include_db_backups):
+        for relative, path in files:
             if relative == MANIFEST_MEMBER:
                 raise BackupError(f"Nazwa {MANIFEST_MEMBER} w katalogu danych jest zarezerwowana.")
-            sqlite = _is_sqlite(path)
-            data = _sqlite_snapshot(path) if sqlite else path.read_bytes()
-            mode = path.stat().st_mode & 0o777
-            _add_bytes(archive, relative, data, mode)
-            members.append(
-                Member(relative, mode, hashlib.sha256(data).hexdigest(), len(data), sqlite)
-            )
+            source_signature = expected[(relative, "file")]
+            assert source_signature is not None
+            sqlite = _is_sqlite(path, source_signature)
+            if sqlite:
+                if _source_signature(path) != source_signature:
+                    raise _changed_source()
+                data = _sqlite_snapshot(path)
+                if _source_signature(path) != source_signature:
+                    raise _changed_source()
+                mode = source_signature[2] & 0o777
+                _add_bytes(archive, relative, data, mode)
+                digest = hashlib.sha256(data).hexdigest()
+                size = len(data)
+            else:
+                mode = source_signature[2] & 0o777
+                digest = _add_source_file(archive, relative, path, source_signature)
+                size = source_signature[3]
+            members.append(Member(relative, mode, digest, size, sqlite))
+        _assert_source_unchanged(root, expected, include_db_backups=include_db_backups)
         manifest = {
             "format": FORMAT,
             "format_version": FORMAT_VERSION,
@@ -346,9 +536,7 @@ class KeyInspectionUnavailable(BackupError):
 def recipients_of_identity(identity: Path) -> list[str]:
     """Publiczne klucze ``age1...`` odpowiadające plikowi klucza prywatnego."""
     if shutil.which("age-keygen") is None:
-        raise KeyInspectionUnavailable(
-            "Brakuje polecenia age-keygen (https://age-encryption.org)."
-        )
+        raise KeyInspectionUnavailable("Brakuje polecenia age-keygen (https://age-encryption.org).")
     result = subprocess.run(
         ["age-keygen", "-y", str(identity)],
         capture_output=True,
@@ -457,7 +645,7 @@ def create_backup(
                 )
             encrypted.flush()
             os.fsync(encrypted.fileno())
-        digest = hashlib.sha256(partial.read_bytes()).hexdigest()
+        digest = _sha256_file(partial)
         summary = {
             "format": FORMAT,
             "format_version": FORMAT_VERSION,
@@ -518,7 +706,7 @@ def _check_outer(archive_path: Path) -> dict[str, Any] | None:
     if not manifest_path.is_file():
         return None
     summary = json.loads(manifest_path.read_text(encoding="utf-8"))
-    digest = hashlib.sha256(archive_path.read_bytes()).hexdigest()
+    digest = _sha256_file(archive_path)
     if digest != summary.get("sha256"):
         raise BackupError("SHA-256 zaszyfrowanej kopii nie zgadza się z manifestem.")
     return summary

@@ -23,6 +23,7 @@ from tools.data_root_backup.archive import (
     read_archive,
     restore_backup,
     verify_backup,
+    write_archive,
 )
 
 from studio.deployments import ReleaseStore
@@ -88,6 +89,114 @@ def _rows(path: Path) -> list[tuple]:
         ).fetchall()
     finally:
         connection.close()
+
+
+def test_write_archive_aborts_when_regular_file_changes_during_snapshot(tmp_path, monkeypatch):
+    from tools.data_root_backup import archive as archive_module
+
+    root = tmp_path / "data-root"
+    root.mkdir()
+    source = root / "settings.json"
+    source.write_text('{"state":"before"}', encoding="utf-8")
+    add_source_file = archive_module._add_source_file
+
+    def mutate_after_copy(archive, name, path, expected):
+        digest = add_source_file(archive, name, path, expected)
+        if name == "settings.json":
+            source.write_text('{"state":"changed-during-backup"}', encoding="utf-8")
+        return digest
+
+    monkeypatch.setattr(archive_module, "_add_source_file", mutate_after_copy)
+    with pytest.raises(BackupError, match="zmienił się podczas tworzenia kopii"):
+        write_archive(root, io.BytesIO())
+
+
+def test_write_archive_aborts_when_sqlite_wal_changes_during_snapshot(tmp_path, monkeypatch):
+    from tools.data_root_backup import archive as archive_module
+
+    root = tmp_path / "data-root"
+    root.mkdir()
+    database = root / "state.sqlite3"
+    writer = sqlite3.connect(database)
+    writer.execute("PRAGMA journal_mode=WAL")
+    writer.execute("PRAGMA wal_autocheckpoint=0")
+    writer.execute("CREATE TABLE state (value TEXT NOT NULL)")
+    writer.execute("INSERT INTO state VALUES ('before')")
+    writer.commit()
+    assert Path(f"{database}-wal").is_file()
+    add_bytes = archive_module._add_bytes
+
+    def commit_after_snapshot(archive, name, data, mode):
+        add_bytes(archive, name, data, mode)
+        if name == "state.sqlite3":
+            writer.execute("INSERT INTO state VALUES ('during')")
+            writer.commit()
+
+    monkeypatch.setattr(archive_module, "_add_bytes", commit_after_snapshot)
+    try:
+        with pytest.raises(BackupError, match="zmienił się podczas tworzenia kopii"):
+            write_archive(root, io.BytesIO())
+    finally:
+        writer.close()
+
+
+def test_write_archive_allows_read_only_sqlite_snapshot_with_wal(tmp_path):
+    root = tmp_path / "data-root"
+    root.mkdir()
+    database = root / "state.sqlite3"
+    writer = sqlite3.connect(database)
+    writer.execute("PRAGMA journal_mode=WAL")
+    writer.execute("PRAGMA wal_autocheckpoint=0")
+    writer.execute("CREATE TABLE state (value TEXT NOT NULL)")
+    writer.execute("INSERT INTO state VALUES ('stable')")
+    writer.commit()
+    try:
+        members = write_archive(root, io.BytesIO())
+        assert [(member.path, member.sqlite) for member in members] == [("state.sqlite3", True)]
+    finally:
+        writer.close()
+
+
+def test_write_archive_allows_checkpointed_release_store_wal(tmp_path, data_root):
+    root, writer = data_root
+    database = root / "deployment-registry.sqlite3"
+    writer.close()
+    assert not Path(f"{database}-wal").exists()
+    try:
+        members = write_archive(root, io.BytesIO())
+        assert any(
+            member.path == "deployment-registry.sqlite3" and member.sqlite for member in members
+        )
+    finally:
+        writer.close()
+
+
+def test_create_backup_removes_partial_output_when_source_changes(
+    tmp_path, age_key, data_root, monkeypatch
+):
+    from tools.data_root_backup import archive as archive_module
+
+    _identity, recipient = age_key
+    root, writer = data_root
+    output = tmp_path / "copies"
+    add_source_file = archive_module._add_source_file
+    source = root / "apps" / "crm" / "license-store.json"
+
+    def mutate_after_copy(archive, name, path, expected):
+        digest = add_source_file(archive, name, path, expected)
+        if name == "apps/crm/license-store.json":
+            source.write_text('{"state":"changed-during-backup"}', encoding="utf-8")
+        return digest
+
+    monkeypatch.setattr(archive_module, "_add_source_file", mutate_after_copy)
+    try:
+        with pytest.raises(BackupError, match="zmienił się podczas tworzenia kopii"):
+            create_backup(root, output, recipient)
+        assert not list(output.glob("*.tar.gz.age"))
+        assert not list(output.glob("*.manifest.json"))
+        assert not list(output.glob(".*.partial"))
+    finally:
+        writer.close()
 
 
 def test_round_trip_restores_state_secrets_and_modes(tmp_path, age_key, data_root):
@@ -418,9 +527,7 @@ def test_restore_syncs_every_nested_directory_before_publishing(
     staging = synced_before_rename[-1]
     assert ".restore-" in staging.name
     relative = [path.relative_to(staging) for path in synced_before_rename]
-    expected = {
-        path.relative_to(target) for path in [target, *target.rglob("*")] if path.is_dir()
-    }
+    expected = {path.relative_to(target) for path in [target, *target.rglob("*")] if path.is_dir()}
     assert Path("apps/crm") in expected
     assert set(relative) == expected
     # Children are synced before their parents.

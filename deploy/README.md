@@ -212,9 +212,16 @@ python -m tools.data_root_backup restore /srv/kopie-data-root/data-root-<czas>.t
 python -m tools.data_root_backup check-key --identity data-root.agekey --recipient age1...
 ```
 
-- Archiwum powstaje w pamięci i trafia od razu do `age`; jawna kopia sekretów nie jest
-  zapisywana na dysk. Pliki SQLite są kopiowane przez API kopii SQLite (spójnie także
-  w trybie WAL). Plik kopii i manifest mają tryb `0600`, katalog kopii `0700` i nie może
+- Archiwum powstaje strumieniowo do `age`; jawna kopia sekretów nie jest zapisywana na
+  dysk. Pliki SQLite są snapshotowane przez API kopii SQLite (spójnie także w trybie WAL).
+  Przed kopiowaniem narzędzie dwukrotnie sprawdza inwentarz i metadane plików, a po
+  snapshotach sprawdza je ponownie, łącznie z plikami WAL/SHM/journal. Jeśli wykryje
+  dodanie, usunięcie lub zmianę pliku podczas operacji, przerywa kopię i usuwa plik
+  tymczasowy zamiast publikować archiwum. Zmiany w `-shm` i pojawienie się pustego
+  `-wal` są pomijane: to ulotny indeks blokad i pusty plik bez ramek danych, które SQLite
+  może utworzyć przy samym odczycie bazy. Nie blokuje zapisów Studio; dla logicznie
+  spójnej kopii zmian obejmujących kilka plików zatrzymaj Studio albo wstrzymaj zapisy
+  na czas kopii. Plik kopii i manifest mają tryb `0600`, katalog kopii `0700` i nie może
   leżeć w katalogu danych.
 - Domyślnie pomijane jest `apps/*/backups/` (osobno szyfrowane kopie PostgreSQL);
   `--include-db-backups` je dołącza. Dowiązania symboliczne w katalogu danych przerywają
@@ -256,9 +263,13 @@ python -m tools.data_root_backup check-key --identity data-root.agekey --recipie
   odtworzonym katalogu pod inną ścieżką odmawia startu, zamiast zatrzymywać, nadpisywać
   i uruchamiać pliki starej instalacji. Ćwiczenie odtworzenia (kopia → odtworzenie →
   podmiana → status i rollback wdrożenia) sprawdza `backend/tests/test_data_root_dr_drill.py`.
-- Pliki zmieniane w trakcie kopii (poza SQLite) mogą trafić do kopii w stanie pośrednim;
-  najpewniejsza kopia powstaje przy zatrzymanym Studio. Narzędzie nie wysyła kopii poza
-  serwer i nie ma retencji — przenieś kopie i klucz prywatny `age` w osobne miejsce.
+- Kontrola wykrywa widoczne zmiany inwentarza, identyfikatora pliku, rozmiaru, trybu i
+  znaczników czasu (w tym pliku bazy SQLite, niepustego WAL i journal; pomija `-shm`
+  i pusty WAL);
+  nie tworzy blokady współdzielonej z procesami zapisującymi. Przy
+  operacjach obejmujących kilka plików zatrzymaj Studio albo wstrzymaj zapisy, aby
+  uzyskać logicznie spójny stan. Narzędzie nie wysyła kopii poza serwer i nie ma retencji —
+  przenieś kopie i klucz prywatny `age` w osobne miejsce.
 
 ## Uwierzytelnianie wdrożeń — migracja SEC-02 w toku
 
