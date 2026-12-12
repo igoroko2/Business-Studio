@@ -98,6 +98,16 @@ test("CRM Runtime form and table work on phone and tablet widths", async ({ page
       await navigation.getByRole("button", { name: "Kontakty", exact: true }).click();
       await expect(main.getByRole("heading", { name: "Kontakty", level: 1 })).toBeVisible();
       await expect(main.getByRole("row").filter({ hasText: "Kontakt syntetyczny 00" })).toHaveCount(1);
+      const tableScroll = main.locator(".bs-table-scroll");
+      await expect(tableScroll).toBeVisible();
+      if (viewport.width === 390) {
+        const initialScrollWidth = await tableScroll.evaluate((element) => element.scrollWidth);
+        const initialClientWidth = await tableScroll.evaluate((element) => element.clientWidth);
+        expect(initialScrollWidth).toBeGreaterThan(initialClientWidth);
+        await tableScroll.evaluate((element) => { element.scrollLeft = element.scrollWidth; });
+        expect(await tableScroll.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+        await tableScroll.evaluate((element) => { element.scrollLeft = 0; });
+      }
       await expectNoPageHorizontalOverflow(runtime, viewport.width);
 
       const form = main.locator("form.bs-form");
@@ -140,6 +150,7 @@ test("CRM Runtime form and table work on phone and tablet widths", async ({ page
       await expect(editor).toBeVisible();
       const editorName = editor.getByRole("textbox", { name: "Imię i nazwisko" });
       await expect(editorName).toHaveValue(createdName);
+      await editorName.scrollIntoViewIfNeeded();
       await expectInsideViewport(editorName, viewport.width);
       await expectNoPageHorizontalOverflow(runtime, viewport.width);
       await editor.getByRole("button", { name: "Anuluj" }).click();
