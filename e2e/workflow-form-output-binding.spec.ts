@@ -76,6 +76,7 @@ test("workflow outputs update untouched form fields and preserve manual edits", 
 
     const parameters = workflow.locator(".bs-workflow-parameters").first();
     await parameters.getByRole("button", { name: "+ Dodaj parametr" }).click();
+    await parameters.getByRole("button", { name: "+ Dodaj parametr" }).click();
     await parameters.getByLabel("Nazwa techniczna").nth(0).fill(NAME_PARAMETER);
     await parameters.getByLabel("Etykieta").nth(0).fill("Nazwa wynikowa");
     await parameters.getByLabel("Nazwa techniczna").nth(1).fill(EMAIL_PARAMETER);
