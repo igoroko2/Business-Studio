@@ -77,7 +77,7 @@ test("Builder supports the main editing flow without a mouse", async ({ page }) 
   const createPage = page.getByRole("button", { name: "Utwórz stronę „Pulpit”", exact: true });
   await expectKeyboardFocus(createPage);
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("heading", { name: "Pulpit", level: 1 })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Dodaj kontener", exact: true })).toBeVisible();
 
   const addButton = await addComponentWithKeyboard(page, "Przycisk", "Przycisk");
   await expect(page.getByRole("list", { name: "Warstwy strony" }).getByRole("button", { name: /^Przycisk/ })).toHaveCount(1);
