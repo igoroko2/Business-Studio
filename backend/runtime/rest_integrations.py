@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import base64
+import hashlib
+import hmac
 import http.client
 import ipaddress
 import json
@@ -555,7 +557,7 @@ class RestActionExecutor:
         }
         body = (
             json.dumps(body_values, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-            if body_values
+            if body_values or definition.hmac_signature is not None
             else None
         )
         if body is not None and len(body) > MAX_REST_REQUEST_BYTES:
@@ -566,6 +568,24 @@ class RestActionExecutor:
             headers["Content-Type"] = "application/json"
         if idempotency_key is not None and definition.method in {"POST", "PUT", "PATCH", "DELETE"}:
             headers["Idempotency-Key"] = idempotency_key
+        if definition.hmac_signature is not None:
+            signature = definition.hmac_signature
+            if idempotency_key is None:
+                raise RestIntegrationError("Podpis webhooka wymaga klucza idempotentności.")
+            secret = credentials.get(signature.secret_field)
+            if not isinstance(secret, str) or len(secret.encode("utf-8")) < 32:
+                raise RestIntegrationError("Połączenie webhooka nie ma poprawnego klucza HMAC.")
+            timestamp = str(int(time.time()))
+            signing_input = (
+                timestamp.encode("ascii")
+                + b"."
+                + idempotency_key.encode("ascii")
+                + b"."
+                + (body or b"")
+            )
+            digest = hmac.new(secret.encode("utf-8"), signing_input, hashlib.sha256).hexdigest()
+            headers[signature.timestamp_header] = timestamp
+            headers[signature.signature_header] = f"sha256={digest}"
 
         def send_page(cursor: str | int | None = None) -> tuple[RestResponse, object]:
             self.rate_limiter.acquire()
