@@ -63,7 +63,7 @@ interface DataTransferDialogProps {
   readOnly: boolean;
   getHeaders: () => Record<string, string>;
   onClose: () => void;
-  onImported: (created: number, failedWorkflows: number) => void;
+  onImported: (created: number, failedWorkflows: number, workflowPending: boolean) => void;
 }
 
 async function responseError(response: Response): Promise<Error> {
@@ -261,6 +261,7 @@ export function DataTransferDialog({
       const result = await response.json() as {
         created: number;
         workflow_runs: { failed: number };
+        workflow_status?: "pending" | "completed";
       };
       try {
         window.sessionStorage.removeItem(
@@ -270,7 +271,11 @@ export function DataTransferDialog({
         // Storage is optional; the operation has already completed successfully.
       }
       setIdempotencyKey(null);
-      onImported(result.created, result.workflow_runs.failed);
+      onImported(
+        result.created,
+        result.workflow_runs.failed,
+        result.workflow_status === "pending",
+      );
       onClose();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
