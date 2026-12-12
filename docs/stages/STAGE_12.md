@@ -189,7 +189,7 @@ Testy (`backend/tests/test_data_root_backup.py`, dane syntetyczne, prawdziwe `ag
 
 Weryfikacja lokalna (Linux, Python 3.13, `age` z Ubuntu): nowy plik **11 passed**.
 
-Weryfikacja bieżących zmian (Windows, Python 3.15.2; bez `age`/`age-keygen`): `backend/tests/test_data_root_backup.py` — **9 passed, 18 skipped** (testy wymagające prawdziwego `age`); Ruff (`check` i `format --check`) oraz `git diff --check` — zaliczone. Testy szyfrowania, pełnego round-trip i sprzątania zaszyfrowanego pliku po błędzie pozostają do potwierdzenia w CI z zainstalowanym `age`.
+Weryfikacja bieżących zmian lokalnie (Windows, Python 3.15.2; bez `age`/`age-keygen`): `backend/tests/test_data_root_backup.py` — **9 passed, 18 skipped** (testy wymagające prawdziwego `age`); Ruff (`check` i `format --check`) oraz `git diff --check` — zaliczone. GitHub Actions CI #693: pełny backend **1013 passed, 46 skipped**; fixture CI wymaga zainstalowanego `age`, więc testy szyfrowania i pełnego round-trip nie są pomijane. PostgreSQL integration #588 oraz joby frontend, E2E, runtime-image i security-scan — zaliczone.
 
 Ograniczenia: brak wysyłki poza serwer, retencji i harmonogramu; właściciel i grupa plików nie są odtwarzane; kontrola nie jest blokadą współdzieloną z procesami zapisującymi i nie gwarantuje transakcyjności operacji obejmujących wiele niezależnych plików — dla takiego snapshotu należy wstrzymać zapisy; odzyskanie klucza `age` pozostaje procedurą operatora.
 
