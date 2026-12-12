@@ -54,7 +54,7 @@ test("table and chart bindings survive reopening and return the same Runtime dat
     let inspector = await selectComponent(page, /^Tabela\b/);
     await bindEntity(inspector);
     await inspector.getByRole("combobox", { name: "Pole filtra", exact: true }).selectOption("kwota");
-    await inspector.getByRole("combobox", { name: "Operator filtra", exact: true }).selectOption("equals");
+    await inspector.getByRole("combobox", { name: "Warunek filtra", exact: true }).selectOption("equals");
     await inspector.getByRole("spinbutton", { name: "Wartość filtra · Kwota", exact: true }).fill("100");
     await inspector.getByRole("combobox", { name: "Sortuj według", exact: true }).selectOption("nazwa");
 
@@ -62,7 +62,7 @@ test("table and chart bindings survive reopening and return the same Runtime dat
     inspector = await selectComponent(page, /^Wykres\b/);
     await bindEntity(inspector);
     await inspector.getByRole("combobox", { name: "Grupuj po", exact: true }).selectOption("nazwa");
-    await inspector.getByRole("combobox", { name: "Agregat", exact: true }).selectOption("sum");
+    await inspector.getByRole("combobox", { name: "Agregacja", exact: true }).selectOption("sum");
     await inspector.getByRole("combobox", { name: "Pole wartości", exact: true }).selectOption("kwota");
     await expectSaved(page);
   });
@@ -82,7 +82,7 @@ test("table and chart bindings survive reopening and return the same Runtime dat
     await inspector.getByRole("tab", { name: "Dane", exact: true }).click();
     await expect(inspector.getByLabel("Encja źródłowa")).toHaveValue("zamowienie");
     await expect(inspector.getByRole("combobox", { name: "Grupuj po", exact: true })).toHaveValue("nazwa");
-    await expect(inspector.getByRole("combobox", { name: "Agregat", exact: true })).toHaveValue("sum");
+    await expect(inspector.getByRole("combobox", { name: "Agregacja", exact: true })).toHaveValue("sum");
     await expect(inspector.getByRole("combobox", { name: "Pole wartości", exact: true })).toHaveValue("kwota");
   });
 
