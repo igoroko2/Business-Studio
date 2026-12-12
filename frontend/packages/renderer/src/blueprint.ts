@@ -137,9 +137,11 @@ export interface WorkflowCondition {
 }
 
 export interface WorkflowTrigger {
-  event: "manual" | "scheduled" | "webhook" | "record.created" | "record.updated" | "record.deleted";
+  event: "manual" | "scheduled" | "webhook" | "record.created" | "record.updated" | "record.deleted" | "report.completed";
   entity?: string | null;
   webhook_id?: string | null;
+  page_id?: string | null;
+  report_id?: string | null;
   interval_seconds?: number | null;
   daily_time?: string | null;
   timezone?: string | null;
