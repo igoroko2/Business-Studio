@@ -8,7 +8,7 @@ Sprawdzono przez GitHub API, że wszystkie wymienione PR-y są scalone do `main`
 | --- | --- | --- | --- |
 | Agregacje i metryki | `count`, `sum`, `avg`, `min`, `max` po stronie serwera; porównanie okresów; metryki wyliczane z dwóch agregatów (#187 API, #190 UI); trendy w przedziałach miesiąc/kwartał/rok (#189) | pulpit KPI (#156), porównanie okresów (#180), metryki wyliczane (#190) | trendy jako osobny typ metryki |
 | Wykresy | liniowy, słupkowy, obszarowy, kołowy, pierścieniowy, skumulowany, lejkowy, postęp, kombinowany (#147); przedziały dat z polskimi etykietami (#195, #197) | układ wykresu słupkowego (#194), przedziały dat (#195, #197) | wykres kombinowany z więcej niż dwiema metrykami |
-| Filtry globalne | okres, enum, relacja, pole Tak/Nie (#201) | zakres dat (#180), relacja (#186), Tak/Nie z harmonogramem (#201) | filtry pól tekstowych i zakresów liczbowych |
+| Filtry globalne | okres, enum, relacja, pole Tak/Nie (#201); filtr tekstu i zakres liczb wypełniane przez czytelnika raportu grupowanego (backend #240 w PR #278, Builder i Runtime UI #261) | zakres dat (#180), relacja (#186), Tak/Nie z harmonogramem (#201), tekst i zakres liczb raportu z przypięciem w harmonogramie (#261) | filtry tekstu i zakresu liczb dla KPI, wykresów i tabel (kontrakt #240 obejmuje tylko raport) |
 | Raporty | raport grupowany: dwa poziomy, sortowanie, suma, przedział miesiąc/kwartał/rok (#200) | miesiąc, CSV, XLSX i druk (#200); kwartał z drugim grupowaniem, sortowanie po wartości malejąco, kolejność w CSV (#209) | szablony raportów dziedzinowych (finanse, magazyn, projekty, serwis) |
 | Eksport | CSV, XLSX, druk z nagłówkiem, stopką i numeracją stron (#137); PDF po stronie serwera dla raportu i migawki (#208, reportlab, ADR-0008, smoke AMD64/ARM64 w obrazie) | CSV/XLSX (#156, #200, #209); PDF raportu i migawki z poziomu Runtime UI (#216, sekcja 11.6n) | logo w eksporcie |
 | Harmonogramy | dzienne harmonogramy z migawką zależną od uprawnień, historia, eksport i druk migawki, filtry enum/relacji/Tak/Nie i względne okresy; `lost_lease` (#185) | migawka z prawdziwego schedulera (#182), migawka raportu kwartalnego z serią i sortowaniem (#209) | dostarczanie migawek e-mailem przez workflow `report.completed` i istniejący provider SMTP (#242, sekcja „11.6 — dostarczanie migawek e-mailem”); brak UI wyzwalacza w Workflow Designerze i ręcznego odbioru |
@@ -457,6 +457,23 @@ Każdy PR powinien uruchomić odpowiednie testy backendu, PostgreSQL, Runtime UI
 - **Ograniczenie dla danych historycznych:** rekordy zapisane przed tą poprawką mogą mieć `null`. `null` nie jest równoznaczne z `false`, więc takie rekordy nie pojawiają się ani przy filtrze „Tak”, ani przy „Nie”. Migracja danych nie jest częścią PR-a; rekordy trzeba poprawić ręcznie lub zapisać ponownie.
 - Testy: backend (walidacja Blueprintu, przypięcie filtra w harmonogramie), Vitest (dane, renderer, Inspector, katalog, wartość początkowa formularza) oraz E2E `yes-no-filter.spec.ts`. Kontrola mutacyjna wykryła brak definicji filtra, pusty stan początkowy i brak sprawdzenia wartości w harmonogramie.
 - Ograniczenia: brak ręcznego odbioru.
+
+## 11.4i — filtr tekstu i zakres liczb czytelnika raportu (#240 w PR #278, #261)
+
+- Kontrakt (#240): raport grupowany może wskazać `global_text_field` (tekst, długi tekst, email, telefon) i `global_number_field` (liczba całkowita, dziesiętna). Walidator odrzuca pole spoza encji, zły typ i pola systemowe, a filtr tekstu rezerwuje 1 miejsce, zakres 2 miejsca w limicie 12 warunków. Runtime zamienia wartości na zwykłe filtry `contains`, `gte`, `lte`: parametryzowane, z `%` i `_` traktowanymi dosłownie, w ścieżce READ/`own`.
+- Builder (#261): Inspector w sekcji Dane oferuje tylko pola zgodnego typu i pokazuje podgląd warunku słowami. Nie ma pola na SQL ani dowolne zapytanie. Zmiana encji czyści oba powiązania. Edytor filtrów ręcznych pokazuje zmniejszony limit i alert, gdy filtrów jest za dużo.
+- Szkic zapisuje się automatycznie, także z błędem, jak inne właściwości. Pole liczbowe zmienione później na tekst jest błędem blokującym w „Sprawdź Blueprint” i przy publikacji.
+- Runtime UI (#261): raport pokazuje pola „{pole}: zawiera” oraz „{pole}: od/do”. Puste pole nie filtruje, a granice są włączne. Bez zapytania do serwera odrzucane są: notacja wykładnicza, ułamek dla liczby całkowitej, min > max (porównanie dokładne) i tekst ponad 200 znaków. Komunikat mówi wtedy, że filtry nie zostały zastosowane. Powiązanie z polem złego typu pokazuje błąd zamiast pól.
+- Te same filtry trafiają do eksportów CSV/XLSX/PDF. Nowy harmonogram przypina bieżące wartości (`global_text_value`, `global_number_min`, `global_number_max`), a lista harmonogramów je pokazuje.
+- Testy:
+  - backend z #278 na SQLite i PostgreSQL;
+  - Vitest: `reportReaderFilters.test.ts` i test renderu;
+  - E2E `e2e/report-reader-filters.spec.ts`: Builder → zapis → Live Preview. Sprawdza `zawiera` bez rozróżniania wielkości liter, dosłowny `%`, zakres 10–50 włącznie, jedną granicę, min = max, odrzucenie min > max, połączenie z tekstem, przypięcie w harmonogramie i błąd walidatora przy złym typie pola.
+  - Kontrola mutacyjna wykryła brak dołączenia filtrów czytelnika i brak przypięcia tekstu w harmonogramie.
+- Ograniczenia:
+  - tylko raport grupowany;
+  - wykonanie harmonogramu z przypiętymi wartościami sprawdza backend, a E2E nie czeka na scheduler;
+  - brak ręcznego odbioru.
 
 ## 11.6n — PDF raportu i migawki: API Runtime i przyciski w UI (PR #208, #216)
 
