@@ -48,6 +48,7 @@ JOB_TERMINAL_MAX_ROWS = 10_000
 JOB_PRUNE_BATCH_SIZE = 500
 MAX_JOB_PAYLOAD_BYTES = 1_048_576
 MAX_JOB_EVENT_DEPTH = 100
+JOB_STATUSES = frozenset({"pending", "running", "completed", "failed"})
 
 _metadata = MetaData()
 _jobs = Table(
@@ -730,30 +731,66 @@ class WorkflowJobQueue:
             )
             connection.execute(delete(_jobs).where(_jobs.c.id == job_id))
 
-    def list_jobs(self, *, limit: int = 50) -> list[dict[str, Any]]:
+    def list_jobs_page(
+        self,
+        *,
+        limit: int = 50,
+        before_id: int | None = None,
+        status: str | None = None,
+        created_after: datetime | None = None,
+        created_before: datetime | None = None,
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """Return a bounded keyset page without exposing queued payloads."""
         if not 1 <= limit <= 100:
             raise ValueError("Nieprawidłowy limit kolejki workflow.")
+        if before_id is not None and (type(before_id) is not int or before_id < 1):
+            raise ValueError("Nieprawidłowy kursor kolejki workflow.")
+        if status is not None and status not in JOB_STATUSES:
+            raise ValueError("Nieprawidłowy status kolejki workflow.")
+        for value in (created_after, created_before):
+            if value is not None and (value.tzinfo is None or value.utcoffset() is None):
+                raise ValueError("Daty kolejki workflow muszą zawierać strefę czasową.")
+        if (
+            created_after is not None
+            and created_before is not None
+            and created_after > created_before
+        ):
+            raise ValueError("Początek okresu kolejki workflow jest późniejszy niż koniec.")
+
+        filters = []
+        if before_id is not None:
+            filters.append(_jobs.c.id < before_id)
+        if status is not None:
+            filters.append(_jobs.c.status == status)
+        if created_after is not None:
+            filters.append(_jobs.c.created_at >= created_after)
+        if created_before is not None:
+            filters.append(_jobs.c.created_at <= created_before)
+
         with self.engine.connect() as connection:
+            statement = select(
+                _jobs.c.id,
+                _jobs.c.workflow_ids,
+                _jobs.c.event,
+                _jobs.c.entity,
+                _jobs.c.event_depth,
+                _jobs.c.status,
+                _jobs.c.attempts,
+                _jobs.c.max_attempts,
+                _jobs.c.available_at,
+                _jobs.c.heartbeat_at,
+                _jobs.c.created_at,
+                _jobs.c.completed_at,
+                _jobs.c.dead_lettered_at,
+                _jobs.c.last_error,
+            )
+            if filters:
+                statement = statement.where(*filters)
             rows = connection.execute(
-                select(
-                    _jobs.c.id,
-                    _jobs.c.workflow_ids,
-                    _jobs.c.event,
-                    _jobs.c.entity,
-                    _jobs.c.event_depth,
-                    _jobs.c.status,
-                    _jobs.c.attempts,
-                    _jobs.c.max_attempts,
-                    _jobs.c.available_at,
-                    _jobs.c.heartbeat_at,
-                    _jobs.c.created_at,
-                    _jobs.c.completed_at,
-                    _jobs.c.dead_lettered_at,
-                    _jobs.c.last_error,
-                )
-                .order_by(_jobs.c.id.desc())
-                .limit(limit)
+                statement.order_by(_jobs.c.id.desc()).limit(limit + 1)
             ).mappings().all()
+            has_more = len(rows) > limit
+            rows = rows[:limit]
             jobs = [
                 {
                     **dict(row),
@@ -775,7 +812,12 @@ class WorkflowJobQueue:
                         _effects.c.completed.is_(False),
                     )
                 ).scalar_one()
-            return jobs
+            return jobs, has_more
+
+    def list_jobs(self, *, limit: int = 50) -> list[dict[str, Any]]:
+        """Return the first bounded page for existing internal callers."""
+        jobs, _has_more = self.list_jobs_page(limit=limit)
+        return jobs
 
     def job_statuses(self, job_ids: list[int]) -> dict[int, str]:
         """Return only queue state for a bounded set of known job IDs."""

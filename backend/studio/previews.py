@@ -245,12 +245,15 @@ class PreviewManager:
         """Read bounded queue diagnostics from an isolated preview Runtime."""
         session = self._get_admin_session(preview_id, role_name)
         bounded_limit = max(1, min(100, int(limit)))
-        return self._request_runtime(
+        status_code, result = self._request_runtime(
             session,
             "GET",
             f"/api/runtime/workflows/jobs?limit={bounded_limit}",
             role_name,
         )
+        if status_code == 200 and isinstance(result, dict):
+            return status_code, result.get("items", [])
+        return status_code, result
 
     def retry_workflow_job(
         self,

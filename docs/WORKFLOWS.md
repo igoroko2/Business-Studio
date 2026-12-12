@@ -100,7 +100,12 @@ wierszy terminalnych. Aktywne i oczekujące joby nie podlegają temu czyszczeniu
 To nie zastępuje kopii zapasowej ani polityki retencji danych klienta.
 
 API statusu kolejki (`GET /api/runtime/workflows/jobs?limit=50`) jest dostępne
-wyłącznie dla administratora. Administrator może ponowić terminalny job przez
+wyłącznie dla administratora i zwraca `items` oraz `next_cursor`. Strony są
+pobierane kursorem keyset po identyfikatorze, limit wynosi 1–100, a filtry
+`status`, `created_after` i `created_before` przyjmują odpowiednio jeden z
+obsługiwanych stanów oraz daty ISO-8601 ze strefą czasową. Odpowiedź nie zawiera
+payloadu zdarzenia, a `last_error` jest redagowane. Pusty `next_cursor` oznacza
+koniec wyników. Administrator może ponowić terminalny job przez
 `POST /api/runtime/workflows/jobs/{job_id}/retry`, jeśli job ma status `failed`
 i pochodzi z bieżącego Blueprintu. Ponowienie resetuje licznik prób i ustawia
 job jako natychmiast dostępny; nieudany retry wraca do standardowej polityki
@@ -167,7 +172,9 @@ bez czekania na interwał.
 - `GET /api/runtime/workflows/runs?limit=50` — historia uruchomień, wyłącznie dla
   administratora.
 - `GET /api/runtime/workflows/jobs?limit=50` — bezpieczny przegląd stanów
-  kolejki, wyłącznie dla administratora.
+  kolejki, wyłącznie dla administratora; opcjonalne parametry to `cursor`,
+  `status`, `created_after` i `created_before`. Odpowiedź zawiera `items` i
+  `next_cursor`, bez payloadów zdarzeń.
 
 ## Przykład
 

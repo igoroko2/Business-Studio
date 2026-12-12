@@ -2872,14 +2872,108 @@ def test_runtime_crud_dispatches_matching_workflow(blueprint, engine):
     assert created.status_code == 201
     assert client.get("/api/runtime/workflows/runs").json() == []
     jobs = client.get("/api/runtime/workflows/jobs").json()
-    assert len(jobs) == 1
-    assert jobs[0]["status"] == "pending"
-    assert "record" not in jobs[0]
+    assert len(jobs["items"]) == 1
+    assert jobs["items"][0]["status"] == "pending"
+    assert "record" not in jobs["items"][0]
     assert executor.run_next_job()["status"] == "completed"
     runs = client.get("/api/runtime/workflows/runs").json()
     assert runs[0]["workflow_id"] == "customer_created"
     assert runs[0]["event"] == "record.created"
-    assert runs[0]["detail"]["job_id"] == jobs[0]["id"]
+    assert runs[0]["detail"]["job_id"] == jobs["items"][0]["id"]
+
+
+def test_admin_workflow_job_list_uses_filtered_keyset_pagination(blueprint, engine):
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import update
+
+    from runtime.workflow_queue import _jobs
+    from runtime.workflows import WorkflowExecutor
+
+    apply_schema(engine, blueprint)
+    executor = WorkflowExecutor(blueprint, engine)
+    job_ids = []
+    with engine.begin() as connection:
+        for index in range(4):
+            job_ids.append(
+                executor.queue.enqueue(
+                    connection,
+                    event="record.created",
+                    entity="customer",
+                    record={"id": index + 1, "private": "payload-must-not-leak"},
+                    role="admin",
+                    user_id="u-admin",
+                    workflow_ids=["customer_created"],
+                    blueprint_fingerprint=executor.fingerprint,
+                )
+            )
+        start = datetime(2026, 1, 1, tzinfo=UTC)
+        statuses = ("pending", "running", "completed", "failed")
+        for index, (job_id, job_status) in enumerate(zip(job_ids, statuses, strict=True)):
+            connection.execute(
+                update(_jobs)
+                .where(_jobs.c.id == job_id)
+                .values(status=job_status, created_at=start + timedelta(days=index))
+            )
+
+    client = TestClient(
+        create_app(
+            RuntimeConfig(
+                blueprint,
+                engine,
+                principal_dependency=lambda: RuntimePrincipal("admin", "u-admin"),
+                migrate_on_startup=False,
+            )
+        )
+    )
+    first = client.get("/api/runtime/workflows/jobs?limit=2")
+    assert first.status_code == 200
+    first_page = first.json()
+    assert [item["id"] for item in first_page["items"]] == job_ids[-2:][::-1]
+    assert first_page["next_cursor"]
+    assert all(
+        "record" not in item and "trigger_params" not in item for item in first_page["items"]
+    )
+    assert "payload-must-not-leak" not in first.text
+
+    second = client.get(
+        "/api/runtime/workflows/jobs?limit=2&cursor=" + first_page["next_cursor"]
+    )
+    assert second.status_code == 200
+    second_page = second.json()
+    assert [item["id"] for item in second_page["items"]] == job_ids[:2][::-1]
+    assert second_page["next_cursor"] is None
+
+    filtered = client.get(
+        "/api/runtime/workflows/jobs?status=failed"
+        "&created_after=2026-01-04T00%3A00%3A00Z"
+        "&created_before=2026-01-04T00%3A00%3A00Z"
+    )
+    assert filtered.status_code == 200
+    assert [item["id"] for item in filtered.json()["items"]] == [job_ids[-1]]
+
+    assert client.get("/api/runtime/workflows/jobs?cursor=not-a-cursor").status_code == 422
+    assert client.get("/api/runtime/workflows/jobs?status=unknown").status_code == 422
+    assert client.get("/api/runtime/workflows/jobs?limit=101").status_code == 422
+    assert client.get(
+        "/api/runtime/workflows/jobs?created_after=2026-01-02T00%3A00%3A00"
+    ).status_code == 422
+    assert client.get(
+        "/api/runtime/workflows/jobs?created_after=2026-01-03T00%3A00%3A00Z"
+        "&created_before=2026-01-02T00%3A00%3A00Z"
+    ).status_code == 422
+
+    reader_client = TestClient(
+        create_app(
+            RuntimeConfig(
+                blueprint,
+                engine,
+                principal_dependency=lambda: RuntimePrincipal("reader", "u-reader"),
+                migrate_on_startup=False,
+            )
+        )
+    )
+    assert reader_client.get("/api/runtime/workflows/jobs").status_code == 403
 
 
 def test_admin_can_retry_failed_workflow_job_for_current_blueprint(blueprint, engine):
@@ -2966,7 +3060,7 @@ def test_admin_workflow_job_list_redacts_common_secret_formats(blueprint, engine
     response = client.get("/api/runtime/workflows/jobs")
 
     assert response.status_code == 200
-    assert response.json()[0]["last_error"] == (
+    assert response.json()["items"][0]["last_error"] == (
         "Authorization: [ukryto] password=[ukryto] api_key=[ukryto] "
         "token=[ukryto] [ukryto] "
         "https://[ukryto]@example.test/path?token=[ukryto]"
