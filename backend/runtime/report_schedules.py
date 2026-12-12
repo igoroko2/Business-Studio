@@ -424,14 +424,26 @@ def report_snapshot_text(snapshot: dict[str, Any]) -> str:
         if not isinstance(group, dict):
             continue
         label = str(group.get("key"))
-        if group.get("series") is not None:
-            label = f"{label} / {group['series']}"
+        # Two-level reports keep the second grouping under series_key (RecordStore).
+        if snapshot.get("series_label") and "series_key" in group:
+            label = f"{label} / {group.get('series_key')}"
         lines.append(f"- {label}: {group.get('value')}")
     if snapshot.get("total") is not None:
         lines.append(f"Razem: {snapshot['total']}")
+    # The snapshot keeps at most MAX_ANALYTICS_GROUPS groups; say so, like the
+    # Runtime views do, so an incomplete list never looks complete.
+    truncated_note = (
+        f"Uwaga: raport ma więcej grup; pokazano pierwsze {MAX_ANALYTICS_GROUPS}."
+        if snapshot.get("truncated")
+        else None
+    )
+    note_space = len(truncated_note) + 2 if truncated_note else 0
     text = "\n".join(lines)
-    if len(text) > REPORT_TEXT_MAX_CHARS:
-        text = text[: REPORT_TEXT_MAX_CHARS - 40].rstrip() + "\n… (raport skrócony)"
+    limit = REPORT_TEXT_MAX_CHARS - note_space
+    if len(text) > limit:
+        text = text[: limit - 40].rstrip() + "\n… (raport skrócony)"
+    if truncated_note:
+        text = f"{text}\n\n{truncated_note}"
     return text
 
 
@@ -864,6 +876,7 @@ class ReportScheduleManager:
             if completed.rowcount == 1 and self.workflow_enqueuer is not None:
                 self.workflow_enqueuer.enqueue_report_completed(
                     connection,
+                    page_id=page.id,
                     report_id=report.id,
                     run_id=int(run["id"]),
                     principal=principal,

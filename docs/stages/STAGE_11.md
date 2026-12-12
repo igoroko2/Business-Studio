@@ -531,9 +531,10 @@ Serwerowy generator PDF powstał w PR #208 (decyzja i weryfikacja zależności: 
 
 ### 11.6 — dostarczanie migawek e-mailem (#242)
 
-- Po zakończonym przebiegu harmonogramu raportu Runtime kolejkuje workflow z wyzwalaczem `report.completed` wskazującym ten raport (`report_id`). Kolejkowanie odbywa się w tej samej transakcji, która zapisuje wynik przebiegu, z kluczem idempotencji `report-run:<id przebiegu>`. Nieudany przebieg, przebieg bez READ albo utrata dzierżawy nie kolejkują niczego.
+- Po zakończonym przebiegu harmonogramu raportu Runtime kolejkuje workflow z wyzwalaczem `report.completed` wskazującym ten raport parą `page_id` + `report_id` (id węzła jest unikalne tylko w obrębie strony, więc raport o tym samym id na innej stronie ma własne workflow). Kolejkowanie odbywa się w tej samej transakcji, która zapisuje wynik przebiegu, z kluczem idempotencji `report-run:<id przebiegu>`. Nieudany przebieg, przebieg bez READ albo utrata dzierżawy nie kolejkują niczego.
 - Workflow dostaje w `trigger.params` tylko dane zapisanej migawki (`report_title`, `report_text`, `run_id`, `scheduled_for`, `generated_at`). Bieżące rekordy nie są odpytywane ponownie.
-- Workflow działa jako właściciel harmonogramu. Przed wykonaniem Runtime ponownie sprawdza dostęp do strony raportu i READ encji. Odebrane uprawnienia kończą zadanie błędem bez wysyłki.
+- Workflow działa jako właściciel harmonogramu, wczytany na nowo z bieżącego konta (dezaktywacja i zmiana roli działają także w tle aplikacji Studio). Przed wykonaniem Runtime ponownie sprawdza dostęp do strony raportu i READ encji. Odebrane uprawnienia kończą zadanie błędem bez wysyłki.
+- Treść e-maila pokazuje etykietę drugiego poziomu grupowania (`series_key`) i ostrzeżenie, gdy migawka zawiera tylko pierwsze 100 grup.
 - Wysyłkę wykonuje istniejący krok `integration_call` z akcją SMTP (allowlista serwera, weryfikowany TLS, połączenie z Connection Managera). Adresat jest częścią Blueprintu, a nie danych harmonogramu.
 - Ponawianie dziedziczy semantykę ENG-04:
   - tymczasowa odmowa przed wysłaniem treści jest ponawiana przez kolejkę;
@@ -546,6 +547,9 @@ Serwerowy generator PDF powstał w PR #208 (decyzja i weryfikacja zależności: 
   - ponowienie po odmowie 450;
   - brak wysyłki bez READ albo po nieudanym przebiegu;
   - brak treści raportu i hasła w logach;
+  - raport o tym samym id na dwóch stronach;
+  - serię i ostrzeżenie o obcięciu w treści;
+  - bieżące konto w schedulerze w tle;
   - kontrakt Blueprintu.
 - Ograniczenia:
   - Workflow Designer w Builderze nie oferuje jeszcze wyzwalacza `report.completed`; kontrakt UI opisuje osobny task;
