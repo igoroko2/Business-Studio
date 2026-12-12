@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 
+import { ImportedTemplateCatalogDialog } from "./ImportedTemplateCatalogDialog";
+
 import {
   fetchProjectTemplatePlan,
   fetchProjectTemplates,
@@ -13,9 +15,10 @@ interface Props {
   initialPlan?: ProjectTemplatePlan;
   onClose: () => void;
   onCreate: (templateId: string, version: string, projectName: string) => Promise<void>;
+  onCreateImported: (templateId: string, projectName: string) => Promise<void>;
 }
 
-export function TemplateLibraryDialog({ initialCatalog, initialPlan, onClose, onCreate }: Props) {
+export function TemplateLibraryDialog({ initialCatalog, initialPlan, onClose, onCreate, onCreateImported }: Props) {
   const [catalog, setCatalog] = useState(initialCatalog ?? null);
   const [loading, setLoading] = useState(!initialCatalog);
   const [catalogError, setCatalogError] = useState<string | null>(null);
@@ -31,6 +34,7 @@ export function TemplateLibraryDialog({ initialCatalog, initialPlan, onClose, on
   const [projectName, setProjectName] = useState("");
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  const [showImportedCatalog, setShowImportedCatalog] = useState(false);
 
   useEffect(() => {
     if (initialCatalog) return;
@@ -103,11 +107,11 @@ export function TemplateLibraryDialog({ initialCatalog, initialPlan, onClose, on
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape" && !creating) onClose();
+      if (event.key === "Escape" && !creating && !showImportedCatalog) onClose();
     }
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [creating, onClose]);
+  }, [creating, onClose, showImportedCatalog]);
 
   async function submit() {
     if (!selected || !plan || planKey !== selectedKey || !projectName.trim() || creating) return;
@@ -131,7 +135,10 @@ export function TemplateLibraryDialog({ initialCatalog, initialPlan, onClose, on
             <h2 id="bs-template-title">Utwórz projekt z szablonu</h2>
             <p>Wybierz sprawdzony punkt wyjścia i przejrzyj jego zakres przed utworzeniem.</p>
           </div>
-          <button type="button" onClick={onClose} disabled={creating} aria-label="Zamknij bibliotekę szablonów">×</button>
+          <div className="bs-template-header-actions">
+            <button type="button" onClick={() => setShowImportedCatalog(true)} disabled={creating}>Moje szablony</button>
+            <button type="button" onClick={onClose} disabled={creating} aria-label="Zamknij bibliotekę szablonów">×</button>
+          </div>
         </header>
 
         {loading && <p role="status">Wczytuję bibliotekę szablonów…</p>}
@@ -219,6 +226,12 @@ export function TemplateLibraryDialog({ initialCatalog, initialPlan, onClose, on
           </div>
         </footer>
       </section>
+      {showImportedCatalog && (
+        <ImportedTemplateCatalogDialog
+          onClose={() => setShowImportedCatalog(false)}
+          onCreate={onCreateImported}
+        />
+      )}
     </div>
   );
 }
