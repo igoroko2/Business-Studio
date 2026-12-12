@@ -49,7 +49,7 @@ from runtime.permissions import (
     assert_record_owner,
     authorize,
 )
-from runtime.schema import RECORD_AUDIT_TABLE, build_metadata
+from runtime.schema import ANALYTICS_GENERATION_TABLE, RECORD_AUDIT_TABLE, build_metadata
 from runtime.workflow_queue import claim_workflow_effect, complete_workflow_effect
 
 
@@ -67,6 +67,17 @@ class RecordNotFound(LookupError):
 
 class AnalyticsQueryTimeout(TimeoutError):
     """A bounded analytics query exceeded the Runtime execution limit."""
+
+
+def _bump_analytics_generation(connection: Connection, entity_name: str) -> None:
+    """Advance one entity's transactional generation after a record mutation."""
+    result = connection.execute(
+        update(ANALYTICS_GENERATION_TABLE)
+        .where(ANALYTICS_GENERATION_TABLE.c.entity_name == entity_name)
+        .values(generation=ANALYTICS_GENERATION_TABLE.c.generation + 1)
+    )
+    if result.rowcount != 1:
+        raise RuntimeError(f"Brak generacji cache analitycznego dla encji {entity_name!r}.")
 
 
 @contextmanager
@@ -512,6 +523,30 @@ class RecordStore:
             raise KeyError(entity_name)
         return entity
 
+    def _analytics_generation_targets_for_delete(self, entity_name: str) -> list[str]:
+        """Include entities changed by configured FK cascade or set-null deletion."""
+        affected = {entity_name}
+        pending_cascade = [entity_name]
+        processed_cascade: set[str] = set()
+        while pending_cascade:
+            deleted_entity = pending_cascade.pop()
+            if deleted_entity in processed_cascade:
+                continue
+            processed_cascade.add(deleted_entity)
+            for candidate in self.blueprint.entities:
+                for field in candidate.fields:
+                    if (
+                        field.type is not FieldType.RELATION
+                        or field.target != deleted_entity
+                    ):
+                        continue
+                    if field.on_delete == "set_null":
+                        affected.add(candidate.name)
+                    elif field.on_delete == "cascade":
+                        affected.add(candidate.name)
+                        pending_cascade.append(candidate.name)
+        return sorted(affected)
+
     @staticmethod
     def _audit_values(entity: Entity, row: dict[str, Any]) -> dict[str, Any]:
         return _json_values(
@@ -936,6 +971,22 @@ class RecordStore:
             result["total"] = _safe_analytics_value(total_value)
         return result
 
+    def analytics_data_version(self, entity_name: str) -> int:
+        """Return one entity's transactional generation for analytics invalidation.
+
+        Each generation row is advanced in the same transaction as its record mutation.
+        Unlike an audit sequence maximum, this remains correct when concurrent
+        transactions commit in a different order than they start. Keeping rows per entity
+        avoids serializing unrelated writes across the whole application.
+        """
+        with self.engine.connect() as connection:
+            version = connection.execute(
+                select(ANALYTICS_GENERATION_TABLE.c.generation).where(
+                    ANALYTICS_GENERATION_TABLE.c.entity_name == entity_name
+                )
+            ).scalar_one()
+        return int(version)
+
     def aggregate_pair(
         self,
         entity_name: str,
@@ -1126,6 +1177,7 @@ class RecordStore:
                 before_values={},
                 after_values=after_values,
             )
+            _bump_analytics_generation(connection, entity_name)
             if enqueue_workflow_events and self.workflow_enqueuer is not None:
                 self.workflow_enqueuer.enqueue_event(
                     connection,
@@ -1184,6 +1236,7 @@ class RecordStore:
                     after_values=after_values,
                 )
                 created.append(record)
+            _bump_analytics_generation(connection, entity_name)
         return created
 
     def update(
@@ -1249,6 +1302,7 @@ class RecordStore:
                     before_values={name: old_values.get(name) for name in changed_fields},
                     after_values={name: new_values.get(name) for name in changed_fields},
                 )
+                _bump_analytics_generation(connection, entity_name)
             if enqueue_workflow_events and self.workflow_enqueuer is not None:
                 self.workflow_enqueuer.enqueue_event(
                     connection,
@@ -1312,6 +1366,8 @@ class RecordStore:
                 before_values=before_values,
                 after_values={},
             )
+            for affected_entity in self._analytics_generation_targets_for_delete(entity_name):
+                _bump_analytics_generation(connection, affected_entity)
             if enqueue_workflow_events and self.workflow_enqueuer is not None:
                 self.workflow_enqueuer.enqueue_event(
                     connection,
@@ -1373,3 +1429,4 @@ def _like_pattern(value: str) -> str:
     """Escape SQL LIKE metacharacters so search input is treated literally."""
     escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     return f"%{escaped}%"
+

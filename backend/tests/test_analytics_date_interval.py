@@ -82,6 +82,61 @@ def _groups(body):
     return [(group["key"], Decimal(group["value"])) for group in body["groups"]]
 
 
+def test_analytics_cache_isolated_by_principal_and_invalidated_by_record_writes(
+    blueprint, engine, seeded, monkeypatch  # noqa: F811
+):
+    owner, _admin = seeded
+    other = RuntimePrincipal(role="owner", user_id="u-other")
+    active = {"principal": owner}
+    aggregate_calls = 0
+    original_aggregate = RecordStore.aggregate
+
+    def count_aggregate(self, *args, **kwargs):
+        nonlocal aggregate_calls
+        aggregate_calls += 1
+        return original_aggregate(self, *args, **kwargs)
+
+    monkeypatch.setattr(RecordStore, "aggregate", count_aggregate)
+    client = TestClient(
+        create_app(
+            RuntimeConfig(
+                blueprint,
+                engine,
+                principal_dependency=lambda: active["principal"],
+                migrate_on_startup=False,
+            )
+        )
+    )
+
+    owner_result = client.get(URL, params={"aggregate": "count"})
+    assert owner_result.status_code == 200
+    assert owner_result.json()["value"] == 7
+    assert owner_result.headers["cache-control"] == "no-store"
+    assert client.get(URL, params={"aggregate": "count"}).json()["value"] == 7
+    assert aggregate_calls == 1
+
+    active["principal"] = other
+    assert client.get(URL, params={"aggregate": "count"}).json()["value"] == 0
+    assert aggregate_calls == 2
+    active["principal"] = owner
+    assert client.get(URL, params={"aggregate": "count"}).json()["value"] == 7
+    assert aggregate_calls == 2
+
+    store = RecordStore(blueprint, engine)
+    record = store.create("customer", {"name": "Inny użytkownik"}, other)
+    active["principal"] = other
+    assert client.get(URL, params={"aggregate": "count"}).json()["value"] == 1
+    assert aggregate_calls == 3
+
+    store.update("customer", record["id"], {"name": "Zmieniony rekord"}, other, Scope.OWN)
+    assert client.get(URL, params={"aggregate": "count"}).json()["value"] == 1
+    assert aggregate_calls == 4
+
+    store.delete("customer", record["id"], other, Scope.OWN)
+    assert client.get(URL, params={"aggregate": "count"}).json()["value"] == 0
+    assert aggregate_calls == 5
+
+
 @pytest.mark.parametrize(
     ("interval", "expected"),
     [
@@ -261,3 +316,4 @@ def test_xlsx_export_rejects_invalid_date_interval(
     owner, _admin = seeded
     response = _client(blueprint, engine, owner).get(f"{URL}/export", params=params)
     assert response.status_code == 422
+

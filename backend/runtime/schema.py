@@ -15,6 +15,7 @@ from typing import Any
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
     Boolean,
     CheckConstraint,
     Column,
@@ -44,6 +45,7 @@ from core.validation import errors, validate
 
 MIGRATION_TABLE = "business_studio_schema_migrations"
 RECORD_AUDIT_TABLE_NAME = "business_studio_record_audit"
+ANALYTICS_GENERATION_TABLE_NAME = "business_studio_analytics_generation"
 _ON_DELETE = {"restrict": "RESTRICT", "set_null": "SET NULL", "cascade": "CASCADE"}
 
 
@@ -96,6 +98,22 @@ def _record_audit_table(metadata: MetaData) -> Table:
 
 
 RECORD_AUDIT_TABLE = _record_audit_table(MetaData())
+
+
+def _analytics_generation_table(metadata: MetaData) -> Table:
+    return Table(
+        ANALYTICS_GENERATION_TABLE_NAME,
+        metadata,
+        Column("entity_name", String(63), primary_key=True),
+        Column("generation", BigInteger, nullable=False, server_default="0"),
+        CheckConstraint(
+            "generation >= 0",
+            name="ck_business_studio_analytics_generation_nonnegative",
+        ),
+    )
+
+
+ANALYTICS_GENERATION_TABLE = _analytics_generation_table(MetaData())
 
 
 class SchemaMigrationError(RuntimeError):
@@ -395,6 +413,24 @@ def apply_schema(
         # Audit indexes must also be applied to installations where the table already exists.
         for index in sorted(RECORD_AUDIT_TABLE.indexes, key=lambda item: str(item.name)):
             index.create(connection, checkfirst=True)
+        ANALYTICS_GENERATION_TABLE.create(connection, checkfirst=True)
+        if connection.dialect.name == "postgresql":
+            from sqlalchemy.dialects.postgresql import insert as dialect_insert
+        elif connection.dialect.name == "sqlite":
+            from sqlalchemy.dialects.sqlite import insert as dialect_insert
+        else:
+            raise RuntimeError(f"Nieobsługiwana baza danych: {connection.dialect.name}")
+        generation_rows = [
+            {"entity_name": entity.name, "generation": 0} for entity in blueprint.entities
+        ]
+        if generation_rows:
+            connection.execute(
+                dialect_insert(ANALYTICS_GENERATION_TABLE)
+                .values(generation_rows)
+                .on_conflict_do_nothing(
+                    index_elements=[ANALYTICS_GENERATION_TABLE.c.entity_name]
+                )
+            )
         ledger = _migration_table(MetaData())
         ledger.create(connection, checkfirst=True)
         plan = plan_schema(connection, blueprint)
@@ -430,3 +466,4 @@ def apply_schema(
 def create_database_engine(url: str, **kwargs: Any) -> Engine:
     """Creates an engine; kept here to centralize Runtime connection setup."""
     return create_engine(url, future=True, pool_pre_ping=True, **kwargs)
+

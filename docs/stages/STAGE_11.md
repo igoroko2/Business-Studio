@@ -592,3 +592,13 @@ Serwerowy generator PDF powstał w PR #208 (decyzja i weryfikacja zależności: 
   - brak testu z prawdziwym serwerem SMTP i na Raspberry Pi;
   - treść to zwykły tekst, bez załącznika PDF/XLSX;
   - ręczne ponowienie po nieznanym skutku (`confirm_unknown_effects`) nie było osobno testowane dla tego wyzwalacza.
+
+## 11.11a — ograniczony cache zapytań analitycznych
+
+- Runtime buforuje wyniki interaktywnych endpointów agregacji, eksportu danych grupowanych, porównań okresów i metryk wyliczanych. Odpowiedzi HTTP nadal mają `Cache-Control: no-store`; cache działa wyłącznie po stronie procesu Runtime.
+- Klucz zawiera fingerprint pełnego Blueprintu, nazwę encji i jej generację danych, użytkownika, rolę, flagę konta, nadpisania uprawnień, zakres `all/own` i komplet parametrów zapytania wraz z filtrami oraz granicami okresu.
+- Generacja danych jest przechowywana osobno dla każdej encji w tabeli `business_studio_analytics_generation`. Runtime zwiększa ją w tej samej transakcji co zmianę rekordu. Blokada wiersza serializuje zapisy tej samej encji, a różne encje nie blokują się wzajemnie; sam maksymalny identyfikator audytu nie dawałby gwarancji przy transakcjach zatwierdzanych w innej kolejności niż rozpoczęte. Create, batch import, zmieniony update, delete oraz odpowiadające im operacje workflow zmieniają generację. Delete uwzględnia także encje zmieniane przez relacje `cascade` i `set_null`. Wycofana transakcja nie pozostawia nowej generacji. Wpisy bez możliwości bezpiecznej serializacji lub przekraczające limit rozmiaru nie są zapisywane.
+- Cache LRU jest ograniczony do 64 wpisów, 32 KiB na wynik i 1 MiB łącznie; domyślny TTL wynosi 5 sekund. Ustawienia można zmienić w środowisku procesu Runtime przez `BUSINESS_STUDIO_ANALYTICS_CACHE_TTL_SECONDS`, `BUSINESS_STUDIO_ANALYTICS_CACHE_MAX_ENTRIES`, `BUSINESS_STUDIO_ANALYTICS_CACHE_MAX_ENTRY_BYTES` i `BUSINESS_STUDIO_ANALYTICS_CACHE_MAX_BYTES`. Wartość 0 wyłącza cache; limity maksymalne są walidowane przy starcie.
+- Granice: cache jest lokalny dla jednego procesu i nie obejmuje bezpośrednich zmian SQL wykonanych poza Runtime. Przy wielu workerach każdy ma odrębny cache, a wspólna generacja encji w bazie powoduje, że po zatwierdzonym zapisie worker wybiera nowy klucz. Snapshoty harmonogramów raportów pozostają poza tym interaktywnym cache.
+- Testy sprawdzają izolację principal/own i nadpisań, unieważnienie po create/update/delete, TTL, LRU, limity pamięci, konfigurację środowiska oraz brak współdzielenia odpowiedzi HTTP przez klienta.
+

@@ -7,7 +7,7 @@ import json
 import math
 import re
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -27,6 +27,7 @@ from runtime.analytics import (
     comparison_windows,
     formula_value,
 )
+from runtime.analytics_cache import AnalyticsCacheSettings, AnalyticsResultCache
 from runtime.auth import RuntimeAuthManager
 from runtime.data_transfer import (
     MAX_EXPORT_ROWS,
@@ -134,6 +135,10 @@ class RuntimeConfig:
     # Accepts only statically unsafe patterns from previously published snapshots.
     # Every Runtime match is still bounded by PATTERN_MATCH_TIMEOUT_SECONDS.
     allow_legacy_runtime_patterns: bool = False
+    # Process-local analytics cache; environment overrides are parsed once at startup.
+    analytics_cache_settings: AnalyticsCacheSettings = field(
+        default_factory=AnalyticsCacheSettings.from_environment
+    )
 
     @property
     def effective_blueprint(self) -> Blueprint:
@@ -349,6 +354,8 @@ def create_runtime_router(
         recipient_allowlist=config.report_recipients,
     )
     store = RecordStore(blueprint, config.engine, workflow_enqueuer=workflows)
+    analytics_cache = AnalyticsResultCache(config.analytics_cache_settings)
+    blueprint_fingerprint = AnalyticsResultCache.blueprint_fingerprint(blueprint)
     report_schedules = ReportScheduleManager(
         blueprint,
         config.engine,
@@ -362,6 +369,30 @@ def create_runtime_router(
         else None
     )
     principal = Depends(config.principal_dependency)
+
+    def cached_analytics_result(
+        *,
+        entity: str,
+        active: RuntimePrincipal,
+        scope: Scope,
+        query: dict[str, Any],
+        compute: Callable[[], dict[str, Any]],
+    ) -> dict[str, Any]:
+        if not analytics_cache.enabled:
+            return compute()
+        key = analytics_cache.make_key(
+            blueprint_fingerprint=blueprint_fingerprint,
+            data_version=store.analytics_data_version(entity),
+            principal=active,
+            scope=scope,
+            query={**query, "entity": entity},
+        )
+        cached = analytics_cache.get(key)
+        if cached is not None:
+            return cached
+        result = compute()
+        analytics_cache.put(key, result)
+        return result
 
     @router.get("/license")
     def license_status() -> dict[str, Any]:
@@ -891,20 +922,39 @@ def create_runtime_router(
         scope = _scope(blueprint, active, entity, Action.READ)
         try:
             filters = parse_analytics_filters(filter_values)
-            result = store.aggregate(
-                entity,
-                active,
-                scope,
-                aggregate=aggregate_name,
-                value_field=value_field,
-                group_by=group_by,
-                series_field=series_field,
-                sort_by=sort_by,
-                sort_direction=sort_direction,
-                include_total=include_total,
-                limit=limit,
-                filters=filters,
-                group_interval=group_interval,
+            query = {
+                "entity": entity,
+                "aggregate": aggregate_name,
+                "value_field": value_field,
+                "group_by": group_by,
+                "series_field": series_field,
+                "sort_by": sort_by,
+                "sort_direction": sort_direction,
+                "include_total": include_total,
+                "limit": limit,
+                "filters": [item.model_dump(mode="json") for item in filters],
+                "group_interval": group_interval,
+            }
+            result = cached_analytics_result(
+                entity=entity,
+                active=active,
+                scope=scope,
+                query=query,
+                compute=lambda: store.aggregate(
+                    entity,
+                    active,
+                    scope,
+                    aggregate=aggregate_name,
+                    value_field=value_field,
+                    group_by=group_by,
+                    series_field=series_field,
+                    sort_by=sort_by,
+                    sort_direction=sort_direction,
+                    include_total=include_total,
+                    limit=limit,
+                    filters=filters,
+                    group_interval=group_interval,
+                ),
             )
             response.headers["Cache-Control"] = "no-store"
             return {
@@ -948,20 +998,39 @@ def create_runtime_router(
         scope = _scope(blueprint, active, entity, Action.READ)
         try:
             filters = parse_analytics_filters(filter_values)
-            result = store.aggregate(
-                entity,
-                active,
-                scope,
-                aggregate=aggregate_name,
-                value_field=value_field,
-                group_by=group_by,
-                series_field=series_field,
-                sort_by=sort_by,
-                sort_direction=sort_direction,
-                include_total=include_total,
-                limit=limit,
-                filters=filters,
-                group_interval=group_interval,
+            query = {
+                "entity": entity,
+                "aggregate": aggregate_name,
+                "value_field": value_field,
+                "group_by": group_by,
+                "series_field": series_field,
+                "sort_by": sort_by,
+                "sort_direction": sort_direction,
+                "include_total": include_total,
+                "limit": limit,
+                "filters": [item.model_dump(mode="json") for item in filters],
+                "group_interval": group_interval,
+            }
+            result = cached_analytics_result(
+                entity=entity,
+                active=active,
+                scope=scope,
+                query=query,
+                compute=lambda: store.aggregate(
+                    entity,
+                    active,
+                    scope,
+                    aggregate=aggregate_name,
+                    value_field=value_field,
+                    group_by=group_by,
+                    series_field=series_field,
+                    sort_by=sort_by,
+                    sort_direction=sort_direction,
+                    include_total=include_total,
+                    limit=limit,
+                    filters=filters,
+                    group_interval=group_interval,
+                ),
             )
         except AnalyticsQueryTimeout as error:
             raise HTTPException(status_code=504, detail=str(error)) from error
@@ -1046,18 +1115,37 @@ def create_runtime_router(
                 timezone_name=timezone_name,
                 date_only=date_only,
             )
-            values = store.aggregate_comparison(
-                entity,
-                active,
-                scope,
-                aggregate=aggregate_name,
-                value_field=value_field,
-                date_field=date_field,
-                current_start=windows.current_start,
-                current_end=windows.current_end,
-                previous_start=windows.previous_start,
-                previous_end=windows.previous_end,
-                filters=filters,
+            query = {
+                "entity": entity,
+                "aggregate": aggregate_name,
+                "value_field": value_field,
+                "date_field": date_field,
+                "window_days": window_days,
+                "timezone": windows.timezone,
+                "current_start": windows.current_start.isoformat(),
+                "current_end": windows.current_end.isoformat(),
+                "previous_start": windows.previous_start.isoformat(),
+                "previous_end": windows.previous_end.isoformat(),
+                "filters": [item.model_dump(mode="json") for item in filters],
+            }
+            values = cached_analytics_result(
+                entity=entity,
+                active=active,
+                scope=scope,
+                query=query,
+                compute=lambda: store.aggregate_comparison(
+                    entity,
+                    active,
+                    scope,
+                    aggregate=aggregate_name,
+                    value_field=value_field,
+                    date_field=date_field,
+                    current_start=windows.current_start,
+                    current_end=windows.current_end,
+                    previous_start=windows.previous_start,
+                    previous_end=windows.previous_end,
+                    filters=filters,
+                ),
             )
             change, change_percent = comparison_change(
                 values["current"], values["previous"]
@@ -1112,14 +1200,36 @@ def create_runtime_router(
         scope = _scope(blueprint, active, entity, Action.READ)
         try:
             filters = parse_analytics_filters(filter_values)
-            left_value, right_value = store.aggregate_pair(
-                entity,
-                active,
-                scope,
-                left=(left_aggregate, left_field),
-                right=(right_aggregate, right_field),
-                filters=filters,
+            query = {
+                "entity": entity,
+                "operator": operator,
+                "scale": scale,
+                "left": {"aggregate": left_aggregate, "field": left_field},
+                "right": {"aggregate": right_aggregate, "field": right_field},
+                "filters": [item.model_dump(mode="json") for item in filters],
+            }
+            operands_result = cached_analytics_result(
+                entity=entity,
+                active=active,
+                scope=scope,
+                query=query,
+                compute=lambda: dict(
+                    zip(
+                        ("left", "right"),
+                        store.aggregate_pair(
+                            entity,
+                            active,
+                            scope,
+                            left=(left_aggregate, left_field),
+                            right=(right_aggregate, right_field),
+                            filters=filters,
+                        ),
+                        strict=True,
+                    )
+                ),
             )
+            left_value = operands_result["left"]
+            right_value = operands_result["right"]
             operands = {
                 "left": {
                     "aggregate": left_aggregate,

@@ -25,6 +25,7 @@ from core.blueprint import (
     Entity,
     EntityField,
     FieldType,
+    OnDelete,
     Page,
     Permission,
     Role,
@@ -42,6 +43,7 @@ from runtime.permissions import PermissionDenied, RuntimePrincipal
 from runtime.records import RecordStore, RecordValidationError
 from runtime.report_schedules import ReportScheduleManager
 from runtime.schema import (
+    ANALYTICS_GENERATION_TABLE_NAME,
     MIGRATION_TABLE,
     RECORD_AUDIT_TABLE,
     RECORD_AUDIT_TABLE_NAME,
@@ -159,12 +161,61 @@ def test_apply_schema_creates_tables_and_records_blueprint_hash(blueprint, engin
         "task",
         MIGRATION_TABLE,
         RECORD_AUDIT_TABLE_NAME,
+        ANALYTICS_GENERATION_TABLE_NAME,
     }
 
     ledger = Table(MIGRATION_TABLE, MetaData(), autoload_with=engine)
     with engine.connect() as connection:
         hashes = connection.execute(select(ledger.c.blueprint_hash)).scalars().all()
     assert hashes == [blueprint_fingerprint(blueprint)]
+
+
+
+def test_analytics_generation_tracks_cascade_and_set_null_mutations(blueprint, engine):
+    task = blueprint.entity("task")
+    assert task is not None
+    customer_relation = next(field for field in task.fields if field.name == "customer_id")
+    customer_relation.on_delete = OnDelete.CASCADE
+    blueprint.entities.append(
+        Entity(
+            name="note",
+            label="Notatka",
+            fields=[
+                EntityField(name="title", label="Tytuł", type=FieldType.TEXT, required=True),
+                EntityField(
+                    name="task_id",
+                    label="Zadanie",
+                    type=FieldType.RELATION,
+                    target="task",
+                    on_delete="set_null",
+                ),
+            ],
+        )
+    )
+    apply_schema(engine, blueprint)
+    store = RecordStore(blueprint, engine)
+    principal = RuntimePrincipal("admin", "analytics-generation-test")
+
+    customer = store.create(
+        "customer", {"name": "Klient", "email": "k@example.test"}, principal
+    )
+    task_record = store.create(
+        "task", {"title": "Zadanie", "customer_id": customer["id"]}, principal
+    )
+    note = store.create("note", {"title": "Notatka", "task_id": task_record["id"]}, principal)
+    assert [
+        store.analytics_data_version(entity_name)
+        for entity_name in ("customer", "task", "note")
+    ] == [1, 1, 1]
+
+    store.delete("customer", customer["id"], principal, Scope.ALL)
+
+    assert [
+        store.analytics_data_version(entity_name)
+        for entity_name in ("customer", "task", "note")
+    ] == [2, 2, 2]
+    assert store.get("note", note["id"], principal, Scope.ALL)["task_id"] is None
+
 
 
 def test_disabled_module_hides_runtime_api_and_preserves_existing_entity_data(engine):
