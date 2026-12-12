@@ -4,6 +4,10 @@ Test jednostkowy sprawdza treść Compose. Test dymny (``BUSINESS_STUDIO_DOCKER_
 uruchamiany w CI w zadaniu ``runtime-image``) wykonuje prawdziwe wdrożenie przez Docker
 Compose na danych syntetycznych i sprawdza, że utwardzony Runtime startuje, zapisuje stan
 licencji i odpowiada przez API, a ograniczenia są faktycznie nałożone na kontenery.
+
+Dodatkowy test ``test_builder_crm_template_publishes_and_runs_in_real_runtime`` przechodzi
+od utworzenia projektu przez API szablonów do opublikowanego wydania oraz rzeczywistego
+wdrożenia CRM w kontenerze. Oba testy Docker uruchamia CI z ``BUSINESS_STUDIO_DOCKER_SMOKE=1``.
 """
 
 from __future__ import annotations
@@ -19,6 +23,7 @@ from pathlib import Path
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from fastapi.testclient import TestClient
 
 from runtime.licensing import (
     FORMAT_VERSION,
@@ -28,6 +33,7 @@ from runtime.licensing import (
     TrustStore,
     signing_input,
 )
+from studio.app import create_app
 from studio.deployments import (
     DB_CAPABILITIES,
     DB_PIDS_LIMIT,
@@ -35,6 +41,7 @@ from studio.deployments import (
     RUNTIME_PIDS_LIMIT,
     DeploymentManager,
 )
+from studio.projects import ProjectStore
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 EXAMPLE = REPOSITORY / "blueprint" / "examples" / "mini-crm.json"
@@ -250,3 +257,151 @@ def test_hardened_deployment_starts_and_serves_in_docker(tmp_path):
                 capture_output=True,
                 timeout=60,
             )
+
+@pytest.mark.skipif(os.name == "nt", reason="Compose wdrożenia jest generowany dla Linuksa.")
+@pytest.mark.skipif(
+    os.environ.get("BUSINESS_STUDIO_DOCKER_SMOKE") != "1",
+    reason="Prawdziwe wdrożenie CRM z szablonu uruchamia CI (BUSINESS_STUDIO_DOCKER_SMOKE=1).",
+)
+def test_builder_crm_template_publishes_and_runs_in_real_runtime(tmp_path):
+    """E2E from the Builder template API through an actual Runtime/PostgreSQL Compose."""
+    if shutil.which("docker") is None:
+        pytest.fail("BUSINESS_STUDIO_DOCKER_SMOKE=1 wymaga Dockera.")
+    if os.getegid() == 0:
+        pytest.skip("Wdrożenie wymaga grupy sekretów innej niż root.")
+
+    manager, private_key = _manager(tmp_path, repository_root=REPOSITORY)
+    project_store = ProjectStore(tmp_path / "studio-projects.sqlite3")
+    deployment = None
+    app_id = None
+    try:
+        # Use the same Builder API endpoint as the browser E2E, so this test starts from
+        # the project Blueprint saved by the versioned CRM template catalog.
+        with TestClient(
+            create_app(
+                project_store=project_store,
+                deployment_manager=manager,
+                serve_builder_ui=False,
+            )
+        ) as client:
+            response = client.post(
+                "/api/projects/from-template",
+                json={
+                    "template_id": "crm-services",
+                    "template_version": "1.0.0",
+                    "project_name": "CRM Docker E2E — dane syntetyczne",
+                },
+            )
+            assert response.status_code == 201, response.text
+            created_project = response.json()
+
+        project_id = created_project["project"]["id"]
+        blueprint = created_project["blueprint"]
+        assert created_project["template"] == {
+            "id": "crm-services",
+            "version": "1.0.0",
+        }
+        administrator = blueprint["roles"][0]
+        assert administrator["name"] == "admin"
+        assert administrator["label"] == "Administrator"
+        assert administrator["admin"] is True
+        assert administrator.get("pages") is None
+        assert blueprint["modules"][0]["id"] == "business.crm"
+        assert blueprint["modules"][0]["version"] == "1.0.0"
+        assert {entity["name"] for entity in blueprint["entities"]} == {
+            "crm_company",
+            "crm_contact",
+            "crm_activity",
+            "crm_opportunity",
+        }
+        assert all("records" not in entity for entity in blueprint["entities"])
+
+        release_app = manager.create_app(
+            blueprint,
+            "Wdrożenie z szablonu CRM — test syntetyczny",
+            source_project_id=project_id,
+        )
+        app_id = release_app["app_id"]
+        version = release_app["version"]["version"]
+        assert manager.store.get_app(app_id)["source_project_id"] == project_id
+        published = manager.publish(app_id, version)
+        assert published["status"] == "published"
+        release = manager.store.get_version(app_id, version)
+        assert release is not None
+        assert release["status"] == "published"
+        assert release["blueprint"] == blueprint
+
+        installation_id = release_app["installation_id"]
+        deployment = manager.deploy(
+            app_id,
+            version,
+            _license(private_key, app_id, installation_id),
+        )
+        assert deployment["status"] == "active"
+        assert deployment["health"] == "healthy"
+        assert deployment["version"] == version
+
+        runtime_container = _docker(
+            "ps",
+            "-q",
+            "--filter",
+            f"label=com.docker.compose.project={deployment['project_name']}",
+            "--filter",
+            "label=com.docker.compose.service=runtime",
+        ).strip()
+        database_container = _docker(
+            "ps",
+            "-q",
+            "--filter",
+            f"label=com.docker.compose.project={deployment['project_name']}",
+            "--filter",
+            "label=com.docker.compose.service=db",
+        ).strip()
+        assert runtime_container
+        assert database_container
+        runtime_state = json.loads(_docker("inspect", runtime_container))[0]["State"]
+        assert runtime_state["Status"] == "running"
+
+        # Prove this is a working authenticated CRM Runtime, not just a container or
+        # registry entry. All data is synthetic and the new entity starts empty.
+        login_url = deployment["login_urls"]["admin"]
+        token = login_url.split("#runtime_token=", 1)[1]
+        request = urllib.request.Request(
+            f"{deployment['url']}/api/runtime/crm_company",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        with urllib.request.urlopen(request, timeout=10) as result:
+            assert result.status == 200
+            assert json.load(result) == []
+    finally:
+        if deployment is not None:
+            subprocess.run(
+                [
+                    "docker",
+                    "compose",
+                    "--env-file",
+                    deployment["env_path"],
+                    "-p",
+                    deployment["project_name"],
+                    "-f",
+                    deployment["compose_path"],
+                    "down",
+                    "-v",
+                ],
+                cwd=REPOSITORY,
+                capture_output=True,
+                timeout=300,
+            )
+        if app_id is not None:
+            subprocess.run(
+                [
+                    "docker",
+                    "volume",
+                    "rm",
+                    "-f",
+                    f"business-studio-{app_id}-license",
+                ],
+                capture_output=True,
+                timeout=60,
+            )
+
