@@ -46,11 +46,23 @@ test("imported templates persist across Builder reload and deleting a catalog en
 
   const importDialog = page.getByRole("dialog", { name: "Dodaj pakiet do katalogu szablonów" });
   await importDialog.getByLabel("Pakiet JSON").setInputFiles({
+    name: "crm-z-duplikatem.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(packageText.replace(/^\{/, '{"name":"Podrobiona nazwa",'), "utf8"),
+  });
+  await importDialog.getByLabel("Kategoria").selectOption("CRM");
+  await importDialog.getByLabel("Mam prawo użyć tego pakietu i sprawdziłem jego pochodzenie oraz zawartość.").check();
+  await importDialog.getByRole("button", { name: "Dodaj do katalogu" }).click();
+  await expect(importDialog.getByRole("alert")).toBeVisible();
+  const emptyCatalog = await request.get("/api/template-catalog/imported");
+  expect(emptyCatalog.status()).toBe(200);
+  expect((await emptyCatalog.json() as { templates: unknown[] }).templates).toHaveLength(0);
+
+  await importDialog.getByLabel("Pakiet JSON").setInputFiles({
     name: "crm-katalog-e2e.json",
     mimeType: "application/json",
     buffer: Buffer.from(packageText, "utf8"),
   });
-  await importDialog.getByLabel("Kategoria").selectOption("CRM");
   await importDialog.getByLabel("Mam prawo użyć tego pakietu i sprawdziłem jego pochodzenie oraz zawartość.").check();
   await importDialog.getByRole("button", { name: "Dodaj do katalogu" }).click();
 
