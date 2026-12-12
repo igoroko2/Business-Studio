@@ -55,6 +55,11 @@ from runtime.records import (
     RecordStore,
     RecordValidationError,
 )
+from runtime.report_recipients import (
+    RecipientNotAllowed,
+    ReportRecipientAllowlist,
+    validate_schedule_recipient_groups,
+)
 from runtime.workflows import _latest_daily_run, _next_daily_run
 
 SCHEDULE_TABLE = "business_studio_report_schedules"
@@ -126,9 +131,47 @@ _runs = Table(
 )
 
 
+DELIVERY_AUDIT_TABLE = "business_studio_report_delivery_audit"
+DELIVERY_AUDIT_EVENTS = (
+    "recipients_set",
+    "recipients_changed",
+    "schedule_disabled",
+    "delivery_queued",
+    "delivery_skipped",
+)
+_delivery_audit = Table(
+    DELIVERY_AUDIT_TABLE,
+    _metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("event", String(32), nullable=False),
+    Column("schedule_id", String(36), nullable=False, index=True),
+    Column("run_id", Integer, nullable=True),
+    Column("job_id", Integer, nullable=True),
+    Column("actor_role", String(128), nullable=True),
+    Column("actor_user_id", String(255), nullable=True),
+    Column("recipient_groups", Text, nullable=True),
+    Column("recipient", String(254), nullable=True),
+    Column("detail", String(500), nullable=True),
+)
+MAX_DELIVERY_AUDIT_ROWS = 500
+
+
 def ensure_report_schedule_tables(engine: Engine) -> None:
     """Create the additive Runtime tables for scheduled report snapshots."""
-    _metadata.create_all(engine, tables=[_schedules, _runs], checkfirst=True)
+    _metadata.create_all(
+        engine, tables=[_schedules, _runs, _delivery_audit], checkfirst=True
+    )
+
+
+def schedule_recipient_groups(schedule: dict[str, Any]) -> list[str]:
+    """Recipient groups pinned on a schedule (none for schedules created before #242)."""
+    try:
+        pinned = json.loads(schedule["report_config"])
+    except (json.JSONDecodeError, TypeError, KeyError):
+        return []
+    groups = pinned.get("scheduled_recipient_groups") if isinstance(pinned, dict) else None
+    return [item for item in groups if isinstance(item, str)] if isinstance(groups, list) else []
 
 
 def blueprint_has_reports(blueprint: Blueprint) -> bool:
@@ -577,6 +620,8 @@ class DailyReportScheduleCreate(StrictModel):
     global_text_value: str | None = Field(default=None, max_length=REPORT_TEXT_FILTER_MAX_LENGTH)
     global_number_min: str | None = Field(default=None, max_length=40)
     global_number_max: str | None = Field(default=None, max_length=40)
+    # #242: groups from the deployment's approved-recipient list (empty = no e-mail).
+    recipient_groups: list[str] = Field(default_factory=list, max_length=5)
 
     def global_number_range(self) -> tuple[str | None, str | None] | None:
         if self.global_number_min is None and self.global_number_max is None:
@@ -591,6 +636,12 @@ class DailyReportScheduleCreate(StrictModel):
         except (ZoneInfoNotFoundError, ValueError) as error:
             raise ValueError("Nieznana strefa czasowa IANA.") from error
         return value
+
+
+class ReportScheduleRecipients(StrictModel):
+    """Request body that replaces a schedule's approved recipient groups."""
+
+    recipient_groups: list[str] = Field(default_factory=list, max_length=5)
 
 
 class ReportScheduleLimitError(ValueError):
@@ -648,10 +699,13 @@ class ReportScheduleManager:
         engine: Engine,
         principal_loader: Callable[[str, str | None], RuntimePrincipal | None] | None = None,
         workflow_enqueuer: Any | None = None,
+        recipient_allowlist: ReportRecipientAllowlist | None = None,
     ) -> None:
         self.blueprint = blueprint
         self.engine = engine
         self.principal_loader = principal_loader
+        # Deployment-owned approved recipients; None means e-mail delivery is off.
+        self.recipient_allowlist = recipient_allowlist
         # #242: a WorkflowExecutor; report.completed workflows (e.g. SMTP delivery) are
         # queued in the same transaction that stores the finished run.
         self.workflow_enqueuer = workflow_enqueuer
@@ -670,10 +724,14 @@ class ReportScheduleManager:
         daily_time: str,
         timezone: str,
         now: datetime | None = None,
+        recipient_groups: list[str] | None = None,
     ) -> dict[str, Any]:
         current = _utc(now or datetime.now(UTC))
         next_run = _next_daily_run(current, daily_time, timezone)
         schedule_id = str(uuid4())
+        if recipient_groups:
+            self.check_recipient_groups(recipient_groups, principal.role)
+            report_config = {**report_config, "scheduled_recipient_groups": recipient_groups}
         schedule = {
             "id": schedule_id,
             "report_id": report_id,
@@ -701,6 +759,15 @@ class ReportScheduleManager:
                     f"Runtime obsługuje maksymalnie {MAX_REPORT_SCHEDULES} aktywnych harmonogramów."
                 )
             connection.execute(insert(_schedules).values(**schedule))
+            if recipient_groups:
+                self._audit(
+                    connection,
+                    "recipients_set",
+                    schedule_id,
+                    actor=principal,
+                    recipient_groups=recipient_groups,
+                    now=current,
+                )
         # Return the values committed by this transaction directly. A second
         # read is unnecessary and can make the create response depend on a
         # separate read-after-write path.
@@ -723,14 +790,199 @@ class ReportScheduleManager:
             rows = connection.execute(statement).mappings().all()
         return [dict(row) for row in rows]
 
-    def disable(self, schedule_id: str, *, now: datetime | None = None) -> bool:
+    def disable(
+        self,
+        schedule_id: str,
+        *,
+        now: datetime | None = None,
+        actor: RuntimePrincipal | None = None,
+    ) -> bool:
+        current = _utc(now or datetime.now(UTC))
         with self.engine.begin() as connection:
             result = connection.execute(
                 update(_schedules)
                 .where(_schedules.c.id == schedule_id, _schedules.c.enabled.is_(True))
-                .values(enabled=False, updated_at=_utc(now or datetime.now(UTC)))
+                .values(enabled=False, updated_at=current)
             )
+            if result.rowcount == 1:
+                self._audit(connection, "schedule_disabled", schedule_id, actor=actor, now=current)
         return result.rowcount == 1
+
+    # --- e-mail recipients (#242) -------------------------------------------------
+
+    def check_recipient_groups(self, recipient_groups: list[str], owner_role: str) -> None:
+        """Refuse groups unless the deployment allowlist grants them to the owner's role."""
+        validate_schedule_recipient_groups(recipient_groups)
+        if not recipient_groups:
+            return
+        if self.recipient_allowlist is None:
+            raise RecipientNotAllowed(
+                "Wysyłka migawek e-mailem nie jest skonfigurowana przez administratora wdrożenia."
+            )
+        self.recipient_allowlist.resolve(recipient_groups, owner_role)
+
+    def set_recipient_groups(
+        self,
+        schedule_id: str,
+        recipient_groups: list[str],
+        *,
+        actor: RuntimePrincipal,
+        now: datetime | None = None,
+    ) -> dict[str, Any] | None:
+        """Replace a schedule's recipient groups; the owner's role decides what is allowed."""
+        current = _utc(now or datetime.now(UTC))
+        with self.engine.begin() as connection:
+            row = connection.execute(
+                select(_schedules)
+                .where(_schedules.c.id == schedule_id, _schedules.c.enabled.is_(True))
+                .with_for_update()
+            ).mappings().first()
+            if row is None:
+                return None
+            schedule = dict(row)
+            # Deliveries run as the owner's current account, so edits are judged by
+            # the same role (an account's role can change after the schedule exists).
+            owner = (
+                self.principal_loader(schedule["owner_role"], schedule["owner_user_id"])
+                if self.principal_loader is not None
+                else RuntimePrincipal(
+                    role=schedule["owner_role"], user_id=schedule["owner_user_id"]
+                )
+            )
+            if owner is None and recipient_groups:
+                # Removing recipients is always allowed; adding needs an active owner.
+                raise RecipientNotAllowed("Konto właściciela harmonogramu jest nieaktywne.")
+            if owner is not None:
+                self.check_recipient_groups(recipient_groups, owner.role)
+            pinned = json.loads(schedule["report_config"])
+            previous = schedule_recipient_groups(schedule)
+            if recipient_groups:
+                pinned["scheduled_recipient_groups"] = recipient_groups
+            else:
+                pinned.pop("scheduled_recipient_groups", None)
+            schedule["report_config"] = json.dumps(
+                pinned, ensure_ascii=False, separators=(",", ":")
+            )
+            schedule["updated_at"] = current
+            connection.execute(
+                update(_schedules)
+                .where(_schedules.c.id == schedule_id)
+                .values(report_config=schedule["report_config"], updated_at=current)
+            )
+            self._audit(
+                connection,
+                "recipients_changed",
+                schedule_id,
+                actor=actor,
+                recipient_groups=recipient_groups,
+                detail=f"poprzednio: {', '.join(previous) or '—'}",
+                now=current,
+            )
+        return schedule
+
+    def _audit(
+        self,
+        connection: Any,
+        event: str,
+        schedule_id: str,
+        *,
+        actor: RuntimePrincipal | None = None,
+        run_id: int | None = None,
+        job_id: int | None = None,
+        recipient_groups: list[str] | None = None,
+        recipient: str | None = None,
+        detail: str | None = None,
+        now: datetime | None = None,
+    ) -> None:
+        connection.execute(
+            insert(_delivery_audit).values(
+                created_at=_utc(now or datetime.now(UTC)),
+                event=event,
+                schedule_id=schedule_id,
+                run_id=run_id,
+                job_id=job_id,
+                actor_role=actor.role if actor is not None else None,
+                actor_user_id=actor.user_id if actor is not None else None,
+                recipient_groups=(
+                    json.dumps(recipient_groups) if recipient_groups is not None else None
+                ),
+                recipient=recipient,
+                detail=detail[:500] if detail else None,
+            )
+        )
+
+    def delivery_audit(
+        self, *, schedule_id: str | None = None, limit: int = 100
+    ) -> list[dict[str, Any]]:
+        statement = select(_delivery_audit).order_by(_delivery_audit.c.id.desc()).limit(
+            max(1, min(limit, MAX_DELIVERY_AUDIT_ROWS))
+        )
+        if schedule_id is not None:
+            statement = statement.where(_delivery_audit.c.schedule_id == schedule_id)
+        with self.engine.connect() as connection:
+            rows = connection.execute(statement).mappings().all()
+        results = []
+        for row in rows:
+            item = dict(row)
+            item["recipient_groups"] = (
+                json.loads(item["recipient_groups"]) if item["recipient_groups"] else None
+            )
+            results.append(item)
+        return results
+
+    def _queue_deliveries(
+        self,
+        connection: Any,
+        *,
+        schedule: dict[str, Any],
+        run: dict[str, Any],
+        page_id: str,
+        report_id: str,
+        principal: RuntimePrincipal,
+        params: dict[str, Any],
+        recipient_groups: list[str],
+        now: datetime,
+    ) -> None:
+        """One durable job per approved address, in the transaction that stores the run."""
+        run_id = int(run["id"])
+        try:
+            if self.recipient_allowlist is None:
+                raise RecipientNotAllowed("Wysyłka migawek e-mailem nie jest skonfigurowana.")
+            pairs = self.recipient_allowlist.resolve(recipient_groups, principal.role)
+        except RecipientNotAllowed as error:
+            # The run itself succeeded; delivery is refused and recorded, never widened.
+            self._audit(
+                connection,
+                "delivery_skipped",
+                schedule["id"],
+                actor=principal,
+                run_id=run_id,
+                recipient_groups=recipient_groups,
+                detail=str(error),
+                now=now,
+            )
+            return
+        for group_id, address in pairs:
+            job_id = self.workflow_enqueuer.enqueue_report_completed(
+                connection,
+                page_id=page_id,
+                report_id=report_id,
+                run_id=run_id,
+                principal=principal,
+                params={**params, "recipient": address, "recipient_group": group_id},
+            )
+            if job_id is not None:
+                self._audit(
+                    connection,
+                    "delivery_queued",
+                    schedule["id"],
+                    actor=principal,
+                    run_id=run_id,
+                    job_id=job_id,
+                    recipient_groups=[group_id],
+                    recipient=address,
+                    now=now,
+                )
 
     def enqueue_due(self, *, now: datetime | None = None) -> list[int]:
         current = _utc(now or datetime.now(UTC))
@@ -817,6 +1069,7 @@ class ReportScheduleManager:
             global_date_period = pinned_report_config.pop("scheduled_global_date_period", None)
             global_text_value = pinned_report_config.pop("scheduled_global_text_value", None)
             pinned_range = pinned_report_config.pop("scheduled_global_number_range", None)
+            recipient_groups = pinned_report_config.pop("scheduled_recipient_groups", None) or []
             global_number_range = (
                 (pinned_range[0], pinned_range[1])
                 if isinstance(pinned_range, list) and len(pinned_range) == 2
@@ -873,14 +1126,23 @@ class ReportScheduleManager:
                     finished_at=current,
                 )
             )
-            if completed.rowcount == 1 and self.workflow_enqueuer is not None:
-                self.workflow_enqueuer.enqueue_report_completed(
+            # #242: e-mail only to approved recipients the schedule picked; READ alone
+            # (a schedule without recipient groups) never queues a delivery.
+            if (
+                completed.rowcount == 1
+                and self.workflow_enqueuer is not None
+                and recipient_groups
+            ):
+                self._queue_deliveries(
                     connection,
+                    schedule=schedule,
+                    run=run,
                     page_id=page.id,
                     report_id=report.id,
-                    run_id=int(run["id"]),
                     principal=principal,
                     params=report_completed_params(run, snapshot),
+                    recipient_groups=recipient_groups,
+                    now=current,
                 )
         status = "completed" if completed.rowcount == 1 else "lost_lease"
         return {"run_id": run["id"], "status": status}

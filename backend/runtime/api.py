@@ -55,13 +55,16 @@ from runtime.records import (
     parse_analytics_filters,
 )
 from runtime.report_pdf import ReportPdfError, render_grouped_pdf
+from runtime.report_recipients import RecipientNotAllowed, ReportRecipientAllowlist
 from runtime.report_schedules import (
     DailyReportScheduleCreate,
     ReportScheduleLimitError,
     ReportScheduleManager,
+    ReportScheduleRecipients,
     find_report,
     report_query_config,
     report_snapshot,
+    schedule_recipient_groups,
     scheduled_report_date_range,
 )
 from runtime.schema import apply_schema
@@ -123,6 +126,9 @@ class RuntimeConfig:
     ] | None = None
     integration_registry: IntegrationRegistry | None = None
     inbound_webhooks: Mapping[str, InboundWebhookConfig] | None = None
+    # #242: approved e-mail recipients of report snapshots, owned by the deployment
+    # administrator (host file, never the Blueprint). None disables e-mail delivery.
+    report_recipients: ReportRecipientAllowlist | None = None
     # Configured only by deployed Runtime; Builder previews retain their isolated role switch.
     auth_manager: RuntimeAuthManager | None = None
     # Accepts only statically unsafe patterns from previously published snapshots.
@@ -340,10 +346,15 @@ def create_runtime_router(
         config.integration_actions,
         config.integration_registry or integration_registry,
         principal_loader=principal_loader,
+        recipient_allowlist=config.report_recipients,
     )
     store = RecordStore(blueprint, config.engine, workflow_enqueuer=workflows)
     report_schedules = ReportScheduleManager(
-        blueprint, config.engine, principal_loader=principal_loader, workflow_enqueuer=workflows
+        blueprint,
+        config.engine,
+        principal_loader=principal_loader,
+        workflow_enqueuer=workflows,
+        recipient_allowlist=config.report_recipients,
     )
     webhook_receiver = (
         InboundWebhookReceiver(blueprint, config.engine, workflows.queue, config.inbound_webhooks)
@@ -585,6 +596,7 @@ def create_runtime_router(
             "next_run_at": schedule["next_run_at"],
             "enabled": schedule["enabled"],
             "created_at": schedule["created_at"],
+            "recipient_groups": schedule_recipient_groups(schedule),
         }
         try:
             pinned_report = json.loads(schedule["report_config"])
@@ -642,6 +654,12 @@ def create_runtime_router(
         if not can_access_page(blueprint, active, page.id):
             raise HTTPException(status_code=403, detail="Brak dostępu do strony raportu.")
         try:
+            report_schedules.check_recipient_groups(payload.recipient_groups, active.role)
+        except RecipientNotAllowed as error:
+            raise HTTPException(status_code=403, detail=str(error)) from error
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        try:
             global_date_range = scheduled_report_date_range(
                 payload.global_date_period, datetime.now(UTC), payload.timezone
             )
@@ -674,6 +692,7 @@ def create_runtime_router(
                 principal=active,
                 daily_time=payload.daily_time,
                 timezone=payload.timezone,
+                recipient_groups=payload.recipient_groups,
             )
         except AnalyticsQueryTimeout as error:
             raise HTTPException(status_code=504, detail=str(error)) from error
@@ -796,8 +815,59 @@ def create_runtime_router(
     ) -> Response:
         ensure_report_schedules_writable()
         report_schedule_access(schedule_id, active)
-        report_schedules.disable(schedule_id)
+        report_schedules.disable(schedule_id, actor=active)
         return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    @router.get("/reports/recipient-groups")
+    def list_report_recipient_groups(
+        response: Response,
+        active: RuntimePrincipal = principal,
+    ) -> list[dict[str, Any]]:
+        """Approved groups the current role may pick; addresses are not exposed."""
+        response.headers["Cache-Control"] = "no-store"
+        if config.report_recipients is None:
+            return []
+        return [
+            {"id": group.id, "label": group.label, "address_count": len(group.addresses)}
+            for group in config.report_recipients.groups_for_role(active.role)
+        ]
+
+    @router.put("/reports/schedules/{schedule_id}/recipients")
+    def update_report_schedule_recipients(
+        schedule_id: str,
+        payload: ReportScheduleRecipients,
+        response: Response,
+        active: RuntimePrincipal = principal,
+    ) -> dict[str, Any]:
+        ensure_report_schedules_writable()
+        report_schedule_access(schedule_id, active)
+        try:
+            schedule = report_schedules.set_recipient_groups(
+                schedule_id, payload.recipient_groups, actor=active
+            )
+        except RecipientNotAllowed as error:
+            raise HTTPException(status_code=403, detail=str(error)) from error
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        if schedule is None:
+            raise HTTPException(status_code=404, detail="Nie znaleziono harmonogramu raportu.")
+        response.headers["Cache-Control"] = "no-store"
+        return public_report_schedule(schedule)
+
+    @router.get("/reports/delivery-audit")
+    def report_delivery_audit(
+        response: Response,
+        active: RuntimePrincipal = principal,
+        schedule_id: str | None = Query(default=None, max_length=36),
+        limit: int = Query(default=100, ge=1, le=500),
+    ) -> list[dict[str, Any]]:
+        role = next((item for item in blueprint.roles if item.name == active.role), None)
+        if role is None or not role.admin:
+            raise HTTPException(
+                status_code=403, detail="Audyt wysyłek jest dostępny dla administratora."
+            )
+        response.headers["Cache-Control"] = "no-store"
+        return report_schedules.delivery_audit(schedule_id=schedule_id, limit=limit)
 
     @router.get("/analytics/{entity}")
     def aggregate_records(
