@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
-import { TEMPLATE_CATALOG_CATEGORIES, saveImportedTemplate, type PortableTemplatePackage } from "./templates";
+import { TEMPLATE_CATALOG_CATEGORIES, saveImportedTemplateFile, type PortableTemplatePackage } from "./templates";
 import { isPortableTemplatePackage } from "./TemplateImportDialog";
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
@@ -11,6 +11,7 @@ export function TemplateCatalogImportDialog({ onClose, onSaved }: {
 }) {
   const [fileName, setFileName] = useState("");
   const [templatePackage, setTemplatePackage] = useState<PortableTemplatePackage | null>(null);
+  const [rawPackageJson, setRawPackageJson] = useState<string | null>(null);
   const [category, setCategory] = useState<string>("Inne");
   const [reviewed, setReviewed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -19,6 +20,7 @@ export function TemplateCatalogImportDialog({ onClose, onSaved }: {
   async function selectFile(file: File | undefined) {
     setError(null);
     setTemplatePackage(null);
+    setRawPackageJson(null);
     setFileName("");
     setReviewed(false);
     if (!file) return;
@@ -27,11 +29,13 @@ export function TemplateCatalogImportDialog({ onClose, onSaved }: {
       return;
     }
     try {
-      const parsed: unknown = JSON.parse(await file.text());
+      const raw = await file.text();
+      const parsed: unknown = JSON.parse(raw);
       if (!isPortableTemplatePackage(parsed)) {
         throw new Error("Plik nie jest pakietem Business Studio Template v1.");
       }
       setTemplatePackage(parsed);
+      setRawPackageJson(raw);
       setFileName(file.name);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Nie udało się odczytać pliku JSON.");
@@ -40,11 +44,12 @@ export function TemplateCatalogImportDialog({ onClose, onSaved }: {
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!templatePackage || !reviewed || busy) return;
+    if (!templatePackage || !rawPackageJson || !reviewed || busy) return;
     setBusy(true);
     setError(null);
     try {
-      await saveImportedTemplate(templatePackage, category);
+      // Send the original JSON bytes so the server can reject duplicate keys.
+      await saveImportedTemplateFile(rawPackageJson, category);
       onSaved();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Nie udało się zapisać szablonu.");
@@ -52,6 +57,18 @@ export function TemplateCatalogImportDialog({ onClose, onSaved }: {
       setBusy(false);
     }
   }
+
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape" && !busy) {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }
+    }
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [busy, onClose]);
 
   const blueprint = templatePackage?.blueprint;
   return (
