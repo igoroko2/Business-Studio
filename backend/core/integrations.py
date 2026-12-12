@@ -136,6 +136,48 @@ class RestPagination(StrictModel):
         return self
 
 
+class RestHmacSignature(StrictModel):
+    """Optional host-secret HMAC signing for outgoing REST webhook actions."""
+
+    secret_field: str = Field(pattern=INTEGRATION_ACTION_ID)
+    signature_header: str = Field(
+        default="X-Business-Studio-Signature", min_length=1, max_length=64
+    )
+    timestamp_header: str = Field(
+        default="X-Business-Studio-Timestamp", min_length=1, max_length=64
+    )
+
+    @model_validator(mode="after")
+    def check_headers(self) -> RestHmacSignature:
+        reserved = {
+            "accept",
+            "authorization",
+            "connection",
+            "content-length",
+            "content-type",
+            "cookie",
+            "expect",
+            "host",
+            "idempotency-key",
+            "keep-alive",
+            "proxy-authorization",
+            "te",
+            "trailer",
+            "transfer-encoding",
+            "upgrade",
+        }
+        headers = (self.signature_header, self.timestamp_header)
+        if any(
+            not re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", name)
+            or name.casefold() in reserved
+            for name in headers
+        ):
+            raise ValueError("Nagłówki podpisu webhooka są niepoprawne lub zarezerwowane.")
+        if self.signature_header.casefold() == self.timestamp_header.casefold():
+            raise ValueError("Nagłówki podpisu i czasu webhooka muszą być różne.")
+        return self
+
+
 class RestActionDefinition(StrictModel):
     """Static REST contract. URLs, code, and credentials are deliberately absent."""
 
@@ -153,6 +195,7 @@ class RestActionDefinition(StrictModel):
     # Any other answer received after the request was sent, 4xx included, leaves the
     # outcome unknown: a non-deduplicating call is then not repeated automatically.
     not_performed_statuses: list[int] = Field(default_factory=list, max_length=20)
+    hmac_signature: RestHmacSignature | None = None
 
     @model_validator(mode="after")
     def check_mapping(self) -> RestActionDefinition:
@@ -188,6 +231,10 @@ class RestActionDefinition(StrictModel):
             raise ValueError("Akcja GET ani DELETE nie może definiować mapowania body.")
         if self.deduplicates_idempotency_key and self.method == "GET":
             raise ValueError("Deduplikacja Idempotency-Key dotyczy tylko akcji zmieniających dane.")
+        if self.hmac_signature is not None and (
+            self.method not in {"POST", "PUT", "PATCH"} or not self.body_fields
+        ):
+            raise ValueError("Podpis HMAC wymaga akcji POST/PUT/PATCH z mapowaniem body.")
         if any(
             isinstance(code, bool) or not 400 <= code <= 499 for code in self.not_performed_statuses
         ) or len(set(self.not_performed_statuses)) != len(self.not_performed_statuses):
@@ -367,6 +414,33 @@ class IntegrationManifest(StrictModel):
             raise ValueError("Tylko manifest typu email może definiować akcje email.")
         if self.type == "rest" and rest_actions and self.rest_auth is None:
             raise ValueError("Manifest REST z akcjami musi jawnie określić uwierzytelnianie.")
+        signature_fields = {
+            item.rest.hmac_signature.secret_field
+            for item in rest_actions
+            if item.rest is not None and item.rest.hmac_signature is not None
+        }
+        credential_by_id = {field.id: field for field in self.credential_fields}
+        if any(
+            field_id not in credential_by_id or not credential_by_id[field_id].required
+            for field_id in signature_fields
+        ):
+            raise ValueError(
+                "Podpis webhooka wskazuje niezadeklarowane albo niewymagane pole sekretu."
+            )
+        if self.rest_auth is not None and self.rest_auth.method == "api_key_header":
+            authentication_header = self.rest_auth.header_name
+            if any(
+                action.rest is not None
+                and action.rest.hmac_signature is not None
+                and authentication_header is not None
+                and authentication_header.casefold()
+                in {
+                    action.rest.hmac_signature.signature_header.casefold(),
+                    action.rest.hmac_signature.timestamp_header.casefold(),
+                }
+                for action in rest_actions
+            ):
+                raise ValueError("Nagłówek podpisu webhooka koliduje z uwierzytelnianiem.")
         if self.rest_auth is not None:
             credential_ids = set(credential_ids)
             referenced = {
@@ -477,6 +551,8 @@ class IntegrationRegistry:
                 rest.pop("deduplicates_idempotency_key", None)
             if isinstance(rest, dict) and rest.get("not_performed_statuses") == []:
                 rest.pop("not_performed_statuses", None)
+            if isinstance(rest, dict) and rest.get("hmac_signature") is None:
+                rest.pop("hmac_signature", None)
         serialized = json.dumps(
             document,
             ensure_ascii=False,
@@ -641,3 +717,4 @@ class IntegrationRegistry:
         for workflow in blueprint.workflows:
             walk(workflow.steps, f"workflows.{workflow.id}.steps")
         return problems
+
