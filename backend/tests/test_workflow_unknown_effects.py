@@ -201,7 +201,7 @@ def test_manual_retry_requires_explicit_confirmation_of_unknown_effect(
     refused = client.post(f"/api/runtime/workflows/jobs/{job_id}/retry")
     assert refused.status_code == 409
     assert "confirm_unknown_effects" in refused.json()["detail"]
-    assert client.get("/api/runtime/workflows/jobs").json()[0]["status"] == "failed"
+    assert client.get("/api/runtime/workflows/jobs").json()["items"][0]["status"] == "failed"
     assert len(mailer.calls) == 1
 
     accepted = client.post(
