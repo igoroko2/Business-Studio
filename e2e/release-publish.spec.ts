@@ -85,19 +85,19 @@ test("releases: a saved Blueprint is published as an immutable release that late
     // Switching tools remounts the panel; the key stays only in this Builder session.
     await expect(keyInput).toHaveValue(deploymentKey());
     await connect.click();
-    await expect(releases).toHaveCount(1);
-    const draft = panel.getByRole("region", { name: "Przygotuj szkic wydania" });
-    await draft.getByLabel("Opis zmian").fill("Dodana strona Pulpit");
-    await draft.getByRole("button", { name: "Utwórz szkic z zapisanego Blueprintu" }).click();
+    await expect(releases).toHaveCount(2);
+    const draftForm = panel.getByRole("region", { name: "Przygotuj szkic wydania" });
+    await draftForm.getByLabel("Opis zmian").fill("Dodana strona Pulpit");
+    await draftForm.getByRole("button", { name: "Utwórz szkic z zapisanego Blueprintu" }).click();
     await expect(releases).toHaveCount(3);
     const original = releases.filter({ hasText: "Pierwsze wydanie E2E" });
     const rollback = releases.filter({ hasText: "Rollback do wersji 1" });
-    const draft = releases.filter({ hasText: "Dodana strona Pulpit" });
+    const newDraft = releases.filter({ hasText: "Dodana strona Pulpit" });
     await expect(original.locator(".bs-release-status")).toHaveText("Opublikowane");
     await expect(original.locator("code")).toHaveAttribute("title", publishedSha);
     await expect(rollback.locator(".bs-release-status")).toHaveText("Rollback opublikowany");
-    await expect(draft.locator(".bs-release-status")).toHaveText("Szkic");
-    const draftSha = await draft.locator("code").getAttribute("title");
+    await expect(newDraft.locator(".bs-release-status")).toHaveText("Szkic");
+    const draftSha = await newDraft.locator("code").getAttribute("title");
     expect(draftSha).toMatch(/^[0-9a-f]{64}$/);
     expect(draftSha).not.toBe(publishedSha);
   });
