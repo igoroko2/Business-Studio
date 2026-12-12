@@ -69,13 +69,106 @@ _rate_windows = Table(
 
 
 class InboundWebhookConfig(BaseModel):
-    """Secret material and server-owned limits for one webhook ID."""
+    """Secret material and server-owned limits for one webhook ID.
+
+    During a controlled rotation (#247) ``previous_secret`` is also accepted until
+    ``previous_secret_expires_at``; the overlap is bounded when the file is loaded.
+    """
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
     secret: SecretStr = Field(min_length=32, max_length=512)
     timestamp_tolerance_seconds: int = Field(default=300, ge=30, le=3600)
     rate_limit_per_minute: int = Field(default=120, ge=1, le=600)
+    previous_secret: SecretStr | None = Field(default=None, min_length=32, max_length=512)
+    previous_secret_expires_at: datetime | None = None
+
+    def signing_secrets(self, now: datetime) -> list[bytes]:
+        """Secrets accepted at ``now``: the current one, then a still valid previous one."""
+        secrets = [self.secret.get_secret_value().encode("utf-8")]
+        if (
+            self.previous_secret is not None
+            and self.previous_secret_expires_at is not None
+            and now < self.previous_secret_expires_at
+        ):
+            secrets.append(self.previous_secret.get_secret_value().encode("utf-8"))
+        return secrets
+
+
+WEBHOOK_CONFIG_FORMAT_VERSION = 2
+MAX_WEBHOOK_SECRET_OVERLAP = timedelta(days=7)
+
+
+def _rotation_config(value: object, now: datetime) -> InboundWebhookConfig:
+    """Validate one version-2 entry; the strict model rejects anything but ISO strings."""
+    if not isinstance(value, dict):
+        raise ValueError("Niepoprawny wpis webhooka.")
+    entry = dict(value)
+    expires = entry.get("previous_secret_expires_at")
+    if expires is not None:
+        if not isinstance(expires, str) or len(expires) > 40:
+            raise ValueError("Niepoprawny termin wygaśnięcia poprzedniego sekretu.")
+        parsed = datetime.fromisoformat(expires)
+        if parsed.tzinfo is None:
+            raise ValueError("Termin wygaśnięcia poprzedniego sekretu wymaga strefy czasowej.")
+        entry["previous_secret_expires_at"] = parsed.astimezone(UTC)
+    config = InboundWebhookConfig.model_validate(entry)
+    previous = config.previous_secret
+    expires_at = config.previous_secret_expires_at
+    if (previous is None) != (expires_at is None):
+        raise ValueError("Poprzedni sekret wymaga terminu wygaśnięcia i odwrotnie.")
+    if previous is not None and hmac.compare_digest(
+        previous.get_secret_value().encode("utf-8"),
+        config.secret.get_secret_value().encode("utf-8"),
+    ):
+        raise ValueError("Poprzedni sekret musi różnić się od bieżącego.")
+    if expires_at is not None and expires_at > now + MAX_WEBHOOK_SECRET_OVERLAP:
+        raise ValueError("Okres nakładania sekretów może trwać najwyżej 7 dni.")
+    return config
+
+
+def parse_inbound_webhook_configs(
+    parsed: object, *, now: datetime | None = None
+) -> dict[str, InboundWebhookConfig]:
+    """Accept the original mapping format or the versioned rotation format.
+
+    Original: ``{"<webhook_id>": {"secret": ..., limits}}`` (no rotation fields).
+    Version 2: ``{"format_version": 2, "webhooks": {"<webhook_id>": {..., optional
+    "previous_secret" and "previous_secret_expires_at"}}}``.
+    """
+    current = now or datetime.now(UTC)
+    if not isinstance(parsed, dict):
+        raise ValueError("Niepoprawny dokument konfiguracji.")
+    # A webhook may itself be called "format_version" in the original format; only a
+    # non-object value marks the versioned document.
+    if "format_version" in parsed and not isinstance(parsed["format_version"], dict):
+        if set(parsed) != {"format_version", "webhooks"}:
+            raise ValueError("Nieznane pola dokumentu konfiguracji.")
+        version = parsed["format_version"]
+        if type(version) is not int or version != WEBHOOK_CONFIG_FORMAT_VERSION:
+            raise ValueError("Nieobsługiwana wersja formatu konfiguracji.")
+        entries = parsed["webhooks"]
+        if not isinstance(entries, dict):
+            raise ValueError("Niepoprawna lista webhooków.")
+        build = lambda value: _rotation_config(value, current)  # noqa: E731
+    else:
+        entries = parsed
+        build = None
+    if len(entries) > 100:
+        raise ValueError("Niepoprawny dokument konfiguracji.")
+    configs: dict[str, InboundWebhookConfig] = {}
+    for webhook_id, value in entries.items():
+        if not isinstance(webhook_id, str) or not _IDENTIFIER.fullmatch(webhook_id):
+            raise ValueError("Niepoprawny identyfikator.")
+        if build is None:
+            if isinstance(value, dict) and (
+                "previous_secret" in value or "previous_secret_expires_at" in value
+            ):
+                raise ValueError("Rotacja sekretów wymaga formatu w wersji 2.")
+            configs[webhook_id] = InboundWebhookConfig.model_validate(value)
+        else:
+            configs[webhook_id] = build(value)
+    return configs
 
 
 class WebhookRequestError(ValueError):
@@ -140,14 +233,7 @@ def load_inbound_webhook_configs(
             object_pairs_hook=_unique_object,
             parse_constant=_reject_json_constant,
         )
-        if not isinstance(parsed, dict) or len(parsed) > 100:
-            raise ValueError("Niepoprawny dokument konfiguracji.")
-        configs: dict[str, InboundWebhookConfig] = {}
-        for webhook_id, value in parsed.items():
-            if not isinstance(webhook_id, str) or not _IDENTIFIER.fullmatch(webhook_id):
-                raise ValueError("Niepoprawny identyfikator.")
-            configs[webhook_id] = InboundWebhookConfig.model_validate(value)
-        return configs
+        return parse_inbound_webhook_configs(parsed)
     except Exception as error:
         raise RuntimeError("Nie można bezpiecznie odczytać konfiguracji webhooków.") from error
 
@@ -229,10 +315,15 @@ class InboundWebhookReceiver:
             + b"."
             + raw_body
         )
-        expected = hmac.new(
-            config.secret.get_secret_value().encode("utf-8"), signed, hashlib.sha256
-        ).hexdigest()
-        if not hmac.compare_digest(expected, match.group(1)):
+        # Every accepted secret is checked (no early exit), so timing does not reveal
+        # whether a request matched the current or the previous secret.
+        matches = [
+            hmac.compare_digest(
+                hmac.new(secret, signed, hashlib.sha256).hexdigest(), match.group(1)
+            )
+            for secret in config.signing_secrets(current)
+        ]
+        if not any(matches):
             raise WebhookRequestError(401, "Nieprawidłowy podpis webhooka.")
 
         try:
