@@ -322,10 +322,11 @@ def test_builder_crm_template_publishes_and_runs_in_real_runtime(tmp_path):
             source_project_id=project_id,
         )
         app_id = release_app["app_id"]
+        version = release_app["version"]["version"]
         assert manager.store.get_app(app_id)["source_project_id"] == project_id
-        published = manager.publish(app_id, release_app["version"])
+        published = manager.publish(app_id, version)
         assert published["status"] == "published"
-        release = manager.store.get_version(app_id, release_app["version"])
+        release = manager.store.get_version(app_id, version)
         assert release is not None
         assert release["status"] == "published"
         assert release["blueprint"] == blueprint
@@ -333,12 +334,12 @@ def test_builder_crm_template_publishes_and_runs_in_real_runtime(tmp_path):
         installation_id = release_app["installation_id"]
         deployment = manager.deploy(
             app_id,
-            release_app["version"],
+            version,
             _license(private_key, app_id, installation_id),
         )
         assert deployment["status"] == "active"
         assert deployment["health"] == "healthy"
-        assert deployment["version"] == release_app["version"]
+        assert deployment["version"] == version
 
         runtime_container = _docker(
             "ps",
