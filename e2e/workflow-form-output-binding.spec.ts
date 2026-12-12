@@ -9,13 +9,18 @@ import {
 } from "./support";
 
 const PROJECT_NAME = "E2E workflow form defaults";
+const OTHER_PROJECT_NAME = "E2E unrelated workflow project";
 const WORKFLOW_NAME = "E2E uzupełnij formularz";
 const NAME_OUTPUT = "name_result";
 const EMAIL_OUTPUT = "email_result";
 const COMPANY_ID_OUTPUT = "company_id_result";
+const NAME_PARAMETER = "customer_name";
+const EMAIL_PARAMETER = "customer_email";
 const MANUAL_NAME = "Wpisane ręcznie";
-const WORKFLOW_NAME_VALUE = "Wartość z workflow";
-const WORKFLOW_EMAIL_VALUE = "workflow@example.test";
+const FIRST_WORKFLOW_NAME = "Pierwsza wartość z workflow";
+const FIRST_WORKFLOW_EMAIL = "first@example.test";
+const SECOND_WORKFLOW_NAME = "Druga wartość z workflow";
+const SECOND_WORKFLOW_EMAIL = "second@example.test";
 const COMPANY_NAME = "Firma dostępna dla roli";
 const BUTTON_LABEL = "Uzupełnij z workflow";
 
@@ -36,6 +41,7 @@ test("workflow outputs update untouched form fields and preserve manual edits", 
     const nameField = model.getByRole("group", { name: "Pole 1" });
     await nameField.getByLabel("Etykieta").fill("Nazwa");
     await nameField.getByLabel("Identyfikator").fill("nazwa");
+    await nameField.getByLabel("Wymagane").check();
     await model.getByRole("button", { name: "+ Dodaj pole" }).click();
     const emailField = model.getByRole("group", { name: "Pole 2" });
     await emailField.getByLabel("Etykieta").fill("Email");
@@ -67,18 +73,26 @@ test("workflow outputs update untouched form fields and preserve manual edits", 
 
     const workflow = page.locator(".bs-workflow-card").last();
     await workflow.getByRole("textbox", { name: "Nazwa", exact: true }).fill(WORKFLOW_NAME);
+
+    const parameters = workflow.locator(".bs-workflow-parameters").first();
+    await parameters.getByRole("button", { name: "+ Dodaj parametr" }).click();
+    await parameters.getByLabel("Nazwa techniczna").nth(0).fill(NAME_PARAMETER);
+    await parameters.getByLabel("Etykieta").nth(0).fill("Nazwa wynikowa");
+    await parameters.getByLabel("Nazwa techniczna").nth(1).fill(EMAIL_PARAMETER);
+    await parameters.getByLabel("Etykieta").nth(1).fill("Email wynikowy");
+
     const steps = workflow.locator('.bs-workflow-step[data-step-type="set_variable"]');
     const nameStep = steps.first();
     await nameStep.getByLabel("Nazwa zmiennej").fill(NAME_OUTPUT);
-    await nameStep.getByLabel("Wartość — typ wartości").selectOption("text");
-    await nameStep.getByLabel("Wartość", { exact: true }).fill(WORKFLOW_NAME_VALUE);
+    await nameStep.getByLabel("Wartość — typ wartości").selectOption("reference");
+    await nameStep.getByLabel("Wartość — wybierz referencję").selectOption(`trigger.params.${NAME_PARAMETER}`);
 
     await workflow.getByLabel("Typ nowego kroku").selectOption("set_variable");
     await workflow.getByRole("button", { name: "+ Dodaj", exact: true }).click();
     const emailStep = steps.nth(1);
     await emailStep.getByLabel("Nazwa zmiennej").fill(EMAIL_OUTPUT);
-    await emailStep.getByLabel("Wartość — typ wartości").selectOption("text");
-    await emailStep.getByLabel("Wartość", { exact: true }).fill(WORKFLOW_EMAIL_VALUE);
+    await emailStep.getByLabel("Wartość — typ wartości").selectOption("reference");
+    await emailStep.getByLabel("Wartość — wybierz referencję").selectOption(`trigger.params.${EMAIL_PARAMETER}`);
 
     await workflow.getByLabel("Typ nowego kroku").selectOption("set_variable");
     await workflow.getByRole("button", { name: "+ Dodaj", exact: true }).click();
@@ -129,6 +143,26 @@ test("workflow outputs update untouched form fields and preserve manual edits", 
     await expectSaved(page);
   });
 
+  await test.step("reopen the saved project after switching away and verify its form bindings", async () => {
+    await page.getByRole("button", { name: "Utwórz nowy projekt" }).click();
+    const projectDialog = page.getByRole("dialog", { name: "Nowy projekt" });
+    await projectDialog.getByLabel("Nazwa projektu").fill(OTHER_PROJECT_NAME);
+    await projectDialog.getByRole("button", { name: "Utwórz projekt" }).click();
+    await expect(page.getByLabel("Nazwa aplikacji")).toHaveValue(OTHER_PROJECT_NAME);
+
+    await page.getByRole("combobox", { name: "Projekt" }).selectOption({ label: PROJECT_NAME });
+    await expect(page.getByLabel("Nazwa aplikacji")).toHaveValue(PROJECT_NAME);
+    await openTool(page, "Builder");
+    const layers = page.getByRole("list", { name: "Warstwy strony" });
+    await layers.getByRole("button", { name: /Formularz.*form_2/ }).click();
+    const inspector = page.getByRole("complementary", { name: "Inspektor" });
+    await inspector.getByRole("tab", { name: "Dane", exact: true }).click();
+    await expect(inspector.getByLabel("Workflow dla pola Nazwa", { exact: true })).toHaveValue("workflow_1");
+    await expect(inspector.getByLabel("Wynik workflow dla pola Nazwa")).toHaveValue(NAME_OUTPUT);
+    await expect(inspector.getByLabel("Workflow dla pola Email", { exact: true })).toHaveValue("workflow_1");
+    await expect(inspector.getByLabel("Wynik workflow dla pola Email")).toHaveValue(EMAIL_OUTPUT);
+  });
+
   const previewUrl = await startLivePreview(page);
   const runtime = await context.newPage();
   const runtimeErrors: string[] = [];
@@ -148,14 +182,34 @@ test("workflow outputs update untouched form fields and preserve manual edits", 
   await expect(nameInput).toHaveValue("");
   await expect(emailInput).toHaveValue("");
   await expect(companyInput).toHaveValue("");
-  await nameInput.fill(MANUAL_NAME);
+  expect(await nameInput.evaluate((input) => (input as HTMLInputElement).checkValidity())).toBe(false);
 
   await main.getByRole("button", { name: BUTTON_LABEL, exact: true }).click();
+  const firstParameterDialog = runtime.getByRole("form", { name: "Parametry uruchomienia workflow" });
+  await firstParameterDialog.getByLabel("Nazwa wynikowa").fill(FIRST_WORKFLOW_NAME);
+  await firstParameterDialog.getByLabel("Email wynikowy").fill(FIRST_WORKFLOW_EMAIL);
+  await firstParameterDialog.getByRole("button", { name: "Uruchom", exact: true }).click();
   await expect(main.getByRole("status").filter({ hasText: "Workflow został uruchomiony." })).toBeVisible();
 
-  await expect(nameInput).toHaveValue(MANUAL_NAME);
-  await expect(emailInput).toHaveValue(WORKFLOW_EMAIL_VALUE);
+  await expect(nameInput).toHaveValue(FIRST_WORKFLOW_NAME);
+  await expect(emailInput).toHaveValue(FIRST_WORKFLOW_EMAIL);
   await expect(companyInput).toHaveValue("1");
   await expect(companyInput.locator("option:checked")).toHaveText(COMPANY_NAME);
+
+  await nameInput.fill(MANUAL_NAME);
+  await main.getByRole("button", { name: BUTTON_LABEL, exact: true }).click();
+  const secondParameterDialog = runtime.getByRole("form", { name: "Parametry uruchomienia workflow" });
+  await secondParameterDialog.getByLabel("Nazwa wynikowa").fill(SECOND_WORKFLOW_NAME);
+  await secondParameterDialog.getByLabel("Email wynikowy").fill(SECOND_WORKFLOW_EMAIL);
+  await secondParameterDialog.getByRole("button", { name: "Uruchom", exact: true }).click();
+  await expect(main.getByRole("status").filter({ hasText: "Workflow został uruchomiony." })).toBeVisible();
+  await expect(nameInput).toHaveValue(MANUAL_NAME);
+  await expect(emailInput).toHaveValue(SECOND_WORKFLOW_EMAIL);
+
+  await customerForm.getByRole("button", { name: "Zapisz", exact: true }).click();
+  await expect(nameInput).toHaveValue(SECOND_WORKFLOW_NAME);
+  await expect(emailInput).toHaveValue(SECOND_WORKFLOW_EMAIL);
+  await expect(companyInput).toHaveValue("1");
   expect(runtimeErrors).toEqual([]);
 });
+
