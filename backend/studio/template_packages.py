@@ -218,7 +218,7 @@ def create_template_packages_router(
             document = blueprint.model_dump(mode="json")
             document["meta"]["name"] = request.project_name.strip()
             created = projects.create(document, f"Utworzenie projektu z katalogu szablonów {template_id}")
-        except (TemplatePackageError, ValidationError, ValueError, RecursionError) as error:
+        except (ValueError, RecursionError) as error:
             raise HTTPException(status_code=409, detail="Zapisany szablon nie jest już kompatybilny.") from error
         except InvalidProjectBlueprint as error:
             raise HTTPException(status_code=422, detail="Blueprint szablonu nie jest poprawny.") from error
