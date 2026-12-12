@@ -14,6 +14,8 @@ export interface ReleaseVersion {
   app_version: string;
   status: "draft" | "published";
   change_type: string;
+  /** Published version restored by a rollback draft; null for legacy rollback rows. */
+  source_version?: number | null;
   change_note: string;
   component_versions: Array<{ type: string; version: number; count: number }>;
   sha256: string;
