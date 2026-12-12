@@ -458,6 +458,7 @@ export function WorkflowPanel({
             <label>
               Wyzwalacz
               <select
+                aria-label="Wyzwalacz"
                 value={workflow.trigger.event}
                 onChange={(event) => {
                   const nextEvent = event.target.value as WorkflowTrigger["event"];
