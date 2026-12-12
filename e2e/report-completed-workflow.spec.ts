@@ -59,13 +59,16 @@ test("report.completed workflow selects a project report and persists a preview-
     await workflow.getByRole("textbox", { name: "Nazwa", exact: true }).fill(WORKFLOW_NAME);
 
     // Switching from a scheduled trigger also exercises removal of its interval and role.
-    await workflow.getByLabel("Wyzwalacz workflow").selectOption("scheduled");
-    await workflow.getByLabel("Wyzwalacz workflow").selectOption("report.completed");
+    await workflow.getByLabel("Wyzwalacz").selectOption("scheduled");
+    await workflow.getByLabel("Wyzwalacz").selectOption("report.completed");
     const reportPicker = workflow.getByLabel("Raport źródłowy wyzwalacza");
     await expect(reportPicker.locator("option")).toHaveCount(2);
-    reportSource = (await reportPicker.locator("option").nth(1).getAttribute("value")) ?? "";
-    expect(reportSource).not.toBe("");
-    await reportPicker.selectOption(reportSource);
+    const reportSourceValue = await reportPicker.locator("option").nth(1).getAttribute("value");
+    if (reportSourceValue === null) {
+      throw new Error("The project report option must have a value.");
+    }
+    reportSource = reportSourceValue;
+    await reportPicker.selectOption(reportSourceValue);
 
     await workflow.getByLabel("Typ nowego kroku").selectOption("integration_call");
     await workflow.getByRole("button", { name: "+ Dodaj", exact: true }).click();
@@ -103,7 +106,7 @@ test("report.completed workflow selects a project report and persists a preview-
     await expect(page.getByLabel("Nazwa aplikacji")).toHaveValue(PROJECT_NAME);
     await openTool(page, "Workflow");
     const workflow = page.locator(".bs-workflow-card").last();
-    await expect(workflow.getByLabel("Wyzwalacz workflow")).toHaveValue("report.completed");
+    await expect(workflow.getByLabel("Wyzwalacz")).toHaveValue("report.completed");
     await expect(workflow.getByLabel("Raport źródłowy wyzwalacza")).toHaveValue(reportSource);
     await expect(workflow.getByLabel("Akcja integracji")).toHaveValue("send_test_message");
     await expect(workflow.getByLabel("Odbiorca * — wybierz referencję")).toHaveValue("trigger.params.recipient");
