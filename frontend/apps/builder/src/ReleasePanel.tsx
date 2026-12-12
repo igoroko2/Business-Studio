@@ -319,7 +319,7 @@ export function ReleasePanel({
               ) : (
                 <ol className="bs-release-list">
                   {versions.map((version) => (
-                    <li key={version.version}>
+                    <li id={`bs-release-version-${version.version}`} key={version.version}>
                       <div className="bs-release-version-title">
                         <strong>v{version.app_version}</strong>
                         <span className={`bs-release-status is-${version.status}`}>
@@ -327,6 +327,18 @@ export function ReleasePanel({
                         </span>
                       </div>
                       <p>Blueprint {version.blueprint_version} · {version.change_note || "Bez opisu zmian"}</p>
+                      {version.change_type === "rollback" && (
+                        <p>
+                          Źródło rollbacku:{" "}
+                          {Number.isInteger(version.source_version) ? (
+                            <a href={`#bs-release-version-${version.source_version}`}>
+                              v{version.source_version}
+                            </a>
+                          ) : (
+                            "nieznane (starsza wersja)"
+                          )}
+                        </p>
+                      )}
                       <time dateTime={version.published_at ?? version.created_at}>
                         {new Date(version.published_at ?? version.created_at).toLocaleString("pl-PL")}
                       </time>

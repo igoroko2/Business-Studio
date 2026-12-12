@@ -115,6 +115,7 @@ class ReleaseStore:
                     sha256 TEXT NOT NULL,
                     created_at TEXT NOT NULL,
                     published_at TEXT,
+                    source_version INTEGER,
                     PRIMARY KEY(app_id, version)
                 );
                 CREATE TABLE IF NOT EXISTS release_deployments (
@@ -162,6 +163,11 @@ class ReleaseStore:
                 connection.execute(
                     "ALTER TABLE release_deployments ADD COLUMN health_checked_at TEXT"
                 )
+            version_columns = {
+                row["name"] for row in connection.execute("PRAGMA table_info(release_versions)")
+            }
+            if "source_version" not in version_columns:
+                connection.execute("ALTER TABLE release_versions ADD COLUMN source_version INTEGER")
             connection.execute(
                 "CREATE UNIQUE INDEX IF NOT EXISTS idx_release_apps_source_project "
                 "ON release_apps(source_project_id) WHERE source_project_id IS NOT NULL"
@@ -269,6 +275,7 @@ class ReleaseStore:
         note: str,
         change_type: str,
         status_value: str = "draft",
+        source_version: int | None = None,
     ) -> dict[str, Any]:
         with self._lock, self._session() as connection:
             app = connection.execute(
@@ -276,6 +283,19 @@ class ReleaseStore:
             ).fetchone()
             if app is None:
                 raise DeploymentError("Nie znaleziono aplikacji.")
+            if change_type == "rollback" and source_version is None:
+                raise DeploymentError("Rollback musi wskazywać opublikowaną wersję źródłową.")
+            if change_type != "rollback" and source_version is not None:
+                raise DeploymentError("Źródło wersji można przypisać tylko do rollbacku.")
+            if source_version is not None:
+                source = connection.execute(
+                    "SELECT status FROM release_versions WHERE app_id=? AND version=?",
+                    (app_id, source_version),
+                ).fetchone()
+                if source is None or source["status"] != "published":
+                    raise DeploymentError(
+                        "Nie znaleziono opublikowanej wersji źródłowej tego rollbacku."
+                    )
             latest = connection.execute(
                 "SELECT version, blueprint_version, app_version FROM release_versions "
                 "WHERE app_id=? ORDER BY version DESC LIMIT 1",
@@ -300,7 +320,10 @@ class ReleaseStore:
             digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
             components = _component_versions(document)
             connection.execute(
-                "INSERT INTO release_versions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO release_versions "
+                "(app_id, version, blueprint_version, app_version, status, change_type, "
+                "change_note, component_versions_json, blueprint_json, sha256, created_at, "
+                "published_at, source_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     app_id,
                     version,
@@ -314,6 +337,7 @@ class ReleaseStore:
                     digest,
                     _now(),
                     None,
+                    source_version,
                 ),
             )
             row = connection.execute(
@@ -1070,7 +1094,11 @@ class DeploymentManager:
         if source is None or source["status"] != "published":
             raise DeploymentError("Wycofać można tylko opublikowaną wersję.")
         return self.store.add_version(
-            app_id, source["blueprint"], note or f"Rollback do wersji {version}", "rollback"
+            app_id,
+            source["blueprint"],
+            note or f"Rollback do wersji {version}",
+            "rollback",
+            source_version=version,
         )
 
     def publish(self, app_id: str, version: int) -> dict[str, Any]:
