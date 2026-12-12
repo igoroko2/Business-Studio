@@ -54,6 +54,7 @@ export type { WorkflowFieldBinding, WorkflowFieldBindings, WorkflowFormInputBind
 export { normalizeReportScheduleSnapshot } from "./reportScheduleSnapshot";
 export type { ReportScheduleSnapshotOutput } from "./reportScheduleSnapshot";
 
+export type { RecordTimelineDefinition, RecordTimelinePage } from "./data";
 export { RenderNode, RenderView } from "./render";
 export { REPORT_DATE_PERIOD_OPTIONS } from "./render";
 export type { CreateReportScheduleInput, GroupedReportActionData, GroupedReportOutputData, RecordWriteAction, RenderContext, ReportDatePeriod, ReportSchedule, ReportScheduleRun } from "./render";

@@ -26,6 +26,7 @@ from fastapi import (
     Response,
     status,
 )
+from fastapi import Path as PathParam
 from fastapi.responses import StreamingResponse
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
@@ -72,6 +73,7 @@ from runtime.permissions import (
     authorize,
     can_access_page,
 )
+from runtime.record_timeline import record_timeline
 from runtime.records import (
     MAX_ANALYTICS_GROUPS,
     AnalyticsQueryTimeout,
@@ -1779,6 +1781,38 @@ def create_runtime_router(
             raise _not_found(error) from error
         response.headers["X-Total-Count"] = str(total)
         return entries
+
+    @router.get("/{entity}/{record_id}/timeline")
+    def get_record_timeline(
+        entity: str,
+        record_id: Annotated[int, PathParam(ge=1, lt=2**31)],
+        related_entity: Annotated[str, Query(max_length=63)],
+        relation_field: Annotated[str, Query(max_length=63)],
+        limit: Annotated[int, Query(ge=1, le=100)] = 20,
+        cursor: Annotated[str | None, Query(max_length=128)] = None,
+        active: RuntimePrincipal = principal,
+    ) -> dict[str, Any]:
+        _entity_or_404(blueprint, entity)
+        _entity_or_404(blueprint, related_entity)
+        parent_scope = _scope(blueprint, active, entity, Action.READ)
+        related_scope = _scope(blueprint, active, related_entity, Action.READ)
+        try:
+            return record_timeline(
+                store,
+                entity,
+                record_id,
+                related_entity,
+                relation_field,
+                principal=active,
+                parent_scope=parent_scope,
+                related_scope=related_scope,
+                limit=limit,
+                cursor=cursor,
+            )
+        except RecordValidationError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        except PermissionDenied as error:
+            raise _not_found(error) from error
 
     @router.patch("/{entity}/{record_id}")
     def update_record(

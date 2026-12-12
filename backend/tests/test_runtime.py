@@ -7,12 +7,13 @@ import io
 import json
 import os
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
-from sqlalchemy import MetaData, Table, create_engine, event, inspect, select, text
+from sqlalchemy import MetaData, Table, create_engine, event, inspect, select, text, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.pool import StaticPool
 
@@ -39,7 +40,7 @@ from core.loader import load_document
 from runtime.api import RuntimeConfig, prepare_runtime
 from runtime.auth import RuntimeAuthManager
 from runtime.modules import active_runtime_blueprint
-from runtime.permissions import PermissionDenied, RuntimePrincipal
+from runtime.permissions import PermissionDenied, RuntimePermissionOverride, RuntimePrincipal
 from runtime.records import RecordStore, RecordValidationError
 from runtime.report_schedules import ReportScheduleManager
 from runtime.schema import (
@@ -3361,6 +3362,132 @@ def test_runtime_history_own_scope_does_not_expose_another_owner(blueprint, engi
         blueprint, engine, RuntimePrincipal(role="reader", user_id="u-reader")
     ).get(f"/api/runtime/task/{foreign['id']}/history")
     assert forbidden.status_code == 403
+
+
+def test_record_timeline_merges_sources_with_bounded_cursor(blueprint, engine, monkeypatch):
+    blueprint.entity("task").display_field = "title"
+    apply_schema(engine, blueprint)
+    admin = RuntimePrincipal("admin", "test-operator")
+    store = RecordStore(blueprint, engine)
+    contact_id = store.create("customer", {"name": "Kontakt"}, admin)["id"]
+    first = store.create("task", {"title": "Telefon", "customer_id": contact_id}, admin)
+    second = store.create("task", {"title": "Spotkanie", "customer_id": contact_id}, admin)
+    store.update("customer", contact_id, {"email": "nowy@example.test"}, admin, Scope.ALL)
+    # Give three events the same time so the test cannot pass on timestamp order alone.
+    tied = datetime(2020, 1, 2, tzinfo=UTC)
+    audit = RECORD_AUDIT_TABLE
+    with engine.begin() as connection:
+        connection.execute(update(store.metadata.tables["task"]).values(created_at=tied))
+        connection.execute(
+            update(audit).where(audit.c.entity_name == "customer").values(
+                occurred_at=datetime(2020, 1, 1, tzinfo=UTC)
+            )
+        )
+        connection.execute(update(audit).where(audit.c.event == "updated").values(occurred_at=tied))
+
+    client = _relation_client(blueprint, engine, admin)
+    url = f"/api/runtime/customer/{contact_id}/timeline"
+    params = {"related_entity": "task", "relation_field": "customer_id", "limit": 2}
+    response = client.get(url, params=params)
+    assert response.status_code == 200, response.text
+    page = response.json()
+    assert page["entries"] == [
+        {
+            "id": record["id"],
+            "source": "related",
+            "label": record["title"],
+            "event": None,
+            "occurred_at": tied.isoformat(),
+        }
+        for record in (second, first)
+    ]
+
+    store.update("customer", contact_id, {"name": "Późniejszy wpis"}, admin, Scope.ALL)
+    following = client.get(url, params={**params, "cursor": page["next_cursor"]}).json()
+    assert [entry["event"] for entry in following["entries"]] == ["updated", "created"]
+    assert all(
+        set(entry) == {"id", "source", "event", "occurred_at", "label"}
+        and entry["label"] is None
+        and entry["source"] == "history"
+        for entry in following["entries"]
+    )
+    assert following["next_cursor"] is None
+    assert client.get(url, params={**params, "cursor": "broken"}).status_code == 422
+    assert client.get(url, params={**params, "relation_field": "title"}).status_code == 422
+    assert client.get(url, params={**params, "limit": 101}).status_code == 422
+
+    monkeypatch.setattr("runtime.record_timeline.TIMELINE_WINDOW", 3)
+    last = client.get(url, params={**params, "cursor": page["next_cursor"]}).json()
+    assert last == {"entries": [], "next_cursor": None}
+
+
+def test_record_timeline_respects_both_read_scopes_and_contact_deletion(blueprint, engine):
+    _grant_customer_read(blueprint, Scope.OWN)
+    task = blueprint.entity("task")
+    task.display_field = "title"
+    relation = next(field for field in task.fields if field.name == "customer_id")
+    relation.on_delete = OnDelete.SET_NULL
+    apply_schema(engine, blueprint)
+    store = RecordStore(blueprint, engine)
+    owner = RuntimePrincipal("owner", "u-1")
+    other = RuntimePrincipal("owner", "u-2")
+    operator = RuntimePrincipal("admin", "u-1")
+    other_operator = RuntimePrincipal("admin", "u-2")
+    contact = store.create("customer", {"name": "Mój kontakt"}, owner)["id"]
+    foreign = store.create("customer", {"name": "Cudzy kontakt"}, other)["id"]
+    my_activity = store.create("task", {"title": "Mój telefon", "customer_id": contact}, owner)
+    store.create("task", {"title": "Cudza aktywność", "customer_id": contact}, other_operator)
+    store.create("task", {"title": "Telefon do innego kontaktu", "customer_id": foreign}, operator)
+
+    client = _relation_client(blueprint, engine, owner)
+    url = f"/api/runtime/customer/{contact}/timeline"
+    params = {"related_entity": "task", "relation_field": "customer_id"}
+    response = client.get(url, params=params)
+    assert response.status_code == 200, response.text
+    assert [entry["label"] for entry in response.json()["entries"]] == ["Mój telefon", None]
+    assert client.get(f"/api/runtime/customer/{foreign}/timeline", params=params).json() == {
+        "entries": [], "next_cursor": None,
+    }
+
+    for denied_entity in ("customer", "task"):
+        override = RuntimePermissionOverride("entity", denied_entity, "read", "deny")
+        denied = RuntimePrincipal("owner", "u-1", permission_overrides=(override,))
+        denied_client = _relation_client(blueprint, engine, denied)
+        assert denied_client.get(url, params=params).status_code == 403
+
+    store.delete("customer", contact, operator, Scope.ALL)
+    assert store.get("task", my_activity["id"], owner, Scope.OWN)["customer_id"] is None
+    assert [entry["event"] for entry in client.get(url, params=params).json()["entries"]] == [
+        "deleted", "created",
+    ]
+    assert _relation_client(blueprint, engine, other).get(url, params=params).json() == {
+        "entries": [], "next_cursor": None,
+    }
+
+
+def test_record_timeline_starts_at_the_latest_creation_for_a_reused_id(blueprint, engine):
+    apply_schema(engine, blueprint)
+    admin = RuntimePrincipal("admin", "test-operator")
+    store = RecordStore(blueprint, engine)
+    removed = store.create("customer", {"name": "Usunięty kontakt"}, admin)["id"]
+    store.delete("customer", removed, admin, Scope.ALL)
+    current = store.create("customer", {"name": "Nowy kontakt"}, admin)["id"]
+    if current != removed:
+        # PostgreSQL uses a sequence. Seed imported history for the same ID there.
+        with engine.begin() as connection:
+            connection.execute(
+                update(RECORD_AUDIT_TABLE)
+                .where(RECORD_AUDIT_TABLE.c.record_id == removed)
+                .values(record_id=current)
+            )
+
+    client = _relation_client(blueprint, engine, admin)
+    response = client.get(
+        f"/api/runtime/customer/{current}/timeline",
+        params={"related_entity": "task", "relation_field": "customer_id"},
+    )
+    assert response.status_code == 200, response.text
+    assert [entry["event"] for entry in response.json()["entries"]] == ["created"]
 
 
 def test_workflow_record_changes_are_audited(blueprint, engine):
