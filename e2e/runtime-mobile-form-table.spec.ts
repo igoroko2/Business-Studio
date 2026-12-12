@@ -122,7 +122,8 @@ test("CRM Runtime form and table work on phone and tablet widths", async ({ page
       await nameInput.fill(createdName);
       await submit.click();
       await expect(main.getByRole("status").filter({ hasText: "Rekord został zapisany." })).toBeVisible();
-      await expect(main.getByRole("row").filter({ hasText: createdName })).toHaveCount(1);
+      // The table is sorted by record ID, so the newly created record belongs on page 2.
+      await expect(main.getByRole("status").filter({ hasText: "z 26 rekordów" })).toBeVisible();
       await expectNoPageHorizontalOverflow(runtime, viewport.width);
 
       const pagination = main.getByRole("navigation", { name: "Stronicowanie tabeli" });
