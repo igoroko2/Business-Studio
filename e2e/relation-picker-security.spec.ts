@@ -67,18 +67,19 @@ test("relation picker supports CRUD, search, pagination, keyboard use, and enfor
   const roleSwitch = runtime.getByRole("combobox", { name: "Testuj jako" });
   const token = new URLSearchParams(new URL(previewUrl).hash.slice(1)).get("token");
   expect(token).toBeTruthy();
+  const runtimeOrigin = new URL(previewUrl).origin;
   const adminHeaders = { "X-Preview-Token": token!, "X-Preview-Role": "admin" };
 
   const companies = Array.from({ length: 27 }, (_, index) => COMPANY_PREFIX + String(index).padStart(3, "0"));
   await test.step("seed synthetic target rows and reject an invalid relation ID", async () => {
     for (const name of companies) {
-      const response = await request.post("/api/runtime/crm_company", {
+      const response = await request.post(runtimeOrigin + "/api/runtime/crm_company", {
         headers: adminHeaders,
         data: { name },
       });
       expect(response.status(), `creating ${name}`).toBe(201);
     }
-    const invalid = await request.post("/api/runtime/crm_contact", {
+    const invalid = await request.post(runtimeOrigin + "/api/runtime/crm_contact", {
       headers: adminHeaders,
       data: { full_name: "Nieprawidłowa relacja E2E", company_id: 999_999_999 },
     });
@@ -136,7 +137,7 @@ test("relation picker supports CRUD, search, pagination, keyboard use, and enfor
 
   await test.step("the own-scoped preview role cannot enumerate or select another user's companies", async () => {
     const ownHeaders = { ...adminHeaders, "X-Preview-Role": VIEWER_ROLE };
-    const deniedList = await request.get("/api/runtime/crm_company?limit=25&offset=0", { headers: ownHeaders });
+    const deniedList = await request.get(runtimeOrigin + "/api/runtime/crm_company?limit=25&offset=0", { headers: ownHeaders });
     expect(deniedList.status()).toBe(403);
     expect(await deniedList.text()).not.toContain(COMPANY_PREFIX);
 
