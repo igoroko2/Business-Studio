@@ -1427,7 +1427,7 @@ class RecordStore:
         limit: int = 50,
         offset: int = 0,
     ) -> tuple[list[dict[str, Any]], int]:
-        """Returns a bounded, permission-scoped history, including deleted records."""
+        """Return the latest record's history, including its deletion."""
         self._entity(entity_name)
         if not 1 <= limit <= 100 or not 0 <= offset <= 5000:
             raise RecordValidationError("Zakres historii zmian jest nieprawidłowy.")
@@ -1435,6 +1435,15 @@ class RecordStore:
             RECORD_AUDIT_TABLE.c.entity_name == entity_name,
             RECORD_AUDIT_TABLE.c.record_id == record_id,
         ]
+        # SQLite can reuse IDs after deletion. Look up the latest creation before applying
+        # the caller's ownership filter so a new record can start a different owner's history.
+        latest_creation = (
+            select(func.max(RECORD_AUDIT_TABLE.c.id))
+            .where(*conditions, RECORD_AUDIT_TABLE.c.event == "created")
+            .correlate(None)
+            .scalar_subquery()
+        )
+        conditions.append(RECORD_AUDIT_TABLE.c.id >= func.coalesce(latest_creation, 0))
         if scope is Scope.OWN:
             assert_record_owner(principal, scope, principal.user_id)
             conditions.append(RECORD_AUDIT_TABLE.c.record_owner_id == principal.user_id)

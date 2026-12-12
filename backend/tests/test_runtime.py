@@ -3316,6 +3316,71 @@ def test_admin_can_link_any_existing_record_but_not_missing_one(blueprint, engin
     assert missing.status_code == 422
 
 
+def test_runtime_history_pages_only_the_latest_record_with_a_reused_id(blueprint, engine):
+    apply_schema(engine, blueprint)
+    store = RecordStore(blueprint, engine)
+    previous_owner = RuntimePrincipal("owner", "previous-owner")
+    current_owner = RuntimePrincipal("owner", "current-owner")
+    admin = RuntimePrincipal("admin", "test-admin")
+
+    previous_id = store.create("task", {"title": "Poprzednie zadanie"}, previous_owner)["id"]
+    store.delete("task", previous_id, previous_owner, Scope.OWN)
+    current_id = store.create("task", {"title": "Nowe zadanie"}, current_owner)["id"]
+    store.update("task", current_id, {"title": "Zmiana nowego zadania"}, current_owner, Scope.OWN)
+
+    if current_id != previous_id:
+        # PostgreSQL uses a sequence. Seed older audit entries with the reused ID.
+        with engine.begin() as connection:
+            connection.execute(
+                RECORD_AUDIT_TABLE.update()
+                .where(RECORD_AUDIT_TABLE.c.record_id == previous_id)
+                .values(record_id=current_id)
+            )
+
+    url = f"/api/runtime/task/{current_id}/history"
+    client = _relation_client(blueprint, engine, admin)
+    for offset, expected in enumerate((["updated"], ["created"], [])):
+        page = client.get(url, params={"limit": 1, "offset": offset})
+        assert page.status_code == 200, page.text
+        assert page.headers["X-Total-Count"] == "2"
+        assert [entry["event"] for entry in page.json()] == expected
+
+    current = _relation_client(blueprint, engine, current_owner).get(url)
+    assert current.headers["X-Total-Count"] == "2"
+    previous = _relation_client(blueprint, engine, previous_owner).get(url)
+    assert previous.headers["X-Total-Count"] == "0"
+    assert previous.json() == []
+    with engine.connect() as connection:
+        rows = connection.execute(
+            select(RECORD_AUDIT_TABLE.c.event)
+            .where(RECORD_AUDIT_TABLE.c.record_id == current_id)
+            .order_by(RECORD_AUDIT_TABLE.c.id)
+        ).scalars().all()
+    assert rows == ["created", "deleted", "created", "updated"]
+
+
+def test_runtime_history_preserves_events_without_an_audited_create(blueprint, engine):
+    apply_schema(engine, blueprint)
+    store = RecordStore(blueprint, engine)
+    owner = RuntimePrincipal("owner", "legacy-owner")
+    record_id = store.create("task", {"title": "Starsze zadanie"}, owner)["id"]
+    with engine.begin() as connection:
+        connection.execute(
+            RECORD_AUDIT_TABLE.delete().where(
+                RECORD_AUDIT_TABLE.c.record_id == record_id,
+                RECORD_AUDIT_TABLE.c.event == "created",
+            )
+        )
+    store.update("task", record_id, {"title": "Zmienione starsze zadanie"}, owner, Scope.OWN)
+    store.delete("task", record_id, owner, Scope.OWN)
+
+    client = _relation_client(blueprint, engine, owner)
+    response = client.get(f"/api/runtime/task/{record_id}/history")
+    assert response.status_code == 200, response.text
+    assert response.headers["X-Total-Count"] == "2"
+    assert [entry["event"] for entry in response.json()] == ["deleted", "updated"]
+
+
 def test_runtime_history_tracks_crud_and_is_available_after_delete(blueprint, engine):
     apply_schema(engine, blueprint)
     owner = RuntimePrincipal(role="owner", user_id="u-1")
