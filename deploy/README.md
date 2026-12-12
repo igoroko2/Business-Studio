@@ -207,7 +207,7 @@ python -m tools.data_root_backup create --output /srv/kopie-data-root --recipien
 python -m tools.data_root_backup verify /srv/kopie-data-root/data-root-<czas>.tar.gz.age \
   --identity data-root.agekey
 python -m tools.data_root_backup restore /srv/kopie-data-root/data-root-<czas>.tar.gz.age \
-  --identity data-root.agekey --target /srv/nowy-data-root
+  --identity data-root.agekey --target /srv/nowy-data-root --allow-owner 10001:10001
 # ćwiczenie odzyskania klucza: czy klucz odtworzony z miejsca poza serwerem pasuje
 python -m tools.data_root_backup check-key --identity data-root.agekey --recipient age1...
 ```
@@ -232,11 +232,29 @@ python -m tools.data_root_backup check-key --identity data-root.agekey --recipie
 - `restore` zapisuje tylko do nowego lub pustego katalogu i odrzuca ścieżki absolutne,
   `..`, dowiązania oraz pliki specjalne. Pliki trafiają najpierw do katalogu
   tymczasowego obok celu i są synchronizowane z dyskiem; dopiero kompletny katalog jest
-  przenoszony pod docelową nazwę. Przerwane odtworzenie (brak miejsca, uprawnienia,
-  przerwanie procesu) nie zostawia połowicznego katalogu danych i można je powtórzyć.
+  przenoszony pod docelową nazwę. Na POSIX zastąpienie istniejącego pustego katalogu jest
+  atomowe. Windows nie pozwala zastąpić katalogu przez `os.replace`: narzędzie najpierw
+  przenosi pusty cel na losową nazwę tymczasową, publikuje przygotowane drzewo, a przy
+  błędzie przywraca pierwotny pusty katalog. Jeśli odzyskanie ścieżki również zawiedzie,
+  komunikat podaje obie ścieżki odzyskiwania i zachowuje staging. Przerwane odtworzenie
+  (brak miejsca, uprawnienia, przerwanie procesu) nie zostawia połowicznego katalogu
+  danych i można je powtórzyć.
   Tryb pliku jest ustawiany przed jego synchronizacją. Przed przeniesieniem
   synchronizowany jest każdy katalog (od najgłębszych), a po nim
   katalog nadrzędny celu i każdy katalog nadrzędny utworzony przez `restore`.
+- Wersja manifestu 2 zapisuje tryby oraz UID/GID plików, katalogów i katalogu głównego.
+  Na Linuxie `restore` odtwarza je tylko dla dozwolonych par UID:GID. Domyślnie dozwolona
+  jest wyłącznie para bieżącego procesu; dodaj `--allow-owner UID:GID` dla każdego
+  właściciela zaufanej kopii (np. `10001:10001` dla katalogu Runtime na Pi). Nie dodawaj
+  `0:0`, chyba że archiwum rzeczywiście zawiera pliki root-owned i świadomie chcesz je
+  odtworzyć jako root. Brak uprawnień do ustawienia dozwolonego właściciela przerywa
+  odtworzenie w katalogu tymczasowym i nie publikuje celu. Manifesty wersji 1 pozostają
+  obsługiwane; nie mają UID/GID i zachowują dotychczasowe tryby plików.
+- `restore` odrzuca UID/GID spoza allowlisty, błędne lub niepełne identyfikatory, specjalne
+  bity `setuid`/`setgid`/sticky, tryby spoza `0o777`, niekanoniczne ścieżki i ścieżki z
+  separatorami Windows lub strumieniami ADS. Na Windows POSIX-owe UID/GID i tryby nie są
+  zapisywane ani deklarowane; pliki dziedziczą ACL systemu, a nowe elementy mają bezpieczne
+  tryby domyślne.
 - Jeśli po przeniesieniu nie uda się potwierdzić zapisu wpisów katalogów, `restore`
   kończy się błędem, ale **nie usuwa** odtworzonego katalogu: treść plików jest już
   zsynchronizowana. Nie kasuj go; uruchom `sync`, sprawdź dysk, a ponowne `restore` rób
@@ -256,8 +274,8 @@ python -m tools.data_root_backup check-key --identity data-root.agekey --recipie
   nazwą. `age` zapewnia poufność i wykrywa uszkodzenia, ale nie uwierzytelnia autora:
   każdy, kto zna klucz publiczny, może utworzyć kopię, którą da się odtworzyć. Kopie
   przechowuj w miejscu z kontrolą zapisu i odtwarzaj tylko z zaufanego źródła.
-- `restore` przywraca tryby plików, ale nie właściciela ani grupy: po odtworzeniu ustaw grupę snapshotów `runtime-secrets` tak jak przy wdrożeniu,
-  zatrzymaj Studio, podmień katalog danych i uruchom Studio ponownie.
+- `restore` przywraca bezpiecznie dozwolone tryby oraz właścicieli plików i katalogów.
+  Po odtworzeniu zatrzymaj Studio, podmień katalog danych i uruchom Studio ponownie.
 - Katalog danych musi wrócić pod **pierwotną ścieżkę** `BUSINESS_STUDIO_DATA_ROOT`.
   Rejestr wdrożeń i pliki Compose zawierają ścieżki absolutne; Studio uruchomione na
   odtworzonym katalogu pod inną ścieżką odmawia startu, zamiast zatrzymywać, nadpisywać

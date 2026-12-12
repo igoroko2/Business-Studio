@@ -191,7 +191,13 @@ Weryfikacja lokalna (Linux, Python 3.13, `age` z Ubuntu): nowy plik **11 passed*
 
 Weryfikacja bieżących zmian lokalnie (Windows, Python 3.15.2; bez `age`/`age-keygen`): `backend/tests/test_data_root_backup.py` — **9 passed, 18 skipped** (testy wymagające prawdziwego `age`); Ruff (`check` i `format --check`) oraz `git diff --check` — zaliczone. GitHub Actions CI #693: pełny backend **1013 passed, 46 skipped**; fixture CI wymaga zainstalowanego `age`, więc testy szyfrowania i pełnego round-trip nie są pomijane. PostgreSQL integration #588 oraz joby frontend, E2E, runtime-image i security-scan — zaliczone.
 
-Ograniczenia: brak wysyłki poza serwer, retencji i harmonogramu; właściciel i grupa plików nie są odtwarzane; kontrola nie jest blokadą współdzieloną z procesami zapisującymi i nie gwarantuje transakcyjności operacji obejmujących wiele niezależnych plików — dla takiego snapshotu należy wstrzymać zapisy; odzyskanie klucza `age` pozostaje procedurą operatora.
+Weryfikacja uzupełnienia metadanych (Windows, Python 3.15.2): `backend/tests/test_data_root_backup.py` — **26 passed, 24 skipped**. Pominięte są testy wymagające `age`/`age-keygen`, testy POSIX na Windows i jeden test wymagający `/proc`; dlatego wymagany jest wynik CI na Linuxie z `age`. Test zastępowania pustego katalogu i odzyskania pierwotnej ścieżki po błędzie publikacji przeszedł na Windows. Ruff check, format check i `git diff --check` (z uwzględnieniem CRLF repozytorium) — zaliczone. Wystąpiło jedno ostrzeżenie deprecacyjne OpenTelemetry.
+
+Uzupełnienie odtwarzania metadanych (PR #311, gotowy do przeglądu, nie scalony): format manifestu v2 zapisuje tryby oraz UID/GID katalogu głównego, katalogów i plików. `restore` sprawdza każdą parę UID:GID względem jawnej allowlisty; domyślnie akceptuje tylko bieżącą parę procesu. Walidacja jest wykonywana również bezpośrednio przed ekstrakcją. Odrzuca specjalne bity uprawnień, niebezpieczne ścieżki i metadane spoza zakresu. Manifest v1 pozostaje obsługiwany, ale nie zawiera właścicieli. Na Windows manifest zapisuje wartości metadanych jako `null` i narzędzie nie deklaruje odtwarzania POSIX UID/GID ani trybów; istniejący pusty katalog jest przenoszony na bok i przywracany, jeśli publikacja się nie powiedzie. Szczegóły procedury i `--allow-owner` są w `deploy/README.md`.
+
+Weryfikacja PR #311 na Linuxie (GitHub Actions, commit `8a82e4b`): CI #759 — backend **1065 passed, 51 skipped**, `age` zainstalowany i wymagany; E2E **45 passed**; frontend, runtime-image i security-scan zaliczone. PostgreSQL integration #654 — zaliczone. CI zakończyło się zielono dla head PR; nie wykonano testu na fizycznym Raspberry Pi ani odtworzenia operacyjnego poza środowiskiem developerskim.
+
+Ograniczenia: brak wysyłki poza serwer, retencji i harmonogramu; kontrola nie jest blokadą współdzieloną z procesami zapisującymi i nie gwarantuje transakcyjności operacji obejmujących wiele niezależnych plików — dla takiego snapshotu należy wstrzymać zapisy; odzyskanie klucza `age` pozostaje procedurą operatora. Weryfikacja operacyjna odtworzenia poza środowiskiem developerskim nadal pozostaje do wykonania.
 
 ### Odtwarzanie i odzyskanie klucza (PR #211, częściowe)
 
@@ -209,7 +215,7 @@ Ograniczenia:
 - `age` nie uwierzytelnia autora kopii; integralność wobec podmiany zależy od zaufanego miejsca przechowywania;
 - wykrywanie kluczy w katalogu danych obejmuje tylko pliki z `AGE-SECRET-KEY-1` w pierwszych 64 KiB; klucz zaszyfrowany hasłem nie zostanie rozpoznany;
 - archiwum jest odszyfrowywane w pamięci;
-- właściciel i grupa plików nie są odtwarzane;
+- w formacie v1 właściciel i grupa plików nie są dostępne; format v2 odtwarza je wyłącznie po walidacji jawnej allowlisty UID:GID;
 - brak ćwiczenia DR na prawdziwej instalacji, na Raspberry Pi i ręcznego odbioru.
 
 ## 12.x — utwardzenie generowanego Compose (SEC-06, częściowe)

@@ -23,6 +23,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from tools.data_root_backup.archive import (
+    MAX_OWNER_ID,
     BackupError,
     check_key,
     create_backup,
@@ -65,7 +66,28 @@ def _parser() -> argparse.ArgumentParser:
         command.add_argument("--identity", required=True, help="plik prywatnego klucza age")
         if name == "restore":
             command.add_argument("--target", required=True, help="nowy lub pusty katalog docelowy")
+            command.add_argument(
+                "--allow-owner",
+                action="append",
+                type=_parse_owner,
+                metavar="UID:GID",
+                help=(
+                    "jawnie dozwolony właściciel odtwarzanych plików i katalogów; "
+                    "można podać wielokrotnie, domyślnie bieżący UID:GID"
+                ),
+            )
     return parser
+
+
+def _parse_owner(value: str) -> tuple[int, int]:
+    try:
+        uid_text, gid_text = value.split(":", maxsplit=1)
+        uid, gid = int(uid_text, 10), int(gid_text, 10)
+    except (ValueError, TypeError) as error:
+        raise argparse.ArgumentTypeError("właściciel musi mieć postać UID:GID") from error
+    if not (0 <= uid <= MAX_OWNER_ID and 0 <= gid <= MAX_OWNER_ID):
+        raise argparse.ArgumentTypeError("UID i GID muszą mieścić się w zakresie 0..2147483647")
+    return uid, gid
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -84,7 +106,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.command == "verify":
             result = verify_backup(Path(args.archive), Path(args.identity))
         else:
-            result = restore_backup(Path(args.archive), Path(args.identity), Path(args.target))
+            result = restore_backup(
+                Path(args.archive),
+                Path(args.identity),
+                Path(args.target),
+                allowed_owners=set(args.allow_owner) if args.allow_owner else None,
+            )
     except BackupError as error:
         print(f"Błąd: {error}", file=sys.stderr)
         return 1

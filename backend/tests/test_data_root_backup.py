@@ -6,6 +6,7 @@ kończy test błędem zamiast pominięcia.
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -30,6 +31,17 @@ from studio.deployments import ReleaseStore
 
 SECRET = "syntetyczny-sekret-integracji-7f3a9c"
 WEBHOOK_SECRET = "syntetyczny-sekret-webhooka-41d2e8"
+
+
+@pytest.mark.parametrize("value", ["10001:10001", "0:0"])
+def test_cli_parse_owner_accepts_bounded_uid_gid(value):
+    assert cli._parse_owner(value) == tuple(int(item) for item in value.split(":"))
+
+
+@pytest.mark.parametrize("value", ["", "10001", "10001:abc", "-1:0", "2147483648:0"])
+def test_cli_parse_owner_rejects_malformed_or_out_of_range_uid_gid(value):
+    with pytest.raises(cli.argparse.ArgumentTypeError):
+        cli._parse_owner(value)
 
 
 @pytest.fixture
@@ -244,6 +256,24 @@ def test_round_trip_restores_state_secrets_and_modes(tmp_path, age_key, data_roo
     webhook_copy = target / "apps" / "crm" / "webhook-secrets.json"
     assert oct(webhook_copy.stat().st_mode & 0o777) == "0o600"
     assert oct(target.stat().st_mode & 0o777) == "0o700"
+    if os.name != "nt":
+        for relative in ("", "apps", "apps/crm", "apps/crm/runtime-secrets"):
+            source = root / relative
+            restored_path = target / relative
+            source_stat = source.stat()
+            restored_stat = restored_path.stat()
+            assert (restored_stat.st_uid, restored_stat.st_gid) == (
+                source_stat.st_uid,
+                source_stat.st_gid,
+            )
+            assert restored_stat.st_mode & 0o777 == source_stat.st_mode & 0o777
+        for relative in restored:
+            source_stat = (root / relative).stat()
+            restored_stat = (target / relative).stat()
+            assert (restored_stat.st_uid, restored_stat.st_gid) == (
+                source_stat.st_uid,
+                source_stat.st_gid,
+            )
 
     # Restored registry opens with the Studio code.
     assert ReleaseStore(target / "deployment-registry.sqlite3").get_app("crm")["name"] == "Mini CRM"
@@ -329,7 +359,10 @@ def _tar_with(members: list[tarfile.TarInfo], payload: bytes = b"x") -> io.Bytes
     return buffer
 
 
-@pytest.mark.parametrize("name", ["../escape.txt", "/etc/passwd", "apps/../../x"])
+@pytest.mark.parametrize(
+    "name",
+    ["../escape.txt", "/etc/passwd", "apps/../../x", r"apps\..\outside", "C:/outside.txt"],
+)
 def test_archive_with_path_traversal_is_rejected(name):
     with pytest.raises(BackupError, match="Niebezpieczna"):
         read_archive(_tar_with([tarfile.TarInfo(name)]))
@@ -358,6 +391,312 @@ def test_archive_with_unlisted_file_is_rejected():
     buffer.seek(0)
     with pytest.raises(BackupError, match="manifestem"):
         read_archive(buffer)
+
+
+def _archive_with_manifest(manifest_data: dict, entries: dict[str, bytes]) -> io.BytesIO:
+    buffer = io.BytesIO()
+    metadata = {item["path"]: item for item in manifest_data["files"]}
+    with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
+        for name, data in entries.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            info.mode = metadata[name]["mode"] if metadata[name]["mode"] is not None else 0o600
+            archive.addfile(info, io.BytesIO(data))
+        payload = json.dumps(manifest_data).encode()
+        manifest_info = tarfile.TarInfo("MANIFEST.json")
+        manifest_info.size = len(payload)
+        manifest_info.mode = 0o600
+        archive.addfile(manifest_info, io.BytesIO(payload))
+    buffer.seek(0)
+    return buffer
+
+
+def _v2_manifest(data: bytes, *, mode: int | None = 0o640, uid=0, gid=0) -> dict:
+    return {
+        "format": "business-studio-data-root-backup",
+        "format_version": 2,
+        "created_at": "2026-12-12T00:00:00+00:00",
+        "root": {"mode": 0o700, "uid": uid, "gid": gid},
+        "directories": [{"path": "nested", "mode": 0o750, "uid": uid, "gid": gid}],
+        "files": [
+            {
+                "path": "nested/value.txt",
+                "mode": mode,
+                "uid": uid,
+                "gid": gid,
+                "sha256": hashlib.sha256(data).hexdigest(),
+                "size": len(data),
+                "sqlite": False,
+            }
+        ],
+    }
+
+
+def test_restore_accepts_only_explicit_owner_allowlist_and_keeps_empty_target(
+    tmp_path, age_key, data_root
+):
+    if os.name == "nt":
+        pytest.skip("Windows nie odtwarza metadanych POSIX.")
+    identity, recipient = age_key
+    root, writer = data_root
+    writer.close()
+    summary = create_backup(root, tmp_path / "copies", recipient)
+    target = tmp_path / "existing-empty"
+    target.mkdir(mode=0o750)
+    original_mode = target.stat().st_mode & 0o777
+    with pytest.raises(BackupError, match="allowliście"):
+        restore_backup(
+            tmp_path / "copies" / summary["file"],
+            identity,
+            target,
+            allowed_owners=set(),
+        )
+    assert target.is_dir()
+    assert list(target.iterdir()) == []
+    assert target.stat().st_mode & 0o777 == original_mode
+
+    owner = (os.geteuid(), os.getegid())
+    restore_backup(
+        tmp_path / "copies" / summary["file"],
+        identity,
+        target,
+        allowed_owners={owner},
+    )
+    assert (target / "deployment-registry.sqlite3").is_file()
+
+
+@pytest.mark.parametrize("mode,uid,gid", [(0o4755, 0, 0), (0o640, -1, 0), (0o640, 0, True)])
+def test_archive_rejects_unsafe_file_metadata(mode, uid, gid):
+    from tools.data_root_backup.archive import _manifest_entries
+
+    data = b"payload"
+    item = {
+        "path": "nested/value.txt",
+        "mode": mode,
+        "uid": uid,
+        "gid": gid,
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "size": len(data),
+        "sqlite": False,
+    }
+    manifest = {
+        "format": "business-studio-data-root-backup",
+        "format_version": 2,
+        "root": {"mode": 0o700, "uid": 0, "gid": 0},
+        "directories": [{"path": "nested", "mode": 0o750, "uid": 0, "gid": 0}],
+        "files": [item],
+    }
+    with pytest.raises(BackupError):
+        _manifest_entries(manifest)
+
+
+def test_archive_rejects_manifest_directory_traversal():
+    data = b"payload"
+    manifest = {
+        "format": "business-studio-data-root-backup",
+        "format_version": 2,
+        "root": {"mode": 0o700, "uid": 0, "gid": 0},
+        "directories": [{"path": "../outside", "mode": 0o700, "uid": 0, "gid": 0}],
+        "files": [
+            {
+                "path": "nested/value.txt",
+                "mode": 0o640,
+                "uid": 0,
+                "gid": 0,
+                "sha256": hashlib.sha256(data).hexdigest(),
+                "size": len(data),
+                "sqlite": False,
+            }
+        ],
+    }
+    with pytest.raises(BackupError, match="Niebezpieczna"):
+        read_archive(_archive_with_manifest(manifest, {"nested/value.txt": data}))
+
+
+def test_format_v1_backup_remains_readable_and_restorable(tmp_path):
+    data = b"legacy"
+    manifest = {
+        "format": "business-studio-data-root-backup",
+        "format_version": 1,
+        "files": [
+            {
+                "path": "legacy.txt",
+                "mode": 0o640,
+                "sha256": hashlib.sha256(data).hexdigest(),
+                "size": len(data),
+                "sqlite": False,
+            }
+        ],
+    }
+    archive = io.BytesIO()
+    with tarfile.open(fileobj=archive, mode="w:gz") as tar:
+        info = tarfile.TarInfo("legacy.txt")
+        info.size = len(data)
+        info.mode = 0o640
+        tar.addfile(info, io.BytesIO(data))
+        encoded = json.dumps(manifest).encode()
+        info = tarfile.TarInfo("MANIFEST.json")
+        info.size = len(encoded)
+        info.mode = 0o600
+        tar.addfile(info, io.BytesIO(encoded))
+    archive.seek(0)
+    restored_manifest, files = read_archive(archive)
+    target = tmp_path / "legacy-restore"
+    from tools.data_root_backup.archive import extract
+
+    extract(files, target, manifest=restored_manifest)
+    assert (target / "legacy.txt").read_bytes() == data
+    if os.name != "nt":
+        assert (target / "legacy.txt").stat().st_mode & 0o777 == 0o640
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows nie odtwarza metadanych POSIX")
+def test_extract_enforces_owner_allowlist_before_creating_target(tmp_path):
+    from tools.data_root_backup.archive import extract
+
+    target = tmp_path / "restore-target"
+    data = b"synthetic metadata"
+    manifest = _v2_manifest(data, uid=12345, gid=23456)
+
+    with pytest.raises(BackupError, match="allowliście"):
+        extract(
+            {"nested/value.txt": (data, 0o640)},
+            target,
+            manifest=manifest,
+            allowed_owners=set(),
+        )
+
+    assert not target.exists()
+
+
+def test_extract_restores_into_existing_empty_directory_without_age(tmp_path):
+    from tools.data_root_backup.archive import extract
+
+    target = tmp_path / "existing-empty"
+    target.mkdir()
+    extract({"value.txt": (b"restored", 0o640)}, target)
+
+    assert (target / "value.txt").read_bytes() == b"restored"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows nie pozwala os.replace zastąpić katalogu.")
+def test_extract_restores_original_empty_directory_if_windows_publish_fails(tmp_path, monkeypatch):
+    from tools.data_root_backup import archive as backup_archive
+
+    target = tmp_path / "existing-empty"
+    target.mkdir()
+    original_rename = backup_archive.os.rename
+
+    def fail_staging_publish(source, destination):
+        if Path(source).name.startswith(f".{target.name}.restore-"):
+            raise PermissionError("testowa odmowa publikacji")
+        original_rename(source, destination)
+
+    monkeypatch.setattr(backup_archive.os, "rename", fail_staging_publish)
+    with pytest.raises(PermissionError, match="testowa odmowa"):
+        backup_archive.extract({"value.txt": (b"restored", 0o640)}, target)
+
+    assert target.is_dir()
+    assert list(target.iterdir()) == []
+    assert list(tmp_path.glob(f".{target.name}.empty-*")) == []
+    assert list(tmp_path.glob(f".{target.name}.restore-*")) == []
+
+
+def test_write_and_read_v2_archive_records_file_and_directory_metadata(tmp_path):
+    root = tmp_path / "data-root"
+    nested = root / "nested"
+    nested.mkdir(parents=True, mode=0o750)
+    source = nested / "value.txt"
+    source.write_text("synthetic", encoding="utf-8")
+    if os.name != "nt":
+        root.chmod(0o700)
+        nested.chmod(0o750)
+        source.chmod(0o640)
+
+    encoded = io.BytesIO()
+    write_archive(root, encoded)
+    encoded.seek(0)
+    manifest, files = read_archive(encoded)
+
+    assert manifest["format_version"] == 2
+    assert files["nested/value.txt"][0] == b"synthetic"
+    if os.name != "nt":
+        assert manifest["root"] == {
+            "mode": 0o700,
+            "uid": os.geteuid(),
+            "gid": os.getegid(),
+        }
+        assert manifest["directories"] == [
+            {"path": "nested", "mode": 0o750, "uid": os.geteuid(), "gid": os.getegid()}
+        ]
+        assert manifest["files"][0]["mode"] == 0o640
+        assert (manifest["files"][0]["uid"], manifest["files"][0]["gid"]) == (
+            os.geteuid(),
+            os.getegid(),
+        )
+    else:
+        assert manifest["root"] == {"mode": None, "uid": None, "gid": None}
+        assert manifest["directories"] == [
+            {"path": "nested", "mode": None, "uid": None, "gid": None}
+        ]
+        assert manifest["files"][0]["mode"] is None
+        assert manifest["files"][0]["uid"] is None
+        assert manifest["files"][0]["gid"] is None
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows nie odtwarza metadanych POSIX")
+def test_restore_owner_allowlist_rejects_unexpected_pair():
+    from tools.data_root_backup.archive import _validate_restore_owners
+
+    manifest = _v2_manifest(b"payload", uid=12345, gid=23456)
+    with pytest.raises(BackupError, match="allowliście"):
+        _validate_restore_owners(manifest, set())
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows nie ma POSIX-owych uprawnień plików")
+def test_v2_archive_and_restore_preserve_allowed_file_and_directory_metadata(tmp_path):
+    from tools.data_root_backup.archive import _validate_restore_owners, extract
+
+    data = b"synthetic metadata"
+    manifest = _v2_manifest(data, uid=os.geteuid(), gid=os.getegid())
+    _validate_restore_owners(manifest, {(os.geteuid(), os.getegid())})
+    files = {"nested/value.txt": (data, 0o640)}
+    target = tmp_path / "restored"
+    extract(files, target, manifest=manifest)
+
+    restored_file = (target / "nested" / "value.txt").stat()
+    restored_directory = (target / "nested").stat()
+    restored_root = target.stat()
+    assert (restored_file.st_uid, restored_file.st_gid) == (os.geteuid(), os.getegid())
+    assert restored_file.st_mode & 0o777 == 0o640
+    assert restored_directory.st_mode & 0o777 == 0o750
+    assert restored_root.st_mode & 0o777 == 0o700
+    assert (target / "nested" / "value.txt").read_bytes() == data
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows nie odtwarza metadanych POSIX")
+def test_restore_syncs_restrictive_directory_modes_before_publishing(tmp_path):
+    from tools.data_root_backup.archive import extract
+
+    data = b"restricted directory"
+    manifest = _v2_manifest(data, uid=os.geteuid(), gid=os.getegid())
+    manifest["directories"][0]["mode"] = 0
+    target = tmp_path / "restored"
+    extract({"nested/value.txt": (data, 0o640)}, target, manifest=manifest)
+
+    nested = target / "nested"
+    assert nested.stat().st_mode & 0o777 == 0
+    nested.chmod(0o700)
+    assert (nested / "value.txt").read_bytes() == data
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows nie ma POSIX-owych bitów trybu")
+def test_write_archive_rejects_special_permission_bits(tmp_path):
+    source = tmp_path / "setuid.txt"
+    source.write_text("synthetic", encoding="utf-8")
+    source.chmod(0o4755)
+    with pytest.raises(BackupError, match="specjalnymi bitami"):
+        write_archive(tmp_path, io.BytesIO())
 
 
 def test_cli_create_verify_restore(tmp_path, age_key, data_root, capsys):

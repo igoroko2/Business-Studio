@@ -44,7 +44,8 @@ from pathlib import Path, PurePosixPath
 from typing import IO, Any
 
 FORMAT = "business-studio-data-root-backup"
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
+MAX_OWNER_ID = 2**31 - 1
 MANIFEST_MEMBER = "MANIFEST.json"
 SQLITE_SUFFIXES = (".sqlite3", ".sqlite", ".db")
 SKIPPED_SUFFIXES = ("-wal", "-shm", "-journal")
@@ -58,7 +59,9 @@ class BackupError(Exception):
 @dataclass(frozen=True)
 class Member:
     path: str
-    mode: int
+    mode: int | None
+    uid: int | None
+    gid: int | None
     sha256: str
     size: int
     sqlite: bool
@@ -76,7 +79,7 @@ def _changed_source() -> BackupError:
     )
 
 
-def _signature_from_stat(value: os.stat_result) -> tuple[int, ...]:
+def _signature_from_stat(value: os.stat_result) -> tuple[int | None, ...]:
     return (
         value.st_dev,
         value.st_ino,
@@ -84,10 +87,12 @@ def _signature_from_stat(value: os.stat_result) -> tuple[int, ...]:
         value.st_size,
         value.st_mtime_ns,
         value.st_ctime_ns,
+        value.st_uid if os.name != "nt" else None,
+        value.st_gid if os.name != "nt" else None,
     )
 
 
-def _matches_open_file(value: os.stat_result, expected: tuple[int, ...]) -> bool:
+def _matches_open_file(value: os.stat_result, expected: tuple[int | None, ...]) -> bool:
     actual = _signature_from_stat(value)
     # Windows exposes different ctime semantics for path stats and open handles.
     # Path lstat-to-lstat comparisons still track it; handle checks use the stable
@@ -95,7 +100,7 @@ def _matches_open_file(value: os.stat_result, expected: tuple[int, ...]) -> bool
     return actual[:5] == expected[:5] if os.name == "nt" else actual == expected
 
 
-def _source_signature(path: Path, *, missing_ok: bool = False) -> tuple[int, ...] | None:
+def _source_signature(path: Path, *, missing_ok: bool = False) -> tuple[int | None, ...] | None:
     try:
         value = path.lstat()
     except FileNotFoundError:
@@ -106,14 +111,60 @@ def _source_signature(path: Path, *, missing_ok: bool = False) -> tuple[int, ...
         raise BackupError("Nie można sprawdzić pliku w katalogu danych.") from error
     if not stat.S_ISREG(value.st_mode):
         raise BackupError("Katalog danych zmienił się lub zawiera plik specjalny; przerwano kopię.")
+    if value.st_mode & (stat.S_ISUID | stat.S_ISGID | stat.S_ISVTX):
+        raise BackupError("Katalog danych zawiera plik ze specjalnymi bitami uprawnień.")
     return _signature_from_stat(value)
+
+
+def _source_directory_signature(path: Path) -> tuple[int | None, ...]:
+    try:
+        value = path.lstat()
+    except OSError as error:
+        raise BackupError("Nie można sprawdzić katalogu w katalogu danych.") from error
+    if not stat.S_ISDIR(value.st_mode):
+        raise BackupError("Katalog danych zmienił się lub zawiera dowiązanie symboliczne.")
+    if value.st_mode & (stat.S_ISUID | stat.S_ISGID | stat.S_ISVTX):
+        raise BackupError("Katalog danych zawiera katalog ze specjalnymi bitami uprawnień.")
+    signature = list(_signature_from_stat(value))
+    # File inventory detects additions/removals. Directory metadata checks only
+    # identity, mode, and ownership so SQLite's transient sidecars do not cause
+    # false snapshot failures by changing parent-directory timestamps.
+    signature[3:6] = [0, 0, 0]
+    return tuple(signature)
+
+
+def _source_directories(root: Path, *, include_db_backups: bool) -> list[tuple[str, Path]]:
+    directories = [("", root)]
+    for current, dirnames, _filenames in os.walk(root, followlinks=False):
+        base = Path(current)
+        relative_base = base.relative_to(root)
+        kept: list[str] = []
+        for name in sorted(dirnames):
+            path = base / name
+            if path.is_symlink():
+                raise BackupError("Katalog danych zawiera dowiązanie symboliczne.")
+            relative = (relative_base / name).as_posix()
+            parts = PurePosixPath(relative).parts
+            if (
+                not include_db_backups
+                and len(parts) == 3
+                and parts[0] == "apps"
+                and parts[2] == "backups"
+            ):
+                continue
+            directories.append((relative, path))
+            kept.append(name)
+        dirnames[:] = kept
+    return directories
 
 
 def _source_inventory(
     root: Path, *, include_db_backups: bool
-) -> tuple[list[tuple[str, Path]], dict[tuple[str, str], tuple[int, ...] | None]]:
+) -> tuple[list[tuple[str, Path]], dict[tuple[str, str], tuple[int | None, ...] | None]]:
     files = list(iter_files(root, include_db_backups=include_db_backups))
-    signatures: dict[tuple[str, str], tuple[int, ...] | None] = {}
+    signatures: dict[tuple[str, str], tuple[int | None, ...] | None] = {}
+    for relative, path in _source_directories(root, include_db_backups=include_db_backups):
+        signatures[(relative, "directory")] = _source_directory_signature(path)
     for relative, path in files:
         signatures[(relative, "file")] = _source_signature(path)
         if path.suffix.lower() in SQLITE_SUFFIXES:
@@ -124,8 +175,8 @@ def _source_inventory(
 
 
 def _stable_signatures(
-    signatures: dict[tuple[str, str], tuple[int, ...] | None],
-) -> dict[tuple[str, str], tuple[int, ...] | None]:
+    signatures: dict[tuple[str, str], tuple[int | None, ...] | None],
+) -> dict[tuple[str, str], tuple[int | None, ...] | None]:
     # SQLite's -shm file is a transient shared-memory index. Opening a read-only
     # connection may update it without changing database state. When a WAL-mode
     # database has no active writer, SQLite may also create a zero-byte -wal on open;
@@ -142,7 +193,7 @@ def _stable_signatures(
 
 def _assert_source_unchanged(
     root: Path,
-    expected: dict[tuple[str, str], tuple[int, ...] | None],
+    expected: dict[tuple[str, str], tuple[int | None, ...] | None],
     *,
     include_db_backups: bool,
 ) -> None:
@@ -151,7 +202,7 @@ def _assert_source_unchanged(
         raise _changed_source()
 
 
-def _read_source(path: Path, expected: tuple[int, ...], *, size: int = -1) -> bytes:
+def _read_source(path: Path, expected: tuple[int | None, ...], *, size: int = -1) -> bytes:
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
     try:
         descriptor = os.open(path, flags)
@@ -198,7 +249,7 @@ def _add_source_file(
     archive: tarfile.TarFile,
     name: str,
     path: Path,
-    expected: tuple[int, ...],
+    expected: tuple[int | None, ...],
 ) -> str:
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
     try:
@@ -208,7 +259,7 @@ def _add_source_file(
                 raise _changed_source()
             info = tarfile.TarInfo(name)
             info.size = expected[3]
-            info.mode = expected[2] & 0o777
+            info.mode = expected[2] & 0o777 if os.name != "nt" else 0o600
             info.mtime = 0
             info.uid = info.gid = 0
             info.uname = info.gname = ""
@@ -226,7 +277,7 @@ def _add_source_file(
         raise _changed_source() from error
 
 
-def _is_sqlite(path: Path, expected: tuple[int, ...]) -> bool:
+def _is_sqlite(path: Path, expected: tuple[int | None, ...]) -> bool:
     if path.suffix.lower() not in SQLITE_SUFFIXES:
         return False
     return _read_source(path, expected, size=min(16, expected[3])) == b"SQLite format 3\x00"
@@ -309,6 +360,16 @@ def _add_bytes(archive: tarfile.TarFile, name: str, data: bytes, mode: int) -> N
     archive.addfile(info, io.BytesIO(data))
 
 
+def _metadata_from_signature(signature: tuple[int | None, ...]) -> dict[str, int | None]:
+    if os.name == "nt":
+        return {"mode": None, "uid": None, "gid": None}
+    return {
+        "mode": signature[2] & 0o777,
+        "uid": signature[6],
+        "gid": signature[7],
+    }
+
+
 def write_archive(
     root: Path, stream: IO[bytes], *, include_db_backups: bool = False
 ) -> list[Member]:
@@ -327,6 +388,13 @@ def write_archive(
     if _stable_signatures(current) != _stable_signatures(expected):
         raise _changed_source()
     files = current_files
+    directories = _source_directories(root, include_db_backups=include_db_backups)
+    root_metadata = _metadata_from_signature(expected[("", "directory")])
+    directory_metadata = [
+        {"path": relative, **_metadata_from_signature(expected[(relative, "directory")])}
+        for relative, _path in directories
+        if relative
+    ]
     members: list[Member] = []
     with tarfile.open(fileobj=stream, mode="w|gz") as archive:
         for relative, path in files:
@@ -341,20 +409,26 @@ def write_archive(
                 data = _sqlite_snapshot(path)
                 if _source_signature(path) != source_signature:
                     raise _changed_source()
-                mode = source_signature[2] & 0o777
-                _add_bytes(archive, relative, data, mode)
+                metadata = _metadata_from_signature(source_signature)
+                mode = metadata["mode"]
+                _add_bytes(archive, relative, data, mode if mode is not None else 0o600)
                 digest = hashlib.sha256(data).hexdigest()
                 size = len(data)
             else:
-                mode = source_signature[2] & 0o777
+                metadata = _metadata_from_signature(source_signature)
+                mode = metadata["mode"]
                 digest = _add_source_file(archive, relative, path, source_signature)
                 size = source_signature[3]
-            members.append(Member(relative, mode, digest, size, sqlite))
+            members.append(
+                Member(relative, mode, metadata["uid"], metadata["gid"], digest, size, sqlite)
+            )
         _assert_source_unchanged(root, expected, include_db_backups=include_db_backups)
         manifest = {
             "format": FORMAT,
             "format_version": FORMAT_VERSION,
             "created_at": datetime.now(UTC).isoformat(),
+            "root": root_metadata,
+            "directories": directory_metadata,
             "files": [member.__dict__ for member in members],
         }
         encoded = json.dumps(manifest, indent=2, sort_keys=True).encode("utf-8")
@@ -364,9 +438,98 @@ def write_archive(
 
 def _safe_name(name: str) -> PurePosixPath:
     path = PurePosixPath(name)
-    if path.is_absolute() or not path.parts or any(part in {"", ".", ".."} for part in path.parts):
+    if (
+        path.is_absolute()
+        or not path.parts
+        or "\\" in name
+        or ":" in name
+        or "\x00" in name
+        or any(part in {"", ".", ".."} for part in path.parts)
+    ):
         raise BackupError(f"Niebezpieczna ścieżka w archiwum: {name!r}")
     return path
+
+
+def _validate_metadata(metadata: Any, *, label: str) -> None:
+    if not isinstance(metadata, dict):
+        raise BackupError(f"Nieprawidłowe metadane {label!r} w manifeście.")
+    mode = metadata.get("mode")
+    uid = metadata.get("uid")
+    gid = metadata.get("gid")
+    if mode is not None and (type(mode) is not int or mode < 0 or mode & ~0o777):
+        raise BackupError(f"Niedozwolony tryb pliku lub katalogu {label!r}.")
+    if (uid is None) != (gid is None):
+        raise BackupError(f"Niekompletny właściciel pliku lub katalogu {label!r}.")
+    if uid is not None and (
+        type(uid) is not int
+        or type(gid) is not int
+        or not 0 <= uid <= MAX_OWNER_ID
+        or not 0 <= gid <= MAX_OWNER_ID
+    ):
+        raise BackupError(f"Niedozwolony UID/GID pliku lub katalogu {label!r}.")
+    if mode is None and (uid is not None or gid is not None):
+        raise BackupError(f"Metadane POSIX {label!r} nie mogą zawierać właściciela bez trybu.")
+
+
+def _manifest_entries(
+    manifest: dict[str, Any],
+) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+    version = manifest.get("format_version")
+    raw_files = manifest.get("files")
+    if not isinstance(raw_files, list):
+        raise BackupError("Manifest nie zawiera poprawnej listy plików.")
+    files: dict[str, dict[str, Any]] = {}
+    for item in raw_files:
+        if not isinstance(item, dict) or not isinstance(item.get("path"), str):
+            raise BackupError("Manifest zawiera nieprawidłowy wpis pliku.")
+        name = _safe_name(item["path"]).as_posix()
+        if name != item["path"] or name in files or name == MANIFEST_MEMBER:
+            raise BackupError(f"Powtórzona lub zarezerwowana ścieżka pliku: {name!r}.")
+        if (
+            type(item.get("size")) is not int
+            or item["size"] < 0
+            or not isinstance(item.get("sha256"), str)
+            or len(item["sha256"]) != 64
+            or any(char not in "0123456789abcdef" for char in item["sha256"])
+            or type(item.get("sqlite")) is not bool
+        ):
+            raise BackupError(f"Manifest zawiera nieprawidłowy opis pliku {name!r}.")
+        _validate_metadata(item, label=name)
+        if version == 1 and ("uid" in item or "gid" in item):
+            raise BackupError(f"Stary manifest pliku {name!r} zawiera nieobsługiwane metadane.")
+        files[name] = item
+
+    directories: dict[str, dict[str, Any]] = {}
+    if version == 2:
+        root_metadata = manifest.get("root")
+        _validate_metadata(root_metadata, label="root")
+        raw_directories = manifest.get("directories")
+        if not isinstance(raw_directories, list):
+            raise BackupError("Manifest nie zawiera poprawnej listy katalogów.")
+        for item in raw_directories:
+            if not isinstance(item, dict) or not isinstance(item.get("path"), str):
+                raise BackupError("Manifest zawiera nieprawidłowy wpis katalogu.")
+            name = _safe_name(item["path"]).as_posix()
+            if name != item["path"] or name in directories or name in files:
+                raise BackupError(f"Powtórzona lub kolidująca ścieżka katalogu: {name!r}.")
+            _validate_metadata(item, label=name)
+            directories[name] = item
+
+        directories_with_root = set(directories) | {""}
+        for name in (*files, *directories):
+            parent = PurePosixPath(name).parent
+            while parent != PurePosixPath("."):
+                parent_name = parent.as_posix()
+                if parent_name in files:
+                    raise BackupError(
+                        f"Ścieżka pliku jest rodzicem innej ścieżki: {parent_name!r}."
+                    )
+                if parent_name not in directories_with_root:
+                    raise BackupError(f"Manifest nie opisuje katalogu nadrzędnego {parent_name!r}.")
+                parent = parent.parent
+    elif version != 1:
+        raise BackupError("Nieobsługiwana wersja formatu kopii.")
+    return files, directories
 
 
 def read_archive(stream: IO[bytes]) -> tuple[dict[str, Any], dict[str, tuple[bytes, int]]]:
@@ -379,6 +542,8 @@ def read_archive(stream: IO[bytes]) -> tuple[dict[str, Any], dict[str, tuple[byt
                 name = _safe_name(info.name).as_posix()
                 if not info.isfile():
                     raise BackupError(f"Archiwum zawiera element inny niż plik: {name!r}")
+                if info.mode < 0 or info.mode & ~0o777:
+                    raise BackupError(f"Archiwum zawiera niedozwolone bity uprawnień: {name!r}")
                 if name in files or (name == MANIFEST_MEMBER and manifest is not None):
                     raise BackupError(f"Powtórzony plik w archiwum: {name!r}")
                 extracted = archive.extractfile(info)
@@ -391,15 +556,18 @@ def read_archive(stream: IO[bytes]) -> tuple[dict[str, Any], dict[str, tuple[byt
                     files[name] = (data, info.mode & 0o777)
     except (tarfile.TarError, OSError, EOFError, json.JSONDecodeError) as error:
         raise BackupError(f"Archiwum jest uszkodzone: {type(error).__name__}") from error
-    if manifest is None or manifest.get("format") != FORMAT:
+    if not isinstance(manifest, dict) or manifest.get("format") != FORMAT:
         raise BackupError("Archiwum nie zawiera manifestu kopii katalogu danych.")
-    if manifest.get("format_version") != FORMAT_VERSION:
+    version = manifest.get("format_version")
+    if type(version) is not int or version not in {1, FORMAT_VERSION}:
         raise BackupError("Nieobsługiwana wersja formatu kopii.")
-    expected = {item["path"]: item for item in manifest.get("files", [])}
+    expected, _directories = _manifest_entries(manifest)
     if set(expected) != set(files):
         raise BackupError("Lista plików w archiwum nie zgadza się z manifestem.")
     for name, (data, _mode) in files.items():
         item = expected[name]
+        if item["mode"] is not None and item["mode"] != _mode:
+            raise BackupError(f"Tryb pliku {name!r} nie zgadza się z manifestem.")
         if hashlib.sha256(data).hexdigest() != item["sha256"] or len(data) != item["size"]:
             raise BackupError(f"Suma kontrolna pliku {name!r} nie zgadza się z manifestem.")
         if item.get("sqlite"):
@@ -442,6 +610,14 @@ class RestorePublishedNotDurable(BackupError):
     """Drzewo jest już pod ``target``, ale nie potwierdzono zapisu wpisów katalogów."""
 
 
+class RestorePublishRecoveryRequired(BackupError):
+    """Publikacja nie powiodła się, a na Windows trzeba ręcznie odtworzyć ścieżki."""
+
+
+class RestorePublishedCleanupRequired(BackupError):
+    """Dane opublikowano, ale nie usunięto tymczasowego pustego katalogu."""
+
+
 def _missing_ancestors(path: Path) -> list[Path]:
     """Katalogi od ``path`` w górę, które jeszcze nie istnieją (najgłębszy pierwszy)."""
     missing: list[Path] = []
@@ -452,7 +628,78 @@ def _missing_ancestors(path: Path) -> list[Path]:
     return missing
 
 
-def extract(files: dict[str, tuple[bytes, int]], target: Path) -> None:
+def _publish_staging(staging: Path, target: Path) -> None:
+    """Publikuje gotowe drzewo, zachowując istniejący pusty cel przy błędzie."""
+    if target.is_symlink() or (target.exists() and (not target.is_dir() or any(target.iterdir()))):
+        raise BackupError("Katalog docelowy musi nie istnieć albo być pusty.")
+    if not target.exists():
+        os.rename(staging, target)
+        return
+    if os.name != "nt":
+        os.replace(staging, target)
+        return
+
+    # Windows nie pozwala zastąpić istniejącego katalogu os.replace. Przenieś pusty
+    # katalog na bok, opublikuj staging i przy błędzie przywróć oryginalną ścieżkę.
+    backup = target.parent / f".{target.name}.empty-{os.getpid()}-{os.urandom(4).hex()}"
+    os.rename(target, backup)
+    try:
+        os.rename(staging, target)
+    except BaseException as publish_error:
+        try:
+            os.rename(backup, target)
+        except OSError as restore_error:
+            raise RestorePublishRecoveryRequired(
+                "Publikacja kopii nie powiodła się. Pierwotny pusty katalog pozostał pod "
+                f"{backup}, a komplet odtwarzanych danych pozostał w {staging}. "
+                "Nie usuwaj tych ścieżek; przywróć pusty katalog pod ścieżkę docelową "
+                "i ponów odtwarzanie po sprawdzeniu miejsca na dysku."
+            ) from restore_error
+        raise publish_error
+    try:
+        backup.rmdir()
+    except OSError as error:
+        raise RestorePublishedCleanupRequired(
+            f"Dane zostały odtworzone w {target}, ale nie udało się usunąć pustego "
+            f"katalogu tymczasowego {backup}. Sprawdź go przed ręcznym usunięciem."
+        ) from error
+
+
+def _validate_restore_owners(
+    manifest: dict[str, Any], allowed_owners: set[tuple[int, int]] | None
+) -> None:
+    if manifest.get("format_version") != 2 or os.name == "nt":
+        return
+    if allowed_owners is None:
+        allowed_owners = {(os.geteuid(), os.getegid())}
+    metadata = [manifest["root"], *manifest["directories"], *manifest["files"]]
+    for item in metadata:
+        uid, gid = item["uid"], item["gid"]
+        if uid is not None and (uid, gid) not in allowed_owners:
+            raise BackupError(
+                f"Właściciel UID:GID {uid}:{gid} nie znajduje się na allowliście "
+                "odtwarzania; użyj jawnego --allow-owner UID:GID."
+            )
+
+
+def _apply_directory_metadata(path: Path, metadata: dict[str, Any]) -> None:
+    if os.name == "nt":
+        return
+    uid, gid, mode = metadata["uid"], metadata["gid"], metadata["mode"]
+    current = path.stat(follow_symlinks=False)
+    if uid is not None and (current.st_uid != uid or current.st_gid != gid):
+        os.chown(path, uid, gid, follow_symlinks=False)
+    if mode is not None:
+        os.chmod(path, mode, follow_symlinks=False)
+
+
+def extract(
+    files: dict[str, tuple[bytes, int]],
+    target: Path,
+    *,
+    manifest: dict[str, Any] | None = None,
+    allowed_owners: set[tuple[int, int]] | None = None,
+) -> None:
     """Zapisuje sprawdzone pliki do nowego lub pustego katalogu ``target``.
 
     Pliki trafiają najpierw do katalogu tymczasowego obok ``target``. Dopiero gdy
@@ -464,7 +711,10 @@ def extract(files: dict[str, tuple[bytes, int]], target: Path) -> None:
     najgłębszego do pierwszego istniejącego przodka. Błąd na tym etapie nie cofa
     publikacji: zgłasza :class:`RestorePublishedNotDurable`.
     """
-    if target.exists() and (not target.is_dir() or any(target.iterdir())):
+    if manifest is not None:
+        _manifest_entries(manifest)
+        _validate_restore_owners(manifest, allowed_owners)
+    if target.is_symlink() or (target.exists() and (not target.is_dir() or any(target.iterdir()))):
         raise BackupError("Katalog docelowy musi nie istnieć albo być pusty.")
     target = target.absolute()
     created_parents = _missing_ancestors(target.parent)
@@ -472,13 +722,13 @@ def extract(files: dict[str, tuple[bytes, int]], target: Path) -> None:
     staging = target.parent / f".{target.name}.restore-{os.getpid()}-{os.urandom(4).hex()}"
     staging.mkdir(mode=0o700)
     try:
-        _write_files(files, staging)
-        _fsync_tree(staging)
-        if target.exists():
-            target.rmdir()  # pusty katalog; rename nie zastępuje katalogu na Windows
-        os.rename(staging, target)
-    except BaseException:
-        shutil.rmtree(staging, ignore_errors=True)
+        metadata_synced = _write_files(files, staging, manifest=manifest)
+        if not metadata_synced:
+            _fsync_tree(staging)
+        _publish_staging(staging, target)
+    except BaseException as error:
+        if not isinstance(error, RestorePublishRecoveryRequired):
+            shutil.rmtree(staging, ignore_errors=True)
         raise
     # Published: from here on the tree must stay where it is.
     try:
@@ -495,10 +745,30 @@ def extract(files: dict[str, tuple[bytes, int]], target: Path) -> None:
         ) from error
 
 
-def _write_files(files: dict[str, tuple[bytes, int]], target: Path) -> None:
+def _write_files(
+    files: dict[str, tuple[bytes, int]],
+    target: Path,
+    *,
+    manifest: dict[str, Any] | None = None,
+) -> bool:
     if os.name != "nt":
         target.chmod(0o700)
     root = target.resolve()
+    file_metadata: dict[str, dict[str, Any]] = {}
+    directories: list[dict[str, Any]] = []
+    root_metadata: dict[str, Any] | None = None
+    if manifest is not None and manifest.get("format_version") == 2:
+        file_metadata, _ = _manifest_entries(manifest)
+        directories = manifest["directories"]
+        root_metadata = manifest["root"]
+        for item in sorted(
+            directories, key=lambda value: (value["path"].count("/"), value["path"])
+        ):
+            destination = root.joinpath(*_safe_name(item["path"]).parts)
+            if root not in destination.resolve().parents:
+                raise BackupError(f"Niebezpieczna ścieżka katalogu: {item['path']!r}")
+            destination.mkdir(mode=0o700, parents=True, exist_ok=True)
+
     for name, (data, mode) in sorted(files.items()):
         destination = root.joinpath(*_safe_name(name).parts)
         if root not in destination.resolve().parents:
@@ -510,11 +780,57 @@ def _write_files(files: dict[str, tuple[bytes, int]], target: Path) -> None:
         with os.fdopen(descriptor, "wb") as stream:
             stream.write(data)
             stream.flush()
-            # Set the final mode on the open descriptor before the last fsync, so that the
-            # mode change is part of what is synced before the directory is published.
             if os.name != "nt":
-                os.fchmod(stream.fileno(), mode)
+                item = file_metadata.get(name)
+                uid, gid = (item["uid"], item["gid"]) if item is not None else (None, None)
+                restored_mode = item["mode"] if item is not None else mode
+                current = os.fstat(stream.fileno())
+                if uid is not None and (current.st_uid != uid or current.st_gid != gid):
+                    os.fchown(stream.fileno(), uid, gid)
+                os.fchmod(stream.fileno(), restored_mode if restored_mode is not None else 0o600)
             os.fsync(stream.fileno())
+
+    if manifest is not None and manifest.get("format_version") == 2 and os.name != "nt":
+        assert root_metadata is not None
+        # Sync directory entries before restoring possibly restrictive modes. Keep
+        # descriptors open so the final metadata can also be synced without needing
+        # path traversal permissions after chmod/chown.
+        _fsync_tree(root)
+        directory_handles: list[tuple[int, os.stat_result]] = []
+        try:
+            paths = [
+                root,
+                *(root.joinpath(*_safe_name(item["path"]).parts) for item in directories),
+            ]
+            for path in paths:
+                descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+                directory_handles.append((descriptor, os.fstat(descriptor)))
+            for item in sorted(
+                directories,
+                key=lambda value: (value["path"].count("/"), value["path"]),
+                reverse=True,
+            ):
+                _apply_directory_metadata(root.joinpath(*_safe_name(item["path"]).parts), item)
+            _apply_directory_metadata(root, root_metadata)
+            for descriptor, _original in directory_handles:
+                os.fsync(descriptor)
+        except BaseException:
+            # If applying or syncing metadata failed, make staging traversable so
+            # extract() can remove it and leave an existing target untouched.
+            for descriptor, original in directory_handles:
+                try:
+                    current = os.fstat(descriptor)
+                    if (current.st_uid, current.st_gid) != (original.st_uid, original.st_gid):
+                        os.fchown(descriptor, original.st_uid, original.st_gid)
+                    os.fchmod(descriptor, 0o700)
+                except OSError:
+                    pass
+            raise
+        finally:
+            for descriptor, _original in directory_handles:
+                os.close(descriptor)
+        return True
+    return False
 
 
 # --------------------------------------------------------------------------- age
@@ -714,7 +1030,7 @@ def _check_outer(archive_path: Path) -> dict[str, Any] | None:
 
 def _open_backup(
     archive_path: Path, identity: Path
-) -> tuple[dict[str, Any], dict[str, tuple[bytes, int]]]:
+) -> tuple[dict[str, Any], dict[str, tuple[bytes, int]], dict[str, Any]]:
     outer = _check_outer(archive_path)
     expected_recipient = outer.get("recipient") if outer is not None else None
     if expected_recipient is not None and identity.is_file():
@@ -731,14 +1047,20 @@ def _open_backup(
         "sqlite": sum(1 for item in manifest["files"] if item.get("sqlite")),
         "created_at": manifest["created_at"],
     }
-    return summary, files
+    return summary, files, manifest
 
 
 def verify_backup(archive_path: Path, identity: Path) -> dict[str, Any]:
     return _open_backup(archive_path, identity)[0]
 
 
-def restore_backup(archive_path: Path, identity: Path, target: Path) -> dict[str, Any]:
-    summary, files = _open_backup(archive_path, identity)
-    extract(files, target)
+def restore_backup(
+    archive_path: Path,
+    identity: Path,
+    target: Path,
+    *,
+    allowed_owners: set[tuple[int, int]] | None = None,
+) -> dict[str, Any]:
+    summary, files, manifest = _open_backup(archive_path, identity)
+    extract(files, target, manifest=manifest, allowed_owners=allowed_owners)
     return {**summary, "target": str(target)}
