@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 import hmac
 import json
 import math
@@ -256,6 +258,26 @@ def _redact_workflow_job_error(value: str | None) -> str | None:
     return result[:1_000]
 
 
+def _encode_workflow_job_cursor(job_id: int) -> str:
+    return base64.urlsafe_b64encode(str(job_id).encode("ascii")).decode("ascii").rstrip("=")
+
+
+def _decode_workflow_job_cursor(cursor: str) -> int:
+    try:
+        if not cursor or len(cursor) > 32 or re.fullmatch(r"[A-Za-z0-9_-]+", cursor) is None:
+            raise ValueError
+        encoded = cursor + "=" * (-len(cursor) % 4)
+        value = base64.b64decode(encoded, altchars=b"-_", validate=True).decode("ascii")
+        job_id = int(value)
+        if job_id < 1 or str(job_id) != value:
+            raise ValueError
+    except (ValueError, UnicodeDecodeError, binascii.Error) as error:
+        raise HTTPException(
+            status_code=422, detail="Nieprawidłowy kursor kolejki workflow."
+        ) from error
+    return job_id
+
+
 def _manual_workflow_parameters(raw: bytes, workflow: Workflow) -> dict[str, Any]:
     if len(raw) > MAX_MANUAL_WORKFLOW_BODY_BYTES:
         raise HTTPException(status_code=413, detail="Dane wejściowe workflow przekraczają limit.")
@@ -502,16 +524,49 @@ def create_runtime_router(
     def workflow_jobs(
         active: RuntimePrincipal = principal,
         limit: int = Query(default=50, ge=1, le=100),
-    ) -> list[dict[str, Any]]:
+        cursor: str | None = Query(default=None, max_length=32),
+        status: Literal["pending", "running", "completed", "failed"] | None = None,
+        created_after: datetime | None = None,
+        created_before: datetime | None = None,
+    ) -> dict[str, Any]:
         role = next((item for item in blueprint.roles if item.name == active.role), None)
         if role is None or not role.admin:
             raise HTTPException(
                 status_code=403, detail="Kolejka workflow jest dostępna dla administratora."
             )
-        return [
-            {**job, "last_error": _redact_workflow_job_error(job["last_error"])}
-            for job in workflows.queue.list_jobs(limit=limit)
-        ]
+        if any(
+            value is not None and (value.tzinfo is None or value.utcoffset() is None)
+            for value in (created_after, created_before)
+        ):
+            raise HTTPException(
+                status_code=422, detail="Daty kolejki workflow muszą zawierać strefę czasową."
+            )
+        if (
+            created_after is not None
+            and created_before is not None
+            and created_after > created_before
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail="Początek okresu kolejki workflow jest późniejszy niż koniec.",
+            )
+        before_id = _decode_workflow_job_cursor(cursor) if cursor is not None else None
+        jobs, has_more = workflows.queue.list_jobs_page(
+            limit=limit,
+            before_id=before_id,
+            status=status,
+            created_after=created_after,
+            created_before=created_before,
+        )
+        return {
+            "items": [
+                {**job, "last_error": _redact_workflow_job_error(job["last_error"])}
+                for job in jobs
+            ],
+            "next_cursor": _encode_workflow_job_cursor(jobs[-1]["id"])
+            if has_more and jobs
+            else None,
+        }
 
     @router.post("/workflows/jobs/{job_id}/retry")
     def retry_workflow_job(
