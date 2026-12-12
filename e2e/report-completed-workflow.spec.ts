@@ -106,7 +106,7 @@ test("report.completed workflow selects a project report and persists a preview-
     await expect(page.getByLabel("Nazwa aplikacji")).toHaveValue(PROJECT_NAME);
     await openTool(page, "Workflow");
     const workflow = page.locator(".bs-workflow-card").last();
-    await expect(workflow.getByLabel("Wyzwalacz")).toHaveValue("report.completed");
+    await expect(workflow.getByLabel("Wyzwalacz", { exact: true })).toHaveValue("report.completed");
     await expect(workflow.getByLabel("Raport źródłowy wyzwalacza")).toHaveValue(reportSource);
     await expect(workflow.getByLabel("Akcja integracji")).toHaveValue("send_test_message");
     await expect(workflow.getByLabel("Odbiorca * — wybierz referencję")).toHaveValue("trigger.params.recipient");
