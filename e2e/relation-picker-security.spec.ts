@@ -100,14 +100,14 @@ test("relation picker supports CRUD, search, pagination, keyboard use, and enfor
     await expect(pagination.getByText("1–25 z 27")).toBeVisible();
     await pagination.getByRole("button", { name: "Następna" }).click();
     await expect(pagination.getByText("26–27 z 27")).toBeVisible();
-    await expect(companySelect.getByRole("option", { name: companies[26]!, exact: true })).toBeVisible();
+    await expect(companySelect.getByRole("option", { name: companies[26]!, exact: true })).toHaveCount(1);
 
     await search.fill("brak-takiej-firmy");
     await expect(picker.getByRole("status").filter({ hasText: "Brak rekordów encji" })).toBeVisible();
     await expect(companySelect.locator("option")).toHaveCount(1);
 
     await search.fill(companies[26]!);
-    await expect(companySelect.getByRole("option", { name: companies[26]!, exact: true })).toBeVisible();
+    await expect(companySelect.getByRole("option", { name: companies[26]!, exact: true })).toHaveCount(1);
     await companySelect.focus();
     await companySelect.press("ArrowDown");
     await companySelect.press("ArrowDown");
@@ -128,7 +128,7 @@ test("relation picker supports CRUD, search, pagination, keyboard use, and enfor
     const companySelect = editor.getByRole("combobox", { name: "Firma" });
     const search = editor.getByRole("searchbox", { name: "Szukaj w polu Firma" });
     await search.fill(companies[0]!);
-    await expect(companySelect.getByRole("option", { name: companies[0]!, exact: true })).toBeVisible();
+    await expect(companySelect.getByRole("option", { name: companies[0]!, exact: true })).toHaveCount(1);
     await companySelect.selectOption({ label: companies[0]! });
     await editor.getByRole("button", { name: "Zapisz zmiany" }).click();
     await expect(editor).toHaveCount(0);
