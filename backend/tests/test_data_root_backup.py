@@ -140,6 +140,23 @@ def test_write_archive_aborts_when_sqlite_wal_changes_during_snapshot(tmp_path, 
         writer.close()
 
 
+def test_write_archive_allows_read_only_sqlite_snapshot_with_wal(tmp_path):
+    root = tmp_path / "data-root"
+    root.mkdir()
+    database = root / "state.sqlite3"
+    writer = sqlite3.connect(database)
+    writer.execute("PRAGMA journal_mode=WAL")
+    writer.execute("PRAGMA wal_autocheckpoint=0")
+    writer.execute("CREATE TABLE state (value TEXT NOT NULL)")
+    writer.execute("INSERT INTO state VALUES ('stable')")
+    writer.commit()
+    try:
+        members = write_archive(root, io.BytesIO())
+        assert [(member.path, member.sqlite) for member in members] == [("state.sqlite3", True)]
+    finally:
+        writer.close()
+
+
 def test_create_backup_removes_partial_output_when_source_changes(
     tmp_path, age_key, data_root, monkeypatch
 ):

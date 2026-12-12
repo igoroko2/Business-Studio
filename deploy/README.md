@@ -217,7 +217,8 @@ python -m tools.data_root_backup check-key --identity data-root.agekey --recipie
   Przed kopiowaniem narzędzie dwukrotnie sprawdza inwentarz i metadane plików, a po
   snapshotach sprawdza je ponownie, łącznie z plikami WAL/SHM/journal. Jeśli wykryje
   dodanie, usunięcie lub zmianę pliku podczas operacji, przerywa kopię i usuwa plik
-  tymczasowy zamiast publikować archiwum. Nie blokuje zapisów Studio; dla logicznie
+  tymczasowy zamiast publikować archiwum. Zmiany w `-shm` są pomijane, bo to ulotny
+  indeks blokad SQLite, który może zmienić się przy samym odczycie bazy. Nie blokuje zapisów Studio; dla logicznie
   spójnej kopii zmian obejmujących kilka plików zatrzymaj Studio albo wstrzymaj zapisy
   na czas kopii. Plik kopii i manifest mają tryb `0600`, katalog kopii `0700` i nie może
   leżeć w katalogu danych.
@@ -262,7 +263,8 @@ python -m tools.data_root_backup check-key --identity data-root.agekey --recipie
   i uruchamiać pliki starej instalacji. Ćwiczenie odtworzenia (kopia → odtworzenie →
   podmiana → status i rollback wdrożenia) sprawdza `backend/tests/test_data_root_dr_drill.py`.
 - Kontrola wykrywa widoczne zmiany inwentarza, identyfikatora pliku, rozmiaru, trybu i
-  znaczników czasu; nie tworzy blokady współdzielonej z procesami zapisującymi. Przy
+  znaczników czasu (w tym pliku bazy SQLite, WAL i journal; pomija ulotny plik `-shm`);
+  nie tworzy blokady współdzielonej z procesami zapisującymi. Przy
   operacjach obejmujących kilka plików zatrzymaj Studio albo wstrzymaj zapisy, aby
   uzyskać logicznie spójny stan. Narzędzie nie wysyła kopii poza serwer i nie ma retencji —
   przenieś kopie i klucz prywatny `age` w osobne miejsce.

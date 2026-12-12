@@ -115,6 +115,14 @@ def _source_inventory(
     return files, signatures
 
 
+def _stable_signatures(
+    signatures: dict[tuple[str, str], tuple[int, ...] | None],
+) -> dict[tuple[str, str], tuple[int, ...] | None]:
+    # SQLite's -shm file is a transient shared-memory index. Opening a read-only
+    # connection may update its lock bytes/metadata without changing database state.
+    return {key: value for key, value in signatures.items() if key[1] != "-shm"}
+
+
 def _assert_source_unchanged(
     root: Path,
     expected: dict[tuple[str, str], tuple[int, ...] | None],
@@ -122,7 +130,7 @@ def _assert_source_unchanged(
     include_db_backups: bool,
 ) -> None:
     _files, current = _source_inventory(root, include_db_backups=include_db_backups)
-    if current != expected:
+    if _stable_signatures(current) != _stable_signatures(expected):
         raise _changed_source()
 
 
@@ -299,7 +307,7 @@ def write_archive(
         raise BackupError(f"Nie znaleziono katalogu danych: {root}")
     files, expected = _source_inventory(root, include_db_backups=include_db_backups)
     current_files, current = _source_inventory(root, include_db_backups=include_db_backups)
-    if current != expected:
+    if _stable_signatures(current) != _stable_signatures(expected):
         raise _changed_source()
     files = current_files
     members: list[Member] = []
