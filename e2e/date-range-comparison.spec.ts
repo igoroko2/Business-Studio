@@ -109,6 +109,9 @@ test("date range: a global period narrows KPI and table, and a KPI compares with
   runtime.on("pageerror", (error) => runtimeErrors.push(error.message));
   await runtime.goto(previewUrl);
   await expect(runtime.getByText("Podgląd używa odizolowanych danych testowych.")).toBeVisible();
+  // The KPI and table above the form load their data after the page; wait until they
+  // have settled so the layout no longer shifts under the "Zapisz" click.
+  await runtime.waitForLoadState("networkidle");
   const main = runtime.getByRole("main");
 
   await test.step("enter invoices dated relative to today", async () => {
@@ -116,7 +119,15 @@ test("date range: a global period narrows KPI and table, and a KPI compares with
       await main.getByRole("textbox", { name: "Nazwa" }).fill(invoice.name);
       await main.getByRole("spinbutton", { name: "Kwota" }).fill(invoice.amount);
       await main.getByLabel("Data", { exact: true }).fill(invoice.date);
-      await main.getByRole("button", { name: "Zapisz", exact: true }).click();
+      await expect(main.getByRole("textbox", { name: "Nazwa" })).toHaveValue(invoice.name);
+      await expect(main.getByLabel("Data", { exact: true })).toHaveValue(invoice.date);
+      // Wait for this record's own POST: the status from the previous save is still shown.
+      const [response] = await Promise.all([
+        runtime.waitForResponse((candidate) => candidate.request().method() === "POST"
+          && new URL(candidate.url()).pathname.endsWith("/api/runtime/faktura")),
+        main.getByRole("button", { name: "Zapisz", exact: true }).click(),
+      ]);
+      expect(response.ok()).toBe(true);
       await expect(main.getByRole("status").filter({ hasText: "Rekord został zapisany." })).toBeVisible();
     }
     await runtime.reload();
