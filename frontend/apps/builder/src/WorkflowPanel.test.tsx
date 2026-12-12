@@ -43,6 +43,7 @@ describe("WorkflowPanel visual configuration", () => {
     );
 
     expect(markup).toContain('value="report.completed"');
+    expect(markup).toContain('aria-label="Wyzwalacz"');
     expect(markup).toContain("Po zakończeniu harmonogramu raportu");
     expect(markup).toContain('aria-label="Raport źródłowy wyzwalacza"');
     expect(markup).toContain("Pulpit · Sprzedaż miesięczna (monthly_sales)");
