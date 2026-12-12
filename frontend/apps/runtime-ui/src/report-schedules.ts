@@ -11,6 +11,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
+function optionalNumberBound(value: unknown): boolean {
+  return value === undefined || value === null || (typeof value === "string" && value.length <= 40);
+}
+
 function parseSchedules(value: unknown): ReportSchedule[] {
   if (!Array.isArray(value) || value.some((item) =>
     !isRecord(item) || typeof item.id !== "string" || typeof item.report_id !== "string" ||
@@ -20,7 +24,10 @@ function parseSchedules(value: unknown): ReportSchedule[] {
     !(item.global_select_filter_value === undefined || item.global_select_filter_value === null ||
       (typeof item.global_select_filter_value === "string" && item.global_select_filter_value.length <= 1000)) ||
     !(item.global_date_period === undefined || item.global_date_period === null ||
-      (typeof item.global_date_period === "string" && REPORT_DATE_PERIODS.has(item.global_date_period as ReportDatePeriod))),
+      (typeof item.global_date_period === "string" && REPORT_DATE_PERIODS.has(item.global_date_period as ReportDatePeriod))) ||
+    !(item.global_text_value === undefined ||
+      (typeof item.global_text_value === "string" && item.global_text_value.length <= 200)) ||
+    !optionalNumberBound(item.global_number_min) || !optionalNumberBound(item.global_number_max),
   )) throw new Error("Runtime zwrócił nieprawidłową listę harmonogramów.");
   return value as ReportSchedule[];
 }
