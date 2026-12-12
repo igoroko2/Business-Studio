@@ -241,8 +241,79 @@ def test_postgres_concurrent_record_creates_keep_unique_ids(postgres_engine: Eng
         ids = list(executor.map(create_record, range(32)))
 
     assert len(set(ids)) == 32
+    assert store.analytics_data_version("customer") == 32
     with postgres_engine.connect() as connection:
         assert connection.execute(text("SELECT count(*) FROM customer")).scalar_one() == 32
+
+
+def test_postgres_analytics_generation_tracks_committed_runtime_writes(
+    postgres_engine: Engine,
+) -> None:
+    blueprint = _blueprint()
+    apply_schema(postgres_engine, blueprint)
+    principal = RuntimePrincipal(role="admin", user_id="postgres-analytics-test")
+    store = RecordStore(blueprint, postgres_engine)
+    assert store.analytics_data_version("customer") == 0
+    assert store.analytics_data_version("task") == 0
+
+    first = store.create(
+        "customer",
+        {
+            "name": "Pierwszy",
+            "email": "first@example.test",
+            "quantity": 1,
+            "balance": "1.0000",
+        },
+        principal,
+    )
+    assert store.analytics_data_version("customer") == 1
+    assert store.analytics_data_version("task") == 0
+
+    store.create_many(
+        "customer",
+        [
+            {
+                "name": f"Import {index}",
+                "email": f"import-{index}@example.test",
+                "quantity": index,
+                "balance": "2.0000",
+            }
+            for index in (1, 2)
+        ],
+        principal,
+    )
+    assert store.analytics_data_version("customer") == 2
+
+    store.update(
+        "customer", first["id"], {"quantity": 3}, principal, Scope.ALL
+    )
+    assert store.analytics_data_version("customer") == 3
+    store.delete("customer", first["id"], principal, Scope.ALL)
+    assert store.analytics_data_version("customer") == 4
+
+    class FailingWorkflowEnqueuer:
+        def enqueue_event(self, *_args, **_kwargs):
+            raise RuntimeError("workflow enqueue failed")
+
+    failing_store = RecordStore(
+        blueprint, postgres_engine, workflow_enqueuer=FailingWorkflowEnqueuer()
+    )
+    with pytest.raises(RuntimeError, match="workflow enqueue failed"):
+        failing_store.create(
+            "customer",
+            {
+                "name": "Wycofany",
+                "email": "rolled-back@example.test",
+                "quantity": 1,
+                "balance": "1.0000",
+            },
+            principal,
+        )
+    assert store.analytics_data_version("customer") == 4
+    with postgres_engine.connect() as connection:
+        assert connection.execute(
+            text("SELECT count(*) FROM customer WHERE email = 'rolled-back@example.test'")
+        ).scalar_one() == 0
 
 
 def test_postgres_runtime_filter_matches_an_exact_json_tag(postgres_engine: Engine) -> None:
@@ -488,3 +559,4 @@ def test_postgres_dump_and_restore_preserve_runtime_schema(
         with maintenance_engine.connect() as connection:
             connection.exec_driver_sql(f'DROP DATABASE IF EXISTS "{restored_name}" WITH (FORCE)')
         maintenance_engine.dispose()
+
