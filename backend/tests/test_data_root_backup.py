@@ -550,6 +550,58 @@ def test_format_v1_backup_remains_readable_and_restorable(tmp_path):
         assert (target / "legacy.txt").stat().st_mode & 0o777 == 0o640
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows nie odtwarza metadanych POSIX")
+def test_extract_enforces_owner_allowlist_before_creating_target(tmp_path):
+    from tools.data_root_backup.archive import extract
+
+    target = tmp_path / "restore-target"
+    data = b"synthetic metadata"
+    manifest = _v2_manifest(data, uid=12345, gid=23456)
+
+    with pytest.raises(BackupError, match="allowliście"):
+        extract(
+            {"nested/value.txt": (data, 0o640)},
+            target,
+            manifest=manifest,
+            allowed_owners=set(),
+        )
+
+    assert not target.exists()
+
+
+def test_extract_restores_into_existing_empty_directory_without_age(tmp_path):
+    from tools.data_root_backup.archive import extract
+
+    target = tmp_path / "existing-empty"
+    target.mkdir()
+    extract({"value.txt": (b"restored", 0o640)}, target)
+
+    assert (target / "value.txt").read_bytes() == b"restored"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows nie pozwala os.replace zastąpić katalogu.")
+def test_extract_restores_original_empty_directory_if_windows_publish_fails(tmp_path, monkeypatch):
+    from tools.data_root_backup import archive as backup_archive
+
+    target = tmp_path / "existing-empty"
+    target.mkdir()
+    original_rename = backup_archive.os.rename
+
+    def fail_staging_publish(source, destination):
+        if Path(source).name.startswith(f".{target.name}.restore-"):
+            raise PermissionError("testowa odmowa publikacji")
+        original_rename(source, destination)
+
+    monkeypatch.setattr(backup_archive.os, "rename", fail_staging_publish)
+    with pytest.raises(PermissionError, match="testowa odmowa"):
+        backup_archive.extract({"value.txt": (b"restored", 0o640)}, target)
+
+    assert target.is_dir()
+    assert list(target.iterdir()) == []
+    assert list(tmp_path.glob(f".{target.name}.empty-*")) == []
+    assert list(tmp_path.glob(f".{target.name}.restore-*")) == []
+
+
 def test_write_and_read_v2_archive_records_file_and_directory_metadata(tmp_path):
     root = tmp_path / "data-root"
     nested = root / "nested"

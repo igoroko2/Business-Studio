@@ -610,6 +610,14 @@ class RestorePublishedNotDurable(BackupError):
     """Drzewo jest już pod ``target``, ale nie potwierdzono zapisu wpisów katalogów."""
 
 
+class RestorePublishRecoveryRequired(BackupError):
+    """Publikacja nie powiodła się, a na Windows trzeba ręcznie odtworzyć ścieżki."""
+
+
+class RestorePublishedCleanupRequired(BackupError):
+    """Dane opublikowano, ale nie usunięto tymczasowego pustego katalogu."""
+
+
 def _missing_ancestors(path: Path) -> list[Path]:
     """Katalogi od ``path`` w górę, które jeszcze nie istnieją (najgłębszy pierwszy)."""
     missing: list[Path] = []
@@ -618,6 +626,43 @@ def _missing_ancestors(path: Path) -> list[Path]:
         missing.append(current)
         current = current.parent
     return missing
+
+
+def _publish_staging(staging: Path, target: Path) -> None:
+    """Publikuje gotowe drzewo, zachowując istniejący pusty cel przy błędzie."""
+    if target.is_symlink() or (target.exists() and (not target.is_dir() or any(target.iterdir()))):
+        raise BackupError("Katalog docelowy musi nie istnieć albo być pusty.")
+    if not target.exists():
+        os.rename(staging, target)
+        return
+    if os.name != "nt":
+        os.replace(staging, target)
+        return
+
+    # Windows nie pozwala zastąpić istniejącego katalogu os.replace. Przenieś pusty
+    # katalog na bok, opublikuj staging i przy błędzie przywróć oryginalną ścieżkę.
+    backup = target.parent / f".{target.name}.empty-{os.getpid()}-{os.urandom(4).hex()}"
+    os.rename(target, backup)
+    try:
+        os.rename(staging, target)
+    except BaseException as publish_error:
+        try:
+            os.rename(backup, target)
+        except OSError as restore_error:
+            raise RestorePublishRecoveryRequired(
+                "Publikacja kopii nie powiodła się. Pierwotny pusty katalog pozostał pod "
+                f"{backup}, a komplet odtwarzanych danych pozostał w {staging}. "
+                "Nie usuwaj tych ścieżek; przywróć pusty katalog pod ścieżkę docelową "
+                "i ponów odtwarzanie po sprawdzeniu miejsca na dysku."
+            ) from restore_error
+        raise publish_error
+    try:
+        backup.rmdir()
+    except OSError as error:
+        raise RestorePublishedCleanupRequired(
+            f"Dane zostały odtworzone w {target}, ale nie udało się usunąć pustego "
+            f"katalogu tymczasowego {backup}. Sprawdź go przed ręcznym usunięciem."
+        ) from error
 
 
 def _validate_restore_owners(
@@ -653,6 +698,7 @@ def extract(
     target: Path,
     *,
     manifest: dict[str, Any] | None = None,
+    allowed_owners: set[tuple[int, int]] | None = None,
 ) -> None:
     """Zapisuje sprawdzone pliki do nowego lub pustego katalogu ``target``.
 
@@ -665,6 +711,9 @@ def extract(
     najgłębszego do pierwszego istniejącego przodka. Błąd na tym etapie nie cofa
     publikacji: zgłasza :class:`RestorePublishedNotDurable`.
     """
+    if manifest is not None:
+        _manifest_entries(manifest)
+        _validate_restore_owners(manifest, allowed_owners)
     if target.is_symlink() or (target.exists() and (not target.is_dir() or any(target.iterdir()))):
         raise BackupError("Katalog docelowy musi nie istnieć albo być pusty.")
     target = target.absolute()
@@ -676,12 +725,10 @@ def extract(
         metadata_synced = _write_files(files, staging, manifest=manifest)
         if not metadata_synced:
             _fsync_tree(staging)
-        if target.exists():
-            os.replace(staging, target)
-        else:
-            os.rename(staging, target)
-    except BaseException:
-        shutil.rmtree(staging, ignore_errors=True)
+        _publish_staging(staging, target)
+    except BaseException as error:
+        if not isinstance(error, RestorePublishRecoveryRequired):
+            shutil.rmtree(staging, ignore_errors=True)
         raise
     # Published: from here on the tree must stay where it is.
     try:
@@ -1015,6 +1062,5 @@ def restore_backup(
     allowed_owners: set[tuple[int, int]] | None = None,
 ) -> dict[str, Any]:
     summary, files, manifest = _open_backup(archive_path, identity)
-    _validate_restore_owners(manifest, allowed_owners)
-    extract(files, target, manifest=manifest)
+    extract(files, target, manifest=manifest, allowed_owners=allowed_owners)
     return {**summary, "target": str(target)}

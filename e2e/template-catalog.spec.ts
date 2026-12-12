@@ -66,7 +66,9 @@ test("imported templates persist across Builder reload and deleting a catalog en
   await importDialog.getByLabel("Mam prawo użyć tego pakietu i sprawdziłem jego pochodzenie oraz zawartość.").check();
   await importDialog.getByRole("button", { name: "Dodaj do katalogu" }).click();
 
-  await expect(importedCatalog.getByRole("status")).toContainText("Pakiet zapisano w katalogu szablonów.");
+  await expect(
+    importedCatalog.getByText("Pakiet zapisano w katalogu szablonów.", { exact: true }),
+  ).toBeVisible();
   await importedCatalog.getByLabel("Szukaj w katalogu").fill(TEMPLATE_NAME);
   await importedCatalog.getByLabel("Filtruj kategorię").selectOption("CRM");
   const templateCard = importedCatalog.getByRole("button", { name: new RegExp(TEMPLATE_NAME) });

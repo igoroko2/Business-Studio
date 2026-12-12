@@ -232,8 +232,13 @@ python -m tools.data_root_backup check-key --identity data-root.agekey --recipie
 - `restore` zapisuje tylko do nowego lub pustego katalogu i odrzuca ścieżki absolutne,
   `..`, dowiązania oraz pliki specjalne. Pliki trafiają najpierw do katalogu
   tymczasowego obok celu i są synchronizowane z dyskiem; dopiero kompletny katalog jest
-  przenoszony pod docelową nazwę. Przerwane odtworzenie (brak miejsca, uprawnienia,
-  przerwanie procesu) nie zostawia połowicznego katalogu danych i można je powtórzyć.
+  przenoszony pod docelową nazwę. Na POSIX zastąpienie istniejącego pustego katalogu jest
+  atomowe. Windows nie pozwala zastąpić katalogu przez `os.replace`: narzędzie najpierw
+  przenosi pusty cel na losową nazwę tymczasową, publikuje przygotowane drzewo, a przy
+  błędzie przywraca pierwotny pusty katalog. Jeśli odzyskanie ścieżki również zawiedzie,
+  komunikat podaje obie ścieżki odzyskiwania i zachowuje staging. Przerwane odtworzenie
+  (brak miejsca, uprawnienia, przerwanie procesu) nie zostawia połowicznego katalogu
+  danych i można je powtórzyć.
   Tryb pliku jest ustawiany przed jego synchronizacją. Przed przeniesieniem
   synchronizowany jest każdy katalog (od najgłębszych), a po nim
   katalog nadrzędny celu i każdy katalog nadrzędny utworzony przez `restore`.
