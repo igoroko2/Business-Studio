@@ -1,6 +1,6 @@
 # Etap 10 — Integrations Hub & Automation
 
-**Stan:** etap 10 w toku. `origin/main` to `155c0e9` po PR #73 (monitoring Preview); PR #63, #64, #70 i #72 również są w `main`. PR #65–#69 zostały scalone kolejno w gałęziach stosu, a teraz są promowane do `main` osobnymi PR-ami w tej samej kolejności. PR #74 promuje Connection Manager, #75 REST Connector bazuje na #74, #76 REST Runtime bazuje na #75, #77 Webhooks bazuje na #76, a #78 Email bazuje na #77.
+**Aktualny status (2026-12-12, `main` po PR #311):** Etap 10 pozostaje w toku. Kolejka trwała, REST, webhooki i SMTP są zaimplementowane; ENG-04 ma lease/retry/idempotency i ochronę przed automatycznym powtórzeniem nieznanego skutku, a importowe workflow odzyskuje dispatch po awarii (#310). Nie ma gwarancji exactly-once dla zewnętrznych providerów. Otwarta jest weryfikacja operacyjna/operatora zależna od SEC-02 oraz zadania #264 (UI tylko do odczytu kolejki, API paginowane przez #300) i #265 (wizualna konfiguracja akcji integracji). Brak ręcznego odbioru całego etapu i testu integracji na Pi. Pozostałe historyczne dzienniki poniżej zawierają statusy sprzed późniejszych PR-ów; źródła bieżącej kolejki to [`PROJECT_STATUS.md`](../PROJECT_STATUS.md) i tracker #229.
 
 ## 10.1 — trwała kolejka workflow
 
@@ -13,7 +13,7 @@
 - Zapisy Runtime korzystają z klucza idempotencji związanego z jobem, workflow i krokiem; utworzone zdarzenia są outboxem tej samej transakcji. Zewnętrzny provider musi honorować przekazany klucz; Runtime nie gwarantuje exactly-once poza własną bazą.
 - Limit wykonania workflow wynosi 300 sekund i jest sprawdzany przed każdym krokiem. Hostowy provider musi egzekwować otrzymany timeout, bo Runtime nie może bezpiecznie przerwać dowolnego synchronicznego callable Pythona.
 - Payload jest przechowywany do wznowienia pracy i czyszczony po sukcesie. Terminalne joby są usuwane po 30 dniach lub po przekroczeniu 10 000 wierszy; aktywne joby nie są usuwane.
-- Admin API umożliwia odczyt ograniczonej listy jobów oraz jednorazowe ponowienie terminalnego `failed` zadania dla bieżącego Blueprintu. Historia wykonania workflow zawiera `job_id`.
+- Admin API umożliwia stronicowany odczyt jobów (#256, #300) oraz jednorazowe ponowienie terminalnego `failed` zadania dla bieżącego Blueprintu. Builder nie ma jeszcze admin-only widoku tej kolejki (#264).
 
 PR #63 scala kolejkę do `main`. GitHub CI run #189 i PostgreSQL run #84 zaliczone. Poprawka `claim_workflow_effect` używa `RETURNING`; trzy lokalne testy regresyjne, Ruff i diff check zaliczone. Pełny lokalny backend suite po poprawce nie został ukończony.
 
@@ -110,7 +110,7 @@ PR #72 z gałęzi `codex/stage-10-xlsx-transfer` został scalony do `main` (merg
 
 Testy transferu XLSX: backend **14 passed**, Runtime UI **5 passed**, TypeScript Runtime UI, Ruff i `pip check` zaliczone. Odbiór UI pozostaje niewykonany.
 
-PR #295 dodaje idempotencję żądań zatwierdzenia importu CSV, XLSX i JSON przez opcjonalny nagłówek `Idempotency-Key`; Runtime UI tworzy losowy klucz dla podglądu i przechowuje go w `sessionStorage`, aby ponowić identyczne żądanie po utracie odpowiedzi. Runtime wiąże klucz z tożsamością, skrótem pliku, formatem, encją, mapowaniem i opcją uruchamiania workflow. Powtórzenie zwraca zapisany wynik bez ponownego tworzenia rekordów ani wpisów audytowych; użycie tego samego klucza dla innego żądania zwraca HTTP 409. Rejestr przechowuje skróty i małe potwierdzenie wyniku, nie plik ani treść rekordów; mieści najwyżej 10 000 wpisów przez 30 dni, a przy zapełnieniu nowe importy z kluczem otrzymują HTTP 503. Rekordy, audyt i potwierdzenie są zatwierdzane w jednej transakcji. Workflow są uruchamiane po zatwierdzeniu danych; ponowienie ich nie powiela. Awaria po zatwierdzeniu danych i przed zapisaniem wyniku workflow pozostawia status `pending`; ten PR nie zapewnia automatycznego odzyskania workflow. Interfejs informuje o niepotwierdzonym wyniku, a operator musi sprawdzić historię przed ponawianiem operacji zewnętrznych. Klucz pozostaje opcjonalny dla starszych klientów API.
+PR #295 dodał idempotencję żądań zatwierdzenia importu CSV, XLSX i JSON. Jego pierwotny zakres nie odzyskiwał workflow po awarii między zatwierdzeniem danych a zapisaniem wyniku. To ograniczenie później uzupełnił PR #310: dispatch `record.created` po imporcie jest odzyskiwany i nie powinien być implementowany ponownie jako nowe zadanie. Szczegóły idempotencji importu pozostają historycznym opisem #295; aktualny status jest w bloku na początku tego pliku.
 
 ## 10.8 — harmonogram kalendarzowy
 

@@ -1,5 +1,7 @@
 # Rejestr podatności zależności JavaScript
 
+> **Raport bazowy z CI PR #22 (2026-12-08), nie aktualny skan.** Wersje i wyniki poniżej nie powinny być traktowane jako bieżące. Sprawdź najnowszy security-scan na `main` oraz aktualny lockfile przed podejmowaniem decyzji. Polityka repozytorium: [`CI_SECURITY_POLICY.md`](CI_SECURITY_POLICY.md).
+
 ## Raport bazowy
 
 - Źródło: artefakt `security-scan-reports` z CI PR #22, run `48053539981` (2026-12-08).

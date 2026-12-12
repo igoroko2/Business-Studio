@@ -1,5 +1,7 @@
 # Polityka bezpieczeństwa CI (OPS-03)
 
+> **Status wdrożenia do ponownej weryfikacji:** opis poniżej odzwierciedla konfigurację po PR #27. Przed zmianą CI sprawdź aktualne workflow, ich uprawnienia, pinowane SHA, timeouty, lockfile i wyniki skanerów; ten dokument nie dowodzi, że konfiguracja nadal odpowiada kodowi.
+
 Stan: **tryb raportowania**. Docelowo: **blokowanie nowych podatności HIGH/CRITICAL**.
 
 ## 1. Stan obecny (po tym PR)

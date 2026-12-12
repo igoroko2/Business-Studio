@@ -1,8 +1,6 @@
-# Przekazanie do Codex — elementy audytu wymagające implementacji
+# Wymagania i pozostałe kryteria odbioru — SEC-02 / ENG-04
 
-**Claude nie implementuje tych elementów równolegle.** Poniższe pozycje są zarezerwowane
-dla Codex. Ten dokument opisuje wymagania docelowe, a nie stan obecny. Stan ustaleń:
-`docs/audit/FINDINGS_REGISTER.md`.
+> Ten plik pierwotnie przekazywał SEC-02 Codex i zawierał przyszłe wymagania ENG-04. Nie używaj go jako listy dwóch nowych implementacji: użytkownik przekazał pełne obowiązki nowemu czatowi, a kolejka ENG-04 jest już częściowo wdrożona. Aktualny, potwierdzony stan projektu jest w [`docs/PROJECT_STATUS.md`](../PROJECT_STATUS.md), kolejka w GitHub issue [#229](https://github.com/igoroko2/Business-Studio/issues/229). SEC-02 nadal blokuje produkcję; szczegóły pozostają tu jako kryteria, nie jako dowód ukończenia.
 
 SEC-02 jest częściowo zaimplementowane, ale nie jest odebrane jako kompletna funkcja. Runtime ma indywidualne konta, sesje, interfejs zarządzania, historię CRUD oraz wyjątki uprawnień dla kont dodane w bieżącym rozszerzeniu. Nadal pozostają decyzje dotyczące historycznych danych i testy operacyjne przed produkcją.
 
@@ -10,7 +8,7 @@ SEC-02 jest częściowo zaimplementowane, ale nie jest odebrane jako kompletna f
 
 **Termin:** najpóźniej w etapie 12, **przed wdrożeniem produkcyjnym u pierwszego klienta**.
 
-**Stan podstawowy `main` po PR #237 (2026-12-11):** indywidualne konta, UUID użytkownika, role Blueprintu,
+**Stan `main` (zweryfikowany do PR #271, 2026-12-12):** indywidualne konta, UUID użytkownika, role Blueprintu,
 sesje cookie/CSRF z wygasaniem i rotacją, administracyjne unieważnianie sesji oraz legacy
 tokenów, zaproszenia, reset hasła i zdarzenia bezpieczeństwa są zaimplementowane. Nowe
 rekordy `own` należą do UUID konta. Legacy Bearer pozostaje wspólną tożsamością roli; aktywne
@@ -38,9 +36,7 @@ dotychczasowymi `user_id` ról oraz model kont (lokalny czy zewnętrzny dostawca
 
 **Termin:** etap 10.
 
-**Stan obecny (z odczytu kodu):** harmonogram działa z gwarancją co najwyżej raz. Wiersz jest
-przejmowany, zanim workflow się wykona; awaria procesu po przejęciu gubi uruchomienie,
-nie ma nadrabiania zaległych (`backend/runtime/workflows.py` ok. 421-457).
+**Stan obecny do wdrożenia (2026-12-12):** zasadnicza kolejka ENG-04 istnieje w `main` (#63 i późniejsze poprawki): trwałe stany, dzierżawy/heartbeat, retry z exponential backoff, klucze idempotencji, odzyskiwanie po awarii, dead-letter, polityka zaległych terminów oraz nieznane skutki zewnętrzne bez automatycznego retry. Importowa ścieżka odzyskiwania została uzupełniona przez #310. Nie gwarantuje exactly-once u zewnętrznych providerów. Szczegóły implementacji i ograniczeń w [`STAGE_10.md`](../stages/STAGE_10.md).
 
 **Wymagania docelowe:**
 
@@ -58,20 +54,16 @@ nie ma nadrabiania zaległych (`backend/runtime/workflows.py` ok. 421-457).
    i deduplikację przy ponowieniu oraz przejęciu zadania. Nie zakładaj gwarancji
    dokładnie-jednego wykonania; zdefiniuj i testuj semantykę efektów biznesowych.
 
-**Powiązanie z PERF-03:** workflow wykonują się dziś synchronicznie w żądaniu HTTP (do 100
-zdarzeń i 500 kroków). Rekomendacją PERF-03 jest przeniesienie ciężkich workflow do kolejki
-w tle (etap 10). ENG-04 i PERF-03 należy zrealizować wspólnym projektem kolejki: wykonanie
-w tle z trwałymi stanami rozwiązuje oba ustalenia. Dotyczy to też semantyki ENG-01
-(workflow uruchamiany po commicie, bez outboxa i ponawiania).
+**Powiązanie z PERF-03:** pierwotne ustalenie o synchronicznym wykonywaniu zdarzeń i braku outboxa jest historyczne; kolejka/outbox w Etapie 10 rozwiązuje ten zakres dla obsługiwanych zdarzeń. Nie zamykaj ogólnego PERF-03 bez porównania bieżącego kodu, testów i pomiaru na docelowym sprzęcie.
 
-## Status realizacji — aktualizacja (2026-12-11)
+## Status realizacji — historyczny snapshot (2026-12-11; uzupełniony stanem powyżej)
 
 - SEC-02 pozostaje otwarte i blokuje produkcję do czasu odbioru danych historycznych oraz izolowanego rollout/rollback/odzyskiwania. Konta, unikalny `user_id`, `own` dla nowych rekordów, sesje i podstawowy audyt są w `main` (#148, #150); rotacja i wygaśnięcie legacy tokenów są w #157. PR #166, #169 i #170 rozszerzyły widok audytu i testy auth.
 - PR #63 z trwałą kolejką workflow jest scalony do main; to nie zamyka ENG-04. Implementacja ma trwałe stany, dzierżawy, retry z backoff/jitter, przejęcie i klucze idempotencji dla zapisów Runtime.
-- Pozostaje weryfikacja awarii i odzyskiwania running job, skutków zewnętrznych gdy provider nie deduplikuje klucza, retry operatora/audytu oraz odbiór end-to-end na aktualnym main. Nie deklarować exactly-once.
+- W tamtym snapshotcie pozostawała weryfikacja odzyskiwania. Późniejsze PR-y, w tym #310, uzupełniły importową ścieżkę odzyskiwania; nadal pozostają audyt operatora/ręcznego retry zależny od SEC-02, testowanie rzeczywistych providerów, ręczny odbiór oraz ograniczenie exactly-once.
 - Dokumentacja nie zastępuje implementacji ani testów. PR-y scala ręcznie właściciel repozytorium.
 
-## SEC-02 — aktualny stan i pozostałe kryteria (2026-12-11)
+## SEC-02 — pozostałe kryteria (stan do PR #271, 2026-12-12)
 
 PR #148, #150, #157, #160–#162, #166, #169, #170 oraz późniejsze zmiany do PR #237 są scalone. Runtime UI zawiera logowanie, konfigurację pierwszego
 administratora, akceptację zaproszenia, zmianę/reset hasła, sesje, administrację kontami,

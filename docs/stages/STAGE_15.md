@@ -1,6 +1,6 @@
 # Etap 15 — Product Maturity & Continuous Improvement
 
-**Status (2026-12-11, `main` po PR #209):** nie rozpoczęto. Lista zadań i kryteriów na podstawie `docs/MASTER_ROADMAP.md`. Etapy 8–15 są zatwierdzone do realizacji (decyzja Igora, 2026-12-11), więc etap nie czeka na osobną zgodę na start. Zgoda Igora jest potrzebna tylko dla produkcji, prawdziwych danych, operacji destrukcyjnych, nowych kosztów i dużych decyzji architektonicznych. Kolejność zadań wynika z wyników Etapów 13–14. Zadania dokumentacyjne i release management (15.7) mogą ruszyć wcześniej.
+**Aktualny status (2026-12-12, `main` po PR #311):** Etap 15 nie jest rozpoczęty jako etap produktowy. W repozytorium istnieją wcześniejsze audyty i dokumentacja, ale brakuje pełnego audytu etapów 1–14, utrzymywanego rejestru długu, końcowego raportu dojrzałości i kompletnego procesu wydań. Ten plik jest kryteriami przyszłej pracy, nie zleceniem przebudowy. Etapy 8–15 są zatwierdzone; produkcja, dane klientów, nieodwracalne operacje, nowe koszty i duże decyzje architektoniczne wymagają zgody Igora. Aktualny status projektu: [`PROJECT_STATUS.md`](../PROJECT_STATUS.md).
 
 ## Podetapy, zadania i kryteria
 

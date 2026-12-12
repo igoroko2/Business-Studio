@@ -1,5 +1,7 @@
 # Przegląd serii PR Claude #117–#147
 
+> **Archiwalny audyt z 2026-12-10.** Ocenia wyłącznie serię PR #117–#147 i stan `main` po #148. Nie opisuje obecnej kolejki, właścicieli prac ani stanu SEC-02. Aktualny stan repozytorium i etapów: [`PROJECT_STATUS.md`](../PROJECT_STATUS.md); kolejka i zasady koordynacji: GitHub issue [#229](https://github.com/igoroko2/Business-Studio/issues/229). Dalsze wskazówki w tym raporcie są historyczne.
+
 **Stan przeglądu:** 2026-12-10. **Bieżący punkt odniesienia:** `main` po PR #148, commit `60ed755f5a952b534b1ad4cc99389d66b7560d11`.
 
 ## Zakres i ustalenia
@@ -32,4 +34,4 @@ Handoff Claude został zaktualizowany, aby wymagać:
 
 Tak. Pozostają zadania w etapach 8–15, ale nie powinny być podejmowane wszystkie naraz. Najbliższe, ograniczone kandydaty zapisano w `docs/CLAUDE_HANDOFF.md`: audyt niezawodności skutków workflow (ENG-04/Etap 10) i sprawdzenie brakującego pokrycia E2E raportów (Etap 11). Najpierw należy potwierdzić luki na aktualnym `main`; zadania mogą zakończyć się raportem bez zmian, jeśli funkcja już działa.
 
-SEC-02 pozostaje zarezerwowane dla Codex. Etap 8 wymaga także ręcznego odbioru przez Igora, a pilot i test fizycznego Raspberry Pi nie mogą być deklarowane na podstawie pracy Claude w CI.
+W chwili sporządzenia tego historycznego raportu SEC-02 było zarezerwowane dla Codex. To przypisanie nie obowiązuje jako bieżący podział pracy. Etap 8 wymaga ręcznego odbioru przez Igora, a pilot i test fizycznego Raspberry Pi nie mogą być deklarowane na podstawie CI.

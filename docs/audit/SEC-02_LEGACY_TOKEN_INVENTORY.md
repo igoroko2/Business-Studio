@@ -4,6 +4,8 @@
 **Zakres:** repozytorium Business Studio na `main`; bez dostępu do instalacji klientów,
 logów produkcyjnych ani rzeczywistych sekretów.
 
+> **Zakres i aktualność:** to inwentaryzacja kodu repozytorium sporządzona 2026-12-11, a nie inwentaryzacja wdrożonych klientów ani potwierdzenie gotowości do wyłączenia tokenów. Bieżące blokery i kryteria SEC-02 są w [`PROJECT_STATUS.md`](../PROJECT_STATUS.md) oraz [`CODEX_HANDOFF.md`](CODEX_HANDOFF.md). Przed zmianą lub unieważnieniem tokenów sprawdź aktualny kod i wykonaj zatwierdzony, odizolowany plan migracji.
+
 ## Użycie znalezione w repozytorium
 
 | Miejsce | Zastosowanie tokenu | Działanie przy migracji |
