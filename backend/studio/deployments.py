@@ -293,7 +293,9 @@ class ReleaseStore:
                     (app_id, source_version),
                 ).fetchone()
                 if source is None or source["status"] != "published":
-                    raise DeploymentError("Nie znaleziono opublikowanej wersji źródłowej tego rollbacku.")
+                    raise DeploymentError(
+                        "Nie znaleziono opublikowanej wersji źródłowej tego rollbacku."
+                    )
             latest = connection.execute(
                 "SELECT version, blueprint_version, app_version FROM release_versions "
                 "WHERE app_id=? ORDER BY version DESC LIMIT 1",
