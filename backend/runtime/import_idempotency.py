@@ -13,13 +13,12 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
+    JSON,
     BigInteger,
     CheckConstraint,
     Column,
     Index,
     Integer,
-    JSON,
-    JSON,
     MetaData,
     String,
     Table,
