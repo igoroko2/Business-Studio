@@ -1068,12 +1068,14 @@ function WorkflowValueEditor({
   label,
   value,
   field,
+  allowReference = false,
   references = [],
   onChange,
 }: {
   label: string;
   value: WorkflowValue | undefined;
   field?: EntityField;
+  allowReference?: boolean;
   references?: string[];
   onChange: (value: WorkflowValue | undefined) => void;
 }) {
@@ -1095,15 +1097,22 @@ function WorkflowValueEditor({
     <div className="bs-workflow-value">
       <label>
         {label}
-        {!field && (
+        {(!field || allowReference) && (
           <select aria-label={`${label} — typ wartości`} value={kind} onChange={(event) => {
             const next = event.target.value as typeof kind;
             setKind(next);
             if (next !== "reference") onChange(next === "boolean" ? false : next === "number" ? 0 : "");
           }}>
-            <option value="text">Tekst</option>
-            <option value="number">Liczba</option>
-            <option value="boolean">Tak/Nie</option>
+            {!field && <>
+              <option value="text">Tekst</option>
+              <option value="number">Liczba</option>
+              <option value="boolean">Tak/Nie</option>
+            </>}
+            {field && <option value={field.type === "boolean" ? "boolean"
+              : field.type === "integer" || field.type === "decimal" || field.type === "relation" ? "number" : "text"}>
+              {field.type === "boolean" ? "Tak/Nie"
+                : field.type === "integer" || field.type === "decimal" || field.type === "relation" ? "Liczba" : "Tekst"}
+            </option>}
             <option value="reference">Referencja danych</option>
           </select>
         )}
@@ -1779,6 +1788,7 @@ function WorkflowStepEditor({
               <WorkflowValueEditor
                 key={`${selectedManifest.id}:${selectedManifest.version}:${selectedAction.id}:${input.id}`}
                 label={`${input.label}${input.required ? " *" : ""}`}
+                allowReference
                 field={{
                   name: input.id,
                   label: input.label,
