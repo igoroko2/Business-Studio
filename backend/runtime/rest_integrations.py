@@ -736,4 +736,3 @@ def create_rest_integration_actions(
                 manifest, action, origin, resolve, rate_limiter=rate_limiter
             )
     return result
-
