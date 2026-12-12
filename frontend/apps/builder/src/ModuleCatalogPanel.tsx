@@ -889,9 +889,12 @@ function parseConfigurationDraft(
 ): Record<string, string | number | boolean | null> {
   const values: Record<string, string | number | boolean | null> = {};
   for (const [name, field] of Object.entries(manifest.configuration)) {
-    const raw = draft[name] ?? "";
-    if (raw === "") {
-      if (field.required && field.default === null) {
+    const raw = draft[name];
+    // An untouched setting keeps the manifest default; a required setting the user
+    // cleared is an error even when it has a default (#255), instead of silently
+    // falling back to that default.
+    if (raw === undefined || raw === "") {
+      if (field.required && (raw === "" || field.default === null)) {
         throw new Error(`Uzupełnij wymagane ustawienie: ${field.label}.`);
       }
       continue;
