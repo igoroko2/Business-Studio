@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import os
 import socket
+import time
 from pathlib import Path
 
 import pytest
@@ -17,6 +20,7 @@ from runtime.permissions import RuntimePrincipal
 from runtime.rest_config import load_rest_integration_actions
 from runtime.rest_integrations import (
     RestActionExecutor,
+    RestConnectionError,
     RestIntegrationError,
     RestOriginAllowlist,
     RestResponse,
@@ -93,6 +97,242 @@ def test_rest_manifest_is_static_and_maps_declared_fields_only():
                 }
             }
         )
+
+
+def test_optional_hmac_contract_keeps_existing_manifest_fingerprints_stable():
+    manifest = rest_manifest()
+    legacy_document = manifest.model_dump(mode="json")
+    for action in legacy_document["actions"]:
+        action.pop("email", None)
+        action.pop("preview_only", None)
+        rest = action.get("rest")
+        if isinstance(rest, dict):
+            rest.pop("hmac_signature", None)
+            if rest.get("deduplicates_idempotency_key") is False:
+                rest.pop("deduplicates_idempotency_key", None)
+            if rest.get("not_performed_statuses") == []:
+                rest.pop("not_performed_statuses", None)
+    canonical = json.dumps(
+        legacy_document, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    )
+    expected = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+    assert IntegrationRegistry.fingerprint(manifest) == expected
+
+
+def webhook_manifest(**action_overrides):
+    action = {
+        "id": "send_event",
+        "name": "Wyślij webhook",
+        "inputs": [
+            {"id": "event_id", "label": "Identyfikator zdarzenia", "required": True},
+            {"id": "event_type", "label": "Typ zdarzenia", "required": True},
+        ],
+        "outputs": [],
+        "rest": {
+            "method": "POST",
+            "path": "/events",
+            "body_fields": {"id": "event_id", "type": "event_type"},
+            "hmac_signature": {"secret_field": "signing_secret"},
+        },
+    }
+    action.update(action_overrides.pop("action", {}))
+    manifest_overrides = {
+        "auth_methods": ["none"],
+        "credential_fields": [
+            {"id": "signing_secret", "label": "Tajny klucz webhooka", "required": True}
+        ],
+        "rest_auth": {"method": "none"},
+        **action_overrides,
+    }
+    return rest_manifest(action=action, **manifest_overrides)
+
+
+def test_outgoing_webhook_uses_host_connection_hmac_and_idempotency(monkeypatch):
+    manifest = webhook_manifest()
+    secret = "synthetic-signing-secret-with-32-bytes"
+    captured = {}
+
+    def transport(method, _origin, target, headers, body, _timeout, addresses):
+        captured.update(
+            method=method, target=target, headers=headers, body=body, addresses=addresses
+        )
+        return RestResponse(204, b"")
+
+    actions = create_rest_integration_actions(
+        [manifest],
+        RestOriginAllowlist({"example.api@1.0.0": "https://hooks.example.test"}),
+        {"example.api@1.0.0:customer-events": {"signing_secret": secret}},
+    )
+    executor = actions["example.api@1.0.0:send_event"]
+    executor.transport = transport
+    executor.address_resolver = lambda _host, _port: ("93.184.216.34",)
+    monkeypatch.setattr(time, "time", lambda: 1_700_000_000)
+
+    result = executor(
+        {
+            "event_id": "evt-123",
+            "event_type": "client.created",
+            "_connection_name": "customer-events",
+        },
+        RuntimePrincipal(role="admin", user_id="u-1"),
+        idempotency_key="job-17:workflow:send_event",
+    )
+
+    signing_input = (
+        b"1700000000.job-17:workflow:send_event."
+        b'{"id":"evt-123","type":"client.created"}'
+    )
+    expected = hmac.new(secret.encode(), signing_input, hashlib.sha256).hexdigest()
+    assert result == {}
+    assert captured["method"] == "POST"
+    assert captured["target"] == "/events"
+    assert captured["body"] == b'{"id":"evt-123","type":"client.created"}'
+    assert captured["headers"]["Idempotency-Key"] == "job-17:workflow:send_event"
+    assert captured["headers"]["X-Business-Studio-Timestamp"] == "1700000000"
+    assert captured["headers"]["X-Business-Studio-Signature"] == f"sha256={expected}"
+    assert captured["addresses"] == ("93.184.216.34",)
+    assert executor.workflow_retry_safe is False
+    assert secret not in repr(captured["headers"])
+
+
+@pytest.mark.parametrize("status", [400, 500])
+def test_outgoing_webhook_http_errors_keep_unknown_effect(status):
+    manifest = webhook_manifest()
+    executor = RestActionExecutor(
+        manifest,
+        manifest.actions[0],
+        parse_https_origin("https://hooks.example.test"),
+        lambda _name: {"signing_secret": "synthetic-signing-secret-with-32-bytes"},
+        transport=lambda *_args: RestResponse(status, b"private response body"),
+        address_resolver=lambda _host, _port: ("93.184.216.34",),
+    )
+
+    with pytest.raises(RestIntegrationError, match=f"HTTP {status}") as raised:
+        executor(
+            {
+                "event_id": "evt-123",
+                "event_type": "client.created",
+                "_connection_name": "customer-events",
+            },
+            RuntimePrincipal(role="admin", user_id="u-1"),
+            idempotency_key="job-17:workflow:send_event",
+        )
+
+    assert getattr(raised.value, "workflow_effect_not_performed", False) is False
+    assert "private response body" not in str(raised.value)
+    assert "synthetic-signing-secret" not in str(raised.value)
+
+
+def test_outgoing_webhook_timeout_distinguishes_known_no_send_from_unknown_send():
+    manifest = webhook_manifest()
+
+    def make_executor(transport):
+        return RestActionExecutor(
+            manifest,
+            manifest.actions[0],
+            parse_https_origin("https://hooks.example.test"),
+            lambda _name: {"signing_secret": "synthetic-signing-secret-with-32-bytes"},
+            transport=transport,
+            address_resolver=lambda _host, _port: ("93.184.216.34",),
+        )
+
+    payload = {
+        "event_id": "evt-123",
+        "event_type": "client.created",
+        "_connection_name": "customer-events",
+    }
+    principal = RuntimePrincipal(role="admin", user_id="u-1")
+    with pytest.raises(RestConnectionError) as before_send:
+        make_executor(lambda *_args: (_ for _ in ()).throw(RestConnectionError("connect timeout")))(
+            payload, principal, idempotency_key="job-17:workflow:send_event"
+        )
+    assert before_send.value.workflow_effect_not_performed is True
+
+    with pytest.raises(RestIntegrationError, match="response timeout") as after_send:
+        make_executor(
+            lambda *_args: (_ for _ in ()).throw(RestIntegrationError("response timeout"))
+        )(payload, principal, idempotency_key="job-17:workflow:send_event")
+    assert getattr(after_send.value, "workflow_effect_not_performed", False) is False
+
+
+def test_outgoing_webhook_manifest_rejects_bad_signing_contracts():
+    with pytest.raises(ValidationError, match="POST/PUT/PATCH"):
+        webhook_manifest(
+            action={
+                "rest": {
+                    "method": "GET",
+                    "path": "/events",
+                    "hmac_signature": {"secret_field": "signing_secret"},
+                }
+            }
+        )
+    with pytest.raises(ValidationError, match="zarezerwowane"):
+        webhook_manifest(
+            action={
+                "rest": {
+                    "method": "POST",
+                    "path": "/events",
+                    "body_fields": {"event": "event_id"},
+                    "hmac_signature": {
+                        "secret_field": "signing_secret",
+                        "signature_header": "Idempotency-Key",
+                    },
+                }
+            }
+        )
+    with pytest.raises(ValidationError, match="niezadeklarowane albo niewymagane pole sekretu"):
+        webhook_manifest(
+            action={
+                "rest": {
+                    "method": "POST",
+                    "path": "/events",
+                    "body_fields": {"event": "event_id"},
+                    "hmac_signature": {"secret_field": "missing_secret"},
+                }
+            }
+        )
+    with pytest.raises(ValidationError, match="koliduje z uwierzytelnianiem"):
+        webhook_manifest(
+            auth_methods=["api_key"],
+            credential_fields=[
+                {"id": "token", "label": "Token", "required": True},
+                {"id": "signing_secret", "label": "Tajny klucz webhooka", "required": True},
+            ],
+            rest_auth={
+                "method": "api_key_header",
+                "api_key_field": "token",
+                "header_name": "X-Business-Studio-Signature",
+            },
+        )
+
+
+def test_outgoing_webhook_requires_idempotency_key_and_strong_connection_secret():
+    manifest = webhook_manifest()
+    calls = []
+    executor = RestActionExecutor(
+        manifest,
+        manifest.actions[0],
+        parse_https_origin("https://hooks.example.test"),
+        lambda _name: {"signing_secret": "short"},
+        transport=lambda *_args: calls.append("sent"),
+        address_resolver=lambda _host, _port: ("93.184.216.34",),
+    )
+    payload = {
+        "event_id": "evt-123",
+        "event_type": "client.created",
+        "_connection_name": "customer-events",
+    }
+    principal = RuntimePrincipal(role="admin", user_id="u-1")
+
+    with pytest.raises(RestIntegrationError, match="klucza idempotentności") as missing_key:
+        executor(payload, principal)
+    assert missing_key.value.workflow_effect_not_performed is True
+
+    with pytest.raises(RestIntegrationError, match="klucza HMAC") as weak_secret:
+        executor(payload, principal, idempotency_key="job-17:workflow:send_event")
+    assert weak_secret.value.workflow_effect_not_performed is True
+    assert calls == []
 
 
 def test_rest_blueprint_requires_a_logical_connection_alias():
@@ -657,3 +897,4 @@ def test_preview_worker_receives_test_secrets_in_private_file_and_cleans_them(tm
         assert not session.workdir.exists()
     finally:
         manager.close()
+
