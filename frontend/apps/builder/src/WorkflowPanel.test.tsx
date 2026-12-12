@@ -383,6 +383,8 @@ describe("WorkflowPanel visual configuration", () => {
     expect(markup).toContain("Ta akcja działa tylko w Live Preview");
     expect(markup).toContain("nie wysyła wiadomości");
     expect(markup).toContain("Połączenie testowe");
+    expect(markup).toContain('aria-label="Odbiorca * — typ wartości"');
+    expect(markup).toContain('value="reference">Referencja danych</option>');
   });
 
   it("requires explicit confirmation when a pinned manifest changes without a version bump", () => {
