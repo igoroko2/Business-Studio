@@ -318,6 +318,9 @@ REPORT_COMPLETED_PARAMETERS = (
     "run_id",
     "scheduled_for",
     "generated_at",
+    # The approved address and its group, one job per recipient (allowlist, #242).
+    "recipient",
+    "recipient_group",
 )
 
 

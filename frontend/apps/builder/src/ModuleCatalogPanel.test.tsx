@@ -221,4 +221,14 @@ describe("installConfiguration", () => {
   it("reports a missing required setting of a new module by its label", () => {
     expect(() => installConfiguration(plan, [base, addon], [], {})).toThrow("Uzupełnij wymagane ustawienie: Nazwa działu.");
   });
+
+  it("keeps the default of an untouched required setting but refuses one the user cleared (#255)", () => {
+    const titled = manifest("e2e.titled", { title: { ...field("Nagłówek", true), default: "Pulpit" } });
+    const single = { install_order: [{ id: "e2e.titled", version: "1.0.0" }] };
+    expect(installConfiguration(single, [titled], [], {})).toEqual({});
+    expect(installConfiguration(single, [titled], [], { "e2e.titled": { title: "Serwis" } }))
+      .toEqual({ "e2e.titled": { title: "Serwis" } });
+    expect(() => installConfiguration(single, [titled], [], { "e2e.titled": { title: "" } }))
+      .toThrow("Uzupełnij wymagane ustawienie: Nagłówek.");
+  });
 });

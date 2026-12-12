@@ -1188,6 +1188,23 @@ class DeploymentManager:
                     raise DeploymentError(
                         "Plik sekretów webhooków musi należeć do prywatnej grupy innej niż root."
                     )
+            # #242: approved e-mail recipients of report snapshots. Created empty (no
+            # groups = no delivery); the deployment administrator edits it on the host.
+            report_recipients = app_root / "report-recipients.json"
+            if report_recipients.is_symlink():
+                raise DeploymentError("Prywatny plik odbiorców raportów jest nieprawidłowy.")
+            if not report_recipients.exists():
+                self._write_group_private(report_recipients, '{"version": 1, "groups": []}\n')
+            if report_recipients.is_symlink() or not report_recipients.is_file():
+                raise DeploymentError("Prywatny plik odbiorców raportów jest nieprawidłowy.")
+            report_recipients_gid = None
+            if os.name != "nt":
+                report_recipients.chmod(0o640)
+                report_recipients_gid = report_recipients.stat().st_gid
+                if report_recipients_gid == 0 and not self.simulation:
+                    raise DeploymentError(
+                        "Plik odbiorców raportów musi należeć do prywatnej grupy innej niż root."
+                    )
             env_path = app_root / ".env"
             self._ensure_environment(env_path)
             supplied_license = license_document is not None
@@ -1270,6 +1287,7 @@ class DeploymentManager:
                 integration_secrets_path,
                 integration_secrets_gid,
                 webhook_secret_gid,
+                report_recipients_gid,
             )
             deployment = {
                 "deployment_id": deployment_id,
@@ -1992,6 +2010,7 @@ class DeploymentManager:
         integration_secrets_path: Path | None = None,
         integration_secrets_gid: int | None = None,
         webhook_secret_gid: int | None = None,
+        report_recipients_gid: int | None = None,
     ) -> None:
         def quote(value: Any) -> str:
             return json.dumps(str(value).replace("\\", "/"))
@@ -2007,7 +2026,7 @@ class DeploymentManager:
         secret_group_ids = list(
             dict.fromkeys(
                 gid
-                for gid in (integration_secrets_gid, webhook_secret_gid)
+                for gid in (integration_secrets_gid, webhook_secret_gid, report_recipients_gid)
                 if gid is not None
             )
         )
@@ -2042,6 +2061,7 @@ class DeploymentManager:
                     "      BUSINESS_STUDIO_AUTH_COOKIE_SECURE: "
                     "${BUSINESS_STUDIO_AUTH_COOKIE_SECURE:-true}",
                     "      BUSINESS_STUDIO_WEBHOOK_SECRETS_FILE: /config/webhook-secrets.json",
+                    "      BUSINESS_STUDIO_REPORT_RECIPIENTS_FILE: /config/report-recipients.json",
                     "      BUSINESS_STUDIO_LICENSE_TRUST_STORE: /config/license-trust-store.json",
                     f"      BUSINESS_STUDIO_LICENSE_TRUST_STORE_SHA256: {trust_store_digest}",
                     "      BUSINESS_STUDIO_LICENSE_STATE: /state/license-store.json",
@@ -2069,6 +2089,7 @@ class DeploymentManager:
                         else []
                     ),
                     mount(app_root / 'webhook-secrets.json', "webhook-secrets.json"),
+                    mount(app_root / 'report-recipients.json', "report-recipients.json"),
                     "      - license-state:/state",
                     *(
                         ["    group_add:", *[f"      - {gid}" for gid in secret_group_ids]]

@@ -115,7 +115,7 @@ def prepare_runtime_integrations(
         raise RuntimeIntegrationConfigError("Nie można odczytać połączeń projektu.") from error
 
     credentials_by_connection: dict[str, dict[str, str]] = {}
-    origin_map: dict[str, str] = {}
+    origin_map: dict[str, object] = {}
     email_test_connections: set[str] = set()
     for step, manifest in rest_steps:
         if not step.connection_name:
@@ -157,7 +157,7 @@ def prepare_runtime_integrations(
                 raise RuntimeIntegrationConfigError(
                     "Nie można udostępnić połączenia wybranej instancji Runtime."
                 ) from error
-        origin_map[f"{manifest.id}@{manifest.version}"] = origin.rendered
+        origin_map[f"{manifest.id}@{manifest.version}"] = origin.document()
 
     for step, manifest in smtp_steps:
         if not step.connection_name:

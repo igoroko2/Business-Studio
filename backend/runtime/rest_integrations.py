@@ -33,6 +33,75 @@ MAX_REST_RESPONSE_BYTES = 1_048_576
 MAX_REST_PAGINATION_BYTES = 4_194_304
 MAX_REST_PAGINATION_ITEMS = 10_000
 MAX_DNS_RESULTS = 32
+MAX_PRIVATE_ADDRESSES = 16
+_NAT64_PREFIX = ipaddress.ip_network("64:ff9b::/96")
+
+
+def _embedded_ipv4(address: ipaddress.IPv4Address | ipaddress.IPv6Address):
+    """The IPv4 address an IPv6 form really reaches (mapped, NAT64, compatible)."""
+    if isinstance(address, ipaddress.IPv4Address):
+        return address
+    if address.ipv4_mapped is not None:
+        return address.ipv4_mapped
+    if address in _NAT64_PREFIX:
+        # Python treats 64:ff9b::/96 as global, but a NAT64 gateway forwards it to the
+        # embedded IPv4 address, e.g. 64:ff9b::a9fe:a9fe -> 169.254.169.254.
+        return ipaddress.IPv4Address(int(address) & 0xFFFFFFFF)
+    if int(address) >> 32 == 0 and int(address) > 1:
+        # Deprecated IPv4-compatible form (::a.b.c.d); ipaddress calls ::127.0.0.1 global.
+        return ipaddress.IPv4Address(int(address) & 0xFFFFFFFF)
+    if address.sixtofour is not None:
+        return address.sixtofour
+    if address.teredo is not None:
+        return address.teredo[1]
+    return address
+
+
+def _never_allowed(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """Loopback, link-local (cloud metadata), multicast and unspecified stay blocked."""
+    return (
+        address.is_loopback
+        or address.is_link_local
+        or address.is_multicast
+        or address.is_unspecified
+        # IPv6 is_reserved covers all of ::/8, including the mapped and NAT64 forms
+        # judged by their embedded IPv4 address instead.
+        or (address.version == 4 and address.is_reserved)
+    )
+
+
+def destination_allowed(candidate: str, private_addresses: frozenset[str] = frozenset()) -> bool:
+    """True for a global address, or for an exactly approved private one.
+
+    Every IPv6 form that embeds an IPv4 address is judged by the IPv4 address too.
+    """
+    try:
+        address = ipaddress.ip_address(candidate.split("%", 1)[0])
+    except ValueError:
+        return False
+    effective = _embedded_ipv4(address)
+    for item in {address, effective}:
+        if _never_allowed(item):
+            return False
+    if str(address) in private_addresses or str(effective) in private_addresses:
+        return True
+    return address.is_global and effective.is_global
+
+
+def _private_address(value: object) -> str:
+    try:
+        address = ipaddress.ip_address(value) if isinstance(value, str) else None
+    except ValueError:
+        address = None
+    if address is None:
+        raise ValueError("Adres prywatny REST musi być dokładnym adresem IP.")
+    effective = _embedded_ipv4(address)
+    if _never_allowed(address) or _never_allowed(effective) or address.is_global:
+        raise ValueError(
+            "Allowlista prywatna REST nie przyjmuje adresów publicznych, loopback, "
+            "link-local ani multicast."
+        )
+    return str(address)
 
 
 class RestIntegrationError(RuntimeError):
@@ -61,6 +130,14 @@ class RestOrigin:
     host: str
     port: int
     rendered: str
+    # #257: exact private addresses the host administrator approved for this origin.
+    private_addresses: frozenset[str] = frozenset()
+
+    def document(self) -> str | dict[str, object]:
+        """Value for the Runtime configuration: a plain origin unless private targets."""
+        if not self.private_addresses:
+            return self.rendered
+        return {"origin": self.rendered, "private_addresses": sorted(self.private_addresses)}
 
 
 @dataclass(frozen=True)
@@ -85,7 +162,9 @@ class _RequestRateLimiter:
             self._request_times.append(now)
 
 
-def parse_https_origin(value: str) -> RestOrigin:
+def parse_https_origin(
+    value: str, private_addresses: frozenset[str] = frozenset()
+) -> RestOrigin:
     """Require one exact HTTPS origin, with no path/query/userinfo/wildcards."""
     if not isinstance(value, str) or not value or any(char.isspace() for char in value):
         raise ValueError("Niepoprawny origin REST.")
@@ -115,11 +194,35 @@ def parse_https_origin(value: str) -> RestOrigin:
         if not re.fullmatch(r"[A-Za-z0-9.-]+", host) or host.startswith("."):
             raise ValueError("Origin REST zawiera niepoprawną nazwę hosta.") from None
     else:
-        if not address.is_global:
+        if not destination_allowed(str(address), private_addresses):
             raise ValueError("Origin REST nie może wskazywać adresu IP niepublicznego.")
     rendered_host = f"[{host}]" if ":" in host else host.lower()
     rendered = f"https://{rendered_host}" + (f":{port}" if port != 443 else "")
-    return RestOrigin(host=host, port=port, rendered=rendered)
+    return RestOrigin(
+        host=host, port=port, rendered=rendered, private_addresses=private_addresses
+    )
+
+
+def parse_origin_entry(value: object) -> RestOrigin:
+    """An allowlist value: ``"https://..."`` or, for self-hosted services on a private
+    network, ``{"origin": "https://...", "private_addresses": ["10.0.0.5"]}``.
+    Private targets are only those exact addresses; nothing else private is reachable.
+    """
+    if isinstance(value, str):
+        return parse_https_origin(value)
+    if not isinstance(value, dict) or set(value) != {"origin", "private_addresses"}:
+        raise ValueError("Niepoprawny wpis allowlisty REST.")
+    addresses = value["private_addresses"]
+    if (
+        not isinstance(addresses, list)
+        or not addresses
+        or len(addresses) > MAX_PRIVATE_ADDRESSES
+    ):
+        raise ValueError("Allowlista prywatna REST musi mieć od 1 do 16 adresów.")
+    origin = value["origin"]
+    if not isinstance(origin, str):
+        raise ValueError("Niepoprawny origin REST.")
+    return parse_https_origin(origin, frozenset(_private_address(item) for item in addresses))
 
 
 class RestOriginAllowlist:
@@ -137,7 +240,7 @@ class RestOriginAllowlist:
                 rf"{integration_pattern}@{version_pattern}", integration_key
             ):
                 raise ValueError("Niepoprawny klucz wersji w allowliście REST.")
-            self._origins[integration_key] = parse_https_origin(origin)
+            self._origins[integration_key] = parse_origin_entry(origin)
 
     @classmethod
     def from_environment(cls, value: str | None) -> RestOriginAllowlist:
@@ -153,7 +256,7 @@ class RestOriginAllowlist:
             not isinstance(parsed, dict)
             or len(parsed) > 256
             or any(
-                not isinstance(key, str) or not isinstance(origin, str)
+                not isinstance(key, str) or not isinstance(origin, str | dict)
                 for key, origin in parsed.items()
             )
         ):
@@ -164,7 +267,9 @@ class RestOriginAllowlist:
         return self._origins.get(f"{integration_id}@{version}")
 
 
-def _resolve_public_addresses(host: str, port: int) -> tuple[str, ...]:
+def _resolve_public_addresses(
+    host: str, port: int, private_addresses: frozenset[str] = frozenset()
+) -> tuple[str, ...]:
     try:
         literal = ipaddress.ip_address(host)
     except ValueError:
@@ -179,10 +284,10 @@ def _resolve_public_addresses(host: str, port: int) -> tuple[str, ...]:
         raise RestIntegrationError("Host integracji zwrócił niepoprawną liczbę adresów.")
     for candidate in addresses:
         try:
-            address = ipaddress.ip_address(candidate)
+            ipaddress.ip_address(candidate)
         except ValueError as error:
             raise RestIntegrationError("Host integracji zwrócił niepoprawny adres.") from error
-        if not address.is_global:
+        if not destination_allowed(candidate, private_addresses):
             raise RestIntegrationError("Host integracji rozwiązuje się do adresu niedozwolonego.")
     return addresses
 
@@ -355,7 +460,7 @@ class RestActionExecutor:
         credentials: Callable[[str], Mapping[str, str]],
         *,
         transport: Callable[..., RestResponse] = _send_https,
-        address_resolver: Callable[[str, int], tuple[str, ...]] = _resolve_public_addresses,
+        address_resolver: Callable[[str, int], tuple[str, ...]] | None = None,
         rate_limiter: _RequestRateLimiter | None = None,
     ) -> None:
         if action.rest is None or manifest.type != "rest":
@@ -365,7 +470,9 @@ class RestActionExecutor:
         self.origin = origin
         self.credential_resolver = credentials
         self.transport = transport
-        self.address_resolver = address_resolver
+        self.address_resolver = address_resolver or (
+            lambda host, port: _resolve_public_addresses(host, port, origin.private_addresses)
+        )
         self.rate_limiter = rate_limiter or _RequestRateLimiter(manifest.limits.requests_per_minute)
 
     @property
@@ -476,6 +583,15 @@ class RestActionExecutor:
             if len(target.encode("ascii")) > MAX_REST_TARGET_BYTES:
                 raise RestIntegrationError("Adres żądania integracji przekracza limit rozmiaru.")
             addresses = self.address_resolver(self.origin.host, self.origin.port)
+            # Checked again after any resolver, so the connection is pinned only to
+            # global addresses or this origin's exactly approved private ones.
+            if not addresses or any(
+                not destination_allowed(item, self.origin.private_addresses)
+                for item in addresses
+            ):
+                raise RestIntegrationError(
+                    "Host integracji rozwiązuje się do adresu niedozwolonego."
+                )
             try:
                 progress["sent"] = True
                 response = self.transport(

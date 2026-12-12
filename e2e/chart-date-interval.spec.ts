@@ -83,6 +83,9 @@ test("chart: a date group field can be bucketed by quarter or year on the server
   });
   await runtime.goto(previewUrl);
   await expect(runtime.getByText("Podgląd używa odizolowanych danych testowych.")).toBeVisible();
+  // Charts above the form load their aggregates after the page; wait until they have
+  // settled so the layout no longer shifts under the "Zapisz" click.
+  await runtime.waitForLoadState("networkidle");
   const main = runtime.getByRole("main");
 
   await test.step("enter known synthetic invoices through the form", async () => {
@@ -90,6 +93,8 @@ test("chart: a date group field can be bucketed by quarter or year on the server
       await main.getByRole("textbox", { name: "Nazwa" }).fill(invoice.name);
       await main.getByRole("spinbutton", { name: "Kwota" }).fill(invoice.amount);
       await main.getByLabel("Data", { exact: true }).fill(invoice.date);
+      await expect(main.getByRole("textbox", { name: "Nazwa" })).toHaveValue(invoice.name);
+      await expect(main.getByLabel("Data", { exact: true })).toHaveValue(invoice.date);
       const [response] = await Promise.all([
         runtime.waitForResponse((candidate) => candidate.request().method() === "POST"
           && new URL(candidate.url()).pathname.endsWith("/api/runtime/faktura")),
