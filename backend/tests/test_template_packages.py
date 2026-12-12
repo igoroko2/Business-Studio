@@ -20,8 +20,8 @@ from core.template_packages import (
 )
 from studio.app import create_app
 from studio.projects import (
-    ImportedTemplateCatalogFull,
     MAX_IMPORTED_TEMPLATE_COUNT,
+    ImportedTemplateCatalogFull,
     ProjectStore,
 )
 
@@ -414,7 +414,8 @@ def test_imported_template_catalog_survives_store_reopen_and_delete_keeps_create
         template_id = metadata["id"]
 
     # A new store instance simulates Builder/Studio restart while retaining the configured DB.
-    with TestClient(create_app(project_store=ProjectStore(database), serve_builder_ui=False)) as restarted:
+    restarted_app = create_app(project_store=ProjectStore(database), serve_builder_ui=False)
+    with TestClient(restarted_app) as restarted:
         listing = restarted.get("/api/template-catalog/imported")
         assert listing.status_code == 200
         assert listing.json()["templates"] == [metadata]
@@ -442,7 +443,10 @@ def test_imported_template_catalog_survives_store_reopen_and_delete_keeps_create
     ("unsafe_props", "sensitive_value"),
     [
         ({"caption": "client@example.invalid"}, "client@example.invalid"),
-        ({"record_rows": [{"company": "synthetic-record-placeholder"}]}, "synthetic-record-placeholder"),
+        (
+            {"record_rows": [{"company": "synthetic-record-placeholder"}]},
+            "synthetic-record-placeholder",
+        ),
         ({"license_key": "synthetic-license-placeholder"}, "synthetic-license-placeholder"),
     ],
 )
