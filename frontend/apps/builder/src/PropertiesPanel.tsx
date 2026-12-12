@@ -211,9 +211,13 @@ function PropEditor({
         id={id}
         fields={componentFieldOptions(blueprint, node, ANALYTICS_FILTER_FIELD_TYPES)}
         filters={readAnalyticsFilters(value)}
-        maxFilters={12 - (node.props?.global_date_field ? 2 : 0) - (node.props?.global_filter_id ? 1 : 0)}
+        maxFilters={12 - (node.props?.global_date_field ? 2 : 0) - (node.props?.global_filter_id ? 1 : 0) -
+          (node.type === "report" && node.props?.global_text_field ? 1 : 0) -
+          (node.type === "report" && node.props?.global_number_field ? 2 : 0)}
         globalDateFilter={Boolean(node.props?.global_date_field)}
         globalSelectFilter={Boolean(node.props?.global_filter_id)}
+        readerTextFilter={node.type === "report" && Boolean(node.props?.global_text_field)}
+        readerNumberFilter={node.type === "report" && Boolean(node.props?.global_number_field)}
         onChange={(filters) => onChange(name, filters)}
       />
     );
@@ -688,6 +692,16 @@ function PropEditor({
             </div>
           );
         }
+        if (node.type === "report" && (name === "global_text_field" || name === "global_number_field") && fields.length === 0) {
+          return (
+            <div className="bs-prop" role="status">
+              <span>{def.label}</span>
+              <small>{name === "global_text_field"
+                ? "Dodaj do encji pole typu Tekst, Długi tekst, Email albo Telefon, aby czytelnik mógł filtrować raport tekstem."
+                : "Dodaj do encji pole typu Liczba całkowita albo Liczba dziesiętna, aby czytelnik mógł filtrować raport zakresem."}</small>
+            </div>
+          );
+        }
         if (node.type === "global_select_filter" && name === "field" && fields.length === 0) {
           return (
             <div className="bs-prop" role="status">
@@ -706,7 +720,7 @@ function PropEditor({
             </div>
           );
         }
-        return (
+        const binding = (
           <SearchableFieldBinding
             key={`${node.id}:${node.props?.entity ?? ""}:${name}`}
             id={id}
@@ -736,6 +750,23 @@ function PropEditor({
             }}
           />
         );
+        if (node.type === "report" && (name === "global_text_field" || name === "global_number_field")) {
+          const selectedField = fields.find((field) => field.name === shownValue);
+          return (
+            <div className="bs-report-reader-binding">
+              {binding}
+              {selectedField && (
+                <small className="bs-query-preview" aria-label={`Podgląd warunku: ${def.label}`}>
+                  {name === "global_text_field"
+                    ? `Podgląd warunku: ${selectedField.label} zawiera „tekst czytelnika” (bez rozróżniania wielkości liter). Pusty tekst nie filtruje.`
+                    : `Podgląd warunku: ${selectedField.label} ≥ „od” i ≤ „do” (granice włącznie, jedną można pominąć).`}
+                  {" "}Czytelnik wpisuje tylko wartość; Runtime buduje sparametryzowane zapytanie.
+                </small>
+              )}
+            </div>
+          );
+        }
+        return binding;
       }
       const enumHint = ENUM_HINTS[name];
       return (
@@ -792,7 +823,7 @@ function PropEditor({
                 onChangeMany({
                   ...(entity ? getEntityBindingDefaults(node.type, entity) : clearedEntityBindings(node.type)),
                   ...(node.type === "chart" || node.type === "report" ? { analytics_filters: [] } : {}),
-                  ...(node.type === "report" ? { series_field: undefined } : {}),
+                  ...(node.type === "report" ? { series_field: undefined, global_text_field: undefined, global_number_field: undefined } : {}),
                   ...(node.type === "chart" || node.type === "stat" || node.type === "table" || node.type === "report" ? { global_date_field: undefined } : {}),
                   ...(node.type === "chart" || node.type === "stat" || node.type === "table" || node.type === "report" ? { global_filter_id: undefined } : {}),
                   ...(node.type === "form" ? { workflow_defaults: {} } : {}),
@@ -1072,13 +1103,15 @@ function TableFilterValueEditor({ id, field, value, onChange }: {
   );
 }
 
-function AnalyticsFiltersEditor({ id, fields, filters, maxFilters, globalDateFilter, globalSelectFilter, onChange }: {
+function AnalyticsFiltersEditor({ id, fields, filters, maxFilters, globalDateFilter, globalSelectFilter, readerTextFilter = false, readerNumberFilter = false, onChange }: {
   id: string;
   fields: EntityField[];
   filters: AnalyticsFilter[];
   maxFilters: number;
   globalDateFilter: boolean;
   globalSelectFilter: boolean;
+  readerTextFilter?: boolean;
+  readerNumberFilter?: boolean;
   onChange: (filters: AnalyticsFilter[]) => void;
 }) {
   const operatorLabels: Record<AnalyticsFilterOperator, string> = {
@@ -1104,6 +1137,8 @@ function AnalyticsFiltersEditor({ id, fields, filters, maxFilters, globalDateFil
   const globalFilterNotes = [
     ...(globalDateFilter ? ["zakres dat (do dwóch warunków)"] : []),
     ...(globalSelectFilter ? ["filtr wyboru (jeden warunek)"] : []),
+    ...(readerTextFilter ? ["filtr tekstu czytelnika (jeden warunek)"] : []),
+    ...(readerNumberFilter ? ["zakres liczb czytelnika (do dwóch warunków)"] : []),
   ];
 
   return (
@@ -1111,6 +1146,7 @@ function AnalyticsFiltersEditor({ id, fields, filters, maxFilters, globalDateFil
       <legend id={`${id}-legend`}>Filtry danych</legend>
       <small>Warunki łączą się przez „i”. Komponent pokaże tylko pasujące rekordy.</small>
       {maxFilters < 12 && <small>Powiązane filtry globalne ({globalFilterNotes.join(" i ")}) rezerwują miejsce w limicie API; dostępny limit filtrów ręcznych wynosi {maxFilters}.</small>}
+      {filters.length > maxFilters && <small role="alert">Raport ma {filters.length} filtrów ręcznych, a dostępny limit to {maxFilters}. Usuń nadmiarowe filtry albo odłącz filtr globalny; do tego czasu projekt nie zostanie zapisany.</small>}
       {filters.length === 0 ? (
         <p className="bs-field-list-empty">Nie dodano filtrów.</p>
       ) : (
