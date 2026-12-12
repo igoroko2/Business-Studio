@@ -138,4 +138,3 @@ PR #71 jest scalony do `codex/stage-10-scheduler` (`f1620c7`), nie bezpośrednio
 3. Zweryfikować przepływy w syntetycznym Preview, ręcznie w UI i na PostgreSQL; nie deklarować testu fizycznego Raspberry Pi bez wykonania.
 
 Żadna z tych prac nie modyfikuje CCRM, Smart Home Registry, produkcyjnych środowisk ani danych klientów.
-
