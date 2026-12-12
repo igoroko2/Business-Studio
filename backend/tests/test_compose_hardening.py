@@ -25,7 +25,6 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
 
-from core.module_registry import ModuleRegistry
 from runtime.licensing import (
     FORMAT_VERSION,
     PRODUCT_ID,
@@ -271,9 +270,7 @@ def test_builder_crm_template_publishes_and_runs_in_real_runtime(tmp_path):
     if os.getegid() == 0:
         pytest.skip("Wdrożenie wymaga grupy sekretów innej niż root.")
 
-    manager, private_key = _manager(
-        tmp_path, repository_root=REPOSITORY
-    )
+    manager, private_key = _manager(tmp_path, repository_root=REPOSITORY)
     project_store = ProjectStore(tmp_path / "studio-projects.sqlite3")
     deployment = None
     app_id = None
