@@ -31,6 +31,21 @@ from core.module_registry import RuntimeCompatibility, SemVer, _compare_versions
 
 INTEGRATION_ID = r"^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$"
 INTEGRATION_ACTION_ID = r"^[a-z][a-z0-9_]{0,62}$"
+
+# #246: the closed set of manifest ``required_permissions`` the Runtime can check against
+# an existing RuntimePrincipal. Anything else is refused (fail-closed), at publication
+# and again before the provider is called.
+SUPPORTED_INTEGRATION_PERMISSIONS: dict[str, str] = {
+    "runtime_admin": "rola administratora Blueprintu",
+    "individual_account": "indywidualne konto użytkownika, nie wspólny token",
+}
+
+
+def integration_action_permissions(
+    manifest: IntegrationManifest, action: IntegrationAction
+) -> list[str]:
+    """Manifest-wide and action-specific permissions, in declaration order, deduplicated."""
+    return list(dict.fromkeys([*manifest.required_permissions, *action.required_permissions]))
 MAX_INTEGRATION_MANIFESTS = 256
 MAX_INTEGRATION_MANIFEST_BYTES = 1_048_576
 
@@ -520,6 +535,23 @@ class IntegrationRegistry:
                                 "where": location,
                                 "message": (
                                     f"Integracja {manifest.name} nie zawiera akcji {step.action!r}."
+                                ),
+                            }
+                        )
+                        continue
+                    unsupported = [
+                        item
+                        for item in integration_action_permissions(manifest, action)
+                        if item not in SUPPORTED_INTEGRATION_PERMISSIONS
+                    ]
+                    if unsupported:
+                        problems.append(
+                            {
+                                "severity": "error",
+                                "where": location,
+                                "message": (
+                                    "Akcja integracji wymaga uprawnienia, którego Runtime nie "
+                                    f"obsługuje: {', '.join(unsupported)}."
                                 ),
                             }
                         )

@@ -45,7 +45,7 @@ def manifest_document(**overrides):
             "name": "Wyślij wiadomość",
             "inputs": [{"id": "recipient", "label": "Odbiorca", "type": "text", "required": True}],
             "outputs": [{"id": "accepted", "label": "Przyjęto", "type": "boolean"}],
-            "required_permissions": ["send"],
+            "required_permissions": [],
         }],
         "triggers": [],
         "required_permissions": [],
