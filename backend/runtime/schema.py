@@ -41,6 +41,10 @@ from sqlalchemy.schema import CreateColumn
 
 from core.blueprint import Blueprint, EntityField, FieldType
 from core.validation import errors, validate
+from runtime.import_idempotency import (
+    IMPORT_IDEMPOTENCY_GUARD_TABLE,
+    IMPORT_IDEMPOTENCY_TABLE,
+)
 
 MIGRATION_TABLE = "business_studio_schema_migrations"
 RECORD_AUDIT_TABLE_NAME = "business_studio_record_audit"
@@ -397,6 +401,17 @@ def apply_schema(
             index.create(connection, checkfirst=True)
         ledger = _migration_table(MetaData())
         ledger.create(connection, checkfirst=True)
+        IMPORT_IDEMPOTENCY_TABLE.create(connection, checkfirst=True)
+        IMPORT_IDEMPOTENCY_GUARD_TABLE.create(connection, checkfirst=True)
+        guard_present = connection.execute(
+            select(IMPORT_IDEMPOTENCY_GUARD_TABLE.c.id).where(
+                IMPORT_IDEMPOTENCY_GUARD_TABLE.c.id == 1
+            )
+        ).first()
+        if guard_present is None:
+            connection.execute(
+                IMPORT_IDEMPOTENCY_GUARD_TABLE.insert().values(id=1, touched_at=0)
+            )
         plan = plan_schema(connection, blueprint)
         if plan.blocked_changes:
             raise SchemaMigrationError("; ".join(plan.blocked_changes))
