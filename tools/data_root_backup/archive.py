@@ -87,6 +87,14 @@ def _signature_from_stat(value: os.stat_result) -> tuple[int, ...]:
     )
 
 
+def _matches_open_file(value: os.stat_result, expected: tuple[int, ...]) -> bool:
+    actual = _signature_from_stat(value)
+    # Windows exposes different ctime semantics for path stats and open handles.
+    # Path lstat-to-lstat comparisons still track it; handle checks use the stable
+    # identity, mode, size, and mtime fields shared by both APIs.
+    return actual[:5] == expected[:5] if os.name == "nt" else actual == expected
+
+
 def _source_signature(path: Path, *, missing_ok: bool = False) -> tuple[int, ...] | None:
     try:
         value = path.lstat()
@@ -119,8 +127,17 @@ def _stable_signatures(
     signatures: dict[tuple[str, str], tuple[int, ...] | None],
 ) -> dict[tuple[str, str], tuple[int, ...] | None]:
     # SQLite's -shm file is a transient shared-memory index. Opening a read-only
-    # connection may update its lock bytes/metadata without changing database state.
-    return {key: value for key, value in signatures.items() if key[1] != "-shm"}
+    # connection may update it without changing database state. When a WAL-mode
+    # database has no active writer, SQLite may also create a zero-byte -wal on open;
+    # it contains no frames and is equivalent to an absent WAL.
+    stable = {}
+    for key, value in signatures.items():
+        if key[1] == "-shm":
+            continue
+        if key[1] == "-wal" and value is not None and value[3] == 0:
+            value = None
+        stable[key] = value
+    return stable
 
 
 def _assert_source_unchanged(
@@ -141,7 +158,7 @@ def _read_source(path: Path, expected: tuple[int, ...], *, size: int = -1) -> by
     except OSError as error:
         raise _changed_source() from error
     try:
-        if _signature_from_stat(os.fstat(descriptor)) != expected:
+        if not _matches_open_file(os.fstat(descriptor), expected):
             raise _changed_source()
         chunks: list[bytes] = []
         remaining = size
@@ -153,7 +170,7 @@ def _read_source(path: Path, expected: tuple[int, ...], *, size: int = -1) -> by
             chunks.append(chunk)
             if remaining > 0:
                 remaining -= len(chunk)
-        if remaining > 0 or _signature_from_stat(os.fstat(descriptor)) != expected:
+        if remaining > 0 or not _matches_open_file(os.fstat(descriptor), expected):
             raise _changed_source()
         if _source_signature(path) != expected:
             raise _changed_source()
@@ -187,7 +204,7 @@ def _add_source_file(
     try:
         descriptor = os.open(path, flags)
         with os.fdopen(descriptor, "rb") as stream:
-            if _signature_from_stat(os.fstat(stream.fileno())) != expected:
+            if not _matches_open_file(os.fstat(stream.fileno()), expected):
                 raise _changed_source()
             info = tarfile.TarInfo(name)
             info.size = expected[3]
@@ -200,7 +217,7 @@ def _add_source_file(
             if reader.bytes_read != expected[3]:
                 raise _changed_source()
             if (
-                _signature_from_stat(os.fstat(stream.fileno())) != expected
+                not _matches_open_file(os.fstat(stream.fileno()), expected)
                 or _source_signature(path) != expected
             ):
                 raise _changed_source()

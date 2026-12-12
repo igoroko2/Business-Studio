@@ -157,6 +157,20 @@ def test_write_archive_allows_read_only_sqlite_snapshot_with_wal(tmp_path):
         writer.close()
 
 
+def test_write_archive_allows_checkpointed_release_store_wal(tmp_path, data_root):
+    root, writer = data_root
+    database = root / "deployment-registry.sqlite3"
+    writer.close()
+    assert not Path(f"{database}-wal").exists()
+    try:
+        members = write_archive(root, io.BytesIO())
+        assert any(
+            member.path == "deployment-registry.sqlite3" and member.sqlite for member in members
+        )
+    finally:
+        writer.close()
+
+
 def test_create_backup_removes_partial_output_when_source_changes(
     tmp_path, age_key, data_root, monkeypatch
 ):
