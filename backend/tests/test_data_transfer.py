@@ -546,7 +546,7 @@ def _import_workflow_status(client, key):
 def test_import_workflows_require_an_idempotency_key(blueprint, engine):
     blueprint = _blueprint_with_import_workflow(blueprint)
     client = _client(blueprint, engine, RuntimePrincipal(role="admin", user_id="admin-1"))
-    content = b"name,email\\nAlice,alice@example.com\\n"
+    content = b"name,email\nAlice,alice@example.com\n"
     preview = _preview_import(client, content)
     assert preview.status_code == 200
     response = client.post(
