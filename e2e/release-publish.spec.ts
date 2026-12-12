@@ -4,12 +4,12 @@ import { addCustomerEntity, createBlankProject, deploymentKey, expectSaved, open
 
 // Stage 8 acceptance 8, the part the Builder exposes today: create the release registry,
 // publish an immutable release from the saved Blueprint and keep it unchanged when the
-// project moves on. Runs against the real Deployment Manager API of the local Studio
-// process with a synthetic key. No deployment, health check or rollback is started:
-// the Builder has no UI for them (see docs/stages/STAGE_08.md).
+// project moves on. It also checks that rollback drafts are clearly labeled and can be
+// published. Runs against the real Deployment Manager API of the local Studio process
+// with a synthetic key; no Runtime deployment or health check is started.
 const PROJECT_NAME = "E2E Wydania";
 
-test("releases: a saved Blueprint is published as an immutable release that later drafts do not change", async ({ page }) => {
+test("releases: publish immutable versions and keep rollback status clear", async ({ page, request }) => {
   await createBlankProject(page, PROJECT_NAME);
   await addCustomerEntity(page);
   await expectSaved(page);
