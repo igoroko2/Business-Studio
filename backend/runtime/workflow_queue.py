@@ -165,6 +165,26 @@ def _reconcile_import_receipts_for_job(connection: Connection, job_id: int) -> N
     ).mappings().all()
     now = datetime.now(UTC)
     for reference in references:
+        receipt = connection.execute(
+            select(
+                IMPORT_IDEMPOTENCY_TABLE.c.created_at,
+                IMPORT_IDEMPOTENCY_TABLE.c.response,
+            )
+            .where(
+                IMPORT_IDEMPOTENCY_TABLE.c.principal_hash == reference["principal_hash"],
+                IMPORT_IDEMPOTENCY_TABLE.c.key_hash == reference["key_hash"],
+                IMPORT_IDEMPOTENCY_TABLE.c.request_hash == reference["request_hash"],
+            )
+            .with_for_update()
+        ).mappings().first()
+        if (
+            receipt is None
+            or receipt["created_at"] < int(now.timestamp()) - IMPORT_IDEMPOTENCY_RETENTION_SECONDS
+            or not isinstance(receipt["response"], dict)
+            or receipt["response"].get("_entity_name") != reference["entity_name"]
+        ):
+            continue
+
         identity = (
             IMPORT_WORKFLOW_JOBS_TABLE.c.principal_hash == reference["principal_hash"],
             IMPORT_WORKFLOW_JOBS_TABLE.c.key_hash == reference["key_hash"],
@@ -194,23 +214,6 @@ def _reconcile_import_receipts_for_job(connection: Connection, job_id: int) -> N
         else:
             workflow_status = "completed"
 
-        receipt = connection.execute(
-            select(
-                IMPORT_IDEMPOTENCY_TABLE.c.created_at,
-                IMPORT_IDEMPOTENCY_TABLE.c.response,
-            ).where(
-                IMPORT_IDEMPOTENCY_TABLE.c.principal_hash == reference["principal_hash"],
-                IMPORT_IDEMPOTENCY_TABLE.c.key_hash == reference["key_hash"],
-                IMPORT_IDEMPOTENCY_TABLE.c.request_hash == reference["request_hash"],
-            )
-        ).mappings().first()
-        if (
-            receipt is None
-            or receipt["created_at"] < int(now.timestamp()) - IMPORT_IDEMPOTENCY_RETENTION_SECONDS
-            or not isinstance(receipt["response"], dict)
-            or receipt["response"].get("_entity_name") != reference["entity_name"]
-        ):
-            continue
         response = dict(receipt["response"])
         if (
             response.get("workflow_status") == workflow_status
@@ -228,8 +231,6 @@ def _reconcile_import_receipts_for_job(connection: Connection, job_id: int) -> N
             )
             .values(response=response, updated_at=int(now.timestamp()))
         )
-
-
 def _dialect_insert(connection: Connection, table: Table):
     dialect = connection.dialect.name
     if dialect == "postgresql":

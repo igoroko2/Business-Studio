@@ -670,6 +670,35 @@ def test_import_workflow_outbox_survives_restart_and_tracks_terminal_status(
     assert _import_workflow_status(other, key).status_code == 404
 
 
+def test_import_workflow_concurrent_completions_update_one_receipt(blueprint, engine):
+    if engine.dialect.name != "postgresql":
+        pytest.skip("Concurrent receipt locking is exercised by the PostgreSQL 16 CI job.")
+    blueprint = _blueprint_with_import_workflow(blueprint)
+    admin = RuntimePrincipal(role="admin", user_id="admin-1")
+    client = _client(blueprint, engine, admin)
+    content = b"name,email\nAlice,alice@example.com\nBob,bob@example.com\n"
+    preview = _preview_import(client, content)
+    assert preview.status_code == 200
+    key = "import-concurrent-workflow-key-0001"
+    committed = _commit_import(
+        client, content, preview.json()["digest"], key, trigger_workflows=True
+    )
+    assert committed.status_code == 200, committed.text
+    workers = [WorkflowExecutor(blueprint, engine) for _ in range(2)]
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda worker: worker.run_next_job(), workers))
+
+    assert len(results) == 2
+    assert all(result is not None and result["status"] == "completed" for result in results)
+    final = _import_workflow_status(client, key)
+    assert final.status_code == 200
+    assert final.json()["workflow_status"] == "completed"
+    assert final.json()["workflow_jobs"] == {
+        "pending": 0, "running": 0, "completed": 2, "failed": 0
+    }
+
+
 class _ImportedWorkerCrash(BaseException):
     """Simulated process death after a provider accepted an imported event."""
 
