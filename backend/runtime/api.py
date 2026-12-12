@@ -13,7 +13,17 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response, status
+from fastapi import (
+    APIRouter,
+    Body,
+    Depends,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    status,
+)
 from fastapi.responses import StreamingResponse
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
@@ -37,6 +47,17 @@ from runtime.data_transfer import (
     export_xlsx,
     prepare_import,
     source_columns,
+)
+from runtime.import_idempotency import (
+    ImportIdempotencyCapacityError,
+    ImportIdempotencyConflict,
+    ImportIdempotencyPending,
+    commit_import_idempotently,
+    complete_import_workflows,
+    hash_idempotency_key,
+    hash_import_request,
+    hash_principal,
+    lookup_import_receipt,
 )
 from runtime.licensing import LicenseManager, LicenseVerificationError
 from runtime.modules import active_runtime_blueprint
@@ -1369,15 +1390,25 @@ def create_runtime_router(
     async def commit_import(
         entity: str,
         request: Request,
+        response: Response,
         file_format: Literal["csv", "json", "xlsx"] = Query(alias="format"),
         mapping: str = Query(min_length=2, max_length=MAX_IMPORT_MAPPING_BYTES),
         expected_digest: str = Query(min_length=64, max_length=64),
         trigger_workflows: bool = Query(default=False),
+        idempotency_key: str | None = Header(
+            default=None, alias="Idempotency-Key", max_length=128
+        ),
         active: RuntimePrincipal = principal,
     ) -> dict[str, Any]:
         if not re.fullmatch(r"[0-9a-f]{64}", expected_digest):
             raise HTTPException(
                 status_code=422, detail="Identyfikator podglądu jest nieprawidłowy."
+            )
+        if idempotency_key is not None and not re.fullmatch(
+            r"[A-Za-z0-9._~-]{1,128}", idempotency_key
+        ):
+            raise HTTPException(
+                status_code=422, detail="Klucz idempotencji ma nieprawidłowy format."
             )
         result = await prepare_import_request(entity, request, file_format, mapping, active)
         if not hmac.compare_digest(result["digest"], expected_digest):
@@ -1385,6 +1416,44 @@ def create_runtime_router(
                 status_code=409,
                 detail="Plik lub mapowanie zmieniło się od podglądu. Wykonaj podgląd ponownie.",
             )
+
+        principal_hash = key_hash = request_hash = None
+        if idempotency_key is not None:
+            try:
+                mapping_value = json.loads(mapping)
+            except json.JSONDecodeError as error:
+                raise HTTPException(
+                    status_code=422, detail="Mapowanie importu jest nieprawidłowe."
+                ) from error
+            if not isinstance(mapping_value, dict) or not all(
+                isinstance(source, str) and isinstance(target, str)
+                for source, target in mapping_value.items()
+            ):
+                raise HTTPException(status_code=422, detail="Mapowanie importu jest nieprawidłowe.")
+            principal_hash = hash_principal(active)
+            key_hash = hash_idempotency_key(idempotency_key)
+            request_hash = hash_import_request(
+                entity=entity,
+                file_format=file_format,
+                digest=result["digest"],
+                mapping=mapping_value,
+                trigger_workflows=trigger_workflows,
+            )
+            try:
+                previous = lookup_import_receipt(
+                    config.engine,
+                    principal_hash=principal_hash,
+                    key_hash=key_hash,
+                    request_hash=request_hash,
+                )
+            except ImportIdempotencyConflict as error:
+                raise HTTPException(status_code=409, detail=str(error)) from error
+            except ImportIdempotencyPending as error:
+                raise HTTPException(status_code=409, detail=str(error)) from error
+            if previous is not None:
+                response.headers["Idempotency-Replayed"] = "true"
+                return previous
+
         if result["invalid_rows"]:
             raise HTTPException(
                 status_code=422,
@@ -1403,8 +1472,31 @@ def create_runtime_router(
                 status_code=422,
                 detail="Przy uruchamianiu workflow limit importu wynosi 100 rekordów.",
             )
+        receipt = None
         try:
-            created = store.create_many(entity, result["rows"], active)
+            if idempotency_key is None:
+                created = store.create_many(entity, result["rows"], active)
+            else:
+                assert (
+                    principal_hash is not None
+                    and key_hash is not None
+                    and request_hash is not None
+                )
+                receipt = commit_import_idempotently(
+                    config.engine,
+                    store,
+                    entity=entity,
+                    rows=result["rows"],
+                    principal=active,
+                    principal_hash=principal_hash,
+                    key_hash=key_hash,
+                    request_hash=request_hash,
+                    trigger_workflows=trigger_workflows,
+                )
+                if receipt.replayed:
+                    response.headers["Idempotency-Replayed"] = "true"
+                    return receipt.response
+                created = receipt.created_records
         except RecordValidationError as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
         except IntegrityError as error:
@@ -1412,6 +1504,12 @@ def create_runtime_router(
                 status_code=409,
                 detail="Import narusza ograniczenia encji; transakcja została wycofana.",
             ) from error
+        except ImportIdempotencyConflict as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        except ImportIdempotencyPending as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        except ImportIdempotencyCapacityError as error:
+            raise HTTPException(status_code=503, detail=str(error)) from error
 
         workflow_counts = {"success": 0, "failed": 0}
         if trigger_workflows:
@@ -1421,6 +1519,23 @@ def create_runtime_router(
                         workflow_counts["success"] += 1
                     else:
                         workflow_counts["failed"] += 1
+
+        if receipt is not None:
+            committed_response = dict(receipt.response)
+            if trigger_workflows:
+                assert (
+                    principal_hash is not None
+                    and key_hash is not None
+                    and request_hash is not None
+                )
+                committed_response = complete_import_workflows(
+                    config.engine,
+                    principal_hash=principal_hash,
+                    key_hash=key_hash,
+                    request_hash=request_hash,
+                    workflow_runs=workflow_counts,
+                )
+            return committed_response
         return {
             "created": len(created),
             "workflows_requested": trigger_workflows,

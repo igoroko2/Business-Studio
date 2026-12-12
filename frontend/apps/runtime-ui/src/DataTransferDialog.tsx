@@ -8,6 +8,13 @@ import {
   importMappingIsUsable,
   transferCapabilities,
 } from "./data-transfer";
+import {
+  canSubmitImport,
+  clearImportIdempotencyRequest,
+  importIdempotencyStorageKey,
+  loadImportIdempotencyRequest,
+  selectImportIdempotencyWorkflow,
+} from "./import-idempotency";
 
 interface PreviewError {
   row: number;
@@ -41,7 +48,7 @@ interface DataTransferDialogProps {
   readOnly: boolean;
   getHeaders: () => Record<string, string>;
   onClose: () => void;
-  onImported: (created: number, failedWorkflows: number) => void;
+  onImported: (created: number, failedWorkflows: number, workflowPending: boolean) => void;
 }
 
 async function responseError(response: Response): Promise<Error> {
@@ -86,6 +93,8 @@ export function DataTransferDialog({
   const [columns, setColumns] = useState<string[]>([]);
   const [mapping, setMapping] = useState<Record<string, string>>({});
   const [preview, setPreview] = useState<ImportPreview | null>(null);
+  const [idempotencyKey, setIdempotencyKey] = useState<string | null>(null);
+  const [idempotencyRecovered, setIdempotencyRecovered] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [triggerWorkflows, setTriggerWorkflows] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -106,6 +115,8 @@ export function DataTransferDialog({
     setColumns([]);
     setMapping({});
     setPreview(null);
+    setIdempotencyKey(null);
+    setIdempotencyRecovered(false);
     setConfirmed(false);
     setTriggerWorkflows(false);
     setError(null);
@@ -200,7 +211,19 @@ export function DataTransferDialog({
         },
       );
       if (!response.ok) throw await responseError(response);
-      setPreview(await response.json() as ImportPreview);
+      const nextPreview = await response.json() as ImportPreview;
+      const storageKey = importIdempotencyStorageKey(
+        window.location.pathname,
+        entity.name,
+        role.name,
+        nextPreview.digest,
+        mapping,
+      );
+      const request = loadImportIdempotencyRequest(storageKey);
+      setPreview(nextPreview);
+      setIdempotencyKey(request.key);
+      setIdempotencyRecovered(request.recovered);
+      setTriggerWorkflows(request.triggerWorkflows);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
@@ -209,7 +232,13 @@ export function DataTransferDialog({
   }
 
   async function commitImport() {
-    if (!entity || !preview || !confirmed || preview.invalid_rows > 0) return;
+    if (
+      !entity ||
+      !preview ||
+      !idempotencyKey ||
+      !confirmed ||
+      !canSubmitImport(preview.invalid_rows, idempotencyRecovered)
+    ) return;
     setBusy(true);
     setError(null);
     try {
@@ -221,7 +250,11 @@ export function DataTransferDialog({
         {
           method: "POST",
           credentials: "same-origin",
-          headers: { ...getHeaders(), "Content-Type": contentTypeForFormat(format) },
+          headers: {
+            ...getHeaders(),
+            "Content-Type": contentTypeForFormat(format),
+            "Idempotency-Key": idempotencyKey,
+          },
           body: fileContent,
         },
       );
@@ -229,8 +262,26 @@ export function DataTransferDialog({
       const result = await response.json() as {
         created: number;
         workflow_runs: { failed: number };
+        workflow_status?: "pending" | "completed";
       };
-      onImported(result.created, result.workflow_runs.failed);
+      try {
+        clearImportIdempotencyRequest(importIdempotencyStorageKey(
+          window.location.pathname,
+          entity.name,
+          role.name,
+          preview.digest,
+          mapping,
+        ));
+      } catch {
+        // Storage is optional; the operation has already completed successfully.
+      }
+      setIdempotencyKey(null);
+      setIdempotencyRecovered(false);
+      onImported(
+        result.created,
+        result.workflow_runs.failed,
+        result.workflow_status === "pending",
+      );
       onClose();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
@@ -262,6 +313,8 @@ export function DataTransferDialog({
                   const nextEntity = allowedEntities.find((item) => item.name === event.target.value);
                   setEntityName(event.target.value);
                   setPreview(null);
+                  setIdempotencyKey(null);
+                  setIdempotencyRecovered(false);
                   setConfirmed(false);
                   if (nextEntity && columns.length) setMapping(defaultImportMapping(columns, nextEntity));
                 }}
@@ -322,6 +375,8 @@ export function DataTransferDialog({
                             onChange={(event) => {
                               setMapping((current) => ({ ...current, [column]: event.target.value }));
                               setPreview(null);
+                              setIdempotencyKey(null);
+                              setIdempotencyRecovered(false);
                               setConfirmed(false);
                             }}
                           >
@@ -362,33 +417,65 @@ export function DataTransferDialog({
                       </ul>
                     )}
                     {preview.errors_truncated && <p>Pokazano pierwsze 100 błędnych wierszy.</p>}
+                    {preview.invalid_rows > 0 && idempotencyRecovered && (
+                      <p className="runtime-notice" role="status">
+                        Podgląd wskazuje wiersze do poprawy. Możesz użyć zachowanego klucza, aby sprawdzić,
+                        czy poprzedni import został zapisany. Serwer zwróci zapisany wynik albo odrzuci
+                        niepoprawne dane bez ponownego zapisu.
+                      </p>
+                    )}
                     {preview.invalid_rows === 0 && matchingWorkflows.length > 0 && (
                       <label className="bs-transfer-workflow-option">
                         <input
                           type="checkbox"
                           checked={triggerWorkflows}
-                          onChange={(event) => setTriggerWorkflows(event.target.checked)}
+                          onChange={(event) => {
+                            const nextValue = event.target.checked;
+                            const storageKey = importIdempotencyStorageKey(
+                              window.location.pathname,
+                              entity!.name,
+                              role.name,
+                              preview.digest,
+                              mapping,
+                            );
+                            const request = selectImportIdempotencyWorkflow(storageKey, nextValue);
+                            setIdempotencyKey(request.key);
+                            setIdempotencyRecovered(request.recovered);
+                            setTriggerWorkflows(nextValue);
+                            setConfirmed(false);
+                          }}
                         />
                         Uruchom {matchingWorkflows.length} workflow dla dodanych rekordów. Mogą wykonać skonfigurowane akcje zewnętrzne.
                       </label>
                     )}
-                    {preview.invalid_rows === 0 && (
+                    {preview.invalid_rows > 0 && idempotencyRecovered && triggerWorkflows && matchingWorkflows.length > 0 && (
+                      <p className="bs-transfer-workflow-option">
+                        Przy odzyskiwaniu zostanie użyty zapisany wybór uruchamiania workflow.
+                      </p>
+                    )}
+                    {(preview.invalid_rows === 0 || idempotencyRecovered) && (
                       <label className="bs-transfer-confirm">
                         <input
                           type="checkbox"
                           checked={confirmed}
                           onChange={(event) => setConfirmed(event.target.checked)}
                         />
-                        Potwierdzam dodanie {preview.valid_rows} rekordów do encji {entity?.label_plural || entity?.label}.
+                        {preview.invalid_rows > 0
+                          ? "Potwierdzam sprawdzenie poprzedniego importu tym samym kluczem."
+                          : `Potwierdzam dodanie ${preview.valid_rows} rekordów do encji ${entity?.label_plural || entity?.label}.`}
                       </label>
                     )}
                     <button
                       type="button"
                       className="bs-transfer-primary"
-                      disabled={busy || !confirmed || preview.invalid_rows > 0}
+                      disabled={busy || !confirmed || !canSubmitImport(preview.invalid_rows, idempotencyRecovered)}
                       onClick={() => void commitImport()}
                     >
-                      {busy ? "Importuję…" : `Importuj ${preview.valid_rows} rekordów`}
+                      {busy
+                        ? idempotencyRecovered && preview.invalid_rows > 0 ? "Sprawdzam…" : "Importuję…"
+                        : idempotencyRecovered && preview.invalid_rows > 0
+                          ? "Sprawdź poprzedni import"
+                          : `Importuj ${preview.valid_rows} rekordów`}
                     </button>
                   </div>
                 )}

@@ -1148,42 +1148,74 @@ class RecordStore:
         entity_name: str,
         payloads: list[dict[str, Any]],
         principal: RuntimePrincipal,
+        *,
+        connection: Connection | None = None,
     ) -> list[dict[str, Any]]:
-        """Create a bounded batch atomically, including one audit row per record."""
+        """Create a bounded batch atomically, including one audit row per record.
+
+        When a caller supplies a connection, both records and audit rows are written
+        into that caller's transaction.
+        """
         if not payloads or len(payloads) > 500:
             raise RecordValidationError("Import musi zawierać od 1 do 500 rekordów.")
         entity = self._entity(entity_name)
+        if connection is None:
+            with self.engine.begin() as transaction:
+                validated = [
+                    self.assert_relation_targets(
+                        entity_name, payload, principal, connection=transaction
+                    )
+                    for payload in payloads
+                ]
+                return self._create_many_with_connection(
+                    entity_name, entity, validated, principal, transaction
+                )
+
         validated = [
-            self.assert_relation_targets(entity_name, payload, principal) for payload in payloads
+            self.assert_relation_targets(
+                entity_name, payload, principal, connection=connection
+            )
+            for payload in payloads
         ]
+        return self._create_many_with_connection(
+            entity_name, entity, validated, principal, connection
+        )
+
+    def _create_many_with_connection(
+        self,
+        entity_name: str,
+        entity: Entity,
+        validated: list[dict[str, Any]],
+        principal: RuntimePrincipal,
+        connection: Connection,
+    ) -> list[dict[str, Any]]:
         now = datetime.now(UTC)
         table = self.metadata.tables[entity_name]
         created: list[dict[str, Any]] = []
-        with self.engine.begin() as connection:
-            for values in validated:
-                row_values = dict(values)
-                row_values.update(created_at=now, updated_at=now, created_by=principal.user_id)
-                result = connection.execute(insert(table).values(**row_values))
-                record_id = result.inserted_primary_key[0]
-                record = dict(
-                    connection.execute(select(table).where(table.c.id == record_id))
-                    .mappings()
-                    .one()
-                )
-                after_values = self._audit_values(entity, record)
-                self._write_audit(
-                    connection,
-                    entity_name=entity_name,
-                    record_id=record_id,
-                    event="created",
-                    principal=principal,
-                    record_owner_id=record.get("created_by"),
-                    occurred_at=now,
-                    changed_fields=sorted(after_values),
-                    before_values={},
-                    after_values=after_values,
-                )
-                created.append(record)
+        for values in validated:
+            row_values = dict(values)
+            row_values.update(created_at=now, updated_at=now, created_by=principal.user_id)
+            result = connection.execute(insert(table).values(**row_values))
+            record_id = result.inserted_primary_key[0]
+            record = dict(
+                connection.execute(select(table).where(table.c.id == record_id))
+                .mappings()
+                .one()
+            )
+            after_values = self._audit_values(entity, record)
+            self._write_audit(
+                connection,
+                entity_name=entity_name,
+                record_id=record_id,
+                event="created",
+                principal=principal,
+                record_owner_id=record.get("created_by"),
+                occurred_at=now,
+                changed_fields=sorted(after_values),
+                before_values={},
+                after_values=after_values,
+            )
+            created.append(record)
         return created
 
     def update(
