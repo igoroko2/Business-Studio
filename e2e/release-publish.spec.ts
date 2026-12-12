@@ -4,12 +4,12 @@ import { addCustomerEntity, createBlankProject, deploymentKey, expectSaved, open
 
 // Stage 8 acceptance 8, the part the Builder exposes today: create the release registry,
 // publish an immutable release from the saved Blueprint and keep it unchanged when the
-// project moves on. Runs against the real Deployment Manager API of the local Studio
-// process with a synthetic key. No deployment, health check or rollback is started:
-// the Builder has no UI for them (see docs/stages/STAGE_08.md).
+// project moves on. It also checks the rollback API and Builder's source-version link.
+// Runs against the real Deployment Manager API of the local Studio process with a
+// synthetic key. No Runtime deployment or health check is started.
 const PROJECT_NAME = "E2E Wydania";
 
-test("releases: a saved Blueprint is published as an immutable release that later drafts do not change", async ({ page }) => {
+test("releases: publish immutable versions and retain explicit rollback source", async ({ page, request }) => {
   await createBlankProject(page, PROJECT_NAME);
   await addCustomerEntity(page);
   await expectSaved(page);
@@ -73,5 +73,29 @@ test("releases: a saved Blueprint is published as an immutable release that late
     const draftSha = await drafts.locator("code").getAttribute("title");
     expect(draftSha).toMatch(/^[0-9a-f]{64}$/);
     expect(draftSha).not.toBe(publishedSha);
+  });
+
+  await test.step("a rollback draft records its published source and links to it in history", async () => {
+    const appId = (await panel.locator(".bs-release-app-id").textContent())?.trim() ?? "";
+    expect(appId).not.toBe("");
+    const response = await request.post(
+      `/api/deployment/apps/${encodeURIComponent(appId)}/rollback/1`,
+      {
+        headers: { "X-Deployment-Key": deploymentKey() },
+        params: { note: "E2E rollback to published v1" },
+      },
+    );
+    expect(response.status()).toBe(201);
+    const rollback = await response.json() as { source_version?: number; status?: string };
+    expect(rollback.source_version).toBe(1);
+    expect(rollback.status).toBe("draft");
+
+    await connect.click();
+    await expect(releases).toHaveCount(3);
+    const rollbackDraft = page.locator("#bs-release-version-3");
+    await expect(rollbackDraft).toContainText("E2E rollback to published v1");
+    await expect(rollbackDraft).toContainText("Źródło rollbacku:");
+    await expect(rollbackDraft.getByRole("link", { name: "v1", exact: true }))
+      .toHaveAttribute("href", "#bs-release-version-1");
   });
 });
