@@ -37,6 +37,12 @@ from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.engine import Connection, Engine
 
+from runtime.import_idempotency import (
+    IMPORT_IDEMPOTENCY_RETENTION_SECONDS,
+    IMPORT_IDEMPOTENCY_TABLE,
+    IMPORT_WORKFLOW_JOBS_TABLE,
+)
+
 JOB_TABLE_NAME = "business_studio_workflow_jobs"
 EFFECT_TABLE_NAME = "business_studio_workflow_effects"
 JOB_MAX_ATTEMPTS = 5
@@ -145,6 +151,86 @@ def ensure_workflow_queue_tables(engine: Engine) -> None:
             )
 
 
+def _reconcile_import_receipts_for_job(connection: Connection, job_id: int) -> None:
+    """Refresh a committed import receipt after one linked durable job changes state."""
+    references = connection.execute(
+        select(
+            IMPORT_WORKFLOW_JOBS_TABLE.c.principal_hash,
+            IMPORT_WORKFLOW_JOBS_TABLE.c.key_hash,
+            IMPORT_WORKFLOW_JOBS_TABLE.c.request_hash,
+            IMPORT_WORKFLOW_JOBS_TABLE.c.entity_name,
+        )
+        .where(IMPORT_WORKFLOW_JOBS_TABLE.c.job_id == job_id)
+        .distinct()
+    ).mappings().all()
+    now = datetime.now(UTC)
+    for reference in references:
+        receipt = connection.execute(
+            select(
+                IMPORT_IDEMPOTENCY_TABLE.c.created_at,
+                IMPORT_IDEMPOTENCY_TABLE.c.response,
+            )
+            .where(
+                IMPORT_IDEMPOTENCY_TABLE.c.principal_hash == reference["principal_hash"],
+                IMPORT_IDEMPOTENCY_TABLE.c.key_hash == reference["key_hash"],
+                IMPORT_IDEMPOTENCY_TABLE.c.request_hash == reference["request_hash"],
+            )
+            .with_for_update()
+        ).mappings().first()
+        if (
+            receipt is None
+            or receipt["created_at"] < int(now.timestamp()) - IMPORT_IDEMPOTENCY_RETENTION_SECONDS
+            or not isinstance(receipt["response"], dict)
+            or receipt["response"].get("_entity_name") != reference["entity_name"]
+        ):
+            continue
+
+        identity = (
+            IMPORT_WORKFLOW_JOBS_TABLE.c.principal_hash == reference["principal_hash"],
+            IMPORT_WORKFLOW_JOBS_TABLE.c.key_hash == reference["key_hash"],
+            IMPORT_WORKFLOW_JOBS_TABLE.c.request_hash == reference["request_hash"],
+        )
+        linked_ids = connection.execute(
+            select(IMPORT_WORKFLOW_JOBS_TABLE.c.job_id).where(*identity)
+        ).scalars().all()
+        if not linked_ids:
+            continue
+        states = connection.execute(
+            select(_jobs.c.status, _jobs.c.attempts).where(_jobs.c.id.in_(linked_ids))
+        ).all()
+        missing = max(0, len(linked_ids) - len(states))
+        counts = {
+            "pending": sum(row.status == "pending" for row in states),
+            "running": sum(row.status == "running" for row in states),
+            "completed": sum(row.status == "completed" for row in states),
+            "failed": sum(row.status == "failed" for row in states) + missing,
+        }
+        if counts["pending"] or counts["running"]:
+            workflow_status = "pending"
+        elif counts["failed"]:
+            workflow_status = "failed"
+        elif any(row.attempts > 1 for row in states):
+            workflow_status = "recovered"
+        else:
+            workflow_status = "completed"
+
+        response = dict(receipt["response"])
+        if (
+            response.get("workflow_status") == workflow_status
+            and response.get("workflow_jobs") == counts
+        ):
+            continue
+        response["workflow_status"] = workflow_status
+        response["workflow_jobs"] = counts
+        connection.execute(
+            update(IMPORT_IDEMPOTENCY_TABLE)
+            .where(
+                IMPORT_IDEMPOTENCY_TABLE.c.principal_hash == reference["principal_hash"],
+                IMPORT_IDEMPOTENCY_TABLE.c.key_hash == reference["key_hash"],
+                IMPORT_IDEMPOTENCY_TABLE.c.request_hash == reference["request_hash"],
+            )
+            .values(response=response, updated_at=int(now.timestamp()))
+        )
 def _dialect_insert(connection: Connection, table: Table):
     dialect = connection.dialect.name
     if dialect == "postgresql":
@@ -441,26 +527,37 @@ class WorkflowJobQueue:
             ),
         )
         with self.engine.begin() as connection:
-            connection.execute(
-                update(_jobs)
-                .where(
+            expired_ids = connection.execute(
+                select(_jobs.c.id).where(
                     _jobs.c.status == "running",
                     _jobs.c.lease_until <= current,
                     _jobs.c.attempts >= _jobs.c.max_attempts,
                 )
-                .values(
-                    status="failed",
-                    lease_owner=None,
-                    lease_until=None,
-                    heartbeat_at=None,
-                    dead_lettered_at=current,
-                    last_error=func.coalesce(
-                        _jobs.c.last_error,
-                        "Worker utracił dzierżawę po wykorzystaniu limitu prób.",
-                    ),
-                    updated_at=current,
+            ).scalars().all()
+            if expired_ids:
+                connection.execute(
+                    update(_jobs)
+                    .where(
+                        _jobs.c.id.in_(expired_ids),
+                        _jobs.c.status == "running",
+                        _jobs.c.lease_until <= current,
+                        _jobs.c.attempts >= _jobs.c.max_attempts,
+                    )
+                    .values(
+                        status="failed",
+                        lease_owner=None,
+                        lease_until=None,
+                        heartbeat_at=None,
+                        dead_lettered_at=current,
+                        last_error=func.coalesce(
+                            _jobs.c.last_error,
+                            "Worker utracił dzierżawę po wykorzystaniu limitu prób.",
+                        ),
+                        updated_at=current,
+                    )
                 )
-            )
+                for expired_id in expired_ids:
+                    _reconcile_import_receipts_for_job(connection, expired_id)
             candidates = connection.execute(
                 select(_jobs.c.id)
                 .where(eligible)
@@ -482,6 +579,7 @@ class WorkflowJobQueue:
                 )
                 if result.rowcount != 1:
                     continue
+                _reconcile_import_receipts_for_job(connection, job_id)
                 row = connection.execute(
                     select(_jobs).where(_jobs.c.id == job_id)
                 ).mappings().one()
@@ -551,6 +649,8 @@ class WorkflowJobQueue:
                     updated_at=current,
                 )
             )
+            if result.rowcount == 1:
+                _reconcile_import_receipts_for_job(connection, job_id)
         return result.rowcount == 1
 
     def fail_or_retry(
@@ -598,6 +698,8 @@ class WorkflowJobQueue:
                     updated_at=current,
                 )
             )
+            if result.rowcount == 1:
+                _reconcile_import_receipts_for_job(connection, int(job["id"]))
         if result.rowcount != 1:
             return "lost_lease"
         return status
@@ -659,6 +761,8 @@ class WorkflowJobQueue:
                     updated_at=current,
                 )
             )
+            if result.rowcount == 1:
+                _reconcile_import_receipts_for_job(connection, job_id)
         return "pending" if result.rowcount == 1 else "not_failed"
 
     def prune_terminal_jobs(
@@ -724,6 +828,11 @@ class WorkflowJobQueue:
     @staticmethod
     def _delete_jobs(connection: Connection, job_ids: list[int]) -> None:
         for job_id in job_ids:
+            connection.execute(
+                delete(IMPORT_WORKFLOW_JOBS_TABLE).where(
+                    IMPORT_WORKFLOW_JOBS_TABLE.c.job_id == job_id
+                )
+            )
             connection.execute(
                 delete(_effects).where(
                     _effects.c.idempotency_key.like(_job_effect_pattern(job_id))

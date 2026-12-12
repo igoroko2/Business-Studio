@@ -163,6 +163,7 @@ def test_apply_schema_creates_tables_and_records_blueprint_hash(blueprint, engin
         RECORD_AUDIT_TABLE_NAME,
         "business_studio_import_idempotency",
         "business_studio_import_idempotency_guard",
+        "business_studio_import_workflow_jobs",
         ANALYTICS_GENERATION_TABLE_NAME,
     }
 

@@ -36,8 +36,10 @@ if TYPE_CHECKING:
 
 IMPORT_IDEMPOTENCY_TABLE_NAME = "business_studio_import_idempotency"
 IMPORT_IDEMPOTENCY_GUARD_TABLE_NAME = "business_studio_import_idempotency_guard"
+IMPORT_WORKFLOW_JOBS_TABLE_NAME = "business_studio_import_workflow_jobs"
 IMPORT_IDEMPOTENCY_RETENTION_SECONDS = 30 * 24 * 60 * 60
 IMPORT_IDEMPOTENCY_MAX_ENTRIES = 10_000
+IMPORT_WORKFLOW_JOBS_MAX_ENTRIES = 100_000
 
 _metadata = MetaData()
 IMPORT_IDEMPOTENCY_TABLE = Table(
@@ -61,6 +63,19 @@ IMPORT_IDEMPOTENCY_GUARD_TABLE = Table(
     Column("touched_at", BigInteger, nullable=False),
 )
 
+IMPORT_WORKFLOW_JOBS_TABLE = Table(
+    IMPORT_WORKFLOW_JOBS_TABLE_NAME,
+    _metadata,
+    Column("principal_hash", String(64), primary_key=True),
+    Column("key_hash", String(64), primary_key=True),
+    Column("job_id", Integer, primary_key=True),
+    Column("request_hash", String(64), nullable=False),
+    Column("entity_name", String(63), nullable=False),
+    Column("created_at", BigInteger, nullable=False),
+)
+Index("ix_bs_import_workflow_job_id", IMPORT_WORKFLOW_JOBS_TABLE.c.job_id)
+Index("ix_bs_import_workflow_job_created", IMPORT_WORKFLOW_JOBS_TABLE.c.created_at)
+
 
 class ImportIdempotencyConflict(ValueError):
     """The same key was already accepted for a different import request."""
@@ -72,6 +87,10 @@ class ImportIdempotencyCapacityError(RuntimeError):
 
 class ImportIdempotencyPending(RuntimeError):
     """An incomplete receipt exists and must not be executed a second time."""
+
+
+class ImportWorkflowOutboxCapacityError(RuntimeError):
+    """The bounded workflow association store is full; the import was not accepted."""
 
 
 @dataclass(frozen=True)
@@ -164,6 +183,41 @@ def lookup_import_receipt(
         )
 
 
+def public_import_response(response: dict[str, Any]) -> dict[str, Any]:
+    """Remove receipt-only metadata before returning the import response to clients."""
+    return {key: value for key, value in response.items() if not key.startswith("_")}
+
+
+def lookup_import_workflow_status(
+    engine: Engine,
+    *,
+    principal_hash: str,
+    key_hash: str,
+    entity: str,
+) -> dict[str, Any] | None:
+    """Return one caller's sanitized import receipt when it requested workflows."""
+    with engine.connect() as connection:
+        row = connection.execute(
+            select(
+                IMPORT_IDEMPOTENCY_TABLE.c.created_at,
+                IMPORT_IDEMPOTENCY_TABLE.c.response,
+            ).where(
+                IMPORT_IDEMPOTENCY_TABLE.c.principal_hash == principal_hash,
+                IMPORT_IDEMPOTENCY_TABLE.c.key_hash == key_hash,
+            )
+        ).mappings().first()
+    if row is None or row["created_at"] < int(time.time()) - IMPORT_IDEMPOTENCY_RETENTION_SECONDS:
+        return None
+    response = row["response"]
+    if (
+        not isinstance(response, dict)
+        or response.get("_entity_name") != entity
+        or response.get("workflows_requested") is not True
+    ):
+        return None
+    return public_import_response(dict(response))
+
+
 def commit_import_idempotently(
     engine: Engine,
     store: RecordStore,
@@ -189,6 +243,11 @@ def commit_import_idempotently(
         )
         if guard_result.rowcount != 1:
             raise RuntimeError("Rejestr idempotencji nie został zainicjalizowany.")
+        connection.execute(
+            delete(IMPORT_WORKFLOW_JOBS_TABLE).where(
+                IMPORT_WORKFLOW_JOBS_TABLE.c.created_at < cutoff
+            )
+        )
         connection.execute(
             delete(IMPORT_IDEMPOTENCY_TABLE).where(
                 IMPORT_IDEMPOTENCY_TABLE.c.created_at < cutoff
@@ -224,13 +283,62 @@ def commit_import_idempotently(
             )
         )
         created = store.create_many(entity, rows, principal, connection=connection)
+        queued_jobs: list[tuple[int, int]] = []
+        if trigger_workflows:
+            enqueuer = store.workflow_enqueuer
+            if enqueuer is None:
+                raise RuntimeError("Nie skonfigurowano trwałej kolejki workflow importu.")
+            for record in created:
+                job_id = enqueuer.enqueue_event(
+                    connection,
+                    "record.created",
+                    entity,
+                    record,
+                    principal,
+                    idempotency_key=(
+                        f"import:{principal_hash}:{key_hash}:record:{record['id']}:record.created"
+                    ),
+                )
+                if job_id is not None:
+                    queued_jobs.append((int(record["id"]), job_id))
+            linked_count = connection.execute(
+                select(func.count()).select_from(IMPORT_WORKFLOW_JOBS_TABLE)
+            ).scalar_one()
+            if linked_count + len(queued_jobs) > IMPORT_WORKFLOW_JOBS_MAX_ENTRIES:
+                raise ImportWorkflowOutboxCapacityError(
+                    "Kolejka powiązań workflow importu osiągnęła limit; nie zapisano importu."
+                )
+            if queued_jobs:
+                connection.execute(
+                    IMPORT_WORKFLOW_JOBS_TABLE.insert(),
+                    [
+                        {
+                            "principal_hash": principal_hash,
+                            "key_hash": key_hash,
+                            "job_id": job_id,
+                            "request_hash": request_hash,
+                            "entity_name": entity,
+                            "created_at": now,
+                        }
+                        for _record_id, job_id in queued_jobs
+                    ],
+                )
+
         response: dict[str, Any] = {
             "created": len(created),
             "workflows_requested": trigger_workflows,
             "workflow_runs": {"success": 0, "failed": 0},
         }
         if trigger_workflows:
-            response["workflow_status"] = "pending"
+            pending_count = len(queued_jobs)
+            response["workflow_status"] = "pending" if pending_count else "completed"
+            response["workflow_jobs"] = {
+                "pending": pending_count,
+                "running": 0,
+                "completed": 0,
+                "failed": 0,
+            }
+            response["_entity_name"] = entity
         connection.execute(
             update(IMPORT_IDEMPOTENCY_TABLE)
             .where(
@@ -241,42 +349,3 @@ def commit_import_idempotently(
         )
         return ImportCommitReceipt(response, False, created)
 
-
-def complete_import_workflows(
-    engine: Engine,
-    *,
-    principal_hash: str,
-    key_hash: str,
-    request_hash: str,
-    workflow_runs: dict[str, int],
-) -> dict[str, Any]:
-    """Persist workflow counts after the record transaction has committed."""
-    now = int(time.time())
-    with engine.begin() as connection:
-        guard_result = connection.execute(
-            update(IMPORT_IDEMPOTENCY_GUARD_TABLE)
-            .where(IMPORT_IDEMPOTENCY_GUARD_TABLE.c.id == 1)
-            .values(touched_at=now)
-        )
-        if guard_result.rowcount != 1:
-            raise RuntimeError("Rejestr idempotencji nie został zainicjalizowany.")
-        response = _get_receipt(
-            connection,
-            principal_hash=principal_hash,
-            key_hash=key_hash,
-            request_hash=request_hash,
-            for_update=True,
-        )
-        if response is None:
-            raise RuntimeError("Nie znaleziono potwierdzenia importu.")
-        response["workflow_runs"] = workflow_runs
-        response["workflow_status"] = "completed"
-        connection.execute(
-            update(IMPORT_IDEMPOTENCY_TABLE)
-            .where(
-                IMPORT_IDEMPOTENCY_TABLE.c.principal_hash == principal_hash,
-                IMPORT_IDEMPOTENCY_TABLE.c.key_hash == key_hash,
-            )
-            .values(response=response, updated_at=now)
-        )
-        return response

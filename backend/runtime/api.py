@@ -55,12 +55,14 @@ from runtime.import_idempotency import (
     ImportIdempotencyCapacityError,
     ImportIdempotencyConflict,
     ImportIdempotencyPending,
+    ImportWorkflowOutboxCapacityError,
     commit_import_idempotently,
-    complete_import_workflows,
     hash_idempotency_key,
     hash_import_request,
     hash_principal,
     lookup_import_receipt,
+    lookup_import_workflow_status,
+    public_import_response,
 )
 from runtime.licensing import LicenseManager, LicenseVerificationError
 from runtime.modules import active_runtime_blueprint
@@ -1525,6 +1527,37 @@ def create_runtime_router(
         result = await prepare_import_request(entity, request, file_format, mapping, active)
         return {key: value for key, value in result.items() if key != "rows"}
 
+    @router.get("/{entity}/import/status")
+    def import_workflow_status(
+        entity: str,
+        response: Response,
+        idempotency_key: str = Header(
+            alias="Idempotency-Key", min_length=1, max_length=128
+        ),
+        active: RuntimePrincipal = principal,
+    ) -> dict[str, Any]:
+        _entity_or_404(blueprint, entity)
+        scope = _scope(blueprint, active, entity, Action.CREATE)
+        if scope is Scope.OWN and active.user_id is None:
+            raise HTTPException(
+                status_code=403,
+                detail="Uprawnienie own wymaga identyfikatora użytkownika.",
+            )
+        if not re.fullmatch(r"[A-Za-z0-9._~-]{1,128}", idempotency_key):
+            raise HTTPException(
+                status_code=422, detail="Klucz idempotencji ma nieprawidłowy format."
+            )
+        receipt = lookup_import_workflow_status(
+            config.engine,
+            principal_hash=hash_principal(active),
+            key_hash=hash_idempotency_key(idempotency_key),
+            entity=entity,
+        )
+        if receipt is None:
+            raise HTTPException(status_code=404, detail="Nie znaleziono statusu importu.")
+        response.headers["Cache-Control"] = "no-store"
+        return receipt
+
     @router.post("/{entity}/import/columns")
     async def inspect_import_columns(
         entity: str,
@@ -1575,6 +1608,11 @@ def create_runtime_router(
             raise HTTPException(
                 status_code=422, detail="Klucz idempotencji ma nieprawidłowy format."
             )
+        if trigger_workflows and idempotency_key is None:
+            raise HTTPException(
+                status_code=422,
+                detail="Uruchomienie workflow wymaga klucza Idempotency-Key.",
+            )
         result = await prepare_import_request(entity, request, file_format, mapping, active)
         if not hmac.compare_digest(result["digest"], expected_digest):
             raise HTTPException(
@@ -1617,7 +1655,7 @@ def create_runtime_router(
                 raise HTTPException(status_code=409, detail=str(error)) from error
             if previous is not None:
                 response.headers["Idempotency-Replayed"] = "true"
-                return previous
+                return public_import_response(previous)
 
         if result["invalid_rows"]:
             raise HTTPException(
@@ -1660,7 +1698,7 @@ def create_runtime_router(
                 )
                 if receipt.replayed:
                     response.headers["Idempotency-Replayed"] = "true"
-                    return receipt.response
+                    return public_import_response(receipt.response)
                 created = receipt.created_records
         except RecordValidationError as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
@@ -1675,36 +1713,15 @@ def create_runtime_router(
             raise HTTPException(status_code=409, detail=str(error)) from error
         except ImportIdempotencyCapacityError as error:
             raise HTTPException(status_code=503, detail=str(error)) from error
-
-        workflow_counts = {"success": 0, "failed": 0}
-        if trigger_workflows:
-            for record in created:
-                for run in workflows.dispatch("record.created", entity, record, active):
-                    if run.get("status") == "success":
-                        workflow_counts["success"] += 1
-                    else:
-                        workflow_counts["failed"] += 1
+        except ImportWorkflowOutboxCapacityError as error:
+            raise HTTPException(status_code=503, detail=str(error)) from error
 
         if receipt is not None:
-            committed_response = dict(receipt.response)
-            if trigger_workflows:
-                assert (
-                    principal_hash is not None
-                    and key_hash is not None
-                    and request_hash is not None
-                )
-                committed_response = complete_import_workflows(
-                    config.engine,
-                    principal_hash=principal_hash,
-                    key_hash=key_hash,
-                    request_hash=request_hash,
-                    workflow_runs=workflow_counts,
-                )
-            return committed_response
+            return public_import_response(receipt.response)
         return {
             "created": len(created),
-            "workflows_requested": trigger_workflows,
-            "workflow_runs": workflow_counts,
+            "workflows_requested": False,
+            "workflow_runs": {"success": 0, "failed": 0},
         }
 
     @router.post("/{entity}", status_code=status.HTTP_201_CREATED)

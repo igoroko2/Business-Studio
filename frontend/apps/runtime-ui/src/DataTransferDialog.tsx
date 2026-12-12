@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Entity, Role, Workflow } from "@business-studio/renderer";
 
 import {
@@ -33,6 +33,21 @@ interface ImportPreview {
 }
 
 type DataTransferFormat = "csv" | "json" | "xlsx";
+type ImportWorkflowStatus = "pending" | "completed" | "recovered" | "failed";
+
+interface ImportWorkflowJobs {
+  pending: number;
+  running: number;
+  completed: number;
+  failed: number;
+}
+
+interface PendingImportWorkflow {
+  entityName: string;
+  key: string;
+  storageKey: string;
+  created: number;
+}
 
 const XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
@@ -48,7 +63,11 @@ interface DataTransferDialogProps {
   readOnly: boolean;
   getHeaders: () => Record<string, string>;
   onClose: () => void;
-  onImported: (created: number, failedWorkflows: number, workflowPending: boolean) => void;
+  onImported: (
+    created: number,
+    workflowStatus: ImportWorkflowStatus | null,
+    workflowJobs: ImportWorkflowJobs | null,
+  ) => void;
 }
 
 async function responseError(response: Response): Promise<Error> {
@@ -100,6 +119,13 @@ export function DataTransferDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [workflowStatus, setWorkflowStatus] = useState<ImportWorkflowStatus | null>(null);
+  const [workflowJobs, setWorkflowJobs] = useState<ImportWorkflowJobs | null>(null);
+  const [pendingWorkflow, setPendingWorkflow] = useState<PendingImportWorkflow | null>(null);
+  const getHeadersRef = useRef(getHeaders);
+  getHeadersRef.current = getHeaders;
+  const onImportedRef = useRef(onImported);
+  onImportedRef.current = onImported;
 
   const matchingWorkflows = entity
     ? workflows.filter((workflow) =>
@@ -121,6 +147,8 @@ export function DataTransferDialog({
     setTriggerWorkflows(false);
     setError(null);
     setSuccess(null);
+    setWorkflowStatus(null);
+    setWorkflowJobs(null);
   }
 
   async function selectFile(file?: File) {
@@ -237,6 +265,7 @@ export function DataTransferDialog({
       !preview ||
       !idempotencyKey ||
       !confirmed ||
+      pendingWorkflow ||
       !canSubmitImport(preview.invalid_rows, idempotencyRecovered)
     ) return;
     setBusy(true);
@@ -261,26 +290,49 @@ export function DataTransferDialog({
       if (!response.ok) throw await responseError(response);
       const result = await response.json() as {
         created: number;
-        workflow_runs: { failed: number };
-        workflow_status?: "pending" | "completed";
+        workflow_status?: ImportWorkflowStatus;
+        workflow_jobs?: ImportWorkflowJobs;
       };
+      const storageKey = importIdempotencyStorageKey(
+        window.location.pathname,
+        entity.name,
+        role.name,
+        preview.digest,
+        mapping,
+      );
+      const status = result.workflow_status ?? null;
+      const jobs = result.workflow_jobs ?? null;
+      setWorkflowStatus(status);
+      setWorkflowJobs(jobs);
+      onImported(result.created, status, jobs);
+
+      if (status === "pending") {
+        setSuccess(
+          "Import zapisany. Workflow są w trwałej kolejce i zostaną sprawdzone automatycznie.",
+        );
+        setPendingWorkflow({
+          entityName: entity.name,
+          key: idempotencyKey,
+          storageKey,
+          created: result.created,
+        });
+        return;
+      }
+
       try {
-        clearImportIdempotencyRequest(importIdempotencyStorageKey(
-          window.location.pathname,
-          entity.name,
-          role.name,
-          preview.digest,
-          mapping,
-        ));
+        clearImportIdempotencyRequest(storageKey);
       } catch {
         // Storage is optional; the operation has already completed successfully.
       }
       setIdempotencyKey(null);
       setIdempotencyRecovered(false);
-      onImported(
-        result.created,
-        result.workflow_runs.failed,
-        result.workflow_status === "pending",
+      setConfirmed(false);
+      setSuccess(
+        status === "failed"
+          ? "Import zapisany, ale co najmniej jedno workflow zakończyło się błędem."
+          : status === "recovered"
+            ? "Import zapisany; workflow zakończyły się po odzyskaniu z kolejki."
+            : "Import zapisany.",
       );
       onClose();
     } catch (reason) {
@@ -289,6 +341,72 @@ export function DataTransferDialog({
       setBusy(false);
     }
   }
+
+  useEffect(() => {
+    if (!pendingWorkflow) return;
+    let cancelled = false;
+    let timer: number | undefined;
+
+    const poll = async () => {
+      if (cancelled) return;
+      try {
+        const response = await fetch(
+          `/api/runtime/${encodeURIComponent(pendingWorkflow.entityName)}/import/status`,
+          {
+            credentials: "same-origin",
+            headers: {
+              ...getHeadersRef.current(),
+              "Idempotency-Key": pendingWorkflow.key,
+            },
+          },
+        );
+        if (!response.ok) throw await responseError(response);
+        setError(null);
+        const receipt = await response.json() as {
+          workflow_status: ImportWorkflowStatus;
+          workflow_jobs: ImportWorkflowJobs;
+        };
+        if (cancelled) return;
+        setWorkflowStatus(receipt.workflow_status);
+        setWorkflowJobs(receipt.workflow_jobs);
+        if (receipt.workflow_status !== "pending") {
+          try {
+            clearImportIdempotencyRequest(pendingWorkflow.storageKey);
+          } catch {
+            // Storage is optional; status was read successfully.
+          }
+          setIdempotencyKey(null);
+          setIdempotencyRecovered(false);
+          setConfirmed(false);
+          setPendingWorkflow(null);
+          setSuccess(
+            receipt.workflow_status === "failed"
+              ? "Import zapisany, ale co najmniej jedno workflow zakończyło się błędem."
+              : receipt.workflow_status === "recovered"
+                ? "Import zapisany; workflow zakończyły się po odzyskaniu z kolejki."
+                : "Import zapisany; wszystkie workflow zakończyły się poprawnie.",
+          );
+          onImportedRef.current(
+            pendingWorkflow.created,
+            receipt.workflow_status,
+            receipt.workflow_jobs,
+          );
+          return;
+        }
+      } catch (reason) {
+        if (!cancelled) {
+          setError(reason instanceof Error ? reason.message : String(reason));
+        }
+      }
+      if (!cancelled) timer = window.setTimeout(() => void poll(), 3000);
+    };
+
+    timer = window.setTimeout(() => void poll(), 500);
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [pendingWorkflow]);
 
   return (
     <div className="runtime-dialog-backdrop" role="presentation">
@@ -309,6 +427,7 @@ export function DataTransferDialog({
               Encja
               <select
                 value={entityName}
+                disabled={pendingWorkflow !== null}
                 onChange={(event) => {
                   const nextEntity = allowedEntities.find((item) => item.name === event.target.value);
                   setEntityName(event.target.value);
@@ -351,7 +470,7 @@ export function DataTransferDialog({
                       <input
                         type="file"
                         accept=".csv,.json,.xlsx,text/csv,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                        disabled={busy}
+                        disabled={busy || pendingWorkflow !== null}
                         onChange={(event) => {
                           const input = event.currentTarget;
                           const file = input.files?.[0];
@@ -417,6 +536,19 @@ export function DataTransferDialog({
                       </ul>
                     )}
                     {preview.errors_truncated && <p>Pokazano pierwsze 100 błędnych wierszy.</p>}
+                    {workflowStatus && (
+                      <p className="runtime-notice" role="status">
+                        {workflowStatus === "pending"
+                          ? `Workflow w kolejce: ${workflowJobs?.pending ?? 0} oczekujące, ${workflowJobs?.running ?? 0} w trakcie.`
+                          : workflowStatus === "failed"
+                            ? `Workflow zakończyły się błędem (${workflowJobs?.failed ?? 0} nieudanych zadań).`
+                            : workflowStatus === "recovered"
+                              ? "Workflow zakończyły się poprawnie po odzyskaniu z kolejki."
+                              : workflowJobs && workflowJobs.completed > 0
+                                ? "Wszystkie workflow zakończyły się poprawnie."
+                                : "Import nie wymagał uruchomienia workflow."}
+                      </p>
+                    )}
                     {preview.invalid_rows > 0 && idempotencyRecovered && (
                       <p className="runtime-notice" role="status">
                         Podgląd wskazuje wiersze do poprawy. Możesz użyć zachowanego klucza, aby sprawdzić,
@@ -468,14 +600,16 @@ export function DataTransferDialog({
                     <button
                       type="button"
                       className="bs-transfer-primary"
-                      disabled={busy || !confirmed || !canSubmitImport(preview.invalid_rows, idempotencyRecovered)}
+                      disabled={busy || pendingWorkflow !== null || !confirmed || !canSubmitImport(preview.invalid_rows, idempotencyRecovered)}
                       onClick={() => void commitImport()}
                     >
-                      {busy
-                        ? idempotencyRecovered && preview.invalid_rows > 0 ? "Sprawdzam…" : "Importuję…"
-                        : idempotencyRecovered && preview.invalid_rows > 0
-                          ? "Sprawdź poprzedni import"
-                          : `Importuj ${preview.valid_rows} rekordów`}
+                      {pendingWorkflow
+                        ? "Oczekiwanie na workflow…"
+                        : busy
+                          ? idempotencyRecovered && preview.invalid_rows > 0 ? "Sprawdzam…" : "Importuję…"
+                          : idempotencyRecovered && preview.invalid_rows > 0
+                            ? "Sprawdź poprzedni import"
+                            : `Importuj ${preview.valid_rows} rekordów`}
                     </button>
                   </div>
                 )}
