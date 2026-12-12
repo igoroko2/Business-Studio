@@ -75,6 +75,7 @@ from runtime.records import (
     RecordValidationError,
     RelationTargetUnavailable,
 )
+from runtime.report_recipients import ReportRecipientAllowlist
 from runtime.schema import blueprint_fingerprint
 from runtime.workflow_queue import (
     MAX_JOB_EVENT_DEPTH,
@@ -222,9 +223,12 @@ class WorkflowExecutor:
         integration_actions: Mapping[str, Callable[..., Any]] | None = None,
         integration_registry: IntegrationRegistry | None = None,
         principal_loader: Callable[[str, str | None], RuntimePrincipal | None] | None = None,
+        recipient_allowlist: ReportRecipientAllowlist | None = None,
     ) -> None:
         self.blueprint = blueprint
         self.engine = engine
+        # #242: report.completed jobs may e-mail only approved recipients.
+        self.recipient_allowlist = recipient_allowlist
         self.fingerprint = blueprint_fingerprint(blueprint)
         self.queue = WorkflowJobQueue(engine)
         self.records = RecordStore(blueprint, engine, workflow_enqueuer=self)
@@ -423,6 +427,13 @@ class WorkflowExecutor:
         ]
         if not workflow_ids:
             return None
+        recipient = params.get("recipient")
+        # One job per approved recipient of the run, so a retried completion reuses it.
+        suffix = (
+            ":" + hashlib.sha256(recipient.encode("utf-8")).hexdigest()[:32]
+            if isinstance(recipient, str)
+            else ""
+        )
         return self.queue.enqueue(
             connection,
             event="report.completed",
@@ -432,7 +443,7 @@ class WorkflowExecutor:
             user_id=principal.user_id,
             workflow_ids=workflow_ids,
             blueprint_fingerprint=self.fingerprint,
-            idempotency_key=f"report-run:{run_id}",
+            idempotency_key=f"report-run:{run_id}{suffix}",
             trigger_params=params,
         )
 
@@ -946,6 +957,8 @@ class WorkflowExecutor:
                         "Wybrana wersja i akcja integracji nie są skonfigurowane przez hosta."
                     )
                 payload = self._resolve_mapping(step.payload, context, variables)
+                if context["event"] == "report.completed":
+                    self._guard_report_delivery(step, payload, context["params"], principal)
                 if step.connection_name is not None:
                     payload["_connection_name"] = step.connection_name
                 if idempotency_prefix is not None:
@@ -1145,6 +1158,48 @@ class WorkflowExecutor:
         if action is None:
             raise WorkflowExecutionError("Akcja nie istnieje w przypiętym manifeście integracji.")
         return integration_action_permissions(manifest, action)
+
+    def _guard_report_delivery(
+        self,
+        step: IntegrationCallStep,
+        payload: Mapping[str, Any],
+        params: Mapping[str, Any],
+        principal: RuntimePrincipal,
+    ) -> None:
+        """A snapshot leaves the Runtime only by e-mail to its approved recipient.
+
+        Checked right before the call, so a group removed from the deployment list or a
+        role no longer granted it stops the delivery even for an already queued job.
+        """
+        recipient = params.get("recipient")
+        group_id = params.get("recipient_group")
+        if (
+            self.recipient_allowlist is None
+            or not isinstance(recipient, str)
+            or not isinstance(group_id, str)
+            or not self.recipient_allowlist.allows(group_id, recipient, principal.role)
+        ):
+            raise PermissionDenied("Odbiorca migawki nie jest już zatwierdzony dla tej roli.")
+        registry = self.integration_registry
+        manifest = (
+            registry.get(step.integration, step.integration_version or "")
+            if registry is not None and step.action is not None
+            else None
+        )
+        action = (
+            next((item for item in manifest.actions if item.id == step.action), None)
+            if manifest is not None
+            else None
+        )
+        if action is None or action.email is None:
+            raise PermissionDenied(
+                "Workflow report.completed może wysłać migawkę tylko akcją e-mail."
+            )
+        sent_to = payload.get(action.email.recipient_field)
+        if not isinstance(sent_to, str) or sent_to.strip().lower() != recipient:
+            raise PermissionDenied(
+                "Migawkę można wysłać wyłącznie do zatwierdzonego odbiorcy z harmonogramu."
+            )
 
     @classmethod
     def _resolve_mapping(

@@ -481,6 +481,42 @@ Raspberry Pi 5. Sprawdza tylko, że obraz się buduje i że podstawowe zależno�
 importują. Wydajność, pamięć, obsługa dysku NVMe i zachowanie PostgreSQL pod obciążeniem
 wymagają testu na prawdziwym urządzeniu.
 
+## Odbiorcy migawek raportów e-mailem (#242)
+
+Migawki raportów są wysyłane wyłącznie do adresów zatwierdzonych przez administratora
+wdrożenia. Listę trzyma prywatny plik
+`$BUSINESS_STUDIO_DATA_ROOT/apps/<app_id>/report-recipients.json`. Deployment Manager
+tworzy go przy pierwszym wdrożeniu jako pustą listę (`{"version": 1, "groups": []}`,
+wysyłka wyłączona), montuje go do Runtime tylko do odczytu i przekazuje jego GID
+(`group_add`). Wymagania co do praw są takie same jak dla `webhook-secrets.json`:
+`0640`, prywatna grupa, bez dowiązań symbolicznych.
+
+```json
+{
+  "version": 1,
+  "groups": [
+    {
+      "id": "zarzad",
+      "label": "Zarząd",
+      "addresses": ["zarzad@example.test"],
+      "roles": ["kierownik"]
+    }
+  ]
+}
+```
+
+- Do 32 grup, do 50 adresów w grupie. Adresy to zwykłe adresy ASCII bez nazwy
+  wyświetlanej.
+- `roles` to role Blueprintu, które mogą wybrać grupę w harmonogramie. Sam dostęp do
+  raportu (READ) nie wystarcza.
+- Niepoprawny plik (nieznana wersja lub pole, zły adres, nieznana rola, pusta grupa)
+  zatrzymuje start Runtime. Komunikat nie zawiera adresów.
+- Po zmianie pliku uruchom ponownie Runtime. Usunięcie grupy albo roli zatrzymuje także
+  wysyłki, które już czekają w kolejce.
+- Dane logowania SMTP są konfigurowane osobno, jako sekrety połączenia integracji,
+  nigdy w tym pliku, w Blueprincie ani w logach.
+- Audyt zmian i wysyłek: `GET /api/runtime/reports/delivery-audit` (administrator).
+
 ## Webhooki przychodzące — konfiguracja tymczasowa
 
 Wersja 10.5 obsługuje tylko przychodzące webhooki uruchamiające workflow. Każdy workflow
