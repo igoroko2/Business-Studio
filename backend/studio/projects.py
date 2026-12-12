@@ -477,7 +477,8 @@ class ProjectStore:
                 )
             connection.execute(
                 "INSERT INTO studio_imported_templates "
-                "(template_id, name, category, format_version, package_json, package_sha256, created_at) "
+                "(template_id, name, category, format_version, package_json, "
+                "package_sha256, created_at) "
                 "VALUES (?, ?, ?, 1, ?, ?, ?)",
                 (template_id, name, category, encoded, digest, timestamp),
             )
