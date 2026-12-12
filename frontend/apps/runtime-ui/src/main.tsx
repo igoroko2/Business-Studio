@@ -492,12 +492,14 @@ function RuntimeApp({
           readOnly={license?.read_only ?? false}
           getHeaders={() => requestHeaders(previewRole)}
           onClose={() => setDataTransferOpen(false)}
-          onImported={(created, failedWorkflows) => {
+          onImported={(created, failedWorkflows, workflowPending) => {
             setDataTransferOpen(false);
             setNotice(
-              failedWorkflows > 0
-                ? `Dodano ${created} rekordów; ${failedWorkflows} workflow zakończyło się błędem.`
-                : `Dodano ${created} rekordów.`,
+              workflowPending
+                ? `Import zapisany (${created} rekordów), ale status workflow jest niepotwierdzony. Sprawdź historię workflow przed ponawianiem operacji zewnętrznych.`
+                : failedWorkflows > 0
+                  ? `Dodano ${created} rekordów; ${failedWorkflows} workflow zakończyło się błędem.`
+                  : `Dodano ${created} rekordów.`,
             );
             void load(previewRole);
           }}
