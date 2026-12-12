@@ -65,4 +65,4 @@ jobs:
           echo "${AGE_SHA256}  $RUNNER_TEMP/age.tgz" | sha256sum -c -
           sudo tar -xzf "$RUNNER_TEMP/age.tgz" -C /usr/local/bin --strip-components=1 age/age age/age-keygen
           age --version
-      - run: python -m pytest -q backend/tests/test_runtime_auth.py backend/tests/test_runtime.py backend/tests/test_postgres_integration.py backend/tests/test_backup_restore_postgres.py backend/tests/test_workflow_crash_recovery.py
+      - run: python -m pytest -q backend/tests/test_runtime_auth.py backend/tests/test_runtime.py backend/tests/test_data_transfer.py backend/tests/test_postgres_integration.py backend/tests/test_backup_restore_postgres.py backend/tests/test_workflow_crash_recovery.py
