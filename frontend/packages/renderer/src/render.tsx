@@ -823,7 +823,8 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
         </div>
       )}
       {serverError && <p className="bs-error" role="alert">{serverError}</p>}
-      <table className="bs-table" aria-busy={queryPage ? serverLoading : undefined}>
+      <div className="bs-table-scroll">
+        <table className="bs-table" aria-busy={queryPage ? serverLoading : undefined}>
         <thead>
           <tr>
             {columns.map((col) => {
@@ -882,6 +883,7 @@ function TableView({ node, ctx }: { node: ViewNode; ctx: RenderContext }): React
             : <tr><td colSpan={Math.max(1, columns.length + (hasRowActions ? 1 : 0))}>{emptyMessage}</td></tr>}
         </tbody>
       </table>
+      </div>
       <div className="bs-table-summary" role="status" aria-live="polite" aria-atomic="true">
         {resultSummary}
       </div>
