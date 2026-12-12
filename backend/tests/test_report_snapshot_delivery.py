@@ -43,6 +43,7 @@ from runtime.api import RuntimeConfig
 from runtime.auth import RuntimeAuthManager
 from runtime.permissions import RuntimePrincipal
 from runtime.records import MAX_ANALYTICS_GROUPS, RecordStore
+from runtime.report_recipients import ReportRecipientAllowlist
 from runtime.report_schedules import (
     REPORT_TEXT_MAX_CHARS,
     ReportScheduleManager,
@@ -66,7 +67,24 @@ tls_files = smtp_tests.tls_files
 
 OWNER = RuntimePrincipal(role="analyst", user_id="u-analyst")
 RECIPIENT = "zarzad@example.test"
-ARCHIVE_RECIPIENT = "archiwum@example.test"
+GROUP = "zarzad"
+
+
+def _allowlist(blueprint: Blueprint, roles: list[str] | None = None) -> ReportRecipientAllowlist:
+    return ReportRecipientAllowlist.from_document(
+        {
+            "version": 1,
+            "groups": [
+                {
+                    "id": GROUP,
+                    "label": "Zarząd",
+                    "addresses": [RECIPIENT],
+                    "roles": roles or ["analyst"],
+                }
+            ],
+        },
+        blueprint,
+    )
 
 
 @pytest.fixture
@@ -86,7 +104,10 @@ def engine(request: pytest.FixtureRequest) -> Iterator[Engine]:
 
 
 def _mail_workflow(
-    registry: IntegrationRegistry, workflow_id: str, page_id: str, recipient: str
+    registry: IntegrationRegistry,
+    workflow_id: str,
+    page_id: str,
+    recipient: object = None,
 ) -> Workflow:
     manifest = smtp_manifest()
     return Workflow(
@@ -104,7 +125,8 @@ def _mail_workflow(
                 "action": "send_message",
                 "connection_name": "office",
                 "payload": {
-                    "recipient": recipient,
+                    # The approved address of this job (allowlist, #242).
+                    "recipient": recipient or {"ref": "trigger.params.recipient"},
                     "subject": {"ref": "trigger.params.report_title"},
                     "text_body": {"ref": "trigger.params.report_text"},
                 },
@@ -188,8 +210,8 @@ def _blueprint(registry: IntegrationRegistry) -> Blueprint:
             ),
         ],
         workflows=[
-            _mail_workflow(registry, "mail_deals_report", "dashboard", RECIPIENT),
-            _mail_workflow(registry, "mail_archive_report", "archive", ARCHIVE_RECIPIENT),
+            _mail_workflow(registry, "mail_deals_report", "dashboard"),
+            _mail_workflow(registry, "mail_archive_report", "archive"),
         ],
     )
 
@@ -200,10 +222,11 @@ def _later() -> dt.datetime:
 
 
 class _Setup:
-    def __init__(self, engine: Engine, endpoint, tls_files) -> None:
+    def __init__(self, engine: Engine, endpoint, tls_files, *, blueprint=None) -> None:
         manifest = smtp_manifest()
         self.registry = IntegrationRegistry(manifests=[manifest])
-        self.blueprint = _blueprint(self.registry)
+        self.blueprint = blueprint or _blueprint(self.registry)
+        self.allowlist = _allowlist(self.blueprint)
         apply_schema(engine, self.blueprint)
         self.engine = engine
         self.executor = WorkflowExecutor(
@@ -213,16 +236,22 @@ class _Setup:
                 f"{manifest.id}@{manifest.version}:send_message": _sender(endpoint, tls_files)
             },
             integration_registry=self.registry,
+            recipient_allowlist=self.allowlist,
         )
         self.reports = ReportScheduleManager(
-            self.blueprint, engine, workflow_enqueuer=self.executor
+            self.blueprint,
+            engine,
+            workflow_enqueuer=self.executor,
+            recipient_allowlist=self.allowlist,
         )
         store = RecordStore(self.blueprint, engine)
         admin = RuntimePrincipal(role="admin", user_id="u-admin")
         for name, stage in (("A", "nowa"), ("B", "nowa"), ("C", "wygrana")):
             store.create("deal", {"name": name, "stage": stage}, admin)
 
-    def complete_run(self, principal: RuntimePrincipal = OWNER) -> dict:
+    def complete_run(
+        self, principal: RuntimePrincipal = OWNER, recipient_groups: list[str] | None = None
+    ) -> dict:
         page = self.blueprint.pages[0]
         report = page.root.children[0]
         now = dt.datetime(2026, 12, 11, 7, 0, tzinfo=dt.UTC)
@@ -234,6 +263,7 @@ class _Setup:
             daily_time="09:00",
             timezone="Europe/Warsaw",
             now=now,
+            recipient_groups=[GROUP] if recipient_groups is None else recipient_groups,
         )
         due = schedule["next_run_at"] + dt.timedelta(seconds=1)
         [run_id] = self.reports.enqueue_due(now=due)
@@ -278,7 +308,12 @@ def test_completed_run_mails_the_stored_snapshot_once(
             report_id="deals-report",
             run_id=run["run_id"],
             principal=OWNER,
-            params={"report_title": "x", "report_text": "y"},
+            params={
+                "report_title": "x",
+                "report_text": "y",
+                "recipient": RECIPIENT,
+                "recipient_group": GROUP,
+            },
         )
     assert again == job["id"]
     setup.executor.run_next_job(now=_later())
@@ -323,7 +358,7 @@ def test_owner_without_read_or_failed_run_sends_nothing(engine, starttls_sink, t
     setup = _Setup(engine, endpoint, tls_files)
 
     # A run the owner cannot read fails before any snapshot exists: no job at all.
-    run = setup.complete_run(RuntimePrincipal(role="reader", user_id="u-reader"))
+    run = setup.complete_run(RuntimePrincipal(role="reader", user_id="u-reader"), [])
     assert run["status"] == "failed"
     assert setup.jobs() == []
 
@@ -335,7 +370,12 @@ def test_owner_without_read_or_failed_run_sends_nothing(engine, starttls_sink, t
             report_id="deals-report",
             run_id=999,
             principal=RuntimePrincipal(role="reader", user_id="u-reader"),
-            params={"report_title": "Szanse", "report_text": "tajne"},
+            params={
+                "report_title": "Szanse",
+                "report_text": "tajne",
+                "recipient": RECIPIENT,
+                "recipient_group": GROUP,
+            },
         )
     result = setup.executor.run_next_job()
     assert result["status"] == "failed"

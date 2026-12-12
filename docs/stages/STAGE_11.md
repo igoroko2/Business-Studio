@@ -531,11 +531,20 @@ Serwerowy generator PDF powstał w PR #208 (decyzja i weryfikacja zależności: 
 
 ### 11.6 — dostarczanie migawek e-mailem (#242)
 
-- Po zakończonym przebiegu harmonogramu raportu Runtime kolejkuje workflow z wyzwalaczem `report.completed` wskazującym ten raport parą `page_id` + `report_id` (id węzła jest unikalne tylko w obrębie strony, więc raport o tym samym id na innej stronie ma własne workflow). Kolejkowanie odbywa się w tej samej transakcji, która zapisuje wynik przebiegu, z kluczem idempotencji `report-run:<id przebiegu>`. Nieudany przebieg, przebieg bez READ albo utrata dzierżawy nie kolejkują niczego.
-- Workflow dostaje w `trigger.params` tylko dane zapisanej migawki (`report_title`, `report_text`, `run_id`, `scheduled_for`, `generated_at`). Bieżące rekordy nie są odpytywane ponownie.
+- Po zakończonym przebiegu harmonogramu raportu Runtime kolejkuje workflow z wyzwalaczem `report.completed` wskazującym ten raport parą `page_id` + `report_id` (id węzła jest unikalne tylko w obrębie strony, więc raport o tym samym id na innej stronie ma własne workflow). Kolejkowanie odbywa się w tej samej transakcji, która zapisuje wynik przebiegu: jedno zadanie na zatwierdzony adres, z kluczem idempotencji `report-run:<id przebiegu>:<skrót adresu>`. Nieudany przebieg, przebieg bez READ, utrata dzierżawy albo harmonogram bez grup odbiorców nie kolejkują niczego.
+- Workflow dostaje w `trigger.params` tylko dane zapisanej migawki (`report_title`, `report_text`, `run_id`, `scheduled_for`, `generated_at`) oraz zatwierdzony adres (`recipient`, `recipient_group`). Bieżące rekordy nie są odpytywane ponownie.
 - Workflow działa jako właściciel harmonogramu, wczytany na nowo z bieżącego konta (dezaktywacja i zmiana roli działają także w tle aplikacji Studio). Przed wykonaniem Runtime ponownie sprawdza dostęp do strony raportu i READ encji. Odebrane uprawnienia kończą zadanie błędem bez wysyłki.
 - Treść e-maila pokazuje etykietę drugiego poziomu grupowania (`series_key`) i ostrzeżenie, gdy migawka zawiera tylko pierwsze 100 grup.
-- Wysyłkę wykonuje istniejący krok `integration_call` z akcją SMTP (allowlista serwera, weryfikowany TLS, połączenie z Connection Managera). Adresat jest częścią Blueprintu, a nie danych harmonogramu.
+- Wysyłkę wykonuje istniejący krok `integration_call` z akcją SMTP (allowlista serwera, weryfikowany TLS, połączenie z Connection Managera). Dane logowania SMTP pozostają sekretami połączenia, poza Blueprintem i logami.
+- Adresaci (decyzja Igora z 2026-12-11):
+  - administrator wdrożenia trzyma grupy adresów w prywatnym pliku hosta `report-recipients.json`; każda grupa wskazuje role, które mogą jej użyć;
+  - brak pliku oznacza wyłączoną wysyłkę, a pusta lista grup nie pozwala wybrać nikogo; niepoprawny plik zatrzymuje start Runtime;
+  - harmonogram wybiera do 5 grup (`recipient_groups`). Backend sprawdza wybór przy utworzeniu (`POST /reports/schedules`) i każdej edycji (`PUT /reports/schedules/{id}/recipients`) względem roli właściciela;
+  - sam dostęp READ do raportu nie wystarcza: rola musi być wpisana w grupie;
+  - przy zakończeniu przebiegu i tuż przed wywołaniem SMTP Runtime ponownie sprawdza, czy grupa nadal obejmuje rolę i adres. Cofnięcie zatwierdzenia zatrzymuje także zakolejkowane zadania;
+  - workflow może wysłać migawkę tylko akcją e-mail na `trigger.params.recipient`;
+  - audyt (`GET /reports/delivery-audit`, tylko administrator) zapisuje ustawienie i zmianę grup, wyłączenie harmonogramu, każdą zakolejkowaną wysyłkę (adres, grupa, id zadania) oraz pominięte wysyłki z powodem. Wynik wysyłki to status zadania workflow o tym id;
+  - lista grup dla roli (`GET /reports/recipient-groups`) pokazuje nazwę i liczbę adresów, bez samych adresów.
 - Ponawianie dziedziczy semantykę ENG-04:
   - tymczasowa odmowa przed wysłaniem treści jest ponawiana przez kolejkę;
   - utrata odpowiedzi po wysłaniu treści daje `unknown_effects` bez automatycznego ponowienia.
@@ -551,8 +560,18 @@ Serwerowy generator PDF powstał w PR #208 (decyzja i weryfikacja zależności: 
   - serię i ostrzeżenie o obcięciu w treści;
   - bieżące konto w schedulerze w tle;
   - kontrakt Blueprintu.
+- Testy allowlisty: `backend/tests/test_report_recipient_allowlist.py` obejmują:
+  - walidację pliku i jego praw;
+  - wybór grup tylko dla roli przy utworzeniu i edycji, także przez administratora;
+  - brak wyboru bez skonfigurowanej listy;
+  - audyt zmian i wysyłek;
+  - jedno zadanie na adres;
+  - brak wysyłki bez grup;
+  - cofnięcie grupy przed wysyłką i przy następnym przebiegu;
+  - odmowę wysyłki na adres spoza harmonogramu.
 - Ograniczenia:
-  - Workflow Designer w Builderze nie oferuje jeszcze wyzwalacza `report.completed`; kontrakt UI opisuje osobny task;
+  - Workflow Designer w Builderze nie oferuje jeszcze wyzwalacza `report.completed`, a Runtime UI nie ma jeszcze wyboru grup odbiorców; kontrakt UI jest w #281;
+  - plik `report-recipients.json` edytuje administrator na hoście; nie ma do tego UI, a zmiana wymaga restartu Runtime;
   - brak testu z prawdziwym serwerem SMTP i na Raspberry Pi;
   - treść to zwykły tekst, bez załącznika PDF/XLSX;
   - ręczne ponowienie po nieznanym skutku (`confirm_unknown_effects`) nie było osobno testowane dla tego wyzwalacza.

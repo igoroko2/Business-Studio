@@ -16,6 +16,7 @@ from core.loader import load_document
 from runtime.api import RuntimeConfig, runtime_route_path
 from runtime.auth import LegacyCredential, RuntimeAuthManager
 from runtime.licensing import LicenseManager, TrustStore
+from runtime.report_recipients import load_report_recipients
 from runtime.rest_config import load_rest_integration_actions
 from runtime.webhooks import is_public_webhook_request, load_inbound_webhook_configs
 from studio.app import create_app
@@ -43,6 +44,7 @@ def create_deployed_runtime():
         )
         license_state = Path(os.environ["BUSINESS_STUDIO_LICENSE_STATE"])
         webhook_secrets_file = os.environ.get("BUSINESS_STUDIO_WEBHOOK_SECRETS_FILE")
+        report_recipients_file = os.environ.get("BUSINESS_STUDIO_REPORT_RECIPIENTS_FILE")
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise RuntimeError("Brakuje lub jest niepoprawna konfiguracja Runtime.") from error
 
@@ -59,6 +61,12 @@ def create_deployed_runtime():
         )
     except (OSError, TypeError, ValueError) as error:
         raise RuntimeError("Konfiguracja integracji Runtime jest niepoprawna.") from error
+    # #242: approved report recipients; an invalid file stops the start (fail closed).
+    report_recipients = load_report_recipients(
+        Path(report_recipients_file) if report_recipients_file else None,
+        blueprint,
+        config_root=config_root,
+    )
     users = auth.get("tokens")
     if not isinstance(users, list) or not users:
         raise RuntimeError("Brakuje tokenów logowania Runtime.")
@@ -118,6 +126,7 @@ def create_deployed_runtime():
                 Path(webhook_secrets_file) if webhook_secrets_file else None,
                 config_root=config_root,
             ),
+            report_recipients=report_recipients,
         ),
         serve_builder_ui=False,
         include_builder_api=False,

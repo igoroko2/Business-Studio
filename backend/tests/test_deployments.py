@@ -287,6 +287,8 @@ def test_deployment_mounts_production_integration_secrets_outside_immutable_rele
     assert "BUSINESS_STUDIO_INTEGRATION_SECRETS_FILE: /config/integration-secrets.json" in compose
     assert "/config/integration-secrets.json:ro" in compose
     assert "/config/webhook-secrets.json:ro" in compose
+    assert "BUSINESS_STUDIO_REPORT_RECIPIENTS_FILE: /config/report-recipients.json" in compose
+    assert "/config/report-recipients.json:ro" in compose
     assert secret not in compose
     assert secret not in runtime_configs[0].read_text(encoding="utf-8")
     assert secret not in json.dumps(deployment)
@@ -295,6 +297,9 @@ def test_deployment_mounts_production_integration_secrets_outside_immutable_rele
         assert webhook_secrets.stat().st_mode & 0o777 == 0o640
         assert f"      - {secrets_file.stat().st_gid}" in compose
         assert f"      - {webhook_secrets.stat().st_gid}" in compose
+        recipients = manager.root / "apps" / app_id / "report-recipients.json"
+        assert recipients.stat().st_mode & 0o777 == 0o640
+        assert json.loads(recipients.read_text(encoding="utf-8")) == {"version": 1, "groups": []}
 
 
 def test_deployment_refuses_integration_blueprint_without_runtime_connections(

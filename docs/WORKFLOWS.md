@@ -19,10 +19,14 @@ Wyzwalacze:
   Przed wykonaniem Runtime ponownie sprawdza dostęp właściciela do strony raportu i
   READ encji. `trigger.params` zawiera wyłącznie wartości z zapisanej migawki:
   `report_title`, `report_text` (tekst do 32 000 znaków), `run_id`, `scheduled_for`,
-  `generated_at`. Zadanie jest kolejkowane w transakcji, która zapisuje wynik
-  przebiegu, z kluczem `report-run:<id>`, więc jeden przebieg daje jedno zadanie.
-  Typowe użycie: krok `integration_call` z akcją SMTP i adresatem zapisanym w
-  Blueprincie.
+  `generated_at`, a także `recipient` i `recipient_group`. Adresatów nie ustala
+  Blueprint: harmonogram wybiera grupy z listy zatwierdzonej przez administratora
+  wdrożenia (`report-recipients.json`, patrz `deploy/README.md`). Na każdy
+  zatwierdzony adres powstaje jedno zadanie, kolejkowane w transakcji zapisującej
+  wynik przebiegu, z kluczem `report-run:<id>:<skrót adresu>`. Harmonogram bez grup
+  nie kolejkuje niczego. Workflow może wysłać migawkę wyłącznie akcją e-mail na adres
+  `{"ref": "trigger.params.recipient"}`; inny adres albo inna integracja kończą
+  zadanie błędem przed wywołaniem.
 
 Kroki:
 

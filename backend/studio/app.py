@@ -172,6 +172,7 @@ def create_app(
                 runtime.integration_actions,
                 runtime.integration_registry or integration_registry,
                 principal_loader=principal_loader,
+                recipient_allowlist=runtime.report_recipients,
             )
             report_scheduler = (
                 ReportScheduleManager(
@@ -179,6 +180,7 @@ def create_app(
                     runtime.engine,
                     principal_loader=principal_loader,
                     workflow_enqueuer=executor,
+                    recipient_allowlist=runtime.report_recipients,
                 )
                 if has_reports
                 else None
