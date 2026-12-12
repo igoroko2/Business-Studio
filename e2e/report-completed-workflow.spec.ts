@@ -81,7 +81,7 @@ test("report.completed workflow selects a project report and persists a preview-
       ["Odbiorca *", "trigger.params.recipient"],
       ["Temat *", "trigger.params.report_title"],
       ["Treść tekstowa *", "trigger.params.report_text"],
-    ]) {
+    ] as const) {
       await email.getByLabel(`${label} — typ wartości`).selectOption("reference");
       await email.getByLabel(`${label} — wybierz referencję`).selectOption(reference);
     }
