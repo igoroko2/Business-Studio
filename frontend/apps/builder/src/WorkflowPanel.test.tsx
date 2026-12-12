@@ -14,6 +14,58 @@ const entities = [{
 }];
 
 describe("WorkflowPanel visual configuration", () => {
+  it("offers project reports as report.completed sources and explains the required report", () => {
+    const markup = renderToStaticMarkup(
+      <WorkflowPanel
+        workflows={[{
+          id: "send_report",
+          name: "Wyślij migawkę",
+          trigger: { event: "report.completed", page_id: "dashboard", report_id: "monthly_sales" },
+          steps: [{ type: "set_variable", name: "done", value: true }],
+        }]}
+        entities={entities}
+        pages={[{
+          id: "dashboard",
+          title: "Pulpit",
+          path: "/",
+          root: {
+            id: "page_root",
+            type: "container",
+            children: [{ id: "monthly_sales", type: "report", props: { title: "Sprzedaż miesięczna" } }],
+          },
+        }]}
+        roles={[]}
+        previewId={null}
+        previewKey=""
+        previewCurrent={false}
+        onChange={() => undefined}
+      />,
+    );
+
+    expect(markup).toContain('value="report.completed">Po zakończeniu harmonogramu raportu</option>');
+    expect(markup).toContain('aria-label="Raport źródłowy wyzwalacza"');
+    expect(markup).toContain("Pulpit · Sprzedaż miesięczna (monthly_sales)");
+
+    const missingReportMarkup = renderToStaticMarkup(
+      <WorkflowPanel
+        workflows={[{
+          id: "send_report",
+          name: "Wyślij migawkę",
+          trigger: { event: "report.completed" },
+          steps: [{ type: "set_variable", name: "done", value: true }],
+        }]}
+        entities={entities}
+        pages={[]}
+        roles={[]}
+        previewId={null}
+        previewKey=""
+        previewCurrent={false}
+        onChange={() => undefined}
+      />,
+    );
+    expect(missingReportMarkup).toContain("Dodaj komponent Raport do strony projektu");
+  });
+
   it("shows local daily schedules with an explicit IANA time zone", () => {
     const markup = renderToStaticMarkup(
       <WorkflowPanel
