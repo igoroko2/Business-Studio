@@ -174,6 +174,9 @@ def test_apply_schema_creates_tables_and_records_blueprint_hash(blueprint, engin
 def test_analytics_generation_tracks_cascade_and_set_null_mutations(blueprint, engine):
     task = blueprint.entity("task")
     assert task is not None
+    # This test covers generation invalidation, not the separate own-scope cascade guard.
+    owner_role = next(role for role in blueprint.roles if role.name == "owner")
+    owner_role.permissions[0].scope = Scope.ALL
     customer_relation = next(field for field in task.fields if field.name == "customer_id")
     customer_relation.on_delete = OnDelete.CASCADE
     blueprint.entities.append(
