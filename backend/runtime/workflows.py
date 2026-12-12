@@ -60,8 +60,14 @@ from core.blueprint import (
     WorkflowStep,
     WorkflowValueReference,
 )
-from core.integrations import IntegrationRegistry
-from runtime.permissions import PermissionDenied, RuntimePrincipal, authorize, can_access_page
+from core.integrations import IntegrationRegistry, integration_action_permissions
+from runtime.permissions import (
+    PermissionDenied,
+    RuntimePrincipal,
+    authorize,
+    authorize_integration,
+    can_access_page,
+)
 from runtime.records import (
     AnalyticsFilter,
     RecordNotFound,
@@ -295,10 +301,10 @@ class WorkflowExecutor:
             "report.completed",
         }:
             raise WorkflowExecutionError("Nieobsługiwane zdarzenie workflow.")
-        if event == "report.completed":
-            # The snapshot is delivered as the schedule owner saw it; re-check that the
-            # owner may still read the report before any step can send it anywhere.
-            self._authorize_report_delivery(entity, principal)
+        if event == "report.completed" and not workflow_ids:
+            # Report node ids are unique only per page; the queued job names the
+            # workflows whose trigger pins the page and report of the finished run.
+            raise WorkflowExecutionError("Zdarzenie report.completed wymaga listy workflow.")
         if event in {"manual", "scheduled"} and workflow_id is None:
             raise WorkflowExecutionError("Uruchomienie workflow wymaga workflow_id.")
 
@@ -335,6 +341,12 @@ class WorkflowExecutor:
                     workflow, current_event, current_entity
                 ):
                     continue
+                if current_event == "report.completed":
+                    # The snapshot is delivered as the schedule owner saw it; re-check
+                    # that the owner may still read the report before any step runs.
+                    self._authorize_report_delivery(
+                        workflow.trigger.page_id, workflow.trigger.report_id, principal
+                    )
                 results.append(
                     self._run_one(
                         workflow,
@@ -367,9 +379,11 @@ class WorkflowExecutor:
         return workflow.trigger.entity == entity
 
     def _authorize_report_delivery(
-        self, report_id: str | None, principal: RuntimePrincipal
+        self, page_id: str | None, report_id: str | None, principal: RuntimePrincipal
     ) -> None:
         for page in self.blueprint.pages:
+            if page.id != page_id:
+                continue
             pending = [page.root]
             while pending:
                 node = pending.pop()
@@ -388,6 +402,7 @@ class WorkflowExecutor:
         self,
         connection: Any,
         *,
+        page_id: str,
         report_id: str,
         run_id: int,
         principal: RuntimePrincipal,
@@ -403,6 +418,7 @@ class WorkflowExecutor:
             for workflow in self.blueprint.workflows
             if workflow.enabled
             and workflow.trigger.event == "report.completed"
+            and workflow.trigger.page_id == page_id
             and workflow.trigger.report_id == report_id
         ]
         if not workflow_ids:
@@ -916,7 +932,9 @@ class WorkflowExecutor:
                 trace.append({"type": step.type, "status": "success"})
             elif isinstance(step, IntegrationCallStep):
                 if step.action is not None and step.integration_version is not None:
-                    self._validate_integration_pin(step)
+                    required = self._validate_integration_pin(step)
+                    # Checked before the provider is resolved or called: no effect marker.
+                    authorize_integration(self.blueprint, principal, required)
                     executor_key = (
                         f"{step.integration}@{step.integration_version}:{step.action}"
                     )
@@ -1108,8 +1126,11 @@ class WorkflowExecutor:
                 return recorded
         return response
 
-    def _validate_integration_pin(self, step: IntegrationCallStep) -> None:
-        """Fail closed if a versioned action no longer matches its pinned contract."""
+    def _validate_integration_pin(self, step: IntegrationCallStep) -> list[str]:
+        """Fail closed if a versioned action no longer matches its pinned contract.
+
+        Returns the permissions the pinned manifest requires for this action.
+        """
         registry = self.integration_registry
         if registry is None:
             raise WorkflowExecutionError(
@@ -1120,8 +1141,10 @@ class WorkflowExecutor:
             raise WorkflowExecutionError("Nie znaleziono przypiętego manifestu integracji.")
         if registry.fingerprint(manifest) != step.integration_sha256:
             raise WorkflowExecutionError("Skrót przypiętego manifestu integracji jest niezgodny.")
-        if not any(action.id == step.action for action in manifest.actions):
+        action = next((item for item in manifest.actions if item.id == step.action), None)
+        if action is None:
             raise WorkflowExecutionError("Akcja nie istnieje w przypiętym manifeście integracji.")
+        return integration_action_permissions(manifest, action)
 
     @classmethod
     def _resolve_mapping(

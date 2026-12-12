@@ -110,3 +110,29 @@ def can_access_page(blueprint: Blueprint, principal: RuntimePrincipal, page_id: 
         return override.effect == "allow"
     return role.pages is None or page_id in role.pages
 
+
+def authorize_integration(
+    blueprint: Blueprint, principal: RuntimePrincipal, required: list[str]
+) -> None:
+    """#246: enforce manifest ``required_permissions`` in the trusted call layer.
+
+    Maps the closed capability set onto the existing principal; an unknown name is
+    refused, so a newer manifest cannot widen access on an older Runtime.
+    """
+    from core.integrations import SUPPORTED_INTEGRATION_PERMISSIONS
+
+    if not required:
+        return
+    role = get_role(blueprint, principal)
+    for permission in required:
+        if permission not in SUPPORTED_INTEGRATION_PERMISSIONS:
+            raise PermissionDenied(
+                f"Runtime nie obsługuje uprawnienia integracji {permission!r}."
+            )
+        if permission == "runtime_admin" and not role.admin:
+            raise PermissionDenied("Akcja integracji wymaga roli administratora.")
+        if permission == "individual_account" and not (
+            principal.account_backed and principal.user_id
+        ):
+            raise PermissionDenied("Akcja integracji wymaga indywidualnego konta użytkownika.")
+
