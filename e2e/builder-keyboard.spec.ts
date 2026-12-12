@@ -39,12 +39,12 @@ async function createProjectWithKeyboard(page: Page): Promise<void> {
   await expect(page.getByLabel("Nazwa aplikacji")).toHaveValue(PROJECT_NAME);
 }
 
-async function addComponentWithKeyboard(page: Page, label: string): Promise<Locator> {
+async function addComponentWithKeyboard(page: Page, query: string, label: string): Promise<Locator> {
   const search = page.getByRole("searchbox", { name: "Szukaj komponentu" });
   await search.focus();
   await page.keyboard.press("Control+A");
-  await page.keyboard.type(label);
-  await expect(search).toHaveValue(label);
+  await page.keyboard.type(query);
+  await expect(search).toHaveValue(query);
 
   const count = page.getByText(/^1 z \d+ komponentów$/);
   await expect(count).toBeVisible();
@@ -76,7 +76,7 @@ test("Builder supports the main editing flow without a mouse", async ({ page }) 
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { name: "Pulpit", level: 1 })).toBeVisible();
 
-  const addButton = await addComponentWithKeyboard(page, "Przycisk");
+  const addButton = await addComponentWithKeyboard(page, "Przycisk", "Przycisk");
   await expect(page.getByRole("list", { name: "Warstwy strony" }).getByRole("button", { name: /^Przycisk/ })).toHaveCount(1);
 
   // The palette control remains available after insertion, so a second keyboard
@@ -112,12 +112,12 @@ test("Builder supports the main editing flow without a mouse", async ({ page }) 
   await expect(layers.nth(0)).toContainText("Drugi");
   await expect(layers.nth(1)).toContainText("Pierwszy");
 
-  await addComponentWithKeyboard(page, "Tabela");
+  await addComponentWithKeyboard(page, "table", "Tabela");
   const validate = page.getByRole("button", { name: "Sprawdź Blueprint", exact: true });
   await validate.focus();
   await page.keyboard.press("Enter");
 
   await expect(
     page.getByRole("status").filter({ hasText: "Błędy do poprawienia:" }),
-  ).toContainText("Tabela");
+  ).toContainText(/encj/i);
 });
