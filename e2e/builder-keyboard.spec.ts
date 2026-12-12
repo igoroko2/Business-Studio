@@ -71,8 +71,11 @@ async function setInspectorTextWithKeyboard(page: Page, value: string): Promise<
 test("Builder supports the main editing flow without a mouse", async ({ page }) => {
   await createProjectWithKeyboard(page);
 
+  const canvas = page.getByRole("main", { name: "Canvas" });
+  await canvas.focus();
+  await page.keyboard.press("Tab");
   const createPage = page.getByRole("button", { name: "Utwórz stronę „Pulpit”", exact: true });
-  await createPage.focus();
+  await expectKeyboardFocus(createPage);
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { name: "Pulpit", level: 1 })).toBeVisible();
 
